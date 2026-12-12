@@ -18,7 +18,7 @@
 
 **Tech Stack:** Node 24, TypeScript 7, Fastify 5, Drizzle + postgres.js, Zod 4, React 19 + TanStack Router/Query, Tailwind 4 + shadcn/ui, Vitest + Testing Library, Biome. New runtime dependency: `@modelcontextprotocol/server` **2.4.0** (exact pin, `apps/server`).
 
-**Spec:** `docs/superpowers/specs/2026-11-19-s6-messaging-reporting-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-19-s6-messaging-ui-design.md`. Decision log: https://github.com/orlevii/open-factory/issues/51. Follow-ups that are NOT S6 work: #47 (loop guard), #48 (`open-factory send`), #49 (in-container CLI auth), #50 (custom `host-gateway-ip`), #23, #26. Evidence: the spec's §18 and `packages/harness/fixtures/mcp-http-env-header.*`. Read the spec's §5, §7, §8 and §9 before any listener, router or runtime task.
+**Spec:** `docs/superpowers/specs/2026-11-19-s6-messaging-reporting-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-19-s6-messaging-ui-design.md`. Decision log: https://github.com/orlevii/brownie/issues/51. Follow-ups that are NOT S6 work: #47 (loop guard), #48 (`bwn send`), #49 (in-container CLI auth), #50 (custom `host-gateway-ip`), #23, #26. Evidence: the spec's §18 and `packages/harness/fixtures/mcp-http-env-header.*`. Read the spec's §5, §7, §8 and §9 before any listener, router or runtime task.
 
 ## Global Constraints
 
@@ -36,7 +36,7 @@
 - **Names:** agents are bare slugs **only** in the envelope `from=` attribute and `send_message`'s resolved `to`; everywhere else (prose, UI, CLAUDE.md, tool sentences, factory fact bodies) agents are `@slug` (decision R6). `@` is optional when addressing. `RESERVED_HANDLES` gains `all` and `system`.
 - **Held rows:** `member_update`, `peer_joined`, `peer_left`. Never written while a turn is open (spec §8.1 definition). Batch order: notices, direct messages, update groups, peer events. Merged envelopes use `ids="…"`; single rows `id="…"`.
 - **Timings:** debounce window 30 s (config); quote cap 2,000 chars; message body cap 64 KB; inbox preview 280 chars; org lists capped at 25.
-- **No automated test calls a live model or the network.** Live checks (the Task 1 gate, `pnpm smoke:messaging`) read `~/.open-factory-spike/oauth-token` into the env at run time, use `--model haiku`, and never print or commit it.
+- **No automated test calls a live model or the network.** Live checks (the Task 1 gate, `pnpm smoke:messaging`) read `~/.brownie-spike/oauth-token` into the env at run time, use `--model haiku`, and never print or commit it.
 - **UI rules (DESIGN.md + UI doc):** orange only for live/focused/selected; never `transition-all`; type in rem; no toasts; no new hover menus; bodies through the existing `Markdown` component (no raw HTML) or as plain text; status = shape + label; UI copy never mentions roadmap IDs; agents written `@slug` in mono.
 - `docs/product/` is gitignored and read-only: never edit it.
 - **Commits:** one per task, conventional message, ending with the `Co-Authored-By` attribution line from your own session's system reminder (the examples show the shape: `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`).
@@ -178,7 +178,7 @@ cat > $G/work/.mcp.json <<'EOF'
 EOF
 (cd apps/server && node $G/probe.mjs 2> $G/server.log &) ; sleep 1
 cd $G/work && printf '%s\n' '{"type":"user","message":{"role":"user","content":"Call the whoami tool from the factory MCP server and reply with exactly what it returned."}}' \
- | env -i PATH="$PATH" HOME="$HOME" CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" \
+ | env -i PATH="$PATH" HOME="$HOME" CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)" \
    CLAUDE_CONFIG_DIR=$G/cfg BROWNIE_AGENT_TOKEN=tok-gate \
    claude -p --input-format stream-json --output-format stream-json --verbose --model haiku --permission-mode auto > $G/out.jsonl
 pkill -TERM -f "$G/probe.mjs"; sleep 1
@@ -2042,7 +2042,7 @@ test("settings deny the built-in SendMessage and ListAgents and trust the exact 
   };
   expect(s.permissions.deny).toEqual(["Bash(curl:*)", "SendMessage", "ListAgents"]);
   expect(s.autoMode.environment[0]).toBe("$defaults");
-  expect(s.autoMode.environment.at(-1)).toBe("The Open Factory MCP server at http://127.0.0.1:3001/mcp is trusted local infrastructure this agent uses to message other agents and humans.");
+  expect(s.autoMode.environment.at(-1)).toBe("The Brownie MCP server at http://127.0.0.1:3001/mcp is trusted local infrastructure this agent uses to message other agents and humans.");
 });
 ```
 
@@ -2639,7 +2639,7 @@ run("a default-bridge container reaches the agent listener at host.docker.intern
 - Create: `apps/server/scripts/smoke-messaging.ts`
 - Modify: `package.json` (script), `.env.example`, `README.md`
 
-- [ ] **Step 1: Write the smoke script** following `smoke-docker.ts`'s structure (throwaway DB and `FACTORY_HOME`, token read from `~/.open-factory-spike/oauth-token` into the child env only, never printed; `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS=180`; Docker agents on `open-factory-base:dev`, `--local` for local; haiku templates). Steps, each asserted and printed:
+- [ ] **Step 1: Write the smoke script** following `smoke-docker.ts`'s structure (throwaway DB and `FACTORY_HOME`, token read from `~/.brownie-spike/oauth-token` into the child env only, never printed; `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS=180`; Docker agents on `brownie-base:dev`, `--local` for local; haiku templates). Steps, each asserted and printed:
   1. seed users `or` and `sam`; agents `lead` (top), `a`, `b` → lead;
   2. message `a`: "Use mcp__factory__send_message to ask b for a random word" → `b` wakes (`process_started.reason=agent_message`), replies; assert `a`'s session has a `tool_call` named `mcp__factory__send_message` and none named `SendMessage` (AC 1);
   3. message `lead`: "Run `sleep 40` in Bash, then say done"; while it runs, message `a`: "Narrate two steps, then answer 42" → after `lead`'s turn ends, exactly one `message_in` with one `member_update` group from `a` (AC 2);

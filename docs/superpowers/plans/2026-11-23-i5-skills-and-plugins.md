@@ -23,7 +23,7 @@
 - **Never run real `claude`, and never fetch from the network in tests or evidence.**
   - Tests use fake Claude (`packages/harness/testing/fake-claude.mjs`, extended in B2) and a fake `git` where the test says so.
   - GitHub fetches go to a local fixture repo through `FACTORY_GITHUB_URL=file://…`.
-  - Never read `~/.open-factory-spike` or the real `~/.claude`. Tests point `FACTORY_HOST_CLAUDE_DIR` at a temp dir.
+  - Never read `~/.brownie-spike` or the real `~/.claude`. Tests point `FACTORY_HOST_CLAUDE_DIR` at a temp dir.
   - The one real run is Or's Gate G1 (Task B1), inside containers from the agent image. Nothing is installed on Or's machine for any test or evidence.
 - **No tokens in URLs or logs.**
   - Every `git` output passes through `redactOutput` (`apps/server/src/redact.ts`). The factory never runs `claude plugin`.
@@ -87,14 +87,14 @@
 
 ## Branches
 
-All work happens in the worktree `/Users/orlevi/projects/open-factory/.worktrees/spec-i5`. `spec/i5-skills-and-plugins` already merges `origin/chore/faster-tests`, which includes `chore/test-review` and `i3/claude-sign-in` (I4, I6, I1, I2 and I3 implemented; I3 is PR #185).
+All work happens in the worktree `/Users/orlevi/projects/brownie/.worktrees/spec-i5`. `spec/i5-skills-and-plugins` already merges `origin/chore/faster-tests`, which includes `chore/test-review` and `i3/claude-sign-in` (I4, I6, I1, I2 and I3 implemented; I3 is PR #185).
 
 - **Part A, `i5/1-library-skills`:** cut from `spec/i5-skills-and-plugins`, after merging the latest `origin/chore/faster-tests` again.
 - **Part B, `i5/2-plugins`:** cut from `i5/1-library-skills`. Its implementation (B2 onwards) waited for Or's Gate G1 result (Task B1); G1 has run on Claude Code 2.1.331 and spec §7 and §13 state what it measured.
 - **Part C, `i5/3-polish-docs`:** cut from `i5/2-plugins`. Fold it into Part B if it is small.
 
 ```bash
-cd /Users/orlevi/projects/open-factory/.worktrees/spec-i5
+cd /Users/orlevi/projects/brownie/.worktrees/spec-i5
 git fetch origin
 git merge --no-edit origin/chore/faster-tests
 git checkout -b i5/1-library-skills
@@ -309,7 +309,7 @@ export async function runGit(args: string[], o: { cwd: string; allowFile: boolea
   - A failing fake that prints `https://u:tok@host` and `ghp_abc` rejects with `GitError` whose output contains neither.
   - A command that sleeps past `timeoutMs` is killed.
 - [ ] **Step 2: Run** `pnpm vitest run apps/server/src/library/git.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement** with `execFile` (never a shell). The cwd is `mkdtemp(tmpdir(), "of-git-")`, removed in `finally` when `runGit` created it. Keep the last 20 lines, at most 4 KB, redacted.
+- [ ] **Step 3: Implement** with `execFile` (never a shell). The cwd is `mkdtemp(tmpdir(), "bwn-git-")`, removed in `finally` when `runGit` created it. Keep the last 20 lines, at most 4 KB, redacted.
 - [ ] **Step 4: Run** the test, plus `pnpm vitest run apps/server/src/redact.test.ts apps/server/src/workspace/plugins.test.ts`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(server): hardened git runner and shared redaction`.
 
@@ -780,7 +780,7 @@ Implements spec §10.5 (skills). The plan is already React-compliant; follow it 
   - load `/skills`, then shut down and remove the clone.
 
   DB tests: confirm them in CI.
-- [ ] **Real-browser evidence.** Use the harness at `/Users/orlevi/projects/open-factory/docs/product/ui-review/u4-evidence/harness` through its own `run.sh` lock. Fake Claude only, and the fixture repo through `FACTORY_GITHUB_URL=file://…` (built with `makeFixtureRepo`), never the network. Chromium and WebKit headless.
+- [ ] **Real-browser evidence.** Use the harness at `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness` through its own `run.sh` lock. Fake Claude only, and the fixture repo through `FACTORY_GITHUB_URL=file://…` (built with `makeFixtureRepo`), never the network. Chromium and WebKit headless.
   - Add `i5a_*.py` checks for AC 1–7.
   - Widths: 1440, 1024, 390 and 375px, plus 390px at 200% text, in light and dark.
   - Look and layout that jsdom tests don't assert: the disabled checkbox shapes (no opacity), icon-only header actions below `sm`, and a single scroller in Add skills on phones.
@@ -819,14 +819,14 @@ Implements spec §7.9. Already on the branch: `images/base/claude-code-version` 
 
 ### Task B1: Gate G1 scripts for the container design (for Or; blocks B2 onward)
 
-Implements spec §13 as rewritten. **The executor writes the scripts but never runs them**; G1 is Or's manual step. Never read `~/.claude`, `~/.open-factory-spike` or a keychain.
+Implements spec §13 as rewritten. **The executor writes the scripts but never runs them**; G1 is Or's manual step. Never read `~/.claude`, `~/.brownie-spike` or a keychain.
 
 **Files:**
 - Modify: `scripts/g1/run.sh`, `scripts/g1/report-template.md`, `scripts/g1/fixture/make-fixture.sh`, `scripts/g1/fixture/README.md`
 - Keep: `scripts/g1/timing.sh` (item 20); change it only to read the version from `images/base/claude-code-version` and to add the two session-start timings when `CLAUDE_CODE_OAUTH_TOKEN` is set.
 
 - [x] **Step 1: The container harness in `run.sh`.**
-  - It refuses to run outside Docker's control (it only orchestrates `docker run --rm` from the pinned agent image, `open-factory-base:<pin>` or the tag Or passes) and refuses when `HOME` contains `.open-factory-spike`. Nothing is installed on the host.
+  - It refuses to run outside Docker's control (it only orchestrates `docker run --rm` from the pinned agent image, `brownie-base:<pin>` or the tag Or passes) and refuses when `HOME` contains `.brownie-spike`. Nothing is installed on the host.
   - Each item runs in a fresh container. The agent's plugins dir is a host temp dir `$P` mounted read-write at the same path, with `CLAUDE_CODE_PLUGIN_CACHE_DIR=$P`; items 3, 5–8, 10 and 12 reuse `$P` across runs; every other item starts empty.
   - The agent env is spec §7.3's: `CLAUDE_CONFIG_DIR=$AG`, an empty `skills/`, `DISABLE_AUTOUPDATER=1`, `FORCE_AUTOUPDATE_PLUGINS=1` only in items 5 (its second run, with a Latest marketplace declared alongside), 7 and 8, and `--settings "$(cat $S/plugin-settings.json)"`.
   - A credential is passed only to session items, only as `-e CLAUDE_CODE_OAUTH_TOKEN` from Or's shell; the script never writes it to disk or to the report.
@@ -856,7 +856,7 @@ Implements the fake side of spec §7.3 steps 4–8 and §14 "Starting with plugi
 - `FAKE_CLAUDE_PLUGIN_SCENARIO=install-fail` installs nothing (as if the network were down) and still emits `init`; `slow` sleeps `FAKE_CLAUDE_PLUGIN_SLEEP_MS` before installing. Set through `createFakeClaude({ env })`.
 - A `{ "source": "github", "repo": "o/r" }` declaration is cloned from `${FAKE_CLAUDE_GITHUB_URL}/o/r.git`; tests set it to the same `file://` root as `FACTORY_GITHUB_URL`, so a marketplace the factory registered (and pins) installs end to end. The fake honours `ref` (a commit or a tag) and logs the commit it installed.
 - `--version` prints `${FAKE_CLAUDE_VERSION ?? "2.1.331"} (Claude Code)`, and the `initialize` response's `claude_code_version` uses the same default (today it hard-codes 2.1.327).
-- `claude plugin …` subcommands are no longer faked: the factory never runs them, so a call fails loudly ("fake claude: plugin subcommands aren't used by Open Factory").
+- `claude plugin …` subcommands are no longer faked: the factory never runs them, so a call fails loudly ("fake claude: plugin subcommands aren't used by Brownie").
 
 - [x] **Step 1: Write failing tests:** a cold start installs the declared plugin at its `ref` and lists it in `init`; a `github`-source declaration with a commit `ref` installs that commit from `FAKE_CLAUDE_GITHUB_URL`; a second start installs nothing; a changed `ref` installs the new version; no `ref` takes HEAD; a `false` key isn't loaded; `install-fail` emits `init` without the plugin; `--version`.
 - [x] **Step 2: Run** `pnpm vitest run packages/harness/testing/fake-plugin.test.ts` → FAIL.

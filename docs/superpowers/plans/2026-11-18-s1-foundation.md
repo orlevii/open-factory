@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build an empty but real Open Factory: a pnpm TypeScript monorepo with a Fastify server, Postgres/Drizzle, better-auth email/password sign-up with handles, an authenticated WebSocket skeleton, a React shell with empty screens, markdown components, the `open-factory` CLI (`login`/`status`/`logout`), and green CI.
+**Goal:** Build an empty but real Brownie: a pnpm TypeScript monorepo with a Fastify server, Postgres/Drizzle, better-auth email/password sign-up with handles, an authenticated WebSocket skeleton, a React shell with empty screens, markdown components, the `bwn` CLI (`login`/`status`/`logout`), and green CI.
 
 **Architecture:** One Node process (Fastify) serves `/api` (REST, better-auth at `/api/auth/*`, WebSocket at `/api/ws`) and the built SPA. Workspace packages (`packages/shared`, `packages/db`) are TS source with no build step. esbuild bundles the server and the CLI, and Vite builds the web app. Migrations run at boot through one `migrate()`.
 
 **Tech Stack:** Node 24, pnpm, TypeScript (latest, 7.x), Fastify 5, better-auth (bearer plugin), Drizzle ORM + drizzle-kit + postgres.js, Zod 4, fastify-type-provider-zod, @fastify/websocket, @fastify/static, React 19, Vite, TanStack Router (file-based) + Query, Tailwind 4 + shadcn/ui, react-markdown + remark-gfm + Shiki + mermaid, esbuild, Vitest + Testing Library, Biome.
 
-**Spec:** `docs/superpowers/specs/2026-11-18-s1-foundation-design.md` (read it first; it wins over this plan on any conflict). Decision log: https://github.com/orlevii/open-factory/issues/3. Follow-ups that are NOT S1 work: #1 (close sign-up), #2 (password reset).
+**Spec:** `docs/superpowers/specs/2026-11-18-s1-foundation-design.md` (read it first; it wins over this plan on any conflict). Decision log: https://github.com/orlevii/brownie/issues/3. Follow-ups that are NOT S1 work: #1 (close sign-up), #2 (password reset).
 
 ## Global Constraints
 
@@ -18,27 +18,27 @@
 - `packages/*` have no build step. `exports` point at `.ts` source.
 - Biome is the only lint/format tool. No ESLint or Prettier.
 - No dotenv. Node `--env-file-if-exists=.env` loads env.
-- Env vars: `DATABASE_URL` (required), `FACTORY_SECRET_KEY` (required, >= 32 chars, the placeholder is rejected), `FACTORY_HOME` (default `~/open-factory`, resolved, not created), `PUBLIC_URL` (default `http://localhost:${PORT}`), `DEV_WEB_ORIGIN` (default `http://localhost:5173`, trusted only when `NODE_ENV !== "production"`), `PORT` (default 3000), `HOST` (default `127.0.0.1`), `LOG_LEVEL` (default `info`), `NODE_ENV`.
+- Env vars: `DATABASE_URL` (required), `FACTORY_SECRET_KEY` (required, >= 32 chars, the placeholder is rejected), `FACTORY_HOME` (default `~/brownie`, resolved, not created), `PUBLIC_URL` (default `http://localhost:${PORT}`), `DEV_WEB_ORIGIN` (default `http://localhost:5173`, trusted only when `NODE_ENV !== "production"`), `PORT` (default 3000), `HOST` (default `127.0.0.1`), `LOG_LEVEL` (default `info`), `NODE_ENV`.
 - Placeholder secret in `.env.example`: `change-me-to-a-random-string-of-32-chars-or-more`.
 - Factory error shape: `{ error: { code, message } }`. `/api/auth/*` keeps better-auth's own `{ code, message }`.
 - Handles: 2–32 chars, `^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`, not in `RESERVED_HANDLES = ["humans", "me", "scheduler"]`, synchronous schema only.
 - better-auth tables are plural (`usePlural: true`): `users`, `sessions`, `accounts`, `verifications`. `users.handle` is `text not null` with a unique index.
 - Empty-state copy (exact): Inbox "Nothing in your inbox.", Agents "No agents yet.", Tasks "No tasks yet.", Templates "No templates yet.", Schedules "No schedules yet.", Settings "Nothing to configure yet."
-- CLI config: `${XDG_CONFIG_HOME:-~/.config}/open-factory/cli.json`, file mode 0600, dir 0700. `BROWNIE_URL` and `BROWNIE_TOKEN` override the file.
+- CLI config: `${XDG_CONFIG_HOME:-~/.config}/brownie/cli.json`, file mode 0600, dir 0700. `BROWNIE_URL` and `BROWNIE_TOKEN` override the file.
 - Out of scope: invites, closing sign-up, password reset, WS topics/subscriptions, agent tokens, Playwright, OpenAPI, a `db:migrate` script, creating `FACTORY_HOME`, a dev route for markdown.
 - Commit after every task with a conventional message ending in `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## File Structure
 
 ```
-package.json                     root: name open-factory, version 0.1.0, private, scripts, engines, packageManager
+package.json                     root: name brownie, version 0.1.0, private, scripts, engines, packageManager
 pnpm-workspace.yaml              apps/*, packages/*
 tsconfig.base.json               strict ESM base
 biome.json                       lint+format; ignores dist, routeTree.gen.ts, migrations meta
 vitest.config.ts                 test.projects (node + web jsdom)
 .env.example / .gitignore / docker-compose.dev.yml / README.md
 .github/workflows/ci.yml
-scripts/smoke-cli.sh             CI smoke: built server + `open-factory status`
+scripts/smoke-cli.sh             CI smoke: built server + `bwn status`
 scripts/build.mjs                root build orchestration (server, cli, web, copy assets)
 
 packages/shared/src/
@@ -123,7 +123,7 @@ apps/cli/
 
 ```json
 {
-  "name": "open-factory",
+  "name": "brownie",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -188,7 +188,7 @@ coverage/
 DATABASE_URL=postgres://factory:factory@localhost:5432/factory
 # Generate with: openssl rand -base64 32
 FACTORY_SECRET_KEY=change-me-to-a-random-string-of-32-chars-or-more
-# FACTORY_HOME=~/open-factory
+# FACTORY_HOME=~/brownie
 # PUBLIC_URL=http://localhost:3000
 # PORT=3000
 # HOST=127.0.0.1
@@ -814,7 +814,7 @@ const DEFAULT_URL = "postgres://factory:factory@localhost:5432/factory";
 /** Creates a throwaway database on DATABASE_URL's server. Call drop() in afterAll. */
 export async function createTestDatabase(): Promise<{ url: string; drop(): Promise<void> }> {
   const base = new URL(process.env.DATABASE_URL ?? DEFAULT_URL);
-  const name = `of_test_${randomBytes(6).toString("hex")}`;
+  const name = `bwn_test_${randomBytes(6).toString("hex")}`;
   const admin = postgres(base.toString(), { max: 1, onnotice: () => {} });
   await admin.unsafe(`create database "${name}"`);
   await admin.end();
@@ -885,7 +885,7 @@ describe("loadConfig", () => {
       publicOrigin: "http://localhost:3000",
       devWebOrigin: "http://localhost:5173",
       isProduction: false,
-      factoryHome: path.join(os.homedir(), "open-factory"),
+      factoryHome: path.join(os.homedir(), "brownie"),
     });
   });
   test("PUBLIC_URL defaults follow PORT; FACTORY_HOME expands ~ and resolves", () => {
@@ -979,7 +979,7 @@ const envSchema = z.object({
       (v) => v !== PLACEHOLDER_SECRET,
       "is still the .env.example placeholder; generate one with `openssl rand -base64 32`",
     ),
-  FACTORY_HOME: z.string().min(1).default("~/open-factory"),
+  FACTORY_HOME: z.string().min(1).default("~/brownie"),
   PUBLIC_URL: httpUrl.optional(),
   DEV_WEB_ORIGIN: httpUrl.default("http://localhost:5173"),
   PORT: z.coerce.number({ message: "must be a port number" }).int().min(0).max(65535).default(3000),
@@ -1020,7 +1020,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 import { hkdfSync } from "node:crypto";
 
 export type KeyPurpose = "better-auth" | "secret-encryption";
-const SALT = "open-factory/v1";
+const SALT = "brownie/v1";
 
 /** The one place subkeys are derived from FACTORY_SECRET_KEY (HKDF-SHA256, 32 bytes). */
 export function deriveKey(root: string, purpose: KeyPurpose): Buffer {
@@ -1728,7 +1728,7 @@ import { makeTestApp } from "./test/helpers.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 beforeAll(async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "of-web-"));
+  const dir = mkdtempSync(path.join(os.tmpdir(), "bwn-web-"));
   writeFileSync(path.join(dir, "index.html"), "<!doctype html><div id=app></div>");
   writeFileSync(path.join(dir, "app.js"), "console.log(1)");
   t = await makeTestApp({ webRoot: dir });
@@ -2171,7 +2171,7 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 ```
-`index.html`: a standard Vite html with `<div id="root"></div>`, `<script type="module" src="/src/main.tsx">` and `<title>Open Factory</title>`.
+`index.html`: a standard Vite html with `<div id="root"></div>`, `<script type="module" src="/src/main.tsx">` and `<title>Brownie</title>`.
 
 `src/routes/__root.tsx`: `createRootRouteWithContext<{ queryClient: QueryClient }>()({ component: () => <Outlet /> })`.
 
@@ -2555,7 +2555,7 @@ Biome flags `dangerouslySetInnerHTML`. Add a `// biome-ignore lint/security/noDa
 
 ---
 
-### Task 10: `open-factory` CLI
+### Task 10: `bwn` CLI
 
 **Files:**
 
@@ -2572,7 +2572,7 @@ Biome flags `dangerouslySetInnerHTML`. Add a `// biome-ignore lint/security/noDa
   - `run(argv: string[], io: Io): Promise<number>` (exit code)
   - `CLI_VERSION`
 
-- [ ] **Step 1: Package setup**: `pnpm --filter @brownie/cli add "@brownie/shared@workspace:*"`. Scripts: `"build": "node build.mjs"`. Add `"bin": { "open-factory": "./dist/open-factory.js" }`.
+- [ ] **Step 1: Package setup**: `pnpm --filter @brownie/cli add "@brownie/shared@workspace:*"`. Scripts: `"build": "node build.mjs"`. Add `"bin": { "bwn": "./dist/bwn.js" }`.
 
 - [ ] **Step 2: Failing tests**
 
@@ -2586,9 +2586,9 @@ import { expect, test } from "vitest";
 import { configPath, readConfig, resolveTarget, writeConfig } from "./config-store.ts";
 
 test("XDG path, 0600 file, 0700 dir, round trip", async () => {
-  const xdg = mkdtempSync(path.join(os.tmpdir(), "of-xdg-"));
+  const xdg = mkdtempSync(path.join(os.tmpdir(), "bwn-xdg-"));
   const env = { XDG_CONFIG_HOME: xdg };
-  expect(configPath(env)).toBe(path.join(xdg, "open-factory", "cli.json"));
+  expect(configPath(env)).toBe(path.join(xdg, "brownie", "cli.json"));
   expect(await readConfig(env)).toEqual({});
   await writeConfig(env, { url: "http://h:1", token: "t" });
   expect(await readConfig(env)).toEqual({ url: "http://h:1", token: "t" });
@@ -2597,7 +2597,7 @@ test("XDG path, 0600 file, 0700 dir, round trip", async () => {
 });
 
 test("defaults to ~/.config without XDG_CONFIG_HOME", () => {
-  expect(configPath({})).toBe(path.join(os.homedir(), ".config", "open-factory", "cli.json"));
+  expect(configPath({})).toBe(path.join(os.homedir(), ".config", "brownie", "cli.json"));
 });
 
 test("env overrides win over the file", () => {
@@ -2644,7 +2644,7 @@ afterAll(async () => {
 function io(answers: string[] = [], extraEnv: Record<string, string> = {}) {
   const out: string[] = [];
   const err: string[] = [];
-  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "of-cli-")), ...extraEnv };
+  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "bwn-cli-")), ...extraEnv };
   return {
     out,
     err,
@@ -2730,7 +2730,7 @@ export interface CliConfig {
 type Env = Record<string, string | undefined>;
 
 export const configPath = (env: Env) =>
-  path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "open-factory", "cli.json");
+  path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "brownie", "cli.json");
 
 export async function readConfig(env: Env): Promise<CliConfig> {
   try {
@@ -2856,7 +2856,7 @@ export interface Command {
 export const COMMANDS: Command[] = [
   {
     name: "login",
-    summary: "Log in to a factory server: open-factory login [--url <url>]",
+    summary: "Log in to a factory server: bwn login [--url <url>]",
     run: login,
   },
   { name: "logout", summary: "Log out and forget the stored token", run: logout },
@@ -3037,7 +3037,7 @@ import { build } from "esbuild";
 const rootPkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 await build({
   entryPoints: ["src/index.ts"],
-  outfile: "dist/open-factory.js",
+  outfile: "dist/bwn.js",
   bundle: true,
   platform: "node",
   format: "esm",
@@ -3049,9 +3049,9 @@ await build({
 ```
 Remove the CLI guard in `scripts/build.mjs`.
 
-- [ ] **Step 5: Run, expect PASS**: `pnpm vitest run apps/cli`. Then run the bundle by hand: `pnpm build && npm start &`, then `node apps/cli/dist/open-factory.js status` prints `Server version: 0.1.0`. Next, run `node apps/cli/dist/open-factory.js login` interactively, check that the password isn't echoed, then run `logout`.
+- [ ] **Step 5: Run, expect PASS**: `pnpm vitest run apps/cli`. Then run the bundle by hand: `pnpm build && npm start &`, then `node apps/cli/dist/bwn.js status` prints `Server version: 0.1.0`. Next, run `node apps/cli/dist/bwn.js login` interactively, check that the password isn't echoed, then run `logout`.
 
-- [ ] **Step 6: Typecheck, lint, commit**: `feat(cli): open-factory login/status/logout with XDG config and env overrides`
+- [ ] **Step 6: Typecheck, lint, commit**: `feat(cli): bwn login/status/logout with XDG config and env overrides`
 
 ---
 
@@ -3069,7 +3069,7 @@ Remove the CLI guard in `scripts/build.mjs`.
 - [ ] **Step 1: Smoke script** `scripts/smoke-cli.sh`:
 ```bash
 #!/usr/bin/env bash
-# Starts the built server, runs the built `open-factory status`, and checks the server version line.
+# Starts the built server, runs the built `bwn status`, and checks the server version line.
 set -euo pipefail
 expected="$(node -p "require('./package.json').version")"
 node apps/server/dist/index.js > /tmp/of-server.log 2>&1 &
@@ -3079,7 +3079,7 @@ for _ in $(seq 1 60); do
   curl -sf "http://127.0.0.1:${PORT:-3000}/api/status" > /dev/null && break
   sleep 0.5
 done
-out="$(BROWNIE_URL="http://127.0.0.1:${PORT:-3000}" node apps/cli/dist/open-factory.js status)"
+out="$(BROWNIE_URL="http://127.0.0.1:${PORT:-3000}" node apps/cli/dist/bwn.js status)"
 echo "$out"
 echo "$out" | grep -qx "Server version: ${expected}" || { echo "server version line mismatch"; cat /tmp/of-server.log; exit 1; }
 ```
@@ -3143,7 +3143,7 @@ Use the latest major tags of the actions (check each action's README). `pnpm/act
   5. Running on a server: set `HOST=0.0.0.0` **and** `PUBLIC_URL=https://your.host`, put TLS in front, and open the app at exactly `PUBLIC_URL` (`localhost` ≠ `127.0.0.1`). Sign-up is open in this version (see #1).
   6. Secret key: `FACTORY_SECRET_KEY` derives the session-signing key and the future secret-encryption key. Rotating it signs everyone out and requires re-encrypting stored secrets.
   7. Development: `pnpm dev` (server on :3000, Vite on :5173 with proxy; open :5173), `pnpm test` (needs the compose Postgres), `pnpm typecheck`, `pnpm lint` / `lint:fix`, `pnpm db:generate` after schema changes.
-  8. CLI: `node apps/cli/dist/open-factory.js login|status|logout|help`, the config path, and `BROWNIE_URL`/`BROWNIE_TOKEN`.
+  8. CLI: `node apps/cli/dist/bwn.js login|status|logout|help`, the config path, and `BROWNIE_URL`/`BROWNIE_TOKEN`.
   9. Limitations: no password reset (#2).
 
 - [ ] **Step 4: Verify everything locally the way CI does**: `pnpm install --frozen-lockfile && pnpm lint:ci && pnpm typecheck && pnpm test && pnpm build && scripts/smoke-cli.sh`
@@ -3156,12 +3156,12 @@ Use the latest major tags of the actions (check each action's README). `pnpm/act
 
 **Files:** none (PR description only).
 
-- [ ] **Step 1: Fresh-clone run.** In a new temp dir: `git clone <repo> && cd open-factory && git checkout <impl-branch>`, then do exactly the README quickstart with a clean Postgres volume (`docker compose -f docker-compose.dev.yml down -v` first).
+- [ ] **Step 1: Fresh-clone run.** In a new temp dir: `git clone <repo> && cd brownie && git checkout <impl-branch>`, then do exactly the README quickstart with a clean Postgres volume (`docker compose -f docker-compose.dev.yml down -v` first).
 - [ ] **Step 2: Walk the ACs (spec §2) and note each result:**
   1. Open http://localhost:3000. Sign up as `alice`. You land on the dashboard with empty Inbox and Agents panels.
   2. In a private window, sign up as `bob` with a different email. Same app, no role differences.
   3. Sign up again with handle `alice`: a handle-field error. With alice's email: an email-field error. With handle `humans`: rejected.
   4. CI on the PR is green (link the run).
-  5. `node apps/cli/dist/open-factory.js status` shows the server version and "Not logged in". `login` as alice, then `status` shows "Logged in as @alice". `logout`, then `status` shows "Not logged in".
+  5. `node apps/cli/dist/bwn.js status` shows the server version and "Not logged in". `login` as alice, then `status` shows "Logged in as @alice". `logout`, then `status` shows "Not logged in".
   6. Every nav item shows its empty-state line. Sign out returns to `/sign-in`. Visiting `/agents` while signed out redirects to `/sign-in`.
 - [ ] **Step 3:** Paste the checklist with ✅/❌ and any notes into the PR description under "Manual acceptance check". Mention that roadmap AC1 wording differs (install + build + `.env` step, decision Q5 in #3) and that the local `docs/product/roadmap/v0.0.1/s01-foundation.md` should be updated to match (the product docs are not tracked in git).

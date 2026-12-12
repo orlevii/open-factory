@@ -14,7 +14,7 @@
 
 ## Before Task 1: environment
 
-- [ ] Work in a worktree: `git -C /home/ubuntu/projects/open-factory worktree add .worktrees/files-1 -b files/1-server spec/files-file-browser`, then `cd /home/ubuntu/projects/open-factory/.worktrees/files-1 && pnpm install` (your own `node_modules`; never share one).
+- [ ] Work in a worktree: `git -C /home/ubuntu/projects/brownie worktree add .worktrees/files-1 -b files/1-server spec/files-file-browser`, then `cd /home/ubuntu/projects/brownie/.worktrees/files-1 && pnpm install` (your own `node_modules`; never share one).
 - [ ] Test Postgres (never :5432): `docker run -d --name pg-files -e POSTGRES_PASSWORD=password -p 5444:5432 postgres:18` (if it exists: `docker start pg-files`). Then `export DATABASE_URL=postgres://postgres:password@localhost:5444/postgres` in every shell that runs server tests.
 - [ ] Baseline: `pnpm lint 2>&1 | tail -3` shows **57 warnings** and no errors. Record it; the branch must not add warnings.
 - [ ] The host has 7 GB: run one heavy job at a time (never the full suite, a build and a dev server together).
@@ -82,7 +82,7 @@ export function parseWalkedPath(raw: string): string[];          // segments
 export function resolveWalked(workdir: string, segments: string[]): string; // path.join(workdir, ...segments)
 ```
 
-- [ ] **Step 1: failing test.** `test.each(["/etc", "a/../b", "..", "./a", "a//b", "a/", "a\0b"])("%j is refused as invalid_path", …)` expecting a thrown `ApiError` with `status 400`, `code "invalid_path"`; `test.each([["", []], ["projects/open-factory/a b#1%.md", ["projects","open-factory","a b#1%.md"]], [".claude-config", [".claude-config"]]])("%j parses to its segments", …)`.
+- [ ] **Step 1: failing test.** `test.each(["/etc", "a/../b", "..", "./a", "a//b", "a/", "a\0b"])("%j is refused as invalid_path", …)` expecting a thrown `ApiError` with `status 400`, `code "invalid_path"`; `test.each([["", []], ["projects/brownie/a b#1%.md", ["projects","brownie","a b#1%.md"]], [".claude-config", [".claude-config"]]])("%j parses to its segments", …)`.
 - [ ] **Step 2:** `pnpm vitest run apps/server/src/files/walked-path.test.ts` → FAIL.
 - [ ] **Step 3:** implement (split on `/`; reject leading `/`, empty, `.`, `..`, NUL; `ApiError` from `apps/server/src/errors.ts`).
 - [ ] **Step 4:** → PASS. **Step 5:** commit `feat(server): walked workspace paths`.
@@ -251,7 +251,7 @@ Save algorithm, under `KeyLock` (`profiles/key-lock.ts`, one instance per `Works
 
 ### Task 8P: PR body
 
-- [ ] **Step 1:** write `/home/ubuntu/projects/open-factory/.worktrees/files-1-pr-body.md` (never committed) following `.github/pull_request_template.md`, every section filled, template comments removed:
+- [ ] **Step 1:** write `/home/ubuntu/projects/brownie/.worktrees/files-1-pr-body.md` (never committed) following `.github/pull_request_template.md`, every section filled, template comments removed:
   - Title line: `feat(server): workspace file routes (list, read, raw, save) that follow links`.
   - What / Why: link the spec and both plans; "Part 1 of 2 of the workspace file browser; stacked on spec/files-file-browser (itself on status/2-ui, #232); ships in the same deploy. Part 2 adds the web page."
   - A short section **The boundary** summarising spec §4: only `apps/server/src/files/` follows links, why, what stays untouched, and the tests that pin it (the link-outside-workspace test, the 401 sweep).

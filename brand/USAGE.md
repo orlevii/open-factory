@@ -1,11 +1,11 @@
-# OpenFactory — Logo usage (Sawtooth)
+# Brownie — Logo usage (Sawtooth)
 
 > Chosen direction (round 2: 30° pitch kept, centred lockup, cut *t*). One page, for anyone putting the logo somewhere.
 
 ## 1. The logo
-- **Idea:** The factory roofline drawn as one continuous line with an open floor: an open factory. The teeth rise at an exact 30° pitch, left to right.
+- **Idea:** The factory roofline drawn as one continuous line with an open floor: an open workshop. The teeth rise at an exact 30° pitch, left to right.
 - **Versions:** horizontal (primary) · stacked · symbol only · wordmark only.
-- **Wordmark:** "OpenFactory" (one word, camel case), set in Archivo Bold with the font's own kerning (SIL OFL 1.1), tracking −1 %, converted to outlines. The top of the *t* is cut at the roof's 30° pitch: the one custom detail that ties the type to the symbol. Never retype it.
+- **Wordmark:** "Brownie" (one word, camel case), set in Archivo Bold with the font's own kerning (SIL OFL 1.1), tracking −1 %, converted to outlines. The top of the *t* is cut at the roof's 30° pitch: the one custom detail that ties the type to the symbol. Never retype it.
 - **Files:** only what the product uses lives in this repo: `horizontal-color.svg` (light grounds), `horizontal-dark.svg` (dark grounds, reversed cut) and `symbol-small-color.svg` (the small cut). The favicon ships from `apps/web/public/`. The PWA icon set lives in `apps/web/public/icons/` (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-monochrome-512.png`, `apple-touch-icon.png`, `badge-96.png`), cut from the roofline in `horizontal-color.svg` by `scripts/icons.mjs` (`node scripts/icons.mjs`). The full package (stacked lockup, symbol-only and wordmark-only masters, one-colour and tile versions, PNG exports) stays in the logo project, outside this repo.
 
 ## 2. Clear space

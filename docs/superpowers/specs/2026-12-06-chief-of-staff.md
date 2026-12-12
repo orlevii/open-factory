@@ -280,7 +280,7 @@ Messages get no row; they are speech.
 ### 7.3 Layout shared by both steps (design §1–§2)
 - **Frame:** the auth-page column: 24px Wordmark top left, **Sign out** top right, a 448px column centred about 96px from the top, 16px gutters on mobile.
   - It reuses `AuthCard`'s `min-h-svh` and `env(safe-area-inset-top/bottom)` padding, so the top line clears the status bar in the installed app.
-  - Browser title "Set up · Open Factory".
+  - Browser title "Set up · Brownie".
 - **Header:** "Step N of 2" always shows (P1), then an Archivo 22/700 heading and one muted help line.
   - Exception (CPO accepted): step 1's credentials-exist screen (§7.4) has no help line under its heading.
   - Step 2 always has "← Back"; step 1 has none.

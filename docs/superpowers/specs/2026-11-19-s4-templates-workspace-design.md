@@ -345,7 +345,7 @@ Output:
 - **`permissions.defaultMode`:** `"auto"` (or `"bypassPermissions"` when `permission_mode: bypass`). This is defence in depth behind the CLI flag, which wins anyway (V3).
 - **`permissions.additionalDirectories`:** `[...(tpl.permissions?.additionalDirectories ?? []), ...grantedHostPaths]`, de-duplicated. Without it, edits through `./projects/<name>` are denied by the safety check (S0).
 - **`autoMode`:** for each of `environment`, `allow`, `soft_deny`, `hard_deny`, the list is `"$defaults"` first, then the template's entries without any `"$defaults"`, then (environment only) the factory entries:
-  1. "This is an Open Factory agent named @<slug>, run headless for the humans who operate this factory."
+  1. "This is a Brownie agent named @<slug>, run headless for the humans who operate this factory."
   2. "Its working directory <workdir> and the granted project repositories (<paths, comma-separated, or 'none'>) are trusted local workspaces."
   3. "The git remotes configured in the granted project repositories are trusted source control for this agent's branches and pull requests."
 
@@ -365,9 +365,9 @@ Output:
 Regenerated at every start into `.claude-config/CLAUDE.md`. Deterministic: no timestamps, statuses or other volatile values, so its bytes only change when the inputs do (prompt-cache stability). It holds only what is true in S4. The persona stays in `AGENTS.md` and nothing from it is repeated. Each rule appears once, with a one-line reason where it changes behaviour.
 
 ```markdown
-# Open Factory
+# Brownie
 
-You are @<slug> (<display name>), a persistent agent in an Open Factory: a team of Claude Code agents and the humans who run them. Your role and working style are in AGENTS.md.
+You are @<slug> (<display name>), a persistent agent in a Brownie: a team of Claude Code agents and the humans who run them. Your role and working style are in AGENTS.md.
 
 ## Who you are
 - Description: <description>

@@ -15,13 +15,13 @@ The Chief of Staff is a persistent agent with `chief_of_staff = true`, reporting
 **Spec:**
 - `docs/superpowers/specs/2026-12-06-chief-of-staff.md` (main; cited as "spec §n")
 - `docs/superpowers/specs/2026-12-06-chief-of-staff-visibility.md` (cited as "vis §n")
-- UI design: `/home/ubuntu/open-factory/agents/mwxh1qxw/workspace/handoffs/chief-of-staff-design.md` (cited as "design §n")
+- UI design: `/home/ubuntu/brownie/agents/mwxh1qxw/workspace/handoffs/chief-of-staff-design.md` (cited as "design §n")
 
 Read all three before starting. Copy, states and layout come from the design unless the spec overrides them.
 
 ## Setup (once, by the dev)
 
-- **Worktrees:** branches stack in order: `feat/chief-of-staff` (A1) → `feat/chief-of-staff-2` (A2) → … → `feat/chief-of-staff-6` (A6) → `feat/chief-of-staff-7` (B1) → `feat/chief-of-staff-8` (B2). Each lives at `/home/ubuntu/projects/open-factory/.worktrees/chief-of-staff[-N]`, created from the previous branch.
+- **Worktrees:** branches stack in order: `feat/chief-of-staff` (A1) → `feat/chief-of-staff-2` (A2) → … → `feat/chief-of-staff-6` (A6) → `feat/chief-of-staff-7` (B1) → `feat/chief-of-staff-8` (B2). Each lives at `/home/ubuntu/projects/brownie/.worktrees/chief-of-staff[-N]`, created from the previous branch.
 - **Test Postgres:** your own container, created if absent:
   `docker run -d --name cos-pg -e POSTGRES_USER=factory -e POSTGRES_PASSWORD=factory -e POSTGRES_DB=factory -p 5478:5432 postgres:18`
 - **Every test command** pins the database. **Never use :5432**: it is the live factory, and the main checkout's `.env` points at it.
@@ -728,7 +728,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - `step=2` with no usable credential → step 1.
 - Create: `apps/web/src/features/onboarding/onboarding-frame.tsx`:
   - the shared layout (spec §7.3): AuthCard's `min-h-svh` and safe-area padding, the Wordmark, Sign out, "Step N of 2", heading focus on arrival;
-  - document title "Set up · Open Factory";
+  - document title "Set up · Brownie";
   - skeleton and load-failure states.
 - Test: create `apps/web/src/test/onboarding.test.tsx`.
 

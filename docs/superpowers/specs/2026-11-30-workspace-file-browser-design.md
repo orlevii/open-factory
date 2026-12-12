@@ -8,7 +8,7 @@ of #233) and the web page on top (`…-2-web.md`, closes #233).
 
 ## 1. Intent
 
-Open Factory runs on one host. Today, seeing or changing an agent's files (its notes, its scratch files, the project
+Brownie runs on one host. Today, seeing or changing an agent's files (its notes, its scratch files, the project
 checkouts it works in) needs SSH. The web app shows an agent's chat, session, configuration and usage, but not its
 files. This adds a **Files** page per agent: a tree on the left, the open folder or file on the right, text editing with
 the same "changed since you opened it" save check as the profile editor, image preview and download for everything.
@@ -95,7 +95,7 @@ arrive (Or).
 ### 6.1 Paths
 
 A request's `path` is the path **as walked from the workspace root**, POSIX, relative, with `/` separators:
-`projects/open-factory/apps/web/src/main.tsx`, `etclink/passwd`. The empty path is the workspace root. The server joins
+`projects/brownie/apps/web/src/main.tsx`, `etclink/passwd`. The empty path is the workspace root. The server joins
 it to `agentWorkdir(factoryHome, ref)` and lets the OS follow links along the way. It never rewrites the path to a
 resolved host path (two URLs must not reach one walked location, and links can change).
 
@@ -196,7 +196,7 @@ The design review (designer, against DESIGN.md) is folded in below; §7.9 lists 
 
 One splat route, `apps/web/src/routes/_app/agents.$ref_.files.$.tsx`: a sibling page like Usage and Configure (`$ref_`
 keeps it out of the session layout). The splat is the walked path, each segment URL-encoded: `/agents/<ref>/files` is
-the root, `/agents/<ref>/files/projects/open-factory` a folder, `/agents/<ref>/files/projects/open-factory/README.md`
+the root, `/agents/<ref>/files/projects/brownie` a folder, `/agents/<ref>/files/projects/brownie/README.md`
 a file. The page calls `GET /file` for the URL's path; its `view.kind` says folder or file. Pasting the URL into chat
 links to exactly that place. The document title is "README.md · Files · Ada" (the root: "Files · Ada").
 
@@ -233,12 +233,12 @@ Sketch (tree layout):
 ```
 ┌ ← @ada   Files                                                                     [⟳ Refresh] ┐
 ├──────────────┬─────────────────────────────────────────────────────────────────────────────────┤
-│ ▸ .claude-   │ projects / open-factory / README.md                                             │
-│ ▾ projects   │ → /home/ubuntu/projects/open-factory                                            │
+│ ▸ .claude-   │ projects / brownie / README.md                                             │
+│ ▾ projects   │ → /home/ubuntu/projects/brownie                                            │
 │   ▸ open-f 🔗 ├─────────────────────────────────────────────────────────────────────────────────┤
 │ ▸ notes      │ README.md · 4.2 KB · 30 Nov, 14:32                                  [Download]  │
 │   AGENTS.md  │ ┌─────────────────────────────────────────────────────────────────────────────┐ │
-│   todo.md    │ │ # Open Factory                                                              │ │
+│   todo.md    │ │ # Brownie                                                              │ │
 │              │ └─────────────────────────────────────────────────────────────────────────────┘ │
 │              ├─────────────────────────────────────────────────────────────────────────────────┤
 │              │ Saved                                              [Discard] [Save changes]     │

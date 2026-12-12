@@ -23,7 +23,7 @@ A fake app-server replays the spike's recorded traffic. The base image gains a p
   - version `0.172.0`;
   - tarballs `https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-{x86_64,aarch64}-unknown-linux-musl.tar.gz`;
   - sha256 `a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392` (x86_64) and `0b99526c185a4425fe96a2214fb7b6a6a7f7c1471883b7afbebe97e15e83e79e` (aarch64);
-  - image label `io.open-factory.codex.version`.
+  - image label `io.brownie.codex.version`.
 - **Thread settings, always:** `approvalPolicy: "never"`, `sandbox: "danger-full-access"`. `model` is sent only when set, and `effort` only on `turn/start` when set.
 - **Codex home:** `CODEX_HOME = <workspace>/.codex-home` (mode 0700), never under `/tmp`.
 - **Key file:**
@@ -331,7 +331,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
 
 **Interfaces:**
 - Consumes: Tasks 3–9.
-- Produces: `codexAdapter: HarnessAdapter`, registered under `"codex"`. It's available when `FACTORY_CODEX_BIN --version` succeeds at boot and the image label `io.open-factory.codex.version` is present.
+- Produces: `codexAdapter: HarnessAdapter`, registered under `"codex"`. It's available when `FACTORY_CODEX_BIN --version` succeeds at boot and the image label `io.brownie.codex.version` is present.
 
 - [ ] **Step 1: Write the failing tests:**
   - assembled (real Postgres, fake Codex through the local transport, as the Claude assembled tests do):
@@ -377,7 +377,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
   - arch → triple;
   - download `codex-<triple>.tar.gz`, check its sha256 against `codex.sha256` (`COPY` it in) with `sha256sum -c`;
   - extract and `install -m 0755 codex /usr/local/bin/codex`;
-  - label `io.open-factory.codex.version="${CODEX_VERSION}"`.
+  - label `io.brownie.codex.version="${CODEX_VERSION}"`.
   
   The image description says "Claude Code and Codex".
 - [ ] **Step 2:** `check-binaries.sh` runs `claude --version` and `codex --version` inside the image and compares them with the pins. Call it from the build workflow after the build.
@@ -467,7 +467,7 @@ The factory MCP server links a `send_message` to the calling tool row through Cl
   - (e) a restart → the next message continues the same thread (`agents.session_id` unchanged, earlier context recalled);
   - (f) an interrupt during `sleep 20` → the interrupted marker and an idle agent.
 - [ ] **Step 4:** Save the server-side traffic for this run as scrubbed fixtures, and `grep -E 'sk-[A-Za-z0-9_-]{8,}'` must find nothing. Stop and delete the throwaway home, the DB container and the agent container.
-- [ ] **Step 4b: Real Claude Code session in the same factory** (free with the OAuth token, no of-cto OK needed). Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.open-factory-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `FACTORY_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Create a Claude Code agent next to the Codex one, send a hello and one shell command, and check that its Session view is unchanged. Note it in the PR body.
+- [ ] **Step 4b: Real Claude Code session in the same factory** (free with the OAuth token, no of-cto OK needed). Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.brownie-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `FACTORY_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Create a Claude Code agent next to the Codex one, send a hello and one shell command, and check that its Session view is unchanged. Note it in the PR body.
 - [ ] **Step 5: Commit** `test(harness): Codex end-to-end fixtures from the real run`. Report the token usage to of-cto.
 
 ### Task 16: Docs

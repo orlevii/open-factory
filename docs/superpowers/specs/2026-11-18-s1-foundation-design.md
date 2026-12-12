@@ -4,7 +4,7 @@
 - **Status:** approved by owner-proxy (s1-owner), pending Or's review on the low-confidence items (see "Decisions needing Or's call")
 - **Roadmap spec:** `docs/product/roadmap/v0.0.1/s01-foundation.md`
 - **Product sources of truth:** `docs/product/architecture/tech-stack.md`, `docs/product/decisions/0013-server-shaped.md`, `docs/product/decisions/0014-typescript-fastify.md`, `docs/product/decisions/0012-mcp-and-cli.md`, `docs/product/behavior/general.md`, `docs/product/concepts/user.md`, `docs/product/architecture/data-model.md`
-- **Decision log:** GitHub issue "S1 Foundation: design decisions" (orlevii/open-factory)
+- **Decision log:** GitHub issue "S1 Foundation: design decisions" (orlevii/brownie)
 
 > Note: `docs/product/` is currently ignored by git (`docs/product/.gitignore` is `*`), so the product docs exist only in local checkouts. Paths above are relative to the repo root.
 
@@ -21,7 +21,7 @@ Out of scope (from the roadmap): agents, harness, any domain tables beyond users
 2. A second user can sign up with a different email and handle. Both users see the same app; there are no roles.
 3. A duplicate handle (or email) is rejected with a clear form error.
 4. CI is green: `biome ci`, typecheck, tests, build and the CLI smoke step.
-5. `open-factory status` prints the server version (works without login). `open-factory login` / `open-factory status` / `open-factory logout` work against a running server.
+5. `bwn status` prints the server version (works without login). `bwn login` / `bwn status` / `bwn logout` work against a running server.
 6. The AC1 flow is checked manually once before S1 is called done, and the result is noted in the PR.
 
 ## 3. Repository layout
@@ -36,7 +36,7 @@ docker-compose.dev.yml    Postgres only
 .github/workflows/ci.yml
 apps/server               Fastify app (bundled with esbuild)
 apps/web                  React + Vite SPA
-apps/cli                  `open-factory` CLI (bundled with esbuild to one file)
+apps/cli                  `bwn` CLI (bundled with esbuild to one file)
 packages/shared           Zod schemas + types shared by server, web, CLI
 packages/db               Drizzle schema, migrations, migrate(), db client
 packages/harness          empty placeholder (package.json + index.ts exporting nothing)
@@ -68,7 +68,7 @@ Env vars only, parsed once at boot by one Zod schema (`apps/server/src/config.ts
 | -------------------- | -------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`       | yes      | —                          | Postgres URL                                                                                                                                                                                   |
 | `FACTORY_SECRET_KEY` | yes      | —                          | min 32 chars; root key, see below. The literal placeholder from `.env.example` (`change-me-to-a-random-string-of-32-chars-or-more`) is rejected with a hint to run `openssl rand -base64 32`   |
-| `FACTORY_HOME`       | no       | `~/open-factory`           | non-empty string; leading `~` expanded, then `path.resolve`d to absolute. Existence is not checked and the directory is **not created in S1** (the first spec that writes there creates it)    |
+| `FACTORY_HOME`       | no       | `~/brownie`           | non-empty string; leading `~` expanded, then `path.resolve`d to absolute. Existence is not checked and the directory is **not created in S1** (the first spec that writes there creates it)    |
 | `PUBLIC_URL`         | no       | `http://localhost:${PORT}` | must parse as an http(s) URL; its origin is used for better-auth base URL, trusted origins and the WS origin check. Users must open the app at exactly this origin (`127.0.0.1` ≠ `localhost`) |
 | `DEV_WEB_ORIGIN`     | no       | `http://localhost:5173`    | Vite dev server origin, trusted (better-auth + WS) only when `NODE_ENV !== "production"`                                                                                                       |
 | `PORT`               | no       | `3000`                     |                                                                                                                                                                                                |
@@ -194,14 +194,14 @@ Root `package.json` `version` (0.1.0) is the single source. esbuild `define` inj
 
 ## 10. CLI (apps/cli)
 
-- esbuild single-file ESM bundle `apps/cli/dist/open-factory.js` with a shebang. No CLI framework: `node:util` `parseArgs` + a small command table (`{ name, summary, run }`) — the table is the seam for future commands.
+- esbuild single-file ESM bundle `apps/cli/dist/bwn.js` with a shebang. No CLI framework: `node:util` `parseArgs` + a small command table (`{ name, summary, run }`) — the table is the seam for future commands.
 - Commands:
-  - `open-factory help` / no args: plain usage list. `open-factory --version`: CLI version.
-  - `open-factory login [--url <url>]`: prompts for URL (default from config or `http://localhost:3000`), email, password (hidden input via `node:readline` with muted output). Calls `POST /api/auth/sign-in/email`, reads the bearer token from the `set-auth-token` response header, verifies it with `/api/me`, saves config. Prints `Logged in as @handle`.
+  - `bwn help` / no args: plain usage list. `bwn --version`: CLI version.
+  - `bwn login [--url <url>]`: prompts for URL (default from config or `http://localhost:3000`), email, password (hidden input via `node:readline` with muted output). Calls `POST /api/auth/sign-in/email`, reads the bearer token from the `set-auth-token` response header, verifies it with `/api/me`, saves config. Prints `Logged in as @handle`.
     - Sign-in sends `Origin: <server origin>`. Node's fetch (undici) always adds `Sec-Fetch-Mode`, so better-auth enforces its origin check on sign-in. The login URL must therefore be the server's `PUBLIC_URL` origin (e.g. `http://127.0.0.1:3000` fails when `PUBLIC_URL` is `http://localhost:3000`).
-  - `open-factory logout`: calls `POST /api/auth/sign-out` with the bearer token and body `{}` (revokes the server session), then removes the token from the config file. Succeeds (with a note) if the server is unreachable — the local token is still removed.
-  - `open-factory status`: prints server URL, server version (`/api/status`), DB state, CLI version, and `Logged in as @handle` (via `/api/me`) or `Not logged in`. Not logged in → exit 0. Server unreachable → plain message, exit 1.
-- Config file: `${XDG_CONFIG_HOME:-~/.config}/open-factory/cli.json` = `{ url, token }`, written with mode `0600` (dir `0700`).
+  - `bwn logout`: calls `POST /api/auth/sign-out` with the bearer token and body `{}` (revokes the server session), then removes the token from the config file. Succeeds (with a note) if the server is unreachable — the local token is still removed.
+  - `bwn status`: prints server URL, server version (`/api/status`), DB state, CLI version, and `Logged in as @handle` (via `/api/me`) or `Not logged in`. Not logged in → exit 0. Server unreachable → plain message, exit 1.
+- Config file: `${XDG_CONFIG_HOME:-~/.config}/brownie/cli.json` = `{ url, token }`, written with mode `0600` (dir `0700`).
 - Env overrides `BROWNIE_URL` and `BROWNIE_TOKEN` take precedence over the file.
 
 ## 11. Testing
@@ -229,7 +229,7 @@ One job on `push` to `main` and on `pull_request`: Ubuntu, Node 24, pnpm via `pn
 3. `pnpm typecheck`
 4. `pnpm test` (with `DATABASE_URL` pointing at the service)
 5. `pnpm build`
-6. **CLI smoke:** start the built server in the background with a test `FACTORY_SECRET_KEY`, wait for `/api/status`, run `node apps/cli/dist/open-factory.js status`, assert that the **server version line** (e.g. `Server version: 0.1.0`) matches the root `package.json` version (not just any occurrence, since the CLI version line contains it too).
+6. **CLI smoke:** start the built server in the background with a test `FACTORY_SECRET_KEY`, wait for `/api/status`, run `node apps/cli/dist/bwn.js status`, assert that the **server version line** (e.g. `Server version: 0.1.0`) matches the root `package.json` version (not just any occurrence, since the CLI version line contains it too).
 
 ## 13. Error handling summary
 
@@ -257,7 +257,7 @@ Note: `fastify-type-provider-zod` lists `@fastify/swagger` and `openapi-types` a
 - Q5: `npm start` does not build; AC reworded.
 - Q8: esbuild bundles the server too; internal packages have no build step.
 - Q12: markdown components verified by tests only, not mounted on a route.
-- Q15: `open-factory logout` included.
+- Q15: `bwn logout` included.
 - Q7 (sub-decision): single `FACTORY_SECRET_KEY` with HKDF subkeys.
 
 Full question/option/rationale log: the GitHub issue "S1 Foundation: design decisions".

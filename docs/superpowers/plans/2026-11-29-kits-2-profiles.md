@@ -396,7 +396,7 @@ Apply react-best-practices:
 
 ### Task 15: No template left behind
 
-- [ ] **Step 1:** Run `git grep -nI -i "template" -- apps packages ':!**/routeTree.gen.ts' | grep -v -i "template literal\|database template\|datistemplate\|of_tmpl_\|is_template"`. Every remaining hit is either a generic use (string templates, Postgres template DBs) or fixed now.
+- [ ] **Step 1:** Run `git grep -nI -i "template" -- apps packages ':!**/routeTree.gen.ts' | grep -v -i "template literal\|database template\|datistemplate\|bwn_tmpl_\|is_template"`. Every remaining hit is either a generic use (string templates, Postgres template DBs) or fixed now.
 - [ ] **Step 2:** Commit any fixes, `refactor: remove remaining template references`.
 
 ### Task 16: Whole-branch review

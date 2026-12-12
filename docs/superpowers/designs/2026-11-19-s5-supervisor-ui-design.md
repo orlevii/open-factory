@@ -20,7 +20,7 @@ The S3 status slot (a fixed 12×12px slot plus a label) gains two statuses. All 
 
 | Status | Slot | Long label (session header, strip) | Short label (lists, tab title, header below `md`) | Token |
 |---|---|---|---|---|
-| `working` | the `.of-tooth`, **never a dot** | Working | Working | `--status-working` (signal) |
+| `working` | the `.bwn-tooth`, **never a dot** | Working | Working | `--status-working` (signal) |
 | `idle` | 6px dot | Idle | Idle | `--status-idle` |
 | `queued` | 6px dot | Queued | Queued | `--status-queued` |
 | `rate_limited` | 6px dot | Rate-limited until 14:30 · fallback: Rate-limited, retrying at 14:30 | Rate-limited | `--status-rate-limited` |
@@ -31,7 +31,7 @@ The S3 status slot (a fixed 12×12px slot plus a label) gains two statuses. All 
 - **Hibernated contrast:** the dot is 2.96:1 on the hover row in both themes (below 3:1 for non-text UI). S5 sets `--status-hibernated` to `oklch(0.6 0.01 255)` (light, ≈3.2:1 on hover) and `oklch(0.57 0.008 255)` (dark).
 - **Time format** for rate-limit windows (up to 7 days): today `14:30`; within the next 6 days `Thu 09:10`; otherwise `27 Nov 09:10`. Local time.
 - **Fallback window** (`rateLimitExact: false`): every string that would state a reset time says "retrying at …" instead of "until …" (strings in §8). It never claims a time Claude didn't report.
-- `document.title` = "<short label> · Name · Open Factory".
+- `document.title` = "<short label> · Name · Brownie".
 
 ## 3. Session view
 
@@ -49,7 +49,7 @@ S3's actions slot. While **Errored**, the recovery actions **replace** Compact a
 
 S4's strip (slug · template · manager · credential · runtime) gains, after the runtime and only when relevant:
 
-- **Runtime:** "Docker (open-factory-base:dev)" (image from the status frame's `image`, mono), plain "Docker" before any start. Local stays "Unsandboxed: runs directly on this machine". With the local runtime disabled: a `ShieldOff` icon in `--muted-foreground` and "Local runtime disabled on this factory", plus a "Why?" ghost button (`aria-label` "Why is the local runtime disabled?") opening a popover: "An operator has to allow unsandboxed agents by setting `FACTORY_ALLOW_LOCAL_RUNTIME=true`. Until then this agent can't start."
+- **Runtime:** "Docker (brownie-base:dev)" (image from the status frame's `image`, mono), plain "Docker" before any start. Local stays "Unsandboxed: runs directly on this machine". With the local runtime disabled: a `ShieldOff` icon in `--muted-foreground` and "Local runtime disabled on this factory", plus a "Why?" ghost button (`aria-label` "Why is the local runtime disabled?") opening a popover: "An operator has to allow unsandboxed agents by setting `FACTORY_ALLOW_LOCAL_RUNTIME=true`. Until then this agent can't start."
 - **Waiting on:** "Waiting on: pnpm test (background, 3m) · 2 crons". Descriptions are plain text (never markdown), truncated to 40 characters with an ellipsis; the visible truncated text is `aria-hidden` and the full text is visually hidden next to it (no `title` duplication). More than two tasks: "pnpm test (background, 3m) and 2 more". "3m" is computed client-side from `startedAt` and refreshed each minute. "1 cron" / "2 crons" (real plurals). Shown only while non-empty.
 - **Paused / queued detail:** "Paused: credential `work` is rate-limited until 14:30. Messages wait until then." · fallback: "Paused: credential `work` is rate-limited, retrying at 14:30. Messages wait until then." · "Queued: all 8 slots are in use." · while the status frame's `pulling` is set (slots may be free): "Pulling the image…"
 - S4's "Restarts when idle to apply changes" segment stays; its "Why?" button gets `aria-label` "Why does it restart?" and the popover copy becomes: "The agent finishes its current turn and background tasks, then restarts with the new settings. Its session is kept. Its crons from this session stop, and it's told which, so it can recreate them."
@@ -63,7 +63,7 @@ New rows are **quiet one-liners** (S3's `QuietLine`: 13px muted text with a smal
 |---|---|
 | `hibernated` | "Hibernated after 70 minutes idle" (minutes from the event's `idleMinutes`) · "Hibernated to free a slot" · "Hibernated to apply changes" · "Hibernated: the server stopped" · "Stopped: the agent was archived" |
 | `process_started` (S3 line, refined by wake reason) | "Woke up" · "Resumed after a crash" (`crash_recovery`) · "Restarted" (`restart`) · "Resumed after the server restarted" (`boot_resume`) · nothing right after a `session_reset` (that row already says it) · "Started a new session" (not resumed, otherwise) |
-| `container` | "Container created (open-factory-base:dev)" · "Container re-created: image or mounts changed" · `started`: no line |
+| `container` | "Container created (brownie-base:dev)" · "Container re-created: image or mounts changed" · `started`: no line |
 | `cleanup` | "Stopped 2 leftover processes" · "Stopped the container to clear leftover processes" |
 | `stop_escalated` | "The process didn't stop in time, so it was killed" |
 | `background_work_lost` | "Lost when the process stopped: pnpm test (background) · every 5 minutes (cron)" |

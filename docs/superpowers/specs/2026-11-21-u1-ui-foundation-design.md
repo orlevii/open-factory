@@ -175,7 +175,7 @@ One ring everywhere: the base-layer `:focus-visible { outline: 2px solid var(--r
 
 - Primitives: remove `outline-none` and `focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50` from `button.tsx:7`, `input.tsx:10`, `textarea.tsx:9`, `checkbox.tsx:14`, `tabs.tsx:81`; remove `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2` from `native-select.tsx:8`; `outline-ring/50` in the base `*` rule goes.
 - Feature halos: remove the row-level `focus-visible:ring-3 … outline-none` at `agents/agent-tree.tsx:131`, `tasks/task-list.tsx:46`, `inbox/inbox-row.tsx:89`, `templates/template-list.tsx:48`, `templates/issue-list.tsx:60`, `usage/usage-tables.tsx:9,44`, `settings/usage-section.tsx:50`, `usage/usage-chart.tsx:121`, and `outline-hidden … focus-visible:ring-2` at `sidebar.tsx:409,429,474,561,674`. The plan re-greps all of `apps/web/src`.
-- Rows take the ring **inset**: `.of-row`, sidebar menu buttons and timeline rows use `outline-offset: -2px`, so the ring never spills over a divider or gets clipped by a scroller.
+- Rows take the ring **inset**: `.bwn-row`, sidebar menu buttons and timeline rows use `outline-offset: -2px`, so the ring never spills over a divider or gets clipped by a scroller.
 - Segmented labels: `has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring`.
 - Exception: menu, select and (later) command items show focus as the `accent` fill (§5.5).
 - Invalid state keeps `aria-invalid:border-destructive` only (no translucent halo). Increased contrast keeps its 3px ring.
@@ -223,12 +223,12 @@ A `fieldset` of sr-only native radios with styled labels (the pattern `agents.in
 
 ### 6.8 Row hover and press
 
-A `.of-row` class in `@layer components`, one token, `--accent` (DESIGN.md's `steel-hover`, the same fill menus use):
+A `.bwn-row` class in `@layer components`, one token, `--accent` (DESIGN.md's `steel-hover`, the same fill menus use):
 
 - `transition: background-color 150ms var(--ease-out)`.
-- `@media (hover: hover) and (pointer: fine) { .of-row:hover { background: var(--accent) } }`.
-- `.of-row:active { background: color-mix(in oklch, var(--accent), var(--foreground) 6%); transition-duration: 0ms }`: the press lands at once, the release eases back.
-- `@media (pointer: coarse) { .of-row:active { transition-delay: 80ms } }`, so a touch that starts a scroll doesn't flash the row.
+- `@media (hover: hover) and (pointer: fine) { .bwn-row:hover { background: var(--accent) } }`.
+- `.bwn-row:active { background: color-mix(in oklch, var(--accent), var(--foreground) 6%); transition-duration: 0ms }`: the press lands at once, the release eases back.
+- `@media (pointer: coarse) { .bwn-row:active { transition-delay: 80ms } }`, so a touch that starts a scroll doesn't flash the row.
 - Focus: the inset ring (§6.1). No scale on full-width rows.
 - Applied to `agents/agent-tree.tsx:131`, `tasks/task-list.tsx:46`, `inbox/inbox-row.tsx:89` (their `hover:bg-sidebar-accent` removed) and the Home agents rows (§7.1).
 
@@ -254,7 +254,7 @@ A `.of-row` class in `@layer components`, one token, `--accent` (DESIGN.md's `st
 - Data: the existing agents list query; no new endpoint or field (Q10).
 - Which and in what order (Q15): persistent, non-archived agents; **needs attention** first (errored, stuck, rate-limited, restart pending), then **working**, then the rest (idle, queued, hibernated); within a group by display name, then slug (names aren't unique). Up to 8.
 - Stable under the pointer (Q15): while the pointer is over the panel or focus is inside it, the displayed order is frozen (status changes update rows in place); the new order applies on `pointerleave`/`focusout`, with no animation. Implemented by holding the last order in state and recomputing only when the panel isn't engaged. Tested.
-- Row: a link to the agent's live session `/agents/$slug`, `.of-row`: the `StatusBadge` with its **visible** short label (never colour alone; stuck and restart-pending show their own label, not idle's), the display name (truncating, `title` with the full name), a muted `@slug` that truncates first.
+- Row: a link to the agent's live session `/agents/$slug`, `.bwn-row`: the `StatusBadge` with its **visible** short label (never colour alone; stuck and restart-pending show their own label, not idle's), the display name (truncating, `title` with the full name), a muted `@slug` that truncates first.
 - States: loading, three static skeleton rows; error, "Couldn't load agents."; empty, "No agents yet." plus a "New agent" link to `/agents/new`.
 - Overflow: when the cap cuts rows, a last line "All N agents" links `/agents`, so the panel never looks complete when it isn't.
 - Home's inbox row timestamp running past the card edge at 390 (`inbox/inbox-row.tsx:137`, `home--lively--390.png`): the row grid becomes `grid-cols-[minmax(0,1fr)_auto]`.
@@ -271,7 +271,7 @@ A `.of-row` class in `@layer components`, one token, `--accent` (DESIGN.md's `st
 
 ### 7.4 Loading mark (motion H1, L4)
 
-The bug: `.of-ignite` (`styles.css:258-261`) is unlayered and beats the base-layer reduced-motion override (`:464`); moving it into a layer is not enough (Tailwind 4 orders `theme, base, components, utilities`). Fix, with no override at all: `.of-ignite { clip-path: inset(0) }` is the still, lit default, and the animation exists only inside `@media (prefers-reduced-motion: no-preference) { .of-ignite { animation: of-ignite 1.2s var(--ease-out) infinite } }`; the base-layer `.of-ignite { animation: none }` is deleted. New keyframes: `0% { clip-path: inset(0 100% 0 0); opacity: 1 } 60% { clip-path: inset(0) } 85% { opacity: 1 } 100% { clip-path: inset(0); opacity: 0 }` (light, rest, dim, relight). Test: the stylesheet declares the `of-ignite` animation only inside the `no-preference` media block.
+The bug: `.bwn-ignite` (`styles.css:258-261`) is unlayered and beats the base-layer reduced-motion override (`:464`); moving it into a layer is not enough (Tailwind 4 orders `theme, base, components, utilities`). Fix, with no override at all: `.bwn-ignite { clip-path: inset(0) }` is the still, lit default, and the animation exists only inside `@media (prefers-reduced-motion: no-preference) { .bwn-ignite { animation: bwn-ignite 1.2s var(--ease-out) infinite } }`; the base-layer `.bwn-ignite { animation: none }` is deleted. New keyframes: `0% { clip-path: inset(0 100% 0 0); opacity: 1 } 60% { clip-path: inset(0) } 85% { opacity: 1 } 100% { clip-path: inset(0); opacity: 0 }` (light, rest, dim, relight). Test: the stylesheet declares the `bwn-ignite` animation only inside the `no-preference` media block.
 
 ### 7.5 Interrupt glyph (emil M5)
 
@@ -459,7 +459,7 @@ Add after "Page title": `| Detail title (task, in the page body) | Archivo | 20 
 TDD per change; Vitest + Testing Library (jsdom) for web, the existing server test setup for `errors.ts`.
 
 - **Primitives:** render tests for `Sheet`, `Drawer`, `ConfirmDialog` (desktop and mobile via a mocked `matchMedia`); the primitive locked at open across a breakpoint flip (§5.1); focus inside the drawer after open (§5.4); the keyboard stamp (§8.1); the Vaul upgrade guard (§5.4); reduced-motion classes and `--initial-transform` on the Radix sheet and the Vaul drawer (fade kept, slide dropped): slots, roles (`dialog`, `alertdialog`), close paths (Esc, scrim, Close), pending holds the confirmation open, button order on mobile, `data-slot` attributes the CSS keys on. `Select`, `RadioGroup`, `SegmentedControl`: keyboard selection and `onChange`; the sentinel mapping.
-- **Class contracts:** a source-scan test asserts: no `shadow-` in the floating-layer primitives (`popover`, `dropdown-menu`, `select`, `sheet`, `drawer`, `alert-dialog`, `tooltip`, `tabs`); no `slide-in-from-` in menus, popovers, selects or tooltips; no `ring-3`, `ring-ring/50`, `outline-none` or `outline-hidden` anywhere in `apps/web/src` outside the menu/select item allowlist (§6.1); `styles.css` has the `of-ignite` animation only inside `@media (prefers-reduced-motion: no-preference)` and the `[data-instant]` rule. Tests guard against regressions, not values: no test copies DESIGN.md prose or a token value (`--float-edge`, the avatar hues and the like are retuned from screenshots, so pinning them would triple every retune).
+- **Class contracts:** a source-scan test asserts: no `shadow-` in the floating-layer primitives (`popover`, `dropdown-menu`, `select`, `sheet`, `drawer`, `alert-dialog`, `tooltip`, `tabs`); no `slide-in-from-` in menus, popovers, selects or tooltips; no `ring-3`, `ring-ring/50`, `outline-none` or `outline-hidden` anywhere in `apps/web/src` outside the menu/select item allowlist (§6.1); `styles.css` has the `bwn-ignite` animation only inside `@media (prefers-reduced-motion: no-preference)` and the `[data-instant]` rule. Tests guard against regressions, not values: no test copies DESIGN.md prose or a token value (`--float-edge`, the avatar hues and the like are retuned from screenshots, so pinning them would triple every retune).
 - **Bugs:** Home (agents, attention-first ordering, frozen order under the pointer, "All N agents" when capped, empty, loading, error); page header classes; composer 64 KB and copy; `isSendKey` table test; comment composer Enter; server validation message.
 - **Timeline:** render counts (§9), `stabilizeRows` unit tests (reuse on unchanged, replace on changed result, children), reducer `frames` fold, rAF batching with Vitest fake timers (`toFake: ["requestAnimationFrame"]`), tabindex on added nodes.
 - **Data layer:** §2.8.

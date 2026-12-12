@@ -16,7 +16,7 @@
 
 1. **Used by for bundled skills** (`profile:<p>`, `kit:<k>`): the server gives them no users today (a bundled skill is outside the Library namespace). GAP (default chosen: Used by shows only the owning profile or kit, as one link; no agents).
 2. **SVG:** `uploads/sniff.ts` treats SVG as a plain file, and the workspace serves it as an attachment. GAP (default chosen: an `svg` view kind and inline `image/svg+xml` with a strict CSP only in the skill root. The workspace Files page keeps SVG as a download, unchanged).
-3. **Rendered/Source on editable workspace markdown:** GAP (default chosen: one per-browser preference shared by both roots (`localStorage` `of-markdown-view`), defaulting to Rendered. Rendered shows the current draft, unsaved edits included, and editing happens in Source. The SaveBar stays visible in both modes).
+3. **Rendered/Source on editable workspace markdown:** GAP (default chosen: one per-browser preference shared by both roots (`localStorage` `bwn-markdown-view`), defaulting to Rendered. Rendered shows the current draft, unsaved edits included, and editing happens in Source. The SaveBar stays visible in both modes).
 4. **Agent users need refs:** `LibraryStore.agents()` yields handles only. GAP (default chosen: carry `ref` and `handle`, and link to `/agents/$ref/config`. As today, archived (terminated) agents don't count).
 5. **Download card copy:** `DownloadCard` hard-codes "Larger than 1 MB", but the skill text cap is 256 KB. GAP (default chosen: the root carries `textCap` and the card says "Larger than 256 KB" / "Larger than 1 MB" from it).
 6. **"Unusable" skills:** today `unusable` means only "the picked folder is a link", and its files are never read (a security rule). A malformed SKILL.md frontmatter is `ok`. GAP (default chosen: an unusable or missing skill shows its problem on Overview and "Its files can't be read: <detail>" in place of the tree. "SKILL.md opens in Source with diagnostics" applies to a usable skill whose frontmatter doesn't parse: Overview shows the problem, and SKILL.md opens in Source with the error as a line-1 diagnostic).
@@ -357,7 +357,7 @@ With `links`: `imagesAsLinks` loads an image only when `links.image(src)` return
 **Interfaces (Produces):**
 ```tsx
 export type MarkdownView = "rendered" | "source";
-/** Per-browser (localStorage "of-markdown-view"), default "rendered", synced across tabs (useSyncExternalStore). */
+/** Per-browser (localStorage "bwn-markdown-view"), default "rendered", synced across tabs (useSyncExternalStore). */
 export function useMarkdownView(): [MarkdownView, (v: MarkdownView) => void];
 export const isMarkdownPath: (path: string) => boolean;
 
@@ -377,7 +377,7 @@ export function rootLinks(root: FileRoot, from: string): MarkdownLinks; // link 
 The toggle is a segmented control labelled "View" with "Rendered" and "Source" (DESIGN.md form controls). When `total(hidden) > 0` in Rendered: one muted line under the strip, "Rendering hides N items · View source", where "View source" is a button that switches to Source. The count comes from one `countHidden(body)` per text (`useMemo` on the text).
 
 - [ ] **Step 1: Failing tests** (fake read-only root):
-  - A `.md` file opens Rendered: a heading role for `# Patterns` and no code editor. Clicking "Source" shows the editor with the raw text. Remounting the browser opens Source (the preference is remembered, and `localStorage["of-markdown-view"] === "source"`).
+  - A `.md` file opens Rendered: a heading role for `# Patterns` and no code editor. Clicking "Source" shows the editor with the raw text. Remounting the browser opens Source (the preference is remembered, and `localStorage["bwn-markdown-view"] === "source"`).
   - The frontmatter renders as a table with a row "name | tdd", and the `---` lines don't render as text.
   - `"a <!-- x --> <b>c</b> ‮"` → "Rendering hides 3 items · View source". Pressing "View source" shows Source. A file with nothing hidden has no such line.
   - Clicking `[b](./b.md)` navigates the browser to `b.md` (its file strip shows "b.md"). `![p](./p.png)` → an `img` whose `src` is `root.rawUrl("p.png")`.
@@ -391,7 +391,7 @@ The toggle is a segmented control labelled "View" with "Rendered" and "Source" (
 - Modify: `features/files/editable-text-file.tsx` (markdown files wrap the editor in `MarkdownFile`)
 - Test: `apps/web/src/test/agent-files.test.tsx`
 
-Behaviour (Gap 3): a markdown file opens in Source in an editable root (a workspace) and Rendered in a read-only root (a skill); the user's last pick is remembered per browser for each kind of root (localStorage `of-markdown-view-editable` and `of-markdown-view-readonly`, synced across tabs). Rendered shows the **draft** (`d.draft.content`), and the SaveBar stays and works in both modes. Switching to Source keeps the draft and the cursor state (`states` map). The leave guard is unchanged.
+Behaviour (Gap 3): a markdown file opens in Source in an editable root (a workspace) and Rendered in a read-only root (a skill); the user's last pick is remembered per browser for each kind of root (localStorage `bwn-markdown-view-editable` and `bwn-markdown-view-readonly`, synced across tabs). Rendered shows the **draft** (`d.draft.content`), and the SaveBar stays and works in both modes. Switching to Source keeps the draft and the cursor state (`states` map). The leave guard is unchanged.
 
 - [ ] **Step 1: Failing tests** in `agent-files.test.tsx`: opening `notes/plan.md` shows the rendered heading. Pressing Source, typing `# New`, then Rendered shows "New" as a heading and the SaveBar's "Save changes", and saving PUTs the typed content. A `.txt` file has no "View" control. (Existing tests that type into a `.md` file switch to Source first, or use a `.txt` fixture.)
 - [ ] **Step 2:** Run `pnpm vitest run apps/web/src/test/agent-files.test.tsx` → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS (the whole file).

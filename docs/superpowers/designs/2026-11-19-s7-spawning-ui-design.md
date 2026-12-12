@@ -22,7 +22,7 @@ Spawned agents appear where the humans already look: nested under their spawner 
 |---|---|---|---|
 | `terminated` | no dot (the empty 12px slot keeps alignment, as Archived) | Terminated | Terminated |
 
-No new colour token. `document.title` = "Terminated · Tech Lead · ab12 · Open Factory". S3's announcer says "Tech Lead · ab12 was terminated".
+No new colour token. `document.title` = "Terminated · Tech Lead · ab12 · Brownie". S3's announcer says "Tech Lead · ab12 was terminated".
 
 ## 3. Agents list
 

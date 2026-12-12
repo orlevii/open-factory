@@ -16,7 +16,7 @@
 
 ## Setup (once per PR, by that PR's dev)
 
-- **Worktrees** (proxy D2): `feat/docker-inside-2` (PR 2, the image) is based on **main**; it has no dependency on `request_access` and lands as soon as it is green. `feat/docker-inside` (PR 1, draft #348) → `feat/docker-inside-3` → `-4` stack on each other. PR 3 needs PR 2 only for the published image and the label name, so it merges after PR 2. Worktrees are at `/home/ubuntu/projects/open-factory/.worktrees/docker-inside[-pN]`. The tech lead creates each one after refreshing its slice.
+- **Worktrees** (proxy D2): `feat/docker-inside-2` (PR 2, the image) is based on **main**; it has no dependency on `request_access` and lands as soon as it is green. `feat/docker-inside` (PR 1, draft #348) → `feat/docker-inside-3` → `-4` stack on each other. PR 3 needs PR 2 only for the published image and the label name, so it merges after PR 2. Worktrees are at `/home/ubuntu/projects/brownie/.worktrees/docker-inside[-pN]`. The tech lead creates each one after refreshing its slice.
 - **Test Postgres:** create it if it's absent:
   `docker run -d --name docker-inside-pg -e POSTGRES_PASSWORD=postgres -p 5481:5432 postgres:18`
 - **Every test command** pins the database. **Never use :5432**: it is the live factory, and the main checkout's `.env` points at it.
@@ -328,7 +328,7 @@ Apply `react-best-practices` and `composition-patterns`.
   - the Session line.
 
   Use `PORT=3181` and `FACTORY_HOME=/tmp/docker-inside-home-p1`. Send every screenshot to the designer and copy the tech lead.
-- [ ] Pre-push checklist (spec-pipeline `references/open-factory.md`): fast-forwards on main; Or Levi only, no trailers; leak-shape grep clean; no stray files; the pinned tests; web and server `tsc` (shared schemas changed); biome on the changed files.
+- [ ] Pre-push checklist (spec-pipeline `references/brownie.md`): fast-forwards on main; Or Levi only, no trailers; leak-shape grep clean; no stray files; the pinned tests; web and server `tsc` (shared schemas changed); biome on the changed files.
 - [ ] Push. PR #348 already exists as a draft: replace its body's "Changes" with the real changes.
 - [ ] Watch CI in the background and fix failures. Report to the tech lead with CI green, with per-task model, fix rounds and minutes.
 
@@ -342,7 +342,7 @@ Apply `react-best-practices` and `composition-patterns`.
 - Modify: `images/base/Dockerfile`:
   - a new step after the `gh` step (`:30-38`): Docker's apt repository with its signed key, then `docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin iptables`, pinned by `ARG DOCKER_VERSION` to an apt version string;
   - `groupadd --system docker`, and in step 5 (`:61-79`) `usermod -aG docker agent`;
-  - the label `io.open-factory.docker-engine="${DOCKER_VERSION}"` in step 14 (`:254-259`).
+  - the label `io.brownie.docker-engine="${DOCKER_VERSION}"` in step 14 (`:254-259`).
 
   No `VOLUME`.
 - Create: `images/base/docker-version` (the pin, read by `base-image.yml`'s resolve job, like `codex-version`).
@@ -351,7 +351,7 @@ Apply `react-best-practices` and `composition-patterns`.
 - Test: `images/base/test/smoke.sh`, new section `docker`.
 
 - [ ] **Step 1:** Add the `docker` smoke section: "the image has the docker CLI, dockerd, compose and buildx at the pinned version; agent is in the docker group".
-- [ ] **Step 2:** Build locally: `docker build -t open-factory-base:di-p2 --build-arg CLAUDE_CODE_VERSION=$(cat images/base/claude-code-version) --build-arg CODEX_VERSION=$(cat images/base/codex-version) --build-arg AGENT_BROWSER_VERSION=$(cat images/base/agent-browser-version) --build-arg DOCKER_VERSION=$(cat images/base/docker-version) images/base`. Then `SMOKE_SECTIONS=docker images/base/test/smoke.sh open-factory-base:di-p2 $(cat images/base/claude-code-version)`. It fails before the change and passes after.
+- [ ] **Step 2:** Build locally: `docker build -t brownie-base:di-p2 --build-arg CLAUDE_CODE_VERSION=$(cat images/base/claude-code-version) --build-arg CODEX_VERSION=$(cat images/base/codex-version) --build-arg AGENT_BROWSER_VERSION=$(cat images/base/agent-browser-version) --build-arg DOCKER_VERSION=$(cat images/base/docker-version) images/base`. Then `SMOKE_SECTIONS=docker images/base/test/smoke.sh brownie-base:di-p2 $(cat images/base/claude-code-version)`. It fails before the change and passes after.
 - [ ] **Step 3:** Record the image size change in the PR body (expected about 200 MB).
 - [ ] **Step 4: Commit:** `feat(image): Docker Engine in base`.
 
@@ -359,14 +359,14 @@ Apply `react-best-practices` and `composition-patterns`.
 
 **Files:**
 - Modify: `images/base/entrypoint.sh`. Between step 6 (`:71`) and the ready marker (`:74`):
-  - when `DOCKER_INSIDE=1` and running as root: start `dockerd --group docker` in the background, logging to `/var/log/dockerd.log`, and poll `docker info` for up to 45 s. **If dockerd exits or never answers, the start goes on** (proxy C1, the Q7 rule): it writes `/run/open-factory/docker-failed`, logs the last 20 lines of the log, and continues;
+  - when `DOCKER_INSIDE=1` and running as root: start `dockerd --group docker` in the background, logging to `/var/log/dockerd.log`, and poll `docker info` for up to 45 s. **If dockerd exits or never answers, the start goes on** (proxy C1, the Q7 rule): it writes `/run/brownie/docker-failed`, logs the last 20 lines of the log, and continues;
   - `DOCKER_INSIDE` values: unset/`0` (off), `1` (on), `unavailable:no_sysbox` or `unavailable:unknown` (proxy A1); there is no exit-code path for other values (proxy B5);
   - the ready marker is touched after the dockerd attempt, whether it succeeded or not.
-- Create: `images/base/docker-standin.sh`, installed as `/opt/factory/bin/docker` (first on PATH, `Dockerfile:13`):
+- Create: `images/base/docker-standin.sh`, installed as `/opt/brownie/bin/docker` (first on PATH, `Dockerfile:13`):
   - when `/var/run/docker.sock` exists, `exec /usr/bin/docker "$@"`;
   - when `DOCKER_INSIDE=unavailable:no_sysbox`: "Docker inside is on for this agent, but this host can't run it (no Sysbox). A human has to fix the host." (stderr, exit 1);
   - when `DOCKER_INSIDE=unavailable:unknown`: "Docker inside is on for this agent, but this host can't run it right now (Docker couldn't be checked). A human has to look at the host." (stderr, exit 1);
-  - when `/run/open-factory/docker-failed` exists: "Docker inside didn't start; see /var/log/dockerd.log." (stderr, exit 1);
+  - when `/run/brownie/docker-failed` exists: "Docker inside didn't start; see /var/log/dockerd.log." (stderr, exit 1);
   - else: "Docker isn't enabled for this agent. Ask for it with the request_access tool (capability docker); a human can approve it." (stderr, exit 1).
   - The entrypoint exports `DOCKER_INSIDE` into the dropped environment (`setpriv … env …`, `:78-79`), so `docker exec` sessions see it too. Note that `docker exec` takes the container's `Env`, which the factory sets (Task 3.4).
 - Modify: `.github/workflows/base-image.yml:41`: shellcheck adds `images/base/docker-standin.sh`.
@@ -385,7 +385,7 @@ Apply `react-best-practices` and `composition-patterns`.
 ### Task 2.3: CI: the Sysbox smoke test on a GitHub runner
 
 **Files:**
-- Create: `images/base/test/sysbox-check/`: `run-check.sh`, `Dockerfile.check` and `README.md`, copied from the tech lead's kit (`/home/ubuntu/open-factory/agents/3d2wsq84/workspace/sysbox-check/`). Point `Dockerfile.check` at the built image, so its own Docker install step is dropped now that `base` has Engine, and `check-entrypoint.sh` goes (the real entrypoint does it).
+- Create: `images/base/test/sysbox-check/`: `run-check.sh`, `Dockerfile.check` and `README.md`, copied from the tech lead's kit (`/home/ubuntu/brownie/agents/3d2wsq84/workspace/sysbox-check/`). Point `Dockerfile.check` at the built image, so its own Docker install step is dropped now that `base` has Engine, and `check-entrypoint.sh` goes (the real entrypoint does it).
 - Modify: `.github/workflows/base-image-build.yml`: after Smoke test (`:96-111`), on both arches (see the PR 2 slice on `feat/docker-inside-2`), a step "Sysbox smoke":
   - download `sysbox-ce_0.7.2.linux_<arch>.deb`;
   - `sha256sum -c` against that arch's digest: amd64 `50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9`, arm64 `b565c1ae4fbd4df4892e771edf121e4308db5b4699402b45768d00cda52ea2e9`;
@@ -515,8 +515,8 @@ Apply `react-best-practices` and `composition-patterns`.
   - `NoticeType` gains `docker_inside_unavailable`;
   - `notices.dockerInsideUnavailable(reason: "no_sysbox" | "unknown" | "no_engine" | "failed")`: "Docker inside is on, but this host has no Sysbox, so this start runs without it." / "… but this host can't run it right now (Docker couldn't be checked), so this start runs without it." / "… but this image has no Docker Engine, so this start runs without it." / "… but Docker inside didn't start; see /var/log/dockerd.log in the sandbox.". The CPO confirms the two new lines with PR 3's decision comment (proxy A1, C1).
 - Modify: `apps/server/src/agents/agent-runtime.ts` (after `ensureContainer`):
-  - read `io.open-factory.docker-engine` from the image (`docker.imageLabel`, used at `containers.ts:197-200`). When the mode is `on` and the label is missing, the state is `no_engine`;
-  - after the ready wait, check for `/run/open-factory/docker-failed` (one `execRun`); when it exists, the state is `failed` (proxy C1);
+  - read `io.brownie.docker-engine` from the image (`docker.imageLabel`, used at `containers.ts:197-200`). When the mode is `on` and the label is missing, the state is `no_engine`;
+  - after the ready wait, check for `/run/brownie/docker-failed` (one `execRun`); when it exists, the state is `failed` (proxy C1);
   - keep the last start's state in the runtime (`dockerInsideState`);
   - deliver the notice only when the state changes from the last start's, and order it after a pending `access_approved`.
 - Modify: the agent status/summary schema (`packages/shared` `AgentSummary`, as `browser` is published at `agent-runtime.ts:5738`): `dockerInside: "off" | "on" | "no_sysbox" | "unknown" | "no_engine" | "failed" | "local" | null`.
@@ -577,7 +577,7 @@ Apply `react-best-practices` and `composition-patterns`.
 
 ### Task 3.8: Smoke on this host
 
-- [ ] Build the PR 2 image locally (`open-factory-base:di-p3`). Start the server with `PORT=3181`, `FACTORY_HOME=/tmp/docker-inside-home-p3`, `FACTORY_DEFAULT_IMAGE=open-factory-base:di-p3` and the test database. Create a Docker-runtime agent with `docker.enabled: true`.
+- [ ] Build the PR 2 image locally (`brownie-base:di-p3`). Start the server with `PORT=3181`, `FACTORY_HOME=/tmp/docker-inside-home-p3`, `FACTORY_DEFAULT_IMAGE=brownie-base:di-p3` and the test database. Create a Docker-runtime agent with `docker.enabled: true`.
 - [ ] Check:
   - the container has no `Runtime` override and no `/var/lib/docker` bind (`docker inspect … | tr -d '\000'`);
   - `DOCKER_INSIDE=unavailable`;

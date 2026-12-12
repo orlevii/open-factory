@@ -240,7 +240,7 @@ For each entry of the template's `skills/` that is a real directory, when `local
   
   - `lstat(<templates>/<template>/skills)` is a directory, not a link, and `realpath` of it equals `join(realpath(<templates>/<template>), "skills")`.
   
-  The exemption accepts **only** a real directory at exactly `<realpath(templates)>/<template>/skills/<name>`, and nothing else is newly allowed (the default `FACTORY_HOME` is `~/open-factory`, under the host home, so the rule is stated by exact location, not by "under home"). These stay refused whatever the exemption says:
+  The exemption accepts **only** a real directory at exactly `<realpath(templates)>/<template>/skills/<name>`, and nothing else is newly allowed (the default `FACTORY_HOME` is `~/brownie`, under the host home, so the rule is stated by exact location, not by "under home"). These stay refused whatever the exemption says:
   - the host home directory itself;
   - `FACTORY_HOME/state` and anything at or under it;
   - every agent workdir and anything at or under it;

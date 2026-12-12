@@ -17,7 +17,7 @@
 - TDD: failing test first, then code, then run. Tests guard behaviour and regressions, never exact token values or DESIGN.md prose; the avatar contrast and golden-vector tests compute, they don't pin colours.
 - `cmdk@1.1.1` added with `--save-exact` (decision 8). No supply-chain setting changes. No other new dependency.
 - DESIGN.md never describes a feature before it exists: each PR lands only its own `[PR n]` clauses (spec §16).
-- Behavior docs (`docs/product/behavior/*.md`) are gitignored: the dev edits them in the main checkout `/Users/orlevi/projects/open-factory/docs/product/behavior/` (spec §17) and lists each edit in the PR body.
+- Behavior docs (`docs/product/behavior/*.md`) are gitignored: the dev edits them in the main checkout `/Users/orlevi/projects/brownie/docs/product/behavior/` (spec §17) and lists each edit in the PR body.
 - Copy: sentence case; "New agent" everywhere for creating an agent; "Agent details" is the panel's only name; "No item selected."; "No agents yet."; "Nothing needs you."; "No agent is working.".
 - Breakpoints in rem (`lib/breakpoints.ts`): `MOBILE (width < 48rem)`, `WIDE (width >= 64rem)`, `XWIDE (width >= 80rem)`.
 - Keyboard-initiated UI never animates (U1 `data-instant`); the palette never animates at all.
@@ -297,7 +297,7 @@ test("avatar ink reaches 3:1 on every fill in both themes (computed from styles.
 
 ### Task 6: Web: `AgentAvatar` and the status badge shapes
 
-Implements §5.1 (drawing, override, badge), §16.5 Avatars [PR1]. Builds on `.of-tooth` (`styles.css:272`), `StatusBadge` (`features/session/status-badge.tsx`).
+Implements §5.1 (drawing, override, badge), §16.5 Avatars [PR1]. Builds on `.bwn-tooth` (`styles.css:272`), `StatusBadge` (`features/session/status-badge.tsx`).
 
 **Implementer and reviewer invoke `vercel-react-best-practices` and follow it.**
 
@@ -306,7 +306,7 @@ Implements §5.1 (drawing, override, badge), §16.5 Avatars [PR1]. Builds on `.o
 **Files:**
 - Create: `apps/web/src/components/agent-avatar.tsx`
 - Modify: `apps/web/src/features/session/status-badge.tsx` (use `StatusMark` for the leading glyph)
-- Modify: `apps/web/src/styles.css` (`.of-avatar-cut` mask rule)
+- Modify: `apps/web/src/styles.css` (`.bwn-avatar-cut` mask rule)
 - Test: `apps/web/src/components/agent-avatar.test.tsx`, `apps/web/src/features/session/status-badge.test.tsx`
 
 **Interfaces:**
@@ -345,7 +345,7 @@ test.each(["idle","hibernated","terminated"])("no badge at rest: %s", (s) => {
 ```
 
 - [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Implement. `BotSvg` uses `useMemo(() => botParts(slug), [slug])`, draws in `viewBox="0 0 24 24"`, head `fill="var(--avatar-N)"`, features `fill="var(--avatar-ink)"`, `stroke="var(--border)"` 1px; the flat-topped hex is `points="6,3 18,3 23,12 18,21 6,21 1,12"`. The `<img>` sits `absolute inset-0 size-full object-contain rounded-full bg-card` and is keyed on `src` with a local `failed` state reset by the key. Badge: when a mark renders, the avatar wrapper gets `of-avatar-cut` whose CSS mask is `radial-gradient(circle at calc(100% - var(--mark)/2) calc(100% - var(--mark)/2), transparent calc(var(--mark)/2 + 2px), #000 calc(var(--mark)/2 + 2px))`, and the mark is positioned bottom-right outside the masked layer. Dots: `transition-[background-color] duration-150`; no animation on shapes.
+- [ ] **Step 3:** Implement. `BotSvg` uses `useMemo(() => botParts(slug), [slug])`, draws in `viewBox="0 0 24 24"`, head `fill="var(--avatar-N)"`, features `fill="var(--avatar-ink)"`, `stroke="var(--border)"` 1px; the flat-topped hex is `points="6,3 18,3 23,12 18,21 6,21 1,12"`. The `<img>` sits `absolute inset-0 size-full object-contain rounded-full bg-card` and is keyed on `src` with a local `failed` state reset by the key. Badge: when a mark renders, the avatar wrapper gets `bwn-avatar-cut` whose CSS mask is `radial-gradient(circle at calc(100% - var(--mark)/2) calc(100% - var(--mark)/2), transparent calc(var(--mark)/2 + 2px), #000 calc(var(--mark)/2 + 2px))`, and the mark is positioned bottom-right outside the masked layer. Dots: `transition-[background-color] duration-150`; no animation on shapes.
 - [ ] **Step 4:** Run → PASS.
 - [ ] **Step 5:** Commit `feat(web): AgentAvatar with status badge shapes shared with StatusBadge`.
 
@@ -579,7 +579,7 @@ test("A open, B collapsed with a working count named '1 working'", () => {
   expect(screen.getByText("1 working", { selector: ".sr-only" })).toBeInTheDocument();
 });
 test("chevron click toggles without navigating", async () => { /* click [data-chevron] of B; C appears; router location unchanged */ });
-test("toggle persists; revealed ancestors don't", () => { /* activeSlug='c' reveals A,B; localStorage of-tree-expanded unchanged; user toggle B writes {b:true} */ });
+test("toggle persists; revealed ancestors don't", () => { /* activeSlug='c' reveals A,B; localStorage bwn-tree-expanded unchanged; user toggle B writes {b:true} */ });
 test("APG keys: one tab stop, ↓/↑, →/← open/close and move, Home/End, Enter navigates", async () => {});
 test("an agent_status frame for C re-renders C's row only (B expanded) / B's row only (B collapsed)", () => {
   /* vi.mock a render counter around SidebarAgentRow via a test-only onRender prop or React Profiler; push one frame via applyStatusFrames; assert counts */
@@ -589,7 +589,7 @@ test("empty: 'No agents yet.' with New agent link; loading: three skeleton rows"
 ```
 
 - [ ] **Step 2:** FAIL.
-- [ ] **Step 3:** Implement per §6.3: row `<a role="treeitem" aria-level aria-expanded aria-current tabIndex={tabbable?0:-1}>` in `<li role="none">`; padding-left `indentOf(level)`; chevron `<span data-chevron aria-hidden className="relative … after:absolute after:inset-y-[-8px] after:-inset-x-1">` with `onPointerDown={(e)=>e.preventDefault()}` and `onClick={(e)=>{e.preventDefault();e.stopPropagation(); toggle(slug, "pointer")}}`; rotation class `data-[toggled=pointer]:transition-transform duration-150 ease-(--ease-out) motion-reduce:transition-none`, `data-toggled` set only for pointer toggles (cleared on the next keyboard toggle). Name `min-w-16 truncate` inside `TruncTooltip` (tooltip text "Name · reports to Manager" past level 4). End slot: working count `<span className="inline-flex items-center gap-0.5 text-[0.8125rem] tabular-nums text-muted-foreground"><span className="of-tooth scale-75"/>{n}<span className="sr-only"> working</span></span>` and unread `<span className="tabular-nums …">{n>99?"99+":n}</span>`; the end slot is `flex shrink-0` and the working count has `max-[...]` hiding via a container query on the row (`@container` on the row, `@max-[12rem]:hidden` on the working count). Roving focus: keep `focusSlug` state; key handler on the `ul` per APG; typeahead on first letter of display name. Reveal: on `activeSlug` change, `revealed = new Set(ancestorsOf(...))` (state, not pref) and `requestAnimationFrame(() => row?.scrollIntoView({ block: "nearest" }))`. Write `pruneStored(...)` on each user toggle.
+- [ ] **Step 3:** Implement per §6.3: row `<a role="treeitem" aria-level aria-expanded aria-current tabIndex={tabbable?0:-1}>` in `<li role="none">`; padding-left `indentOf(level)`; chevron `<span data-chevron aria-hidden className="relative … after:absolute after:inset-y-[-8px] after:-inset-x-1">` with `onPointerDown={(e)=>e.preventDefault()}` and `onClick={(e)=>{e.preventDefault();e.stopPropagation(); toggle(slug, "pointer")}}`; rotation class `data-[toggled=pointer]:transition-transform duration-150 ease-(--ease-out) motion-reduce:transition-none`, `data-toggled` set only for pointer toggles (cleared on the next keyboard toggle). Name `min-w-16 truncate` inside `TruncTooltip` (tooltip text "Name · reports to Manager" past level 4). End slot: working count `<span className="inline-flex items-center gap-0.5 text-[0.8125rem] tabular-nums text-muted-foreground"><span className="bwn-tooth scale-75"/>{n}<span className="sr-only"> working</span></span>` and unread `<span className="tabular-nums …">{n>99?"99+":n}</span>`; the end slot is `flex shrink-0` and the working count has `max-[...]` hiding via a container query on the row (`@container` on the row, `@max-[12rem]:hidden` on the working count). Roving focus: keep `focusSlug` state; key handler on the `ul` per APG; typeahead on first letter of display name. Reveal: on `activeSlug` change, `revealed = new Set(ancestorsOf(...))` (state, not pref) and `requestAnimationFrame(() => row?.scrollIntoView({ block: "nearest" }))`. Write `pruneStored(...)` on each user toggle.
 - [ ] **Step 4:** PASS.
 - [ ] **Step 5:** Commit `feat(web): live agents as the reporting tree in the sidebar`.
 
@@ -611,7 +611,7 @@ Implements §6.1, §6.6; DESIGN.md §16.4 [PR1]. Builds on `components/app-sideb
 test("nav order: Inbox, Tasks, Templates, Schedules, Settings, then the Agents row heading the tree", () => {});
 test("on a live agent's session the Agents row is not active and the agent row is", () => {});
 test("on an ended agent's session the Agents row is active", () => { /* agent not in live list */ });
-test("Agents row: label links /agents, chevron collapses the whole tree (of-tree-collapsed), + links /agents/new", () => {});
+test("Agents row: label links /agents, chevron collapses the whole tree (bwn-tree-collapsed), + links /agents/new", () => {});
 test("collapsed rail: nav icons, a rule, Agents icon, then only active/unread/badge-worthy avatars; tooltip 'Name · @slug · Status'", () => {});
 test("mobile drawer: tapping an agent closes the drawer", () => {});
 test("footer name and handle get a tooltip when truncated", () => {});
@@ -691,7 +691,7 @@ Implements §5.1 (call sites), Q20. Builds on `features/tasks/task-list.tsx`, `t
 Implements DESIGN.md §16.1 (`avatar-ink`, the sidebar stays 240px), §16.2, §16.4, §16.5 Avatars [PR1]; behavior docs §17 `general.md` (navigation, agents tree part) and `inbox.md` (agent rows show unread messages; opening a session marks that agent's messages read).
 
 - [ ] **Step 1:** Apply the §16 [PR1] text to `DESIGN.md` exactly as the spec quotes it (front matter: add `avatar-ink`, leave the 240px sidebar width as it is (the shell is 240px); §16.2 replace + append; §16.4 replace the Navigation bullet; §16.5 add the Avatars bullet). Commit `docs: DESIGN.md avatars and the sidebar agent tree`.
-- [ ] **Step 2:** Edit the behavior docs in the main checkout (`/Users/orlevi/projects/open-factory/docs/product/behavior/general.md`, `inbox.md`) with the PR1 parts of spec §17. Not committed (gitignored); copy the edited sentences into the PR body.
+- [ ] **Step 2:** Edit the behavior docs in the main checkout (`/Users/orlevi/projects/brownie/docs/product/behavior/general.md`, `inbox.md`) with the PR1 parts of spec §17. Not committed (gitignored); copy the edited sentences into the PR body.
 - [ ] **Step 3:** Verify: `pnpm install && pnpm typecheck && pnpm lint && pnpm test && pnpm build`. All green.
 - [ ] **Step 4:** Manual evidence (spec §2.13, PR1 rows), recorded in the PR body with screenshots: the 214-agent break-ui dataset (`/Users/orlevi/.claude/jobs/7530b76c/tmp/break-ui/seed-worst.mjs` against a clone DB) in the sidebar: scroll, expand, a status storm under 4× CPU throttling (Performance recording; if a frame over 16ms is attributable to the tree, comment the recording on #91, else close #91 with it); a collapsed manager at depth 4 with working and unread counts; the `content-visibility: auto` experiment and the per-`Link` router subscription cost (Task 12 review note); an active working row; the rail with 214 agents; avatars at 16/20/24 in both themes with the 16-row contrast table from Task 5; a template `avatar.svg` override.
 - [ ] **Step 5:** Push and open the PR: `git push -u origin u2/1-sidebar-agents && gh pr create --base u1/5-perceived-speed --title "feat: agent avatars and agents in the sidebar" --body-file <body>` following `.github/pull_request_template.md` (What, Why, Approach "<decision>, rather than <alternative>, because <reason>", Changes by area; template comments removed), linking the spec and #89, listing the behavior-doc edits, and noting "Stacked on #88; retarget to main after the U1 stack merges." Add a **Decided by Or's delegate** section: Q34 — viewing a session marks that agent's unread messages read (a badge the conversation doesn't clear reads as a bug; safeguards: server-side by sender, `upTo` cutoff, never from a loader, only while visible); Q32 — the collapsed manager's working count drawn as tooth + number (the words don't fit a 240px row; "N working" stays the accessible name and tooltip); Q4 — spawned avatars at full opacity (spawned-ness is shown by nesting and the "· ab12" suffix; lower opacity would read as disabled). End the body with the Claude Code attribution line.
@@ -735,7 +735,7 @@ Implements §10.3 (dispatcher), §5.6 `Kbd`. Builds on `routes/_app.tsx` (`AppLa
 
 **Implementer and reviewer invoke `vercel-react-best-practices` and follow it.**
 
-**React review changes (M6):** `useShortcut` registers once per `(key, enabled)` and keeps the latest handler in a ref (or `useEffectEvent`), so a re-render never re-registers. Add a test that re-rendering an earlier registrant doesn't steal the key from a later one. `shouldIgnore` reads `of-single-keys` from the prefs module cache (Task 8), not `localStorage` per keystroke.
+**React review changes (M6):** `useShortcut` registers once per `(key, enabled)` and keeps the latest handler in a ref (or `useEffectEvent`), so a re-render never re-registers. Add a test that re-rendering an earlier registrant doesn't steal the key from a later one. `shouldIgnore` reads `bwn-single-keys` from the prefs module cache (Task 8), not `localStorage` per keystroke.
 
 **Files:**
 - Create: `apps/web/src/components/ui/kbd.tsx`, `apps/web/src/lib/shortcuts.ts`
@@ -743,7 +743,7 @@ Implements §10.3 (dispatcher), §5.6 `Kbd`. Builds on `routes/_app.tsx` (`AppLa
 - Test: `apps/web/src/lib/shortcuts.test.ts`, `apps/web/src/components/ui/kbd.test.tsx`
 
 **Interfaces:**
-- Produces: `installShortcuts(win = window): () => void`; `useShortcut(key: string, handler: (e: KeyboardEvent) => void, opts?: { enabled?: boolean }): void` (keys: single characters, or `"g i"` sequences); `shouldIgnore(e: KeyboardEvent): boolean` (exported for tests); `SINGLE_KEYS_PREF = "of-single-keys"`; `Kbd({ keys }: { keys: string[] })` (maps `"Mod"` to ⌘ or Ctrl).
+- Produces: `installShortcuts(win = window): () => void`; `useShortcut(key: string, handler: (e: KeyboardEvent) => void, opts?: { enabled?: boolean }): void` (keys: single characters, or `"g i"` sequences); `shouldIgnore(e: KeyboardEvent): boolean` (exported for tests); `SINGLE_KEYS_PREF = "bwn-single-keys"`; `Kbd({ keys }: { keys: string[] })` (maps `"Mod"` to ⌘ or Ctrl).
 
 - [ ] **Step 1: Failing tests**
 
@@ -756,7 +756,7 @@ test.each([
 test("ignored with Ctrl/Meta, during IME, when defaultPrevented, or with a modal open", () => {});
 test("Alt allowed when it produced the bound key (']' via Option)", () => { /* key ']' altKey true → fires */ });
 test("'g i' within 1s fires; after 1s doesn't", () => { /* fake timers */ });
-test("the off switch disables single keys", () => { localStorage.setItem("of-single-keys","off"); /* no fire */ });
+test("the off switch disables single keys", () => { localStorage.setItem("bwn-single-keys","off"); /* no fire */ });
 test("latest registration wins and unregisters on unmount", () => {});
 ```
 
@@ -845,7 +845,7 @@ test.each([
   [1440, "inflow", true], [1280, "inflow", true], [1279, "inflow", false], [1024, "inflow", false],
   [1023, "overlay", false], [768, "overlay", false], [767, "drawer", false],
 ])("at %ipx the mode is %s, open by default = %s", (w, mode, open) => {});
-test("≥1280 the choice is remembered (of-agent-details); 1024–1279 starts closed on every visit", () => {});
+test("≥1280 the choice is remembered (bwn-agent-details); 1024–1279 starts closed on every visit", () => {});
 test("] and the header toggle open and close it at every width; aria-expanded follows", async () => {});
 test("the overlay sits below the header: Stop and the toggle stay clickable", () => { /* class top-12 on sheet content */ });
 test("header: avatar without badge, name, StatusBadge, one live fact, Pin outside the line, Stop only while turnOpen, Restart when errored, ⋯", () => {});
@@ -905,7 +905,7 @@ Implements §6.3 (⋯, Shift+F10), §8.3 ("All N reports" target). Builds on Tas
 Implements DESIGN.md §16.1 `panel`, §16.3 Agent details, §16.6 (peek row and sentence [PR2]), §16.7 (Elevation [PR2], Cards and panels [PR2]), §16.8 [PR2]; behavior docs §17 `agents-and-sessions.md`.
 
 - [ ] **Step 1:** Apply the [PR2] text to DESIGN.md as quoted in spec §16. Commit `docs: DESIGN.md Agent details and peek sheets`.
-- [ ] **Step 2:** Edit `/Users/orlevi/projects/open-factory/docs/product/behavior/agents-and-sessions.md` per §17 (PR2); copy the edits into the PR body.
+- [ ] **Step 2:** Edit `/Users/orlevi/projects/brownie/docs/product/behavior/agents-and-sessions.md` per §17 (PR2); copy the edits into the PR body.
 - [ ] **Step 3:** `pnpm typecheck && pnpm lint && pnpm test && pnpm build`.
 - [ ] **Step 4:** Manual evidence (§2.13 PR2 rows): the panel at 767/768/1023/1024/1279/1280 with a running agent (Stop reachable, toggle visible); the header at 1280 with an 80-character name, errored, panel open; a 500-row timeline with the sidebar collapse and the panel toggle (Performance recording of the anchoring frames).
 - [ ] **Step 5:** Push and `gh pr create --base u2/1-sidebar-agents` with the template, spec and #89 links, behavior-doc edits, "Stacked on PR1; retarget after it merges", and a **Decided by Or's delegate** section: "None in this PR."
@@ -1193,7 +1193,7 @@ Implements §5.6 (`steel-selected`, `runInstantOn`), `j`/`k` bindings; DESIGN.md
 **Implementer and reviewer invoke `vercel-react-best-practices` and follow it.**
 
 **Files:**
-- Modify: `apps/web/src/styles.css` (`--selected` in `:root` ≈ `oklch(0.90 0.006 250)` and the dark block ≈ `oklch(0.31 0.008 255)`, `--color-selected` in `@theme inline`; `.of-row[aria-current="true"] { background-color: var(--selected) }` kept under `:hover`)
+- Modify: `apps/web/src/styles.css` (`--selected` in `:root` ≈ `oklch(0.90 0.006 250)` and the dark block ≈ `oklch(0.31 0.008 255)`, `--color-selected` in `@theme inline`; `.bwn-row[aria-current="true"] { background-color: var(--selected) }` kept under `:hover`)
 - Modify: `apps/web/src/lib/run-instant.ts` (`runInstantOn(el: HTMLElement, fn: () => void)`), `apps/web/src/lib/row-nav.ts` (`j`/`k` aliases when `shouldIgnore` is false; returns the new row)
 - Modify: `apps/web/src/features/shortcuts/shortcuts-sheet.tsx` (Lists group: `j`/`k`, Enter, Space)
 - Test: `apps/web/src/lib/run-instant.test.ts`, `apps/web/src/test/row-nav.test.tsx`

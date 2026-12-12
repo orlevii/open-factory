@@ -2,17 +2,17 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build and publish `ghcr.io/orlevii/open-factory/base`, a multi-arch Ubuntu 24.04 image with the full dev toolchain and Claude Code, running as non-root `agent` remapped to `HOST_UID`/`HOST_GID`, with CI that only tags images that passed smoke tests.
+**Goal:** Build and publish `ghcr.io/orlevii/brownie/base`, a multi-arch Ubuntu 24.04 image with the full dev toolchain and Claude Code, running as non-root `agent` remapped to `HOST_UID`/`HOST_GID`, with CI that only tags images that passed smoke tests.
 
 **Architecture:** One Dockerfile in `images/base/` (toolchains under world-writable `/opt`, Claude Code as a checksum-verified binary in `/usr/local/bin`), a bash entrypoint behind `tini` that remaps the `agent` user and drops privileges with `setpriv`, and a bash smoke-test script. GitHub Actions builds natively per arch through a reusable workflow, pushes by digest, smoke-tests the pulled digest, and a merge job tags only tested digests.
 
 **Tech Stack:** Docker (BuildKit, Dockerfile heredocs), bash, util-linux `setpriv`, tini, nvm, uv, rustup, corepack, GitHub Actions (`docker/build-push-action`, `docker/metadata-action`, reusable workflows), Dependabot, shellcheck, Biome (markdown formatting).
 
-**Spec:** `docs/superpowers/specs/2026-11-18-s2-base-image-design.md` (read it first; it wins over this plan on any conflict). Decision log: https://github.com/orlevii/open-factory/issues/5. Follow-ups that are NOT S2 work: #6 (provenance/SBOM/signing), #7 (product doc drift), #8 (SHA-pin `ci.yml`), #9 (GHCR retention), #10 (S5 consumes the contract).
+**Spec:** `docs/superpowers/specs/2026-11-18-s2-base-image-design.md` (read it first; it wins over this plan on any conflict). Decision log: https://github.com/orlevii/brownie/issues/5. Follow-ups that are NOT S2 work: #6 (provenance/SBOM/signing), #7 (product doc drift), #8 (SHA-pin `ci.yml`), #9 (GHCR retention), #10 (S5 consumes the contract).
 
 ## Global Constraints
 
-- Image name: `ghcr.io/orlevii/open-factory/base`. The CLI is `open-factory`, never `of`. Its mount point is `/opt/factory/bin/open-factory`.
+- Image name: `ghcr.io/orlevii/brownie/base`. The CLI is `bwn`, never `of`. Its mount point is `/opt/brownie/bin/bwn`.
 - No factory code in the image.
 - `FROM ubuntu:24.04` by tag, not digest.
 - Hand-pinned versions (each released at least 7 days before pinning; values chosen 2026-11-18, see Task 2 Step 1): `YQ_VERSION=v4.54.3`, `RUSTUP_VERSION=1.29.3`, `UV_VERSION=0.13.7`, `NVM_VERSION=v0.41.0`, `PNPM_VERSION=12.19.0`, `PNPM_SHA512=87327b6619853205834e4be59ba3a231e303d9f5e435912ede3312b7539b79af890942f6513b05a4690745666888045c09b33fc420c2cd2d3bd95c01ba21dbeb`, `OHMYZSH_COMMIT=6010fb6260f359e71d99ba25f05f9215809b3ed2`.
@@ -20,15 +20,15 @@
 - `DEBIAN_FRONTEND=noninteractive` is a build `ARG` only, never `ENV`.
 - Toolchain `chmod -R a+rwX` happens inside the same `RUN` that installs the toolchain. Never add a separate chmod/chown layer.
 - Each install `RUN` deletes its own caches.
-- Final `USER root`, `ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/open-factory-entrypoint"]`, `CMD ["sleep", "infinity"]`.
-- Entrypoint exit code for every refusal: `64`. Every message is prefixed `open-factory-entrypoint:`.
-- Ready marker: `/run/open-factory/ready`.
+- Final `USER root`, `ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/brownie-entrypoint"]`, `CMD ["sleep", "infinity"]`.
+- Entrypoint exit code for every refusal: `64`. Every message is prefixed `brownie-entrypoint:`.
+- Ready marker: `/run/brownie/ready`.
 - Smoke tests never pass Claude credentials into a container. They unset `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`.
 - GitHub Actions are pinned to full commit SHAs with a `# vX.Y.Z` comment. Only jobs that push hold `packages: write`.
 - `latest` moves only from `main`. `base-v*` tags never move `latest`. `sha-<short>` comes only from `main` pushes.
 - Markdown files are formatted with Biome (`pnpm lint:ci` must pass).
 - Commit after every task with a conventional message ending in the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- Out of scope: S5 launcher code, `open-factory images build`, provenance/SBOM/signing, GHCR retention, editing `docs/product/`, changing `ci.yml`.
+- Out of scope: S5 launcher code, `bwn images build`, provenance/SBOM/signing, GHCR retention, editing `docs/product/`, changing `ci.yml`.
 
 ## File Structure
 
@@ -61,7 +61,7 @@ Local development happens on macOS with Docker Desktop (native arm64 builds). Th
 
 - Produces:
   - `smoke.sh IMAGE_REF CLAUDE_VERSION`, with env `SMOKE_SKIP_OWNERSHIP=1` and `SMOKE_SECTIONS` (space-separated subset of `tools contract entrypoint ownership`, default all four). `SMOKE_SECTIONS` exists only so tasks can run the sections the image can already pass. CI never sets it.
-  - Entrypoint at `/usr/local/bin/open-factory-entrypoint`.
+  - Entrypoint at `/usr/local/bin/brownie-entrypoint`.
   - The final ENV/ENTRYPOINT/CMD block, which later tasks don't change.
 
 - [ ] **Step 1: Write the smoke script (the failing test)**
@@ -70,7 +70,7 @@ Create `images/base/test/smoke.sh` (mode 0755):
 
 ```bash
 #!/usr/bin/env bash
-# Smoke tests for ghcr.io/orlevii/open-factory/base (spec §7).
+# Smoke tests for ghcr.io/orlevii/brownie/base (spec §7).
 # Usage: smoke.sh IMAGE_REF CLAUDE_VERSION
 #   IMAGE_REF            local tag, or repo@sha256:... (pulled first)
 #   SMOKE_SKIP_OWNERSHIP=1   skip host-side bind-mount ownership checks (macOS Docker Desktop)
@@ -116,7 +116,7 @@ run_agent() {
 wait_ready() {
   local c="$1" i
   for i in $(seq 1 60); do
-    if docker exec "$c" test -f /run/open-factory/ready 2>/dev/null; then return 0; fi
+    if docker exec "$c" test -f /run/brownie/ready 2>/dev/null; then return 0; fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$c")" != true ]; then
       docker logs "$c" >&2 || true
       fail "$c exited before the ready marker appeared"
@@ -154,8 +154,8 @@ check_tools() {
 
 check_contract() {
   step "runtime contract (detached + docker exec -u agent, the S5 path)"
-  local c="open-factory-smoke-$$" out agent_out root_out before after
-  docker run -d --name "$c" --tmpfs /run/open-factory \
+  local c="brownie-smoke-$$" out agent_out root_out before after
+  docker run -d --name "$c" --tmpfs /run/brownie \
     -e HOST_UID="$host_uid" -e HOST_GID="$host_gid" "$image" >/dev/null
   containers+=("$c")
   wait_ready "$c"
@@ -186,11 +186,11 @@ check_contract() {
   want "root is refused, so the probe is real (Claude Code output may have changed wording; check the root-refusal text)" 'cannot be used with root' "$root_out"
 
   step "restart clears and recreates the ready marker"
-  before="$(docker exec "$c" date -r /run/open-factory/ready +%s%N)"
+  before="$(docker exec "$c" date -r /run/brownie/ready +%s%N)"
   docker stop -t 2 "$c" >/dev/null
   docker start "$c" >/dev/null
   wait_ready "$c"
-  after="$(docker exec "$c" date -r /run/open-factory/ready +%s%N)"
+  after="$(docker exec "$c" date -r /run/brownie/ready +%s%N)"
   [ "$after" -gt "$before" ] || fail "marker not recreated on restart ($before -> $after)"
 }
 
@@ -199,7 +199,7 @@ expect_refusal() { # expect_refusal DESC docker-run-args...
   shift
   out="$(docker run --rm "$@" "$image" true 2>&1)" || rc=$?
   [ "$rc" -eq 64 ] || fail "$desc: expected exit 64, got $rc: $out"
-  want "$desc message" '^open-factory-entrypoint: ' "$out"
+  want "$desc message" '^brownie-entrypoint: ' "$out"
   echo "refused ($desc): $out"
 }
 
@@ -269,17 +269,17 @@ Create `images/base/entrypoint.sh`:
 
 ```bash
 #!/usr/bin/env bash
-# open-factory base image entrypoint (spec §5.2):
+# brownie base image entrypoint (spec §5.2):
 # remap `agent` to HOST_UID/HOST_GID, write the ready marker, then run the command as agent.
 set -euo pipefail
 
 readonly AGENT=agent
 readonly AGENT_HOME=/home/agent
-readonly READY_DIR=/run/open-factory
+readonly READY_DIR=/run/brownie
 readonly READY="$READY_DIR/ready"
 readonly MAX_ID=2147483647
 
-log() { echo "open-factory-entrypoint: $*" >&2; }
+log() { echo "brownie-entrypoint: $*" >&2; }
 die() {
   log "$*"
   exit 64
@@ -364,7 +364,7 @@ Create `images/base/Dockerfile`. Tasks 2 and 3 insert the remaining layers at th
 
 ```dockerfile
 # syntax=docker/dockerfile:1
-# ghcr.io/orlevii/open-factory/base — see images/base/README.md and
+# ghcr.io/orlevii/brownie/base — see images/base/README.md and
 # docs/superpowers/specs/2026-11-18-s2-base-image-design.md
 
 # (Task 2 adds: ARG UV_VERSION + FROM ghcr.io/astral-sh/uv stage here)
@@ -374,7 +374,7 @@ FROM ubuntu:24.04
 ARG DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-ENV PATH=/opt/factory/bin:/opt/uv/bin:/opt/nvm/current/bin:/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+ENV PATH=/opt/brownie/bin:/opt/uv/bin:/opt/nvm/current/bin:/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     NVM_DIR=/opt/nvm RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo \
     UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_PYTHON_BIN_DIR=/opt/uv/bin \
     UV_TOOL_DIR=/opt/uv/tools UV_TOOL_BIN_DIR=/opt/uv/bin \
@@ -439,18 +439,18 @@ done
 echo 'agent ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/agent
 chmod 0440 /etc/sudoers.d/agent
 visudo -cf /etc/sudoers.d/agent
-install -d -m 0755 /opt/factory/bin /run/open-factory
+install -d -m 0755 /opt/brownie/bin /run/brownie
 EOF
 
 # (Task 2 adds layers 6–9 here: oh-my-zsh, Rust, Python, Node)
 
 # 10. entrypoint
-COPY --chmod=0755 entrypoint.sh /usr/local/bin/open-factory-entrypoint
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/brownie-entrypoint
 
 # (Task 3 adds layers 11–12 here: Claude Code, labels)
 
 USER root
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/open-factory-entrypoint"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/brownie-entrypoint"]
 CMD ["sleep", "infinity"]
 ```
 
@@ -459,8 +459,8 @@ CMD ["sleep", "infinity"]
 Run:
 
 ```bash
-docker build -t open-factory-base:dev images/base
-SMOKE_SECTIONS=entrypoint SMOKE_SKIP_OWNERSHIP=1 images/base/test/smoke.sh open-factory-base:dev 0.0.0
+docker build -t brownie-base:dev images/base
+SMOKE_SECTIONS=entrypoint SMOKE_SKIP_OWNERSHIP=1 images/base/test/smoke.sh brownie-base:dev 0.0.0
 ```
 
 Expected: every refusal prints `refused (...)`, then `== all smoke checks passed`.
@@ -470,9 +470,9 @@ Expected: every refusal prints `refused (...)`, then `== all smoke checks passed
 Run:
 
 ```bash
-docker run --rm -e HOST_UID=501 -e HOST_GID=20 open-factory-base:dev bash -c 'id; stat -c %u:%g ~; sudo -n true && echo sudo-ok'
-docker run --rm -e HOST_UID=65534 -e HOST_GID=65534 open-factory-base:dev bash -c 'id -un; whoami; stat -c %u:%g ~'
-docker run --rm open-factory-base:dev bash -c 'gh --version | head -1; yq --version; fd --version; locale | head -1; date +%Z'
+docker run --rm -e HOST_UID=501 -e HOST_GID=20 brownie-base:dev bash -c 'id; stat -c %u:%g ~; sudo -n true && echo sudo-ok'
+docker run --rm -e HOST_UID=65534 -e HOST_GID=65534 brownie-base:dev bash -c 'id -un; whoami; stat -c %u:%g ~'
+docker run --rm brownie-base:dev bash -c 'gh --version | head -1; yq --version; fd --version; locale | head -1; date +%Z'
 ```
 
 Expected:
@@ -630,8 +630,8 @@ EOF
 Run:
 
 ```bash
-docker build -t open-factory-base:dev images/base
-docker run --rm -e HOST_UID=501 -e HOST_GID=20 open-factory-base:dev bash -c '
+docker build -t brownie-base:dev images/base
+docker run --rm -e HOST_UID=501 -e HOST_GID=20 brownie-base:dev bash -c '
   set -e
   node -v; npm -v; npx -v; pnpm -v
   python3.12 -V; python3 -c "import sys; print(sys.prefix)"; poetry --version; uv --version
@@ -641,8 +641,8 @@ docker run --rm -e HOST_UID=501 -e HOST_GID=20 open-factory-base:dev bash -c '
   uv tool install ruff >/dev/null 2>&1 && command -v ruff
   ls -ld /opt/nvm/current
 '
-docker run --rm -e HOST_UID=501 -e HOST_GID=20 open-factory-base:dev zsh -ic 'nvm --version; echo $ZSH'
-docker image ls open-factory-base:dev
+docker run --rm -e HOST_UID=501 -e HOST_GID=20 brownie-base:dev zsh -ic 'nvm --version; echo $ZSH'
+docker image ls brownie-base:dev
 ```
 
 Expected:
@@ -653,7 +653,7 @@ Expected:
 
 - [ ] **Step 5: Verify that the pnpm hash is enforced**
 
-Run: `docker build --build-arg PNPM_SHA512=$(printf '0%.0s' {1..128}) -t open-factory-base:badhash images/base`
+Run: `docker build --build-arg PNPM_SHA512=$(printf '0%.0s' {1..128}) -t brownie-base:badhash images/base`
 Expected: the build FAILS in layer 9 with a corepack hash/integrity mismatch error. If it succeeds, STOP and report it: the spec's pnpm pinning assumption (§4 layer 9) is wrong and needs an owner decision. Delete any `badhash` image afterwards.
 
 - [ ] **Step 6: Commit**
@@ -679,11 +679,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - Produces:
   - the required build-arg `CLAUDE_CODE_VERSION`;
   - `/usr/local/bin/claude`;
-  - the label `io.open-factory.claude-code.version`.
+  - the label `io.brownie.claude-code.version`.
 
 - [ ] **Step 1: Run the full smoke against the current image to see it fail**
 
-Run: `v=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest); SMOKE_SKIP_OWNERSHIP=1 images/base/test/smoke.sh open-factory-base:dev "$v"`
+Run: `v=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest); SMOKE_SKIP_OWNERSHIP=1 images/base/test/smoke.sh brownie-base:dev "$v"`
 Expected: `SMOKE FAIL`, because `claude` isn't found in the tools section.
 
 - [ ] **Step 2: Add layers 11–12**
@@ -718,15 +718,15 @@ rm -rf "$tmp"
 EOF
 
 # 12. metadata
-LABEL org.opencontainers.image.source="https://github.com/orlevii/open-factory" \
-      org.opencontainers.image.description="Open Factory agent base image: Ubuntu 24.04, developer toolchain and Claude Code" \
+LABEL org.opencontainers.image.source="https://github.com/orlevii/brownie" \
+      org.opencontainers.image.description="Brownie agent base image: Ubuntu 24.04, developer toolchain and Claude Code" \
       org.opencontainers.image.licenses="MIT" \
-      io.open-factory.claude-code.version="${CLAUDE_CODE_VERSION}"
+      io.brownie.claude-code.version="${CLAUDE_CODE_VERSION}"
 ```
 
 - [ ] **Step 3: Check that the build fails without the build-arg**
 
-Run: `docker build -t open-factory-base:noarg images/base`
+Run: `docker build -t brownie-base:noarg images/base`
 Expected: FAILS with `build-arg CLAUDE_CODE_VERSION is required`.
 
 - [ ] **Step 4: Build with the resolved version and run the full smoke**
@@ -735,10 +735,10 @@ Run:
 
 ```bash
 v=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)
-docker build -t open-factory-base:dev --build-arg CLAUDE_CODE_VERSION="$v" images/base
-SMOKE_SKIP_OWNERSHIP=1 images/base/test/smoke.sh open-factory-base:dev "$v"
-docker inspect -f '{{ index .Config.Labels "io.open-factory.claude-code.version" }}' open-factory-base:dev
-docker run --rm open-factory-base:dev claude doctor 2>&1 | head -20 || true
+docker build -t brownie-base:dev --build-arg CLAUDE_CODE_VERSION="$v" images/base
+SMOKE_SKIP_OWNERSHIP=1 images/base/test/smoke.sh brownie-base:dev "$v"
+docker inspect -f '{{ index .Config.Labels "io.brownie.claude-code.version" }}' brownie-base:dev
+docker run --rm brownie-base:dev claude doctor 2>&1 | head -20 || true
 ```
 
 Expected:
@@ -830,7 +830,7 @@ permissions:
   contents: read
 
 env:
-  IMAGE: ghcr.io/orlevii/open-factory/base
+  IMAGE: ghcr.io/orlevii/brownie/base
 
 jobs:
   build:
@@ -867,7 +867,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: CLAUDE_CODE_VERSION=${{ inputs.claude_version }}
           load: true
-          tags: open-factory-base:test
+          tags: brownie-base:test
           provenance: false
           sbom: false
           no-cache: ${{ inputs.no_cache }}
@@ -899,7 +899,7 @@ jobs:
             [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad digest '$DIGEST'"; exit 1; }
             ref="${IMAGE}@${DIGEST}"
           else
-            ref=open-factory-base:test
+            ref=brownie-base:test
           fi
           images/base/test/smoke.sh "$ref" "$CLAUDE_VERSION"
 
@@ -1016,7 +1016,7 @@ jobs:
       contents: read
       packages: write
     env:
-      IMAGE: ghcr.io/orlevii/open-factory/base
+      IMAGE: ghcr.io/orlevii/brownie/base
     steps:
       - name: Download tested digests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1105,9 +1105,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - [ ] **Step 1: Write `images/base/README.md`**
 
 ````markdown
-# Open Factory base image
+# Brownie base image
 
-`ghcr.io/orlevii/open-factory/base` — Ubuntu 24.04 with a full developer toolchain and Claude Code, for linux/amd64 and linux/arm64. It contains **no factory code**: the factory bind-mounts the `open-factory` CLI and reaches its MCP server over HTTP, so factory updates never need a rebuild. Upgrading Claude Code means rebuilding the image.
+`ghcr.io/orlevii/brownie/base` — Ubuntu 24.04 with a full developer toolchain and Claude Code, for linux/amd64 and linux/arm64. It contains **no factory code**: the factory bind-mounts the `bwn` CLI and reaches its MCP server over HTTP, so factory updates never need a rebuild. Upgrading Claude Code means rebuilding the image.
 
 ## Contents
 
@@ -1115,7 +1115,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - **Python:** uv with Python 3.12 as `python`/`python3`, poetry. Install packages with uv (`uv add`, `uv tool install`, `uv pip install` into a venv); `pip install` into the managed Python is refused (externally managed)
 - **Node:** nvm + Node 24 (`/opt/nvm/current/bin` on `PATH`, so non-interactive shells find `node`), pnpm via corepack
 - **Rust:** rustup stable (minimal profile + rustfmt, clippy)
-- **Claude Code:** `/usr/local/bin/claude`, auto-updater disabled. The version is the `io.open-factory.claude-code.version` label
+- **Claude Code:** `/usr/local/bin/claude`, auto-updater disabled. The version is the `io.brownie.claude-code.version` label
 - **User:** non-root `agent` (zsh). Toolchains live in world-writable `/opt` dirs, so `agent` can `npm i -g`, `cargo install`, `uv tool install` and `rustup component add`. `agent` has passwordless `sudo` for apt
 
 ## Runtime contract
@@ -1127,14 +1127,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 | `HOST_UID`, `HOST_GID` | Both or neither, integers ≥ 1. `agent` is remapped to them at start, so files written through bind mounts are owned by the host user. Unset: runs as `1000:1000` with a warning. `0`, partial or invalid values: exit 64 |
 | PID 1                  | `tini`                                                                                                                                                                                                                   |
 | Default command        | `sleep infinity` (keeps the container alive for `docker exec`)                                                                                                                                                           |
-| Ready marker           | `/run/open-factory/ready` appears once the remap for this start has finished. Launchers mount a tmpfs at `/run/open-factory` so a stop clears it                                                                         |
+| Ready marker           | `/run/brownie/ready` appears once the remap for this start has finished. Launchers mount a tmpfs at `/run/brownie` so a stop clears it                                                                         |
 | Running commands       | `docker exec -u agent -w <dir> <container> <cmd>`. A plain `docker exec` without `-u` runs as **root**                                                                                                                   |
-| CLI mount              | The factory mounts the CLI read-only at `/opt/factory/bin/open-factory` (already on `PATH`)                                                                                                                              |
+| CLI mount              | The factory mounts the CLI read-only at `/opt/brownie/bin/bwn` (already on `PATH`)                                                                                                                              |
 
 Interactive use:
 
 ```
-docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/orlevii/open-factory/base:latest zsh
+docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/orlevii/brownie/base:latest zsh
 ```
 
 ## Extending
@@ -1142,13 +1142,13 @@ docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/orlevii/op
 The image's `USER` is root, so `apt-get` works directly. Leave `USER` as root at the end.
 
 ```dockerfile
-FROM ghcr.io/orlevii/open-factory/base:latest
+FROM ghcr.io/orlevii/brownie/base:latest
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 ```
 
 ```dockerfile
-FROM ghcr.io/orlevii/open-factory/base:latest
+FROM ghcr.io/orlevii/brownie/base:latest
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 RUN npx -y playwright install --with-deps chromium && chmod -R a+rwX /opt/playwright
 ```
@@ -1165,8 +1165,8 @@ Every tag is a manifest list for linux/amd64 and linux/arm64. Pin a digest for f
 
 ```
 v=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)
-docker build -t open-factory-base:test --build-arg CLAUDE_CODE_VERSION=$v images/base
-images/base/test/smoke.sh open-factory-base:test $v   # on macOS add SMOKE_SKIP_OWNERSHIP=1
+docker build -t brownie-base:test --build-arg CLAUDE_CODE_VERSION=$v images/base
+images/base/test/smoke.sh brownie-base:test $v   # on macOS add SMOKE_SKIP_OWNERSHIP=1
 ```
 
 Hand-pinned versions (`YQ_VERSION`, `RUSTUP_VERSION`, `UV_VERSION`, `NVM_VERSION`, `PNPM_VERSION` + `PNPM_SHA512`, `OHMYZSH_COMMIT`) are `ARG`s in the Dockerfile. When bumping, pick a release at least 7 days old; `PNPM_SHA512` is the hex form of `npm view pnpm@<version> dist.integrity`.
@@ -1174,7 +1174,7 @@ Hand-pinned versions (`YQ_VERSION`, `RUSTUP_VERSION`, `UV_VERSION`, `NVM_VERSION
 
 - [ ] **Step 2: Verify the Playwright example once**
 
-Run: `printf 'FROM open-factory-base:dev\nENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright\nRUN npx -y playwright install --with-deps chromium && chmod -R a+rwX /opt/playwright\n' | docker build -t of-pw-check -`
+Run: `printf 'FROM brownie-base:dev\nENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright\nRUN npx -y playwright install --with-deps chromium && chmod -R a+rwX /opt/playwright\n' | docker build -t of-pw-check -`
 Expected: the build succeeds. If it doesn't, fix the README example (don't add Playwright to the base image), then `docker rmi of-pw-check`.
 
 - [ ] **Step 3: Link from the root README**
@@ -1182,7 +1182,7 @@ Expected: the build succeeds. If it doesn't, fix the README example (don't add P
 In `README.md`, directly after the line `Self-hosted workspace where people and agents build software together. Design: [S1 foundation spec](docs/superpowers/specs/2026-11-18-s1-foundation-design.md).`, add a blank line and:
 
 ```markdown
-Agent containers use the [base image](images/base/README.md) (`ghcr.io/orlevii/open-factory/base`).
+Agent containers use the [base image](images/base/README.md) (`ghcr.io/orlevii/brownie/base`).
 ```
 
 - [ ] **Step 4: Format and lint**
@@ -1235,10 +1235,10 @@ Go through spec §2 AC1–AC7 and, in the PR description, write down for each on
 
 - [ ] **Step 5: Manual checklist (post-merge to `main`; record the results in the PR or as a comment)**
 
-- [ ] The `Base image` workflow on `main` is green, including `merge`. `docker buildx imagetools inspect ghcr.io/orlevii/open-factory/base:latest` lists `linux/amd64` and `linux/arm64` (AC1).
-- [ ] **Or:** set the GHCR package `ghcr.io/orlevii/open-factory/base` to **public** in its package settings (one-time, spec §9.1).
-- [ ] An anonymous `docker pull ghcr.io/orlevii/open-factory/base:latest` works after logging out of ghcr.io.
-- [ ] On an Apple Silicon Mac: `docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v "$PWD:$PWD" -w "$PWD" ghcr.io/orlevii/open-factory/base:latest zsh`, then `touch from-container && exit`, and `ls -l from-container` on the host shows your user (AC2). Delete the file afterwards.
+- [ ] The `Base image` workflow on `main` is green, including `merge`. `docker buildx imagetools inspect ghcr.io/orlevii/brownie/base:latest` lists `linux/amd64` and `linux/arm64` (AC1).
+- [ ] **Or:** set the GHCR package `ghcr.io/orlevii/brownie/base` to **public** in its package settings (one-time, spec §9.1).
+- [ ] An anonymous `docker pull ghcr.io/orlevii/brownie/base:latest` works after logging out of ghcr.io.
+- [ ] On an Apple Silicon Mac: `docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v "$PWD:$PWD" -w "$PWD" ghcr.io/orlevii/brownie/base:latest zsh`, then `touch from-container && exit`, and `ls -l from-container` on the host shows your user (AC2). Delete the file afterwards.
 - [ ] On an x86 Linux host: the same pull and run (AC2; CI already covers it).
 - [ ] `sha-<short>` and `latest` tags exist for the merge commit.
 - [ ] Non-main dispatch doesn't publish: `gh workflow run base-image.yml --ref <any non-main branch>`, then watch the run. `build-test` runs, and `build-publish` and `merge` are skipped. No new tag or digest appears in GHCR.

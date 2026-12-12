@@ -18,7 +18,7 @@
 
 **Tech Stack:** Node 24, TypeScript 7, Fastify 5, Drizzle + postgres.js, Zod 4, React 19 + TanStack Router/Query, Tailwind 4 + shadcn/ui, Vitest + Testing Library, Biome. The only new runtime dependency is `yaml` (server). The web adds shadcn `alert-dialog` (Radix comes from the installed `radix-ui`).
 
-**Spec:** `docs/superpowers/specs/2026-11-19-s4-templates-workspace-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-19-s4-templates-agents-settings-ui-design.md`. Decision log: https://github.com/orlevii/open-factory/issues/28. Follow-ups that are NOT S4 work: #29–#36 and #18–#24, #26. Evidence: `packages/harness/fixtures/README.md`, section "Added in S4 design". Read it first.
+**Spec:** `docs/superpowers/specs/2026-11-19-s4-templates-workspace-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-19-s4-templates-agents-settings-ui-design.md`. Decision log: https://github.com/orlevii/brownie/issues/28. Follow-ups that are NOT S4 work: #29–#36 and #18–#24, #26. Evidence: `packages/harness/fixtures/README.md`, section "Added in S4 design". Read it first.
 
 ## Global Constraints
 
@@ -56,7 +56,7 @@
 - **Generated files:** `settings.json`, `.mcp.json` and the config-dir `CLAUDE.md` are rebuilt at every process start, written atomically (temp file plus rename). `CLAUDE.md` output is deterministic (no timestamps).
 - **`autoMode`:** every list (`environment`, `allow`, `soft_deny`, `hard_deny`) starts with `"$defaults"`. Templates only add to it.
 - **Command line:** `<claudeBin> -p --input-format stream-json --output-format stream-json --verbose (--permission-mode auto | --dangerously-skip-permissions) [--resume <id>] [--model <m>] [--effort <e>]`. Never `--mcp-config`/`--strict-mcp-config`.
-- **No automated test calls a live model or the network.** The live check is `pnpm smoke:workspace`, run by hand with the token file `~/.open-factory-spike/oauth-token` read into the env at run time. Never print or commit it.
+- **No automated test calls a live model or the network.** The live check is `pnpm smoke:workspace`, run by hand with the token file `~/.brownie-spike/oauth-token` read into the env at run time. Never print or commit it.
 - **UI rules (DESIGN.md):**
   - orange only for live, focused or selected;
   - never `transition-all`;
@@ -1401,7 +1401,7 @@ let idx: TemplateIndex;
 let home: string;
 beforeAll(async () => {
   t = await createTestDb();
-  home = mkdtempSync(path.join(tmpdir(), "of-"));
+  home = mkdtempSync(path.join(tmpdir(), "bwn-"));
   const config = loadConfig({ DATABASE_URL: t.url, FACTORY_SECRET_KEY: "k".repeat(40), FACTORY_HOME: home, FACTORY_HOST_SKILLS_DIR: mkdtempSync(path.join(tmpdir(), "hs-")) });
   idx = new TemplateIndex({ db: t.db, config });
 });
@@ -1607,7 +1607,7 @@ const sections = (md: string) => md.split("\n").filter((l) => l.startsWith("#"))
 
 test("structure with everything present; deterministic", () => {
   const md = buildClaudeMd(input);
-  expect(sections(md)).toEqual(["# Open Factory", "## Who you are", "## How messages reach you", "## Your workspace"]);
+  expect(sections(md)).toEqual(["# Brownie", "## Who you are", "## How messages reach you", "## Your workspace"]);
   expect(md).toContain("@lead");
   expect(md).toContain("@cto");
   expect(md).toContain("./projects/app");
@@ -1660,7 +1660,7 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 
 export function factoryEnvironment(slug: string, workdir: string, grantedPaths: string[]): string[] {
   return [
-    `This is an Open Factory agent named @${slug}, run headless for the humans who operate this factory.`,
+    `This is a Brownie agent named @${slug}, run headless for the humans who operate this factory.`,
     `Its working directory ${workdir} and the granted project repositories (${grantedPaths.length ? grantedPaths.join(", ") : "none"}) are trusted local workspaces.`,
     "The git remotes configured in the granted project repositories are trusted source control for this agent's branches and pull requests.",
   ];
@@ -2037,7 +2037,7 @@ import { KeyedMutex } from "./lock.ts";
 import { Workspace } from "./workspace.ts";
 
 function setup(fakeEnv: Record<string, string> = {}) {
-  const home = mkdtempSync(path.join(tmpdir(), "of-"));
+  const home = mkdtempSync(path.join(tmpdir(), "bwn-"));
   const hs = mkdtempSync(path.join(tmpdir(), "hs-")); mkdirSync(path.join(hs, "grilling"));
   const repo = mkdtempSync(path.join(tmpdir(), "repo-"));
   const tdir = path.join(home, "templates/lead"); mkdirSync(path.join(tdir, "skills/local"), { recursive: true });
@@ -2957,7 +2957,7 @@ Expected: FAIL.
 
 ```ts
   async verify(kind: CredentialKind, value: string): Promise<VerifyResult> {
-    const dir = await mkdtemp(path.join(tmpdir(), "of-verify-"));
+    const dir = await mkdtemp(path.join(tmpdir(), "bwn-verify-"));
     const env: Record<string, string> = { CLAUDE_CONFIG_DIR: dir, [kind === "api_key" ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"]: value };
     for (const k of ["PATH", "HOME"] as const) { const v = (this.d.serverEnv ?? process.env)[k]; if (v) env[k] = v; }
     const proc = this.d.driver.start(
@@ -3691,7 +3691,7 @@ Not part of `pnpm test`. It needs Postgres (`pnpm compose up -d`), a real `claud
 Spec §18.4. It uses a throwaway database (`createTestDatabase` plus `migrate`) and a temp `FACTORY_HOME` and temp host skills dir (with one skill `smoke-skill/SKILL.md` describing "Reply PLOVER-SKILL when asked for the smoke skill word"), and builds `AgentService`, `TemplateIndex`, `Workspace` and the runtimes exactly as `buildApp` does (or calls `buildApp` with `logger: false` and uses `app.agents`).
 
 Steps, each asserted and printed with `✔`/`✘`:
-1. Two credentials, `smoke-a` and `smoke-b`, both from `process.env.CLAUDE_CODE_OAUTH_TOKEN`, created through `CredentialService` (the real verification turn, so this also proves verification live). Refuse to run without the env var: "Run with: CLAUDE_CODE_OAUTH_TOKEN=\"$(cat ~/.open-factory-spike/oauth-token)\" pnpm smoke:workspace". Never print the value.
+1. Two credentials, `smoke-a` and `smoke-b`, both from `process.env.CLAUDE_CODE_OAUTH_TOKEN`, created through `CredentialService` (the real verification turn, so this also proves verification live). Refuse to run without the env var: "Run with: CLAUDE_CODE_OAUTH_TOKEN=\"$(cat ~/.brownie-spike/oauth-token)\" pnpm smoke:workspace". Never print the value.
 2. A temp git repo (`git init`, one commit) registered as project `smoke-repo`.
 3. Template `alpha` (`runtime: local`, `model: haiku`, `skills: [smoke-skill]`, `projects: [smoke-repo]`, a local skill `alpha-only`, and `settings.json` with `permissions.deny: ["Bash(curl:*)", "Read(./secret.txt)"]`). Template `beta` (`runtime: local`, `model: haiku`, no skills, `settings.json` with `{"env": {"BETA_MARK": "1"}}`). A `files/secret.txt` in `alpha`.
 4. Create agent `smoke-alpha` from `alpha` with `smoke-a`, and `smoke-beta` from `beta` with `smoke-b`.
@@ -3706,7 +3706,7 @@ Steps, each asserted and printed with `✔`/`✘`:
 - [ ] **Step 2: Run it once by hand**
 
 ```bash
-CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" pnpm smoke:workspace
+CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)" pnpm smoke:workspace
 ```
 
 Expected: every step prints `✔`. Copy the output (it contains no token) into the PR's Verification section. If a step fails, follow superpowers:systematic-debugging before changing code.
@@ -3729,7 +3729,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 
 - [ ] **Step 1: Update the README**
 
-- Replace the S3 "Run the dev agent" section with "Run an agent": start Postgres and the server, sign up, add a credential in Settings (`claude setup-token`), optionally register a project, create a template (UI or `~/open-factory/templates/<name>/` with `runtime: local`), then create an agent and message it.
+- Replace the S3 "Run the dev agent" section with "Run an agent": start Postgres and the server, sign up, add a credential in Settings (`claude setup-token`), optionally register a project, create a template (UI or `~/brownie/templates/<name>/` with `runtime: local`), then create an agent and message it.
 - Document the local-runtime caveats: the agent runs as you, host git config applies, push over HTTPS with a token secret (`GH_TOKEN`), and `SSH_AUTH_SOCK` is not passed.
 - Document `pnpm agent:reset-session <slug>` (interim).
 - Add a short "Templates" section: the folder layout, and one sentence on trust: "Template settings apply as written: templates are authored by the factory's operators. The factory owns `permissions.defaultMode`, keeps Claude's default `autoMode` rules (`$defaults`, so autoMode lists extend the defaults and can't replace them), appends granted project paths to `additionalDirectories`, and writes `claudeMdExcludes`."

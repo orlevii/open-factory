@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node 24, TypeScript 7, Fastify 5, Drizzle + postgres.js, Zod 4, @fastify/websocket, React 19 + TanStack Router/Query, Tailwind 4 + shadcn/ui, Vitest + Testing Library, Biome. No new runtime dependencies on the server or harness; the web adds the shadcn `popover` and `checkbox` components (Radix primitives already come from `radix-ui`).
 
-**Spec:** `docs/superpowers/specs/2026-11-18-s3-walking-skeleton-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-18-s3-session-ui-design.md`. Decision log: https://github.com/orlevii/open-factory/issues/17. Follow-ups that are NOT S3 work: #18–#26. Evidence: `packages/harness/fixtures/` (read `README.md` there first).
+**Spec:** `docs/superpowers/specs/2026-11-18-s3-walking-skeleton-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-18-s3-session-ui-design.md`. Decision log: https://github.com/orlevii/brownie/issues/17. Follow-ups that are NOT S3 work: #18–#26. Evidence: `packages/harness/fixtures/` (read `README.md` there first).
 
 ## Global Constraints
 
@@ -2801,7 +2801,7 @@ async function makeRuntime(opts: { token?: string | null; sessionId?: string; st
   await t.sql`insert into agents (id, slug, display_name, session_id, status)
               values (${agentId}, ${`dev${n}`}, 'Dev agent', ${opts.sessionId ?? null}, ${opts.status ?? "hibernated"})`;
   const env: Record<string, string> = {
-    DATABASE_URL: t.url, FACTORY_SECRET_KEY: "k".repeat(40), FACTORY_HOME: mkdtempSync(path.join(tmpdir(), "of-")),
+    DATABASE_URL: t.url, FACTORY_SECRET_KEY: "k".repeat(40), FACTORY_HOME: mkdtempSync(path.join(tmpdir(), "bwn-")),
   };
   if (opts.token !== null) env.CLAUDE_CODE_OAUTH_TOKEN = opts.token ?? "tok";
   driver = new FakeDriver();
@@ -3530,7 +3530,7 @@ beforeAll(async () => { t = await createTestDb(); });
 afterAll(() => t.close());
 
 test("seed is idempotent, creates the working dir, keeps an edited AGENTS.md", async () => {
-  const home = mkdtempSync(path.join(tmpdir(), "of-"));
+  const home = mkdtempSync(path.join(tmpdir(), "bwn-"));
   const config = loadConfig({ DATABASE_URL: t.url, FACTORY_SECRET_KEY: "k".repeat(40), FACTORY_HOME: home });
   const a = await seedDevAgent(t.db, config);
   expect(a).toMatchObject({ slug: "dev", displayName: "Dev agent", status: "hibernated" });
@@ -3543,7 +3543,7 @@ test("seed is idempotent, creates the working dir, keeps an edited AGENTS.md", a
 });
 
 test("reset clears the session id and appends a visible session_reset", async () => {
-  const config = loadConfig({ DATABASE_URL: t.url, FACTORY_SECRET_KEY: "k".repeat(40), FACTORY_HOME: mkdtempSync(path.join(tmpdir(), "of-")) });
+  const config = loadConfig({ DATABASE_URL: t.url, FACTORY_SECRET_KEY: "k".repeat(40), FACTORY_HOME: mkdtempSync(path.join(tmpdir(), "bwn-")) });
   const a = await seedDevAgent(t.db, config);
   await t.sql`update agents set session_id = 'sess-1', status = 'errored' where id = ${a.id}`;
   await resetDevSession(t.db, config);
@@ -3635,7 +3635,7 @@ import { agentConfigDir, agentWorkdir } from "./runtime-spec.ts";
 export const DEV_SLUG = "dev";
 const AGENTS_MD = `# Dev agent
 
-You are the dev agent of an Open Factory walking skeleton. Messages reach you wrapped in
+You are the dev agent of a Brownie walking skeleton. Messages reach you wrapped in
 <factory-message> envelopes; the \`from\` attribute says who wrote them. Reply in plain text.
 `;
 
@@ -3801,7 +3801,7 @@ export interface TestAppOptions {
 export async function makeTestApp(opts: TestAppOptions = {}) {
   const tdb = await createTestDatabase();
   await migrate(tdb.url, MIGRATIONS_DIR);
-  const factoryHome = mkdtempSync(path.join(tmpdir(), "of-home-"));
+  const factoryHome = mkdtempSync(path.join(tmpdir(), "bwn-home-"));
   const build = async (o: TestAppOptions) => {
     const config = loadConfig({
       DATABASE_URL: tdb.url,
@@ -4349,7 +4349,7 @@ const { db, sql, close } = createDb(tdb.url);
 const config = loadConfig({
   ...process.env,
   DATABASE_URL: tdb.url,
-  FACTORY_HOME: mkdtempSync(path.join(tmpdir(), "of-smoke-")),
+  FACTORY_HOME: mkdtempSync(path.join(tmpdir(), "bwn-smoke-")),
   FACTORY_DEV_MODEL: "haiku",
 });
 await sql`insert into users (id, name, email, handle) values ('smoke', 'Smoke', 'smoke@example.invalid', 'smoke')`;
@@ -4952,7 +4952,7 @@ git commit -m "feat(web): WS hub, agents API client, session state and timeline 
 
 **Interfaces:**
 - Consumes: `agentsQueryOptions`, `useWs` (Task 15).
-- Produces: `<StatusBadge status={AgentStatus} />` (12×12 slot: 6px dot or `.of-tooth` for working, plus the label), `<UnsandboxedBadge />`, `PageHeader` prop `meta?: ReactNode`, `useAgentStatusFrames()` (merges `agent_status` frames into the `["agents"]` and `["agent", slug]` query caches).
+- Produces: `<StatusBadge status={AgentStatus} />` (12×12 slot: 6px dot or `.bwn-tooth` for working, plus the label), `<UnsandboxedBadge />`, `PageHeader` prop `meta?: ReactNode`, `useAgentStatusFrames()` (merges `agent_status` frames into the `["agents"]` and `["agent", slug]` query caches).
 
 - [ ] **Step 1: Write the failing test** — `apps/web/src/test/agents-list.test.tsx`
 
@@ -4996,7 +4996,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement.**
 
-`components/page-header.tsx`: add `meta?: ReactNode` and render it right after the `<h1>`: `{meta && <div className="flex min-w-0 items-center gap-2">{meta}</div>}`. Let `title` stay the h1 text; `document.title` stays `${title} · Open Factory` unless a new optional `documentTitle?: string` prop is given (the session view passes `"Working · Dev agent"`).
+`components/page-header.tsx`: add `meta?: ReactNode` and render it right after the `<h1>`: `{meta && <div className="flex min-w-0 items-center gap-2">{meta}</div>}`. Let `title` stay the h1 text; `document.title` stays `${title} · Brownie` unless a new optional `documentTitle?: string` prop is given (the session view passes `"Working · Dev agent"`).
 
 `features/session/status-badge.tsx`:
 
@@ -5011,7 +5011,7 @@ export function StatusBadge({ status }: { status: AgentStatus }) {
     <span className="inline-flex items-center gap-1.5 text-[0.8125rem] leading-[1.125rem]">
       <span aria-hidden="true" className="inline-flex size-3 items-center justify-center">
         {status === "working" ? (
-          <span className="of-tooth" />
+          <span className="bwn-tooth" />
         ) : (
           <span className="size-1.5 rounded-full" style={{ background: `var(--status-${status})` }} />
         )}
@@ -5133,7 +5133,7 @@ git commit -m "feat(web): Agents list with live status"
 - Consumes: `useWs`, `sessionReducer`, `buildRows`, `deliveryFailedIds`, `api.ts`, `StatusBadge`, `UnsandboxedBadge`, `useAgentStatusFrames`, `Markdown` (`@/components/markdown/markdown`).
 - Produces: route `/agents/$slug` with search param `event?: number`; `useSession(slug, eventSeq?)` returning `{ state, rows, failedIds, loadEarlier, jumpToLatest, missingEvent, error }`; `<SessionView slug eventSeq />` (Task 18 adds the composer and actions into it).
 
-UI rules to follow exactly (UI design §3–§4, §7): no bubbles; incoming input on the ground with a 1px rule edge and 6px radius; urgent label is ink in a rule outline (never orange); queued items have a dashed `field-edge` border and a clock icon, full opacity; tool summaries in mono; tool rows collapsed by default; compaction divider label; quiet lines 13px muted; the working line uses `.of-tooth`; deep-link highlight is a 26% signal tint (`bg-[color-mix(in_oklab,var(--signal)_26%,transparent)]`), not an outline; the timeline is `role="log"`, `aria-live="off"`, one tab stop with roving focus; a separate visually hidden `role="status"` announces "Dev agent replied", errors and status changes; no `transition-all`; rem units.
+UI rules to follow exactly (UI design §3–§4, §7): no bubbles; incoming input on the ground with a 1px rule edge and 6px radius; urgent label is ink in a rule outline (never orange); queued items have a dashed `field-edge` border and a clock icon, full opacity; tool summaries in mono; tool rows collapsed by default; compaction divider label; quiet lines 13px muted; the working line uses `.bwn-tooth`; deep-link highlight is a 26% signal tint (`bg-[color-mix(in_oklab,var(--signal)_26%,transparent)]`), not an outline; the timeline is `role="log"`, `aria-live="off"`, one tab stop with roving focus; a separate visually hidden `role="status"` announces "Dev agent replied", errors and status changes; no `transition-all`; rem units.
 
 - [ ] **Step 1: Test fixtures** — `apps/web/src/test/session-fixtures.ts` (events shaped exactly like the server DTO; values taken from the harness fixtures)
 
@@ -5809,7 +5809,7 @@ export function SessionView({ slug, eventSeq }: { slug: string; eventSeq?: numbe
             <QueueItems items={s.state.queue} lastError={agent.lastError} />
             {working && (
               <p data-working-line className="flex h-6 items-center gap-2 text-[0.8125rem] text-muted-foreground">
-                <span aria-hidden="true" className="of-tooth" /> Working
+                <span aria-hidden="true" className="bwn-tooth" /> Working
               </p>
             )}
           </>
@@ -6027,7 +6027,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { postMessage } from "./api";
 
-const draftKey = (slug: string) => `of-draft:${slug}`;
+const draftKey = (slug: string) => `bwn-draft:${slug}`;
 const readDraft = (slug: string) => { try { return sessionStorage.getItem(draftKey(slug)) ?? ""; } catch { return ""; } };
 const writeDraft = (slug: string, v: string) => { try { sessionStorage.setItem(draftKey(slug), v); } catch { /* private mode */ } };
 const coarse = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -6213,7 +6213,7 @@ git commit -m "feat(web): composer with urgent, Compact popover and Interrupt"
 
 1. Get a Claude Code OAuth token: `claude setup-token`, and put it in `.env` as `CLAUDE_CODE_OAUTH_TOKEN=…`.
    Agents never use your own `~/.claude` login; each runs with its own config dir under `FACTORY_HOME`.
-2. `pnpm seed:dev-agent` (creates the `dev` agent and `~/open-factory/agents/dev/`).
+2. `pnpm seed:dev-agent` (creates the `dev` agent and `~/brownie/agents/dev/`).
 3. `pnpm dev`, sign in, open **Agents → Dev agent** and send a message.
 
 The dev agent runs on the **local runtime, unsandboxed**: Claude Code runs directly on your machine in

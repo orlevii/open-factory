@@ -15,7 +15,7 @@
 Visibility into cost and load, and complete administration:
 
 - **Usage:** per-turn usage (already stored since S3) rolled up per agent, per spawner, per task, per credential and per day; shown in the agent tree, on a per-agent usage page and in Settings with a daily chart; rate-limit state per credential, including the early warning Claude sends before a limit.
-- **Administration:** invite-only sign-up with a disable switch (closes #1), factory config editable live in Settings (concurrency cap, default warm window, member-update debounce; local runtime shown read-only), and user Docker images built from `~/open-factory/images/<name>/` with an image status per template.
+- **Administration:** invite-only sign-up with a disable switch (closes #1), factory config editable live in Settings (concurrency cap, default warm window, member-update debounce; local runtime shown read-only), and user Docker images built from `~/brownie/images/<name>/` with an image status per template.
 
 ## 2. Acceptance criteria
 
@@ -27,7 +27,7 @@ From the roadmap, made testable. All run in default CI (fake driver, real Postgr
 4. **Default warm window and debounce live.** An agent whose template omits `warm_window_minutes` hibernates after the factory default; changing the default re-arms an idle agent's armed timer to `armedAt + new window` (firing at once when past). A changed debounce re-arms held member updates at `createdAt + new debounce`.
 5. **Invite-only sign-up.** With zero users, sign-up works without an invite. With one user, sign-up without a valid invite gets `403 invite_required`; with a valid one it succeeds once (a second use, an expired, revoked or unknown token all give the same `403 invite_invalid`). Two concurrent sign-ups on one invite: exactly one user is created. Two concurrent first sign-ups with zero users: exactly one succeeds without an invite.
 6. **Disable.** Disabling a user deletes their sessions (cookie and bearer, including a CLI token), revokes their pending invites, makes every authenticated REST call and WS upgrade with their old token fail with `401`, closes their open sockets (1008; no further frames arrive), and blocks a new sign-in with `403 USER_DISABLED`. You can't disable yourself or the last enabled user. Enable restores sign-in.
-7. **User image builds and runs.** `open-factory images build playwright` (CLI) and the UI's Build button each build `images/playwright/` into `open-factory-user/playwright:latest` with the context-hash label; a template with `image: playwright` starts a Docker agent on it (live check, §15.5). Before the build, the start fails with the "isn't built" message and never pulls. Changing a file in the folder shows "Out of date".
+7. **User image builds and runs.** `bwn images build playwright` (CLI) and the UI's Build button each build `images/playwright/` into `brownie-user/playwright:latest` with the context-hash label; a template with `image: playwright` starts a Docker agent on it (live check, §15.5). Before the build, the start fails with the "isn't built" message and never pulls. Changing a file in the folder shows "Out of date".
 8. **Session-only routes.** A live agent token gets `401` on every route group added here (usage, settings, users/invites, images).
 9. CI is green; the live check has been run and its output, plus a manual pass through Settings, the per-agent usage page and the Images section, is recorded in the PR.
 
@@ -40,7 +40,7 @@ From the roadmap, made testable. All run in default CI (fake driver, real Postgr
 - UI: the tree's usage column, `/agents/:slug/usage`, Settings → Usage (daily chart, per-agent table grouped by spawner, credentials), the task detail usage line, a hand-rolled SVG bar chart;
 - `factory_settings` (single row) replacing `FACTORY_MAX_RUNNING_AGENTS` and `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS`; the default warm window; live reads; Settings → Factory;
 - invites, `users.disabled_at`, the invite check in the `/api/auth/*` catch-all (§9.3), disable/enable; Settings → Users; sign-up page changes;
-- user images: name resolution, the build service, the context hash, start without pull, image status per template, the Templates page's Images section, the CLI `open-factory images` and `open-factory images build`;
+- user images: name resolution, the build service, the context hash, start without pull, image status per template, the Templates page's Images section, the CLI `bwn images` and `bwn images build`;
 - a live check `pnpm smoke:images`.
 
 **Out (decided):** budgets or caps on cost (ADR 0019 unchanged); materialized views or rollup tables (Q2); a per-agent "current task" (Q1 C); a rate-limit history table (Q5); env-var fallbacks for the two removed variables (Q6); a UI toggle for the local runtime (Q7); auto-builds on start or on change (Q12); a `user_images` table and persisted build history (Q13); a charting library (Q17); an agent-facing usage tool or usage in `get_task` (Q18); a new WS frame for usage (Q19); user deletion, password reset (#2), email-locked invites, an open-sign-up escape hatch (Q10); build args, secrets, registry credentials or pushing images (R8); stacking the chart by agent; CSV export.
@@ -64,8 +64,8 @@ Settings → Factory ── PATCH /api/settings/factory ──► FactorySetting
 Settings → Users ── /api/users*, /api/invites* ──► UserAdminService (disable: sessions + invites in one tx)
 
 Templates → Images ── POST /api/images/:name/build ─┐
-CLI `open-factory images build` (x-ndjson stream) ──┴──► ImageBuilder (one build per name, dockerode, labels) ── `image_build` frames
-agent start (Docker, user image) ──► resolveImage: bare name → open-factory-user/<name>:latest, never pulled
+CLI `bwn images build` (x-ndjson stream) ──┴──► ImageBuilder (one build per name, dockerode, labels) ── `image_build` frames
+agent start (Docker, user image) ──► resolveImage: bare name → brownie-user/<name>:latest, never pulled
 ```
 
 New server modules: `usage/` (service, routes), `settings/` (factory settings store, routes), `users/` (invites, disable, the sign-up wrapper), `images/` (resolve, context walk and hash, builder, routes). Shared Zod schemas for every new route live in `packages/shared` (`usage.ts`, `settings.ts`, `users.ts`, `images.ts`).
@@ -185,7 +185,7 @@ A separate Fastify route for the sign-up path is **not** used: review showed ove
 - A template `image:` that is a **bare name** (`^[a-z0-9][a-z0-9_.-]{0,62}$`, so no `/`, `:` or `@`) names the user image in `<FACTORY_HOME>/images/<name>/`. Anything else stays a registry reference (S5 behaviour, pulled when missing). The resolution applies only to a template's `image:`, never to `FACTORY_DEFAULT_IMAGE`.
 - A bare name was a valid Docker Hub reference before S10 (`image: ubuntu`); the PR's release note gives the escape `docker.io/library/ubuntu` (F6).
 - A bare name whose folder has no `Dockerfile` is a template **validation error**, so the template can't be used: "No user image ‘ubuntu’ (images/ubuntu/Dockerfile). For a Docker Hub image, write docker.io/library/ubuntu." The template scan reads `images/` (directory listing only) when it validates.
-- **Start:** `resolveImage(ref)` returns `{kind: "user", tag: "open-factory-user/<name>:latest"}` or `{kind: "registry", ref}`. A user image is never pulled: when the tag is missing locally the start fails with `AgentStartError("Image `playwright` isn't built. Build it in Templates → Images, or run `open-factory images build playwright`.", "image")` (backticks render as `CodeText`). `"image"` joins the `StartFix` union and the shared `error.fix` enum; the UI links it to `/templates#images`. The container spec hash already includes the image id, so an agent picks up a rebuilt image at its next container start (no forced restart, Q13).
+- **Start:** `resolveImage(ref)` returns `{kind: "user", tag: "brownie-user/<name>:latest"}` or `{kind: "registry", ref}`. A user image is never pulled: when the tag is missing locally the start fails with `AgentStartError("Image `playwright` isn't built. Build it in Templates → Images, or run `bwn images build playwright`.", "image")` (backticks render as `CodeText`). `"image"` joins the `StartFix` union and the shared `error.fix` enum; the UI links it to `/templates#images`. The container spec hash already includes the image id, so an agent picks up a rebuilt image at its next container start (no forced restart, Q13).
 
 ### 10.2 The context walk and hash
 
@@ -199,7 +199,7 @@ One function `walkContext(dir)` serves both the hash and the tar, so they always
 
 `ImageBuilder.build(name)`:
 - At most one build per name: a second request joins the running one (same promise and log stream).
-- `docker.buildImage(tarStream, {t: "open-factory-user/<name>:latest", pull, labels: {"io.open-factory.context-hash": hash, "io.open-factory.built-at": iso}, rm: true, forcerm: true})`. `pull` is `true` by default (upgrading Claude means rebuilding); the CLI's `--no-pull` sets it to `false` for a local-only base (F3; no UI option). When the pull fails the build's error says "Base image <ref> couldn't be pulled. If it's local-only, run `open-factory images build <name> --no-pull`." No `buildargs`, no registry auth, no push (R8). The log records the resolved `FROM` image id (Docker's step output, plus an explicit line with the base's `RepoDigests` after the pull).
+- `docker.buildImage(tarStream, {t: "brownie-user/<name>:latest", pull, labels: {"io.brownie.context-hash": hash, "io.brownie.built-at": iso}, rm: true, forcerm: true})`. `pull` is `true` by default (upgrading Claude means rebuilding); the CLI's `--no-pull` sets it to `false` for a local-only base (F3; no UI option). When the pull fails the build's error says "Base image <ref> couldn't be pulled. If it's local-only, run `bwn images build <name> --no-pull`." No `buildargs`, no registry auth, no push (R8). The log records the resolved `FROM` image id (Docker's step output, plus an explicit line with the base's `RepoDigests` after the pull).
 - Build output lines are kept in memory: the running build's full log is streamed, and the last result per name (`succeeded | failed`, finished time, error, last 200 lines) is kept until the next build or a server restart (no table, Q13).
 - Frames: `image_build {name, state: "building" | "succeeded" | "failed", lines?: string[]}` to all sockets (lines batched every 250 ms), then `images_changed`.
 
@@ -212,7 +212,7 @@ Derived on each `GET`, from the folder and the local Docker image (Docker is the
 | `no_dockerfile` | the folder has no `Dockerfile` |
 | `building` | a build for the name is running |
 | `failed` | the last in-memory result failed and no image exists, or the image exists but the failure is newer (shown with the log) |
-| `not_built` | no local `open-factory-user/<name>:latest` |
+| `not_built` | no local `brownie-user/<name>:latest` |
 | `out_of_date` | the image's context-hash label ≠ the folder's current hash |
 | `built` | otherwise, with `builtAt` from the label |
 
@@ -224,7 +224,7 @@ For registry references a template shows `present` (local image exists) or `pull
 - `GET /api/images/:name/log` → the running or last build's lines.
 - `POST /api/images/:name/build` → `202 {state: "building"}`; with `Accept: application/x-ndjson` the response streams `{line}` objects and ends with `{state, error?}` (the CLI's path). A client disconnect doesn't cancel the build.
 - The templates list and detail gain `imageStatus: {kind: "user" | "registry", name, status}`.
-- CLI (bearer token from `open-factory login`): `open-factory images` prints a table (name, status, built, used by); `open-factory images build <name> [--no-pull]` streams the log and exits 0 on success, 1 on failure; `--all` builds every folder whose status isn't `built`, one after another. `POST /api/images/:name/build` takes `{pull?: boolean}` (default true).
+- CLI (bearer token from `bwn login`): `bwn images` prints a table (name, status, built, used by); `bwn images build <name> [--no-pull]` streams the log and exits 0 on success, 1 on failure; `--all` builds every folder whose status isn't `built`, one after another. `POST /api/images/:name/build` takes `{pull?: boolean}` (default true).
 - `GET /api/images` also returns `{imagesDir, baseImage}` (the absolute folder and `FACTORY_DEFAULT_IMAGE`) so the empty state isn't hard-coded.
 
 ## 11. Freshness (Q19)
@@ -246,7 +246,7 @@ A segment linking to `/agents/:slug/usage`, always shown (from `md` up): "$4.12 
 
 ### 12.3 `/agents/:slug/usage`
 
-- Route `agents.$slug_.usage.tsx`; back link "← @lead" to the session (the S9 pattern); document title "Usage · Lead · Open Factory"; an unknown slug renders `ResourceNotFound`.
+- Route `agents.$slug_.usage.tsx`; back link "← @lead" to the session (the S9 pattern); document title "Usage · Lead · Brownie"; an unknown slug renders `ResourceNotFound`.
 - A toolbar row with the range as a native radio group (like the Ended filter): legend "Range", options "7 days", "30 days", "90 days"; URL `?days=` (default 30). While switching, the previous data stays (`placeholderData`).
 - **Totals** as a `<dl>`: labels 13px muted, values 14px tabular; only "Estimated cost" is enlarged (Geist 16/20, 600; not Archivo). Then "Turns", and one tokens line. For a persistent agent with spawned usage: "Own $1.20 · spawned $3.40" under the cost. The estimate line (§6) follows. No KPI tiles.
 - **Daily** chart (§12.6), with its caption.
@@ -380,10 +380,10 @@ Tree column, the explanatory line and sr-only cell text; the strip segment; usag
 
 ### 15.5 Live check (`pnpm smoke:images`, not part of `pnpm test`)
 Real Docker and real `claude` on haiku, a throwaway database and `FACTORY_HOME`, the token read from a file at run time (never printed), only real routes:
-1. Create `images/smoke/Dockerfile` (`FROM ghcr.io/orlevii/open-factory/base`, pullable, so the default `pull: true` path is exercised; one `RUN` line) and a template `image: smoke`. A second build `FROM open-factory-base:dev` with `--no-pull` checks the local-base path.
+1. Create `images/smoke/Dockerfile` (`FROM ghcr.io/orlevii/brownie/base`, pullable, so the default `pull: true` path is exercised; one `RUN` line) and a template `image: smoke`. A second build `FROM brownie-base:dev` with `--no-pull` checks the local-base path.
 2. Start an agent: it fails with the "isn't built" message.
-3. `open-factory images build smoke` (CLI, real bearer token): log streams, exit 0, the image has the context-hash label; `GET /api/images` says `built`.
-4. Message the agent: it starts on the image (container label `io.open-factory.image` = the user tag) and answers; its turn appears in `/api/agents/:slug/usage` with `credential_id` set.
+3. `bwn images build smoke` (CLI, real bearer token): log streams, exit 0, the image has the context-hash label; `GET /api/images` says `built`.
+4. Message the agent: it starts on the image (container label `io.brownie.image` = the user tag) and answers; its turn appears in `/api/agents/:slug/usage` with `credential_id` set.
 5. Touch a file in the folder: status `out_of_date`.
 The output goes in the PR.
 
@@ -413,7 +413,7 @@ The output goes in the PR.
 - `architecture/usage-tracking.md`: turns store `task_id` (attributed at a normal close when every delivered non-system message carries the same task; a lower bound) and `credential_id`; rollups are plain queries; cost labelled as an estimate; the latest rate-limit status per credential, including `allowed_warning`; rolling 7-day tree column; days in `FACTORY_TIMEZONE`.
 - `architecture/data-model.md`: `turns.task_id`, `turns.credential_id`; `credentials.rl_*`; `factory_settings`; `invites`; `users.disabled_at`.
 - `behavior/administration.md` → Settings: section order and anchors; Users (invites, disable/enable, pending invites with Undo); Factory config (three editable fields; local runtime read-only, set by `FACTORY_ALLOW_LOCAL_RUNTIME`; the debounce env var is gone); Usage (chart, per-agent grouped by spawner, credentials with rate-limit state). Templates: the Image column and the Images section.
-- `architecture/base-image.md` → User images: a bare `image:` name means `images/<name>/`, tagged `open-factory-user/<name>:latest`, never pulled, built manually (UI or CLI) with `pull: true`; status derived from Docker labels; agents use a rebuild from their next start.
+- `architecture/base-image.md` → User images: a bare `image:` name means `images/<name>/`, tagged `brownie-user/<name>:latest`, never pulled, built manually (UI or CLI) with `pull: true`; status derived from Docker labels; agents use a rebuild from their next start.
 - `concepts/user.md`: invite-only after the first user; disable; no deletion.
 - `concepts/agent-template.md`: `warm_window_minutes` optional, default from Settings.
 - `roadmap/v0.0.1/s10-usage-admin.md`: "Rollup queries" (no materialized views).

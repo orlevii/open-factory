@@ -43,7 +43,7 @@ From the roadmap, made testable. ACs 1–5 are proven in default CI with the fak
 
 **Out:**
 - `spawn_agent`, `terminate_agent`, ephemeral agents (S7); task tools, the `task` envelope attribute, the full Inbox (read state, mark all read, mentions, task events) (S8); `schedule_message` and pg-boss (S9);
-- an `open-factory send` CLI command (deferred, follow-up issue; §21);
+- an `bwn send` CLI command (deferred, follow-up issue; §21);
 - authenticating agents to the REST API or the CLI: agents act only through MCP (§5.1);
 - a loop guard for agent ping-pong (accepted risk, follow-up issue; §21);
 - binding replies to sends with user-message uuids (#23 stays open);
@@ -307,7 +307,7 @@ S4's snapshot tests extend to: org section present or absent, caps, ordering, by
 
 - `buildMcpJson` adds `"factory": {"type": "http", "url": "<agent MCP URL>", "headers": {"Authorization": "Bearer ${BROWNIE_AGENT_TOKEN}"}}` after the template's servers (a template server named `factory` is already rejected). No `--mcp-config`/`--strict-mcp-config` (closes #25: strict mode drops plugin MCP servers).
 - `permissions.deny` gains `SendMessage` and `ListAgents`, Claude Code's built-in agent-team tools, which appear in `system/init` next to the factory tools (V1) and would silently bypass the factory. The template's deny rules are kept; S4's rebuild re-asserts these at every start.
-- `autoMode.environment` gains one entry after `"$defaults"` and the template's: "The Open Factory MCP server at <exact agent MCP URL> is trusted local infrastructure this agent uses to message other agents and humans." Defence in depth (S0: approved without it).
+- `autoMode.environment` gains one entry after `"$defaults"` and the template's: "The Brownie MCP server at <exact agent MCP URL> is trusted local infrastructure this agent uses to message other agents and humans." Defence in depth (S0: approved without it).
 
 ## 11. Humans in the UI and API
 
@@ -419,7 +419,7 @@ Envelope rendering of merged groups; the mapper's `session_started.mcpServers` f
 A gated test (`FACTORY_LINUX_REACH_TEST=1`) run by a new CI job: start the agent listener with the default bind list, run a small image pinned by digest with `ContainerManager`'s network options (`ExtraHosts host.docker.internal:host-gateway`, default bridge, `no-new-privileges`), assert `200` on `/api/status` and `401` on `/mcp`, and that the port refuses connections on the runner's primary non-loopback address (AC 7). Actions pinned as the repo's workflows are.
 
 ### 17.5 Live check (`pnpm smoke:messaging`, not part of `pnpm test`)
-Real `claude`, haiku, the token file read into the environment at run time (never printed), a throwaway DB and `FACTORY_HOME`, Docker agents on `open-factory-base:dev` (local agents with `--local`), `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS=180` so an idle manager's batch can't split: `lead` with reports `a` and `b`. Steps, each asserted and printed: `a` sends to hibernated `b` with `mcp__factory__send_message` (not the built-in `SendMessage`), `b` wakes and replies (AC 1); `lead` runs a long Bash while `a` narrates and answers, and gets it as one batch after its turn (AC 2); `a` sends an urgent message while `lead` runs a long Bash (AC 3); `a` calls `list_peers` and names the right relations (AC 4); `a` messages `@humans` and both seeded users have the inbox item (AC 5); no request carried an `Origin` header (§5.1). The PR records the output.
+Real `claude`, haiku, the token file read into the environment at run time (never printed), a throwaway DB and `FACTORY_HOME`, Docker agents on `brownie-base:dev` (local agents with `--local`), `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS=180` so an idle manager's batch can't split: `lead` with reports `a` and `b`. Steps, each asserted and printed: `a` sends to hibernated `b` with `mcp__factory__send_message` (not the built-in `SendMessage`), `b` wakes and replies (AC 1); `lead` runs a long Bash while `a` narrates and answers, and gets it as one batch after its turn (AC 2); `a` sends an urgent message while `lead` runs a long Bash (AC 3); `a` calls `list_peers` and names the right relations (AC 4); `a` messages `@humans` and both seeded users have the inbox item (AC 5); no request carried an `Origin` header (§5.1). The PR records the output.
 
 ### 17.6 Web
 The UI doc's states.
@@ -464,7 +464,7 @@ Not verifiable on this machine: plain-Linux reachability (§17.4).
 - **Q9 loop guard** none in v0.0.1.
 - **Q11** `list_peers` always returns the humans.
 - **Q13** no cancellation of a join followed by a leave; the moved agent relies on S4's restart.
-- **Q17 CLI** `open-factory send` deferred.
+- **Q17 CLI** `bwn send` deferred.
 - **R4** a top-level agent that ends up errored notifies the humans' inbox.
 
 Revised during review (W6), the reasoning chain kept visible: **Q5** (3/5) first applied the 30 s window to every manager state. The round-1 self-review showed that delays a working manager's updates past its turn end, against the product and AC 2, so **R1** (4/5) made updates pending at a turn end due at once. The round-2 re-review showed R1 lets a chatty report drive back-to-back update-only turns, so **R5** (3/5, flagged: timing rules are where Or most often revises) applies the turn-end rule only after a turn that was not update-only; after an update-only turn the window applies.
@@ -477,4 +477,4 @@ Consumed: **#44** (agent listener, bridge-gateway bind, per-process tokens, Linu
 
 Untouched: **#23** (uuid binding; S3's pending-until-confirmed rule stands), #26, #30–#36, #39–#43, #45.
 
-Follow-ups: a loop guard for agent ping-pong (#47); `open-factory send` (#48); authenticating the in-container CLI as the agent (#49); detecting a custom Docker `host-gateway-ip` (#50).
+Follow-ups: a loop guard for agent ping-pong (#47); `bwn send` (#48); authenticating the in-container CLI as the agent (#49); detecting a custom Docker `host-gateway-ip` (#50).

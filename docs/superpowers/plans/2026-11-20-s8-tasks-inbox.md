@@ -13,7 +13,7 @@
 
 **Tech Stack:** Node 24, TypeScript 7, Fastify 5, Drizzle + postgres.js (Postgres 18), Zod 4, `@modelcontextprotocol/server` 2.4.0, React 19 + TanStack Router/Query, Tailwind 4 + shadcn/ui, Vitest + Testing Library, Biome. **New direct dependencies (exact pins, already in the lockfile):** `mdast-util-from-markdown` 2.1.0, `micromark-extension-gfm` 3.0.0, `mdast-util-gfm` 3.1.0, in `packages/shared` only.
 
-**Spec:** `docs/superpowers/specs/2026-11-20-s8-tasks-inbox-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-20-s8-tasks-inbox-ui-design.md`. Decision log: https://github.com/orlevii/open-factory/issues/59. Follow-ups that are NOT S8 work: #60 (ended-assignee filter), #61 (text search), #62 (turns → tasks in S10), #47 (loop guard, touched only), #48, #49. **Read spec §7 (notifications), §13 (locking) and §14 (lifecycle) before any server task from Task 5 on.**
+**Spec:** `docs/superpowers/specs/2026-11-20-s8-tasks-inbox-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-20-s8-tasks-inbox-ui-design.md`. Decision log: https://github.com/orlevii/brownie/issues/59. Follow-ups that are NOT S8 work: #60 (ended-assignee filter), #61 (text search), #62 (turns → tasks in S10), #47 (loop guard, touched only), #48, #49. **Read spec §7 (notifications), §13 (locking) and §14 (lifecycle) before any server task from Task 5 on.**
 
 ## Global Constraints
 
@@ -28,7 +28,7 @@
 - **Security:** `/api/tasks*` and `/api/inbox*` use `requireUser` (a valid agent token gets 401); link `url`/`pr` targets must be `http:`/`https:` ≤ 2,000 chars; titles and link titles are plain text everywhere; bodies and comments render only through `Markdown`; identity comes from the token or session, never from input.
 - **Names and copy:** "spawned agent" in UI and agent-facing text; agents `@slug`, humans `@handle`; task keys `T-<n>`; the spec's exact sentences (copy them, don't paraphrase).
 - **Timing in tests:** await real events, drain job queues (`rt.settled()`, the harness helpers); race tests wait on `pg_stat_activity.wait_event_type = 'Lock'`; **never raise a timeout to make a test pass**; no sleeps.
-- **No automated test calls a live model.** Live checks (Task 1, Task 10, Task 23) read `~/.open-factory-spike/oauth-token` into the environment at run time only, use haiku, never print or commit it; Docker image `open-factory-base:dev`.
+- **No automated test calls a live model.** Live checks (Task 1, Task 10, Task 23) read `~/.brownie-spike/oauth-token` into the environment at run time only, use haiku, never print or commit it; Docker image `brownie-base:dev`.
 - **UI rules (DESIGN.md + UI doc):** orange only for live/focused/selected (unread dot and counts are ink/muted); status = icon + label; no list animations on live updates; keyboard actions never animate; never `transition-all`; type in rem; no toasts; undo over confirmation; longer forms validate on blur and submit.
 - `docs/product/` is gitignored and read-only: never edit it, never link it from the PR.
 
@@ -330,7 +330,7 @@ EOF
 (cd apps/server && node --import tsx $G/probe.mjs 2> $G/server.log &) ; sleep 1
 P='Use the factory tools in this order: create_task with title "Probe", assignee "dev", depends_on ["T-7","T-8"] and links [{"kind":"pr","target":"https://github.com/a/b/pull/1"}]; get_task id "T-1"; comment_task id "T-1" body "@or done?"; update_task id "T-1" with assignee null and status "done"; list_tasks with status ["done"]. Then reply "finished".'
 cd $G/a && printf '%s\n' "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$P")}}" \
- | env -i PATH="$PATH" HOME="$HOME" CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" \
+ | env -i PATH="$PATH" HOME="$HOME" CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)" \
    CLAUDE_CONFIG_DIR=$G/cfg BROWNIE_AGENT_TOKEN=tok-probe \
    claude -p --input-format stream-json --output-format stream-json --verbose --model haiku --permission-mode auto > $G/run.jsonl; cd - >/dev/null
 pkill -TERM -f "$G/probe.mjs"; sleep 1
@@ -878,7 +878,7 @@ Run as soon as the tools exist (spec §17.5): tool listing, a human-created assi
 - Create: `apps/server/scripts/smoke-tasks.ts`
 - Modify: `package.json` (`"smoke:tasks": "node --env-file-if-exists=.env --import tsx apps/server/scripts/smoke-tasks.ts"`)
 
-- [ ] **Step 1: Write the script**, copying `smoke-messaging.ts`'s scaffolding verbatim (token read from `~/.open-factory-spike/oauth-token` into a factory credential, `redact`/`say`/`ok`/`fail`, throwaway database, temp `FACTORY_HOME`, Docker on `open-factory-base:dev`, `--local` option, cleanup). Org: `dev` and `qa` (persistent, top-level), users `or` and `sam`. It talks to the app **only** through real REST routes (`app.inject` with a signed-in cookie, as `smoke-messaging.ts` does) and the agents talk through the real MCP. Steps for `--early`:
+- [ ] **Step 1: Write the script**, copying `smoke-messaging.ts`'s scaffolding verbatim (token read from `~/.brownie-spike/oauth-token` into a factory credential, `redact`/`say`/`ok`/`fail`, throwaway database, temp `FACTORY_HOME`, Docker on `brownie-base:dev`, `--local` option, cleanup). Org: `dev` and `qa` (persistent, top-level), users `or` and `sam`. It talks to the app **only** through real REST routes (`app.inject` with a signed-in cookie, as `smoke-messaging.ts` does) and the agents talk through the real MCP. Steps for `--early`:
   1. Start the app; seed templates/agents through REST.
   2. `POST /api/tasks {title:"Smoke one", body:"Read this task with get_task, then comment on it mentioning @or with one short question.", assignee:"dev"}` as `or`.
   3. Wait (poll the agent's session events through `GET /api/agents/dev/events`, at most 180 s overall, as `smoke-messaging.ts` waits) for `system/init`: assert its tools include `mcp__factory__create_task`, `update_task`, `list_tasks`, `get_task`, `comment_task`.

@@ -6,7 +6,7 @@
 - **UI design:** [`docs/superpowers/designs/2026-11-18-s3-session-ui-design.md`](../designs/2026-11-18-s3-session-ui-design.md)
 - **Product sources of truth:** `docs/product/architecture/harness-driver.md`, `agent-runtime.md`, `workspace.md`, `permissions.md`, `data-model.md`; `docs/product/concepts/message.md`, `session.md`; `docs/product/behavior/agents-and-sessions.md`; `docs/product/open-questions.md` ("Verified during design", the S0 findings).
 - **Evidence:** the stream-json traces in `packages/harness/fixtures/` (Claude Code 2.1.327), indexed in `packages/harness/fixtures/README.md`. S0 recorded most of them; this design added `manual-compact` and `interrupt-while-idle` (§6.7).
-- **Decision log:** the GitHub issue "S3 Walking skeleton: design decisions" (orlevii/open-factory).
+- **Decision log:** the GitHub issue "S3 Walking skeleton: design decisions" (orlevii/brownie).
 - **Stacked on:** `spec/s0-spikes` (the fixtures and `spikes/` scripts).
 
 > `docs/product/` is gitignored, so the product docs exist only in local checkouts. Paths above are relative to the repo root.

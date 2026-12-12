@@ -129,7 +129,7 @@ A separate image with its own Dockerfile (D-T3). It is **not** built `FROM` `bas
 - **Environment from the factory:** `TZ` (the factory timezone, `FACTORY_TIMEZONE`), plus `LANG`.
 - **Sandbox:** Chromium's own sandbox stays on. It needs user namespaces, so the container runs with a committed seccomp profile (§4.4); `--no-sandbox` is never used.
 - **Size:** about 1 GB uncompressed (T-6: chromium adds about 500 MB on top of about 400 MB for the base, Xvfb and fonts). The docs state it.
-- **Published** next to `base` by the same workflows (`base-image*.yml` become `images.yml` jobs per image, or a sibling workflow): `ghcr.io/orlevii/open-factory/browser:{latest, sha-<short>, X.Y.Z}` on linux/amd64 and linux/arm64. The image version is pinned in the server (`FACTORY_BROWSER_IMAGE`, default the release's tag), like `FACTORY_DEFAULT_IMAGE`.
+- **Published** next to `base` by the same workflows (`base-image*.yml` become `images.yml` jobs per image, or a sibling workflow): `ghcr.io/orlevii/brownie/browser:{latest, sha-<short>, X.Y.Z}` on linux/amd64 and linux/arm64. The image version is pinned in the server (`FACTORY_BROWSER_IMAGE`, default the release's tag), like `FACTORY_DEFAULT_IMAGE`.
 - **CI smoke test** (`images/browser/test/`):
   - start the image as a non-root uid with the seccomp profile;
   - wait for the forwarder;
@@ -164,8 +164,8 @@ interface BrowserManager {
 }
 ```
 
-- **Container name:** `open-factory-browser-<ref>`.
-- **Labels:** the code's existing `io.open-factory.*` prefix (`containers.ts`): `io.open-factory.browser-of=<agentId>`, `io.open-factory.spec-hash=<hash>`, `io.open-factory.image-id=<id>`.
+- **Container name:** `brownie-browser-<ref>`.
+- **Labels:** the code's existing `io.brownie.*` prefix (`containers.ts`): `io.brownie.browser-of=<agentId>`, `io.brownie.spec-hash=<hash>`, `io.brownie.image-id=<id>`.
 - **Before any exec, start or connect:** a container whose `browser-of` label isn't the agent's id (or is missing) is never used, as in Viewports §4.4. The start then fails as `unreachable`.
 - **State** is derived:
   - `off`: the Browser setting is off;
@@ -212,7 +212,7 @@ Image:        the pinned browser image id (resolved and pulled like the agent im
 User:         <host factory uid>:<gid>          (directly, all caps dropped; unlike Docker agents, which start as root and drop to HOST_UID in their entrypoint; T23)
 Init:         tini (ENTRYPOINT)
 HostConfig:
-  NetworkMode:   open-factory-browser            (§6.2)
+  NetworkMode:   brownie-browser            (§6.2)
   PortBindings:  9410/tcp → 127.0.0.1:0          (random host port, read after every start: F7)
   ShmSize:       1 GiB
   CapDrop:       ALL
@@ -338,10 +338,10 @@ They're not added when the setting is off. The agent's own `env:` and `secrets:`
 ```
 local agent ──ws 127.0.0.1:agentPort/browser──┐
                                               ├─► factory agent listener (/browser relay, token) ──► 127.0.0.1:<published> ──► nginx :9410 (forwarder token) ──► chromium 127.0.0.1:9222
-docker agent ─ws host.docker.internal:port───┘                                                      (in the browser container, network open-factory-browser)
+docker agent ─ws host.docker.internal:port───┘                                                      (in the browser container, network brownie-browser)
 ```
 
-- **Browser containers** live on a dedicated user-defined bridge, `open-factory-browser`, created on first use with `com.docker.network.bridge.enable_icc=false`. Docker agents are on the default bridge, so they can't route to a browser container at all.
+- **Browser containers** live on a dedicated user-defined bridge, `brownie-browser`, created on first use with `com.docker.network.bridge.enable_icc=false`. Docker agents are on the default bridge, so they can't route to a browser container at all.
 - **The only way in** is the forwarder port, published on the host's `127.0.0.1` only. Its token holds even where a container can reach host loopback (Docker Desktop's `host.docker.internal`): without the token, one Docker agent could reach another's browser (T3).
 - **The other direction:** pages in the browser run untrusted JavaScript that can request the host gateway.
   - **On Linux,** the browser network's subnet is not in the agent listener's `allowedSources` (loopback plus the default bridge's subnet), so the source check drops a page's connection.
@@ -887,7 +887,7 @@ Tests check typed and pasted text appear in no event, log line or queue row, as 
    - `images/browser/` (Dockerfile, `launch.sh`, nginx template, seccomp profile and its generator, smoke test, README).
    - CI build and publish for amd64 and arm64.
    - The `base` change: agent-browser in the base target. The `browser` target stays until PR 4.
-   - **Ships:** `ghcr.io/orlevii/open-factory/browser:*`, smoke-tested in CI. No server change.
+   - **Ships:** `ghcr.io/orlevii/brownie/browser:*`, smoke-tested in CI. No server change.
 2. **`feat/browser-2`: the container and the relay.**
    - The Browser setting (schema, humans-only rule, resolution, config restart, env vars) and `BrowserManager`: create/start/sleep/remove, graceful close, network, mounts, `downloads/`, profile folder, boot reconcile, clean shutdown, garbage collection.
    - A **minimal controller** (attach, downloads, `Browser.close`), the `/browser` relay with the token, the cut hooks, the agent-browser check, the instructions lines.

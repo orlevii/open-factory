@@ -227,7 +227,7 @@ Spacing replaces boxes for grouping (Apple m2, DESIGN.md "rhythm comes from rule
 - Outgoing cards lose "Show tool call" / "Sent to the inbox" footers (`outgoing-message.tsx`).
 - Code blocks (`CodeBlock` and the plain `pre`) get a Copy button, top-right, on hover/focus-within, with the same feedback.
 - Agent text and tool rows show their time in the gutter on hover/focus; messages keep their visible time.
-- Group headers and tool rows take the `.of-row` pressed fill (full-width rows never scale).
+- Group headers and tool rows take the `.bwn-row` pressed fill (full-width rows never scale).
 
 ### 7.6 Repeated failures and clamps (Q15)
 
@@ -440,7 +440,7 @@ type LiveEvent =
 
 ### 13.2 Drafts, recall, optimistic send (Q22, Q29)
 
-- **Drafts:** `localStorage` `of-draft:agent:<slug>` / `of-draft:task:<key>`, stored as `{ text, at }`, dropped after 7 days, try/catch as today. A tab writes only while its textarea is focused; an unfocused tab adopts a changed stored draft from `storage` events only if its own text equals the value previously stored (so it never wipes what it typed itself). The draft clears only what the server accepted (only what was sent, as today). A terminated agent's draft stays copyable ("Copy unsent message").
+- **Drafts:** `localStorage` `bwn-draft:agent:<slug>` / `bwn-draft:task:<key>`, stored as `{ text, at }`, dropped after 7 days, try/catch as today. A tab writes only while its textarea is focused; an unfocused tab adopts a changed stored draft from `storage` events only if its own text equals the value previously stored (so it never wipes what it typed itself). The draft clears only what the server accepted (only what was sent, as today). A terminated agent's draft stays copyable ("Copy unsent message").
 - **Recall:** ↑ in an empty composer with the caret at 0 fills the box with your newest `message_in` envelope in the loaded timeline (the server's record, Q22b), the text only (its `[attached: …]` lines removed: uploads are tied to the message they were sent with, D6); nothing when none is loaded. Always a new send.
 - **Optimistic send** (Q29): Enter clears the box and adds, in the queue area, a block in the **delivered card's shape** with the body muted, its chips, and the accessible name "Sending" (no dashed edge, no entrance motion, no row menu, no timestamp). Only if the POST is still pending after 400ms does "Sending…" with a spinner appear where the time goes; an ⌥Enter send says "Sending · will interrupt the turn". The block lives in the session reducer, keyed by a client-generated `clientMessageId` (uuid).
   - The POST carries it; the server dedupes on (sender, `clientMessageId`) through a `client_message_id` column with a UNIQUE partial index on (`from_user_id`, `client_message_id`) where it is not null (a PR1 migration): the insert is `ON CONFLICT DO NOTHING`, and on a conflict the existing row's 202 is returned. Idempotent forever (a client UUID never legitimately recurs), with no time window, and the database enforces it, so concurrent retries can't race between a lookup and an insert; the queue item and the `message_in` envelope's UI fields echo it (it is never rendered into the text the model sees).

@@ -14,7 +14,7 @@
 
 ## Before Task 1: environment
 
-- [ ] Work in a worktree: `git -C /home/ubuntu/projects/open-factory worktree add .worktrees/files-2 -b files/2-web files/1-server`, then `cd /home/ubuntu/projects/open-factory/.worktrees/files-2 && pnpm install` (your own `node_modules`; never share one).
+- [ ] Work in a worktree: `git -C /home/ubuntu/projects/brownie worktree add .worktrees/files-2 -b files/2-web files/1-server`, then `cd /home/ubuntu/projects/brownie/.worktrees/files-2 && pnpm install` (your own `node_modules`; never share one).
 - [ ] Test Postgres (never :5432): `docker run -d --name pg-files -e POSTGRES_PASSWORD=password -p 5444:5432 postgres:18` (if it exists: `docker start pg-files`). Then `export DATABASE_URL=postgres://postgres:password@localhost:5444/postgres` in every shell that runs server tests.
 - [ ] Baseline: `pnpm lint 2>&1 | tail -3` shows **57 warnings** and no errors. Record it; the branch must not add warnings.
 - [ ] The host has 7 GB: run one heavy job at a time (never the full suite, a build and a dev server together).
@@ -161,7 +161,7 @@ export function FolderListing(p: { agentRef: string; listing: FolderListing; now
 // empty → "This folder is empty."; total > entries.length → the cap line (Global Constraints copy).
 ```
 - [ ] **Step 1: failing tests:**
-  - `test("the breadcrumb links every ancestor and names the current folder")` at `/files/projects/open-factory/apps`: links "Files", "projects", "open-factory"; "apps" has `aria-current="page"`.
+  - `test("the breadcrumb links every ancestor and names the current folder")` at `/files/projects/brownie/apps`: links "Files", "projects", "brownie"; "apps" has `aria-current="page"`.
   - `test("a link's target shows under the path")`: listing with `linkTarget: "/home/u/p"` → text `→ /home/u/p`.
   - `test("a listing row opens its folder")`: click `notes, folder` → URL `/agents/<ref>/files/notes` and the listing shows `todo.md`.
   - `test("a capped folder says it's partial and gives the total")`: `total: 31204`, 1,000 entries → "Showing 1,000 of 31,204 items. The rest aren't listed; open one by its address."
@@ -332,7 +332,7 @@ DATABASE_URL=postgres://postgres:password@localhost:5444/files_demo FACTORY_HOME
 
 ### Task 25: PR body
 
-- [ ] **Step 1:** write `/home/ubuntu/projects/open-factory/.worktrees/files-2-pr-body.md` (never committed) following `.github/pull_request_template.md`, every section filled, template comments removed:
+- [ ] **Step 1:** write `/home/ubuntu/projects/brownie/.worktrees/files-2-pr-body.md` (never committed) following `.github/pull_request_template.md`, every section filled, template comments removed:
   - Title line: `feat(web): workspace file browser page (browse and edit an agent's files)`.
   - What / Why (link the spec and this plan; "Part 2 of 2, stacked on files/1-server (part 1's PR: the routes and the link-following boundary); ships in the same deploy as status/2-ui (#232)").
   - Approach: one bullet per decision, "<decision>, rather than <alternative>, because <reason>": following links only in the new module; walked-path URLs; raw-body save; sniff reuse; the container breakpoint; Reload with Undo; language-data.

@@ -26,7 +26,7 @@ Every decision below was settled with the owner in a brainstorming session on 20
 11. An agent's factory-tool write with a mention whose ref matches nobody is refused, and nothing is written: `<@k7x2m9qd> isn't anyone in this factory; list_peers shows each agent and human with their mention.` A plain `@name` matching a current handle is stored as a mention, and the tool result says `Plain mention detected: @cmo-agent was resolved to <@k7x2m9qd|cmo-agent>. Mention as <@ref|handle>.` A plain `@name` matching nobody stays text, with no warning.
 12. A human's REST write with an unknown ref gets a 400 field error, and nothing is written. Plain `@name` from a human is never resolved.
 13. A mention in a message, schedule body or description notifies nobody. A mention in a task comment reaches the mentioned principal, as comment mentions did before (cap 50).
-14. An agent's workdir is `~/open-factory/agents/<ref>/` and its container is `open-factory-<ref>`. A renamed agent keeps its workdir and resumes its Claude session.
+14. An agent's workdir is `~/brownie/agents/<ref>/` and its container is `brownie-<ref>`. A renamed agent keeps its workdir and resumes its Claude session.
 15. REST routes address agents by ref (`/api/agents/:ref/…`), and the web routes do too (`/agents/:ref`). The Auto avatar colour is seeded from the id, so a rename keeps the colour.
 
 ## 3. Delivery
@@ -141,8 +141,8 @@ A server helper, `principals.resolveText(db, text, { writer })`, wraps scan → 
 
 **Durable keys off the handle:**
 
-- workdir `~/open-factory/agents/<ref>/`, so Claude's cwd-derived session path survives a rename
-- containers `open-factory-<ref>` (today `open-factory-<slug>-<id8>`)
+- workdir `~/brownie/agents/<ref>/`, so Claude's cwd-derived session path survives a rename
+- containers `brownie-<ref>` (today `brownie-<slug>-<id8>`)
 - the agent's git identity: name = its handle at start, email = `<ref>@brownie.local`
 - per-agent event channels keyed by agent id; WebSocket messages name the agent by ref
 - REST `/api/agents/:ref/…` (lookup through `normaliseRef` and the `ref` index)
@@ -201,8 +201,8 @@ UI work follows DESIGN.md, the `impeccable` skill and Emil Kowalski's skills (em
   - ⌘Z after a whole-mention delete brings the mention back, still atomic.
   - ⌘⇧Z and Ctrl+Y redo.
 - **Copy and paste:**
-  - Copying or cutting from a composer, or copying from a `Markdown` container holding chips, writes `text/plain` as `@handle` and `text/html` with `<span data-of-mention="<ref>">@handle</span>`.
-  - A composer paste turns `data-of-mention` spans into ranges. A raw `<@ref>` or `<@ref|label>` in pasted plain text also becomes a range.
+  - Copying or cutting from a composer, or copying from a `Markdown` container holding chips, writes `text/plain` as `@handle` and `text/html` with `<span data-bwn-mention="<ref>">@handle</span>`.
+  - A composer paste turns `data-bwn-mention` spans into ranges. A raw `<@ref>` or `<@ref|label>` in pasted plain text also becomes a range.
   - Paste never opens a menu.
 - **Submit and drafts:** submit serialises ranges to `<@ref>`. Drafts store the serialised text. Loading a draft, or editing existing text (a task title or body, an agent description), hydrates tokens back into `@handle` ranges.
 - **MarkdownEditor fields** (task body, schedule body) have no `@` toolbar button; the menu opens by typing. Their Preview tab serialises the ranges and renders chips.

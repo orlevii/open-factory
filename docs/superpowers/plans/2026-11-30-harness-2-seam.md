@@ -151,7 +151,7 @@
 
 **Interfaces:**
 - Produces:
-  - `HarnessAdapter` (server) = spec §6.2's interface, minus `prepareWorkspace` (Task 7), with `binary: { name: "claude"; host: string; docker: string; imageLabel: "io.open-factory.claude.version" }`.
+  - `HarnessAdapter` (server) = spec §6.2's interface, minus `prepareWorkspace` (Task 7), with `binary: { name: "claude"; host: string; docker: string; imageLabel: "io.brownie.claude.version" }`.
   - `CredentialDelivery = { env: Record<string,string>; files: { path: string; content: string; mode: number }[] }` (Claude: env only: `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, the other deleted).
   - `HarnessRegistry`: `get(id: HarnessId): HarnessAdapter`, `all(): HarnessAdapter[]`.
   - `AppDeps.harnesses?: Partial<Record<HarnessId, Partial<Pick<HarnessAdapter, "driver" | "verifyCredential" | "harnessCapabilities">>>>`: test overrides merged over the real adapter (this replaces `deps.harnessDriver`; a test that overrides `driver` also disables the journal, as today).
@@ -277,13 +277,13 @@ Known so far (tech lead, `initialize` run offline with no credential: Claude Cod
 
 **Files:**
 - Modify:
-  - `apps/server/src/runtime/docker/exec-transport.ts`: `HARNESS_PID_FILE = "/tmp/open-factory-harness.pid"`, a generic `HARNESS_WRAPPER`, and the comm check against `adapter.binary.name`, passed in by `dockerTransport({ docker, containers, commOf })`;
+  - `apps/server/src/runtime/docker/exec-transport.ts`: `HARNESS_PID_FILE = "/tmp/brownie-harness.pid"`, a generic `HARNESS_WRAPPER`, and the comm check against `adapter.binary.name`, passed in by `dockerTransport({ docker, containers, commOf })`;
   - `runtime/docker/testing/fake-docker.ts`;
   - `runtime/docker/containers.ts`: `EnsureResult.harnessVersions: Partial<Record<HarnessId,string>>` read from every adapter's `imageLabel`; the `container` event still writes `claudeCodeVersion` from `harnessVersions.claude`;
   - `runtime/local/journal.ts` and `packages/db/src/schema/agents.ts`: `RuntimeJournal.proc`, `snapshot(pid)` returns `{ proc, descendants }`;
   - `agents/agent-runtime.ts`: journal reads, `previousProcessMessage(j?.proc?.pid)`, `storeCommands` writes `harnessVersion`;
   - `agents/event-store.ts` and `packages/db/src/schema/agents.ts`: `agent_commands.harness_version`; generated migration;
-  - `images/base/Dockerfile`: the label `io.open-factory.claude.version`.
+  - `images/base/Dockerfile`: the label `io.brownie.claude.version`.
 - Test: `runtime/docker/exec-transport.test.ts`, `runtime/local/journal.test.ts`, `agents/agent-runtime.journal.test.ts`, `runtime/docker/containers.test.ts`
 
 - [ ] **Step 1: Tests.**
@@ -325,5 +325,5 @@ Use `vercel-react-best-practices` and `vercel-composition-patterns`: a capabilit
 - [ ] **Step 1: Seam grep.** Run `grep -rnE "harness ?=== ?\"|claudeBin|claudeCodeVersion|harnessDriver" apps packages --include='*.ts' --include='*.tsx' | grep -vE "harnesses/|harness/src/claude/|packages/shared/src/events.ts|\.test\."`. Expected: nothing, except the event schema's `claudeCodeVersion` and its edge mapping (PR 3 renames them).
 - [ ] **Step 2: Check.** `pnpm typecheck && pnpm lint`. Expected: clean.
 - [ ] **Step 3: Tests.** `pnpm test:fast`, then the full `pnpm test` (alone on the host). Expected: PASS, and `parity.test.tsx` goldens untouched (`git diff --stat apps/web/src/test/parity` is empty).
-- [ ] **Step 3b: Real Claude Code session on the built app.** Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.open-factory-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `FACTORY_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Build the app, start it, add the token as a Claude Code credential, create an agent with only a handle, a manager and that credential, send it a message asking it to run one shell command (e.g. `echo seam-ok`), and check that the reply arrives and the Session view shows the shell row as before the PR. Screenshot the Session view (the token never appears on screen). Stop and delete the throwaway factory, DB and container. Note the check in the PR body.
+- [ ] **Step 3b: Real Claude Code session on the built app.** Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.brownie-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `FACTORY_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Build the app, start it, add the token as a Claude Code credential, create an agent with only a handle, a manager and that credential, send it a message asking it to run one shell command (e.g. `echo seam-ok`), and check that the reply arrives and the Session view shows the shell row as before the PR. Screenshot the Session view (the token never appears on screen). Stop and delete the throwaway factory, DB and container. Note the check in the PR body.
 - [ ] **Step 4: Commit** any fixes. Write the PR description from `.github/pull_request_template.md`, including the reset step and the CPO note (Task 9).

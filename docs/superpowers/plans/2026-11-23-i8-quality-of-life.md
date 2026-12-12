@@ -52,7 +52,7 @@
 - **Copy is verbatim from the spec** (§4.3, §5.1, §6.4, §6.5, §6.7, §6.8, §7.1, §7.6). Copy it, don't paraphrase. Counts use `Intl.PluralRules` / `Intl.NumberFormat` (a `plural(n, one, other)` helper is enough).
 - **Notifications never carry message text** (Q8): titles are who, bodies are facts. No preview, no body excerpt, no tool output.
 - **Git trust boundary (PR 4).** Agents can write granted repos, including `.git/config`, hooks and worktree metadata. Every git call goes through `spawning/git.ts` with the exact flags and env of Task 4.1; paths, ids and branch names from git or the repo are untrusted data used only to match.
-- **No real Claude.** Tests and evidence use fake Claude (`packages/harness/testing/fake-claude.mjs` and the U4 harness's `fake.mjs`). Never read `~/.open-factory-spike` or the real `~/.claude`.
+- **No real Claude.** Tests and evidence use fake Claude (`packages/harness/testing/fake-claude.mjs` and the U4 harness's `fake.mjs`). Never read `~/.brownie-spike` or the real `~/.claude`.
 - **Database tests.** Server tests need Postgres (`DATABASE_URL`). Get a database only through `makeTestApp` or `createTestDb` (`apps/server/src/test/helpers.ts`), never migrate your own. Where the local Postgres role is unavailable, run the pure, git and web tests you touched and read CI for the DB suites. Name new DB-only test files `*.db.test.ts`. AGENTS.md testing standards apply (behaviour, not implementation; no existence-only tests).
 - **Implementer model.** Each task names one: Haiku for narrow, well-specified edits and test generation; Sonnet where the task needs judgement (transactions and locks, security, React state). Fix rounds use the task's model; reviewers use the dev's model.
 - **Tests per task, full suite per PR.** Each implementer and reviewer runs only the test files it created or changed (`pnpm vitest run <files>` or `pnpm test:related <sources>`); `pnpm typecheck` when an exported symbol is renamed or deleted. The full suite, typecheck, lint and build run once at the end of each PR; CI is the full check.
@@ -65,7 +65,7 @@
 
 ## Branches
 
-All work happens in `/Users/orlevi/projects/open-factory/.worktrees/spec-i8`. `spec/i8-quality-of-life` already contains `origin/i7/3-restart` (the I7 head, with I1–I6).
+All work happens in `/Users/orlevi/projects/brownie/.worktrees/spec-i8`. `spec/i8-quality-of-life` already contains `origin/i7/3-restart` (the I7 head, with I1–I6).
 
 - **PR 1, `i8/1-first-run`:** from `spec/i8-quality-of-life`.
 - **PR 2, `i8/2-notifications`:** from `spec/i8-quality-of-life` (independent of PR 1).
@@ -73,7 +73,7 @@ All work happens in `/Users/orlevi/projects/open-factory/.worktrees/spec-i8`. `s
 - **PR 4, `i8/4-spawn-cleanup`:** from `i8/3-loop-guard`.
 
 ```bash
-cd /Users/orlevi/projects/open-factory/.worktrees/spec-i8
+cd /Users/orlevi/projects/brownie/.worktrees/spec-i8
 git fetch origin
 git checkout spec/i8-quality-of-life && git merge --no-edit origin/i7/3-restart   # picks up I7 fixes since 2026-11-25
 git checkout -b i8/1-first-run          # later: git checkout spec/i8-quality-of-life && git checkout -b i8/2-notifications
@@ -267,7 +267,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it. **I
 ### Task 1.6: DESIGN.md, product docs, evidence
 
 - [ ] **Step 1: DESIGN.md** Empty states amendment, spec §4.6, verbatim. Commit `docs(design): first-run steps are the empty Inbox's exception`.
-- [ ] **Step 2: Product docs** (main checkout `/Users/orlevi/projects/open-factory/docs/product/`, gitignored): `behavior/inbox.md` (first-run steps: when, where, the three steps), `behavior/administration.md` (setup starts on the Inbox; Can manage the org at creation). List them in the PR body.
+- [ ] **Step 2: Product docs** (main checkout `/Users/orlevi/projects/brownie/docs/product/`, gitignored): `behavior/inbox.md` (first-run steps: when, where, the three steps), `behavior/administration.md` (setup starts on the Inbox; Can manage the org at creation). List them in the PR body.
 **Implementer:** Haiku (docs), the dev itself for the evidence.
 
 - [ ] **Step 3: Evidence** (fake Claude only, through the harness's `run.sh` and its lock). Write `docs/product/ui-review/i8-evidence/checks/i8_c01_first_run.py` (main checkout) on the U4 harness with `U4_SEED=empty`: the steps at 1440 (in the pane) and 390 (in the list), light and dark, 1440 at 200% text, 320; no page overflow (`u4lib.page_overflow`); open each sheet; create a credential (fake), a template and an agent; the checks turn on and the block leaves. `REPO=<snapshot> PR=i8-pr1 ./run.sh …`. Results JSON and shots under `i8-evidence/pr1/`.

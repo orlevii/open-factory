@@ -89,6 +89,8 @@ Everything that says `open-factory`, `Open Factory`, `OpenFactory`, `OPEN_FACTOR
 - `OPEN_FACTORY_URL`, `OPEN_FACTORY_AGENT_TOKEN`, `OPEN_FACTORY_TOKEN` → `BROWNIE_URL`, `BROWNIE_AGENT_TOKEN`, `BROWNIE_TOKEN`: the agent env, the CLI, the Codex `bearer_token_env_var`, the reserved env prefix (§3) and tests (`OPEN_FACTORY_X` → `BROWNIE_X`).
 
 ### 4.2 Prefixes
+- **Not renamed: the HKDF salt** `SALT = "open-factory/v1"` in `apps/server/src/crypto/keys.ts`. Every stored secret, credential, auth session and push key is derived with it, so renaming it makes the live DB's secrets undecryptable. It stays as a fixed constant, with a comment saying why and a test that fails if it changes. Its line is exempt from §9. (Tech-lead ruling; the alternative, re-encrypting in a migration or re-entering every credential, is migration code or a forced re-login.)
+- `.prose-of` in `apps/web/src/styles.css` (the prefix as a suffix) → `.prose-bwn`, with its uses.
 - Test DBs in `packages/db/src/testing.ts`: `of_test_`, `of_tmpl_`, `of_pool_` → `bwn_test_`, `bwn_tmpl_`, `bwn_pool_`.
 - About 80 `mkdtemp`/`tmpdir()` prefixes `of-…` → `bwn-…`.
 - Web localStorage keys: `of-theme`, `of-draft…`, `of-push`, `of-install-hint`, `of-notify-hint`, `of-keys`/`of-single-keys`, `of-last-harness`, `of-recent-agents`, `of-tree-*`, `of-skills-collapsed`, `of.branches.archived.v1` → `bwn-…` / `bwn.branches.archived.v1`. Old keys aren't read, migrated or deleted (Q4, 5/5). The inline theme script in `index.html` and `offline.html` reads the new key.
@@ -97,6 +99,7 @@ Everything that says `open-factory`, `Open Factory`, `OpenFactory`, `OPEN_FACTOR
 - Test ids and DOM ids with the prefix (`of-markdown-view-*`, `of-agent-details`, `of-mention`) → `bwn-…`.
 - The service-worker cache `of-offline-v1` → `bwn-offline-v1`.
 - The workspace keys mount `<workdir>/.of-keys` → `.bwn-keys` (§4.3 includes the container side).
+- Other product strings that are identifiers: the Codex client name and title (`models.ts`, `device-login.ts`, `harness/codex/process.ts` and their recorded fixtures), the git author email domain → `@brownie.local`, the push contact → `noreply@brownie.invalid`, the vite plugin name → `brownie:pwa-icons`, and the default home path value `~/brownie` (PR 2 renames the variable).
 - The exec-transport pid file `/tmp/open-factory-harness-<ref>.pid` → `/tmp/brownie-harness-<ref>.pid`, and the fake-docker matcher.
 
 ### 4.3 Docker, images and in-image paths
@@ -158,6 +161,8 @@ Every `FACTORY_*` env var → `BROWNIE_*` (37 names, about 1,100 uses): `config.
 - `.factory/` → `.brownie/` (Q6): `UPLOADS_DIR = ".brownie/uploads"`, the `STORED_REL` pattern, the store's `lstat` checks and error text, `git-exclude.ts`'s `LINE` and `PRESENT` set, `routes/uploads.ts`, and the reserved profile file name in `profiles/validate.ts`.
 - **Agent instructions** (`workspace/instructions.ts` and every notice text in `notices.ts`, `peer-body.ts` and the CoS greeting): "the factory" is rewritten by context: "Brownie" for the system ("Brownie restarted", "notices from `@brownie`"), "the team" for the organisation ("an agent in this team"), and plain wording elsewhere. The instruction header reads "You are … in a Brownie team: a team of AI agents and the humans who run them." The CPO checks the instruction text in PR 2's review (it's product copy that agents read).
 - **UI noun "team"** (code side): Settings → Team (route, section id, title), and the about 80 "this factory" / "the factory" / "your factory" strings in `apps/web/src` → "this team", "Brownie" (for the system: "Brownie restarted it") or plain wording. The CPO and CMO do a copy pass on the list in PR 2's review. The dev puts every changed string in a table in the PR body (old → new, file).
+- The system-prompt text in `workspace/settings.ts` follows the same rule.
+- Codex's rules file `rules/factory.rules` in each Codex home → `rules/brownie.rules` (the guide removes the old file).
 - Server-side user-facing errors ("The local runtime is disabled on this factory.", "The factory runs as root…", "…that the factory didn't create.") follow the same rule: "this server" / "Brownie".
 
 ### 5.6 The data migration (Or's approved exception, 2026-12-12)
@@ -208,7 +213,7 @@ The data rewrite is one hand-written, forward-only SQL migration after it (`driz
 - Sizing (from DESIGN.md as amended, final in PR 4): sidebar 29px tall, auth pages 32px. PR 3 sets these heights already, because the 20px sidebar logo is below the new lockup's 112px minimum width (3.89:1 ratio).
 
 ### 6.4 The name in the UI and docs
-- Every visible "Open Factory"/"OpenFactory" in `apps/web` (titles, `document.title`, `aria-label`s, onboarding, the offline page, notification titles, the install hint) → "Brownie".
+- Every visible "Open Factory"/"OpenFactory" in `apps/web` and the server's push notification title (`push.ts`) (titles, `document.title`, `aria-label`s, onboarding, the offline page, notification titles, the install hint) → "Brownie".
 - README.md and `apps/docs/src/content/**`: cherry-pick the CMO's commits `4daaeba3` and `078fa34b`, in that order. Resolve conflicts by keeping PR 1's identifiers (base, editLink, `bwn-band`) and the CMO's wording. Then grep the docs for any `open-factory` or `factory` left, and fix identifiers yourself; ask the CMO about wording.
 - The docs read the brand files PR 3 deletes, so PR 3 repoints them (or the docs build fails): `astro.config.mjs` logo `brand/horizontal-color.svg`/`horizontal-dark.svg` → `brand/brownie-horizontal.svg`/`brownie-horizontal-reversed.svg` with `alt: "Brownie"`; `src/og/card.ts`'s `?raw` import → `brownie-horizontal.svg`, keeping the logo 44px tall and fixing the size comment for the 3.89:1 lockup (at 44px tall it is about 171px wide); `apps/docs/public/favicon.svg` ← `brownie-favicon.svg`. PR 4 sets `card.ts`'s `GROUND`/`INK`/`MUTED` to Paper #FBF6F0, Fudge #3A241A and #6F5648.
 - The README's `<picture>` sources point at the new `brand/brownie-horizontal*.svg`. Old screenshots on the assets branch are the CMO's to redo after the rename. They aren't in this repo.
@@ -285,7 +290,7 @@ It covers, in order:
 6. **Database:** stop the old compose stack; start the new one (`docker compose -f docker-compose.dev.yml up -d`, project `brownie`, volume `brownie-pgdata`, DB `brownie`, postgres:18 like the old one); `pg_restore` the dump into `brownie`; check row counts for agents, messages and session_events against the old DB. The old volume `open-factory_pgdata` is kept until step 14 (Q9).
 7. **Home folder:** `mv /home/ubuntu/open-factory /home/ubuntu/brownie`, plus the stored paths: exact SQL for `profiles.path`, `kits.path` (prefix replace `/home/ubuntu/open-factory/` → `/home/ubuntu/brownie/`) and `projects.host_path` (`/home/ubuntu/projects/open-factory` → wherever Or moves the checkout, if he moves it). Check: `select … where path like '%open-factory%'` returns nothing.
 8. **Agent session dirs:** Claude keeps sessions under each agent's `.claude-config/projects/<cwd-slug>`, where the slug encodes the workspace path (`-home-ubuntu-open-factory-agents-<ref>-workspace`). Rename every such folder to the new slug (an exact `for` loop over `agents/*/workspace/.claude-config/projects`, and branches' `.claude-config-<ref>`). Codex: check whether `.codex-home*` keys sessions by cwd (rollout files record `cwd`) and give the exact step, or say none is needed. Check: one agent resumes its session after the restart.
-9. **Workspace dot-folders:** for each agent workdir, `mv .factory .brownie` and `mv .of-keys .bwn-keys` where present. Uploads SQL: `update uploads set stored_path = replace(stored_path, '.factory/uploads/', '.brownie/uploads/') where stored_path like '.factory/uploads/%'`. Message bodies keep their old `[attached: …]` lines (free text). Swap `.factory/` for `.brownie/` in each repo's `.git/info/exclude` under the workdirs (exact `sed` over a `find`). Check: no row still contains `.factory/`.
+9. **Workspace dot-folders:** for each agent workdir, `mv .factory .brownie` and `mv .of-keys .bwn-keys` where present. Uploads SQL: `update uploads set stored_path = replace(stored_path, '.factory/uploads/', '.brownie/uploads/') where stored_path like '.factory/uploads/%'`. Message bodies keep their old `[attached: …]` lines (free text). Codex workspaces have `auth.json` links into `.of-keys/<ref>.json`: the dev checks whether the server recreates them on start (`harnesses/codex/workspace.ts`); if not, the guide relinks them with an exact command. Swap `.factory/` for `.brownie/` in each repo's `.git/info/exclude` under the workdirs (exact `sed` over a `find`). Check: no row still contains `.factory/`.
 10. **Tools folders:** empty each `state/agents/<ref>/tools` (Q8). The first turn of each agent is slower while it reinstalls. Check: restart one agent with a mise-pinned repo and confirm its tools reinstall and run.
 11. **Env and host files:** rename every `OPEN_FACTORY_*` and `FACTORY_*` in the live `.env` to `BROWNIE_*` (a list of the names), `DATABASE_URL` → `…/brownie`, `BROWNIE_HOME=~/brownie`; the CLI config `~/.config/open-factory/` → `~/.config/brownie/`; host token files and any shell profile exports; `deploy.sh` and the tmux session's commands.
 12. **Files on disk that mention the old names:** a `grep -rIl` over the new home for `open-factory`, `OPEN_FACTORY_`, `FACTORY_`, `mcp__factory__` and `<factory-message` (kits, kit skills, `mcp.json`, profiles, agents' AGENTS.md and notes, memory files). It lists what to fix by hand. It doesn't sed agents' notes blindly; the guide says which kinds of file are safe to sed (kit and profile config) and which to review (notes).
@@ -298,7 +303,7 @@ Run at PR 4's head (and each PR's own subset at its head):
 - `git grep -InE 'mcp__factory|@factory\b|factory-message|FACTORY_|/opt/factory|\.factory/|"factory"'` → no hits outside the exempt files.
 - `git grep -IinE '\bfactory\b'` outside `docs/superpowers/**` → only the software factory pattern. The dev lists the remaining hits in the PR body.
 - `git grep -nE "(\"|'|\`|\.)of[-_.]"` → only agent-name fixtures.
-- `git ls-files | grep -iE '\.(png|ico|jpe?g|gif|webp)$'` → nothing.
+- `git ls-files | grep -iE '\.(png|ico|jpe?g|gif|webp)$'` → nothing (at PR 1–2 heads, only `apps/web/public/favicon.ico`, which PR 3 deletes).
 
 Interface checks (PR 4's head):
 - `git grep -inE '#ff5a1f|#16140f|#f4f1ea|#15171a|#f2f4f5|#dd4202' -- apps/` → nothing.
@@ -308,7 +313,7 @@ Interface checks (PR 4's head):
 
 Screenshots for the designer (light and dark, 1440 and 390, to `/tmp`): the shell with a working agent (sidebar, avatar badges, chat, working line, a code block, a diff); the Inbox with a selected row; a Configuration form with a field error and the save bar; a toast; Usage (the chart); the auth page (logo at 32px); the offline page; LoadingMark; one screen under emulated `prefers-contrast: more`; the eyes under reduced motion; the docs landing and one article; the PWA icons rendered at build; the theme-color meta changing with the theme.
 
-**Exempt files:** this spec and its token table, the four T-16 plans, `docs/superpowers/README.md` (the history note), and the data migration and its test (they name the old tokens on purpose).
+**Exempt files:** the HKDF salt line in `crypto/keys.ts` (§4.2), this spec and its token table, the four T-16 plans, `docs/superpowers/README.md` (the history note), and the data migration and its test (they name the old tokens on purpose).
 
 ## 10. Testing
 - Per AGENTS.md: run the changed files' tests, scoped typecheck and lint, never the full suite locally (CI is the gate, sharded). Pin `DATABASE_URL` on every test command to the dev's own Postgres (5502–5505), never :5432.

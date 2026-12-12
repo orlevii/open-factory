@@ -1,7 +1,7 @@
 // Live workspace check for S4 (spec §18.4). Not part of `pnpm test`.
 // Needs Postgres (pnpm compose up -d), a real `claude` on PATH and CLAUDE_CODE_OAUTH_TOKEN in the env.
 // Uses a throwaway database, a temp FACTORY_HOME and a temp host skills dir; never touches ~/.claude
-// or ~/open-factory. Builds everything through buildApp (logger off) and drives AgentService,
+// or ~/brownie. Builds everything through buildApp (logger off) and drives AgentService,
 // CredentialService, ProjectService and the runtimes directly. Model: haiku. Never prints the token.
 import { execFileSync } from "node:child_process";
 import {
@@ -30,7 +30,7 @@ import { byHandle } from "./by-handle.ts";
 const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
 if (!token) {
   console.error(
-    'Run with: CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" pnpm smoke:workspace',
+    'Run with: CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)" pnpm smoke:workspace',
   );
   process.exit(1);
 }

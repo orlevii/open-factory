@@ -38,7 +38,7 @@ on:
 # grants (contents: read; packages: write only on build-publish) are the real limit.
 
 env:
-  IMAGE: ghcr.io/orlevii/open-factory/base
+  IMAGE: ghcr.io/orlevii/brownie/base
 
 jobs:
   build:
@@ -92,7 +92,7 @@ jobs:
             AGENT_BROWSER_VERSION=${{ inputs.agent_browser_version }}
             DOCKER_VERSION=${{ inputs.docker_version }}
           load: true
-          tags: open-factory-base:test
+          tags: brownie-base:test
           # mise lists GitHub releases while it installs the default tools; unauthenticated, shared runner IPs hit the rate limit.
           secrets: github_token=${{ github.token }}
           provenance: false
@@ -134,7 +134,7 @@ jobs:
             [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad digest '$DIGEST'"; exit 1; }
             ref="${IMAGE}@${DIGEST}"
           else
-            ref=open-factory-base:test
+            ref=brownie-base:test
           fi
           images/base/test/smoke.sh "$ref" "$CLAUDE_VERSION"
           images/base/check-binaries.sh "$ref"

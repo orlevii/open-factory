@@ -4,7 +4,7 @@ import path from "node:path";
 import postgres from "postgres";
 import { MIGRATIONS_DIR, migrate } from "./migrate.ts";
 
-const DEFAULT_URL = "postgres://factory:factory@localhost:5432/factory";
+const DEFAULT_URL = "postgres://brownie:brownie@localhost:5432/brownie";
 
 export interface TestDatabase {
   url: string;

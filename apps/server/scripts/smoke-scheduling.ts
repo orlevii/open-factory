@@ -6,8 +6,8 @@
 // schedule_message / list_schedules calls, and a spawned agent that lists none of the three tools); without it the whole
 // script runs.
 // Needs Postgres (pnpm compose up -d), a real `claude` on the host PATH (credential verification runs there), the OAuth
-// token in ~/.open-factory-spike/oauth-token and, for Docker agents (the default), Docker with the local image
-// open-factory-base:dev and the CLI bundle (pnpm build). `--local` runs the agents on the host instead
+// token in ~/.brownie-spike/oauth-token and, for Docker agents (the default), Docker with the local image
+// brownie-base:dev and the CLI bundle (pnpm build). `--local` runs the agents on the host instead
 // (FACTORY_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a factory
 // credential and is never printed: everything this script prints goes through `redact`.
 // It drives only real REST routes (signed in as @or) and the real MCP endpoint (through the agents): no service calls,
@@ -44,10 +44,10 @@ const PHASE_ARG = process.argv.find((a) => a.startsWith("--phase="))?.slice(8);
 const PHASES = new Set(
   PHASE_ARG ? PHASE_ARG.split(",") : EARLY ? ["early"] : ["early", "a", "b", "d"],
 );
-const IMAGE = "open-factory-base:dev";
+const IMAGE = "brownie-base:dev";
 const HANDLES = ["ceo", "dev"] as const;
 type Handle = (typeof HANDLES)[number];
-const TOKEN_FILE = path.join(homedir(), ".open-factory-spike", "oauth-token");
+const TOKEN_FILE = path.join(homedir(), ".brownie-spike", "oauth-token");
 
 let token = "";
 try {

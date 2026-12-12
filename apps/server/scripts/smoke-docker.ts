@@ -1,7 +1,7 @@
 // Live Docker check for S5 (spec §18.5). Not part of `pnpm test`.
-// Needs Postgres (pnpm compose up -d), Docker with the local image open-factory-base:dev, a real `claude` on the
+// Needs Postgres (pnpm compose up -d), Docker with the local image brownie-base:dev, a real `claude` on the
 // host PATH (credential verification runs there), the CLI bundle (pnpm build) and the
-// OAuth token in ~/.open-factory-spike/oauth-token. The token is read from that file at run time into a factory
+// OAuth token in ~/.brownie-spike/oauth-token. The token is read from that file at run time into a factory
 // credential and is never printed: everything this script prints goes through `redact`.
 // Uses a throwaway database, a temp FACTORY_HOME, a temp git repo and a host skill; the server
 // listens on 127.0.0.1 (Docker Desktop reaches it at host.docker.internal; on plain Linux set HOST per the README).
@@ -35,9 +35,9 @@ import { A_HUMAN, principalSql, testRef } from "../src/test/principals.ts";
 import { agentConfigDir, agentWorkdir } from "../src/workspace/paths.ts";
 import { byHandle } from "./by-handle.ts";
 
-const IMAGE = "open-factory-base:dev";
+const IMAGE = "brownie-base:dev";
 const HANDLE = "smoke-dock";
-const TOKEN_FILE = path.join(homedir(), ".open-factory-spike", "oauth-token");
+const TOKEN_FILE = path.join(homedir(), ".brownie-spike", "oauth-token");
 
 let token = "";
 try {
@@ -418,7 +418,7 @@ try {
   );
   const created = t1.events.find((e) => e.type === "container");
   check(
-    "1. container created from open-factory-base:dev",
+    "1. container created from brownie-base:dev",
     created?.type === "container" && created.action === "created" && created.image === IMAGE,
     brief(JSON.stringify(created)),
   );

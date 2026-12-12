@@ -15,7 +15,7 @@ import type { EventBus } from "../agents/event-bus.ts";
 import { type EventStore, type Exec, isCursorInstant } from "../agents/event-store.ts";
 import { effective } from "../forms/form-view.ts";
 import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
-import { redactedByRefs } from "../principals/principal-store.ts";
+import { redactedByRefs, shownHandle } from "../principals/principal-store.ts";
 
 const {
   agents,
@@ -274,12 +274,12 @@ export class InboxStore {
       .select({
         item: inboxItems,
         m: messages,
-        fromHandle: fu.handle,
+        fromHandle: shownHandle(fu),
         fromRef: fu.ref,
         fromKind: fu.kind,
-        subjectHandle: sp.handle,
+        subjectHandle: shownHandle(sp),
         subjectRef: sp.ref,
-        toHandle: tu.handle,
+        toHandle: shownHandle(tu),
         credName: credentials.name,
         credExpiresAt: credentials.expiresAt,
         credNotifiedAt: credentials.expiryNotifiedAt,

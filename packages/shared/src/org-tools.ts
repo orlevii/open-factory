@@ -39,6 +39,17 @@ export const deleteProfileToolSchema = z.strictObject({ name: ref.describe("The 
 
 export const getAgentToolSchema = z.object({ target: principalRef });
 
+/** B3 §8.1 (Q61): `confirm` agrees to what ends with the agent (its branches, or a branch's working spawned agents). */
+export const archiveAgentToolSchema = z.object({
+  target: principalRef,
+  confirm: z
+    .boolean()
+    .optional()
+    .describe(
+      "true to also end what the refusal named: its branches, or its working spawned agents",
+    ),
+});
+
 /** Create copies the profile into the new agent's config files (spec §8.1); config is changed with write_agent_file. */
 export const createAgentToolSchema = z.strictObject({
   handle: ref.describe("The new agent's handle"),

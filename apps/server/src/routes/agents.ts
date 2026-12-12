@@ -11,6 +11,7 @@ import {
   agentUsageSchema,
   branchHandleCheckSchema,
   branchInfoSchema,
+  branchListSchema,
   chatPageSchema,
   chatQuerySchema,
   classifyInput,
@@ -307,7 +308,15 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     },
   );
 
-  // B2 §10: a branch's brief, who started it (the sender of its first message, the brief) and when.
+  // B3 §10: a parent's Branches section: live by latest activity, archived newest end first, deleted ones left out.
+  app.get(
+    "/api/agents/:ref/branches",
+    { schema: { params: refParams, response: { 200: branchListSchema } } },
+    async (req) => app.agents.branchList(req.params.ref, req.viewer),
+  );
+
+  // B2 §10: a branch's brief, who started it (the sender of its brief, B3 Q111) and when; `firstMessageId` is the brief's
+  // message. A branch whose brief was refused has neither.
   app.get(
     "/api/agents/:ref/branch-info",
     { schema: { params: refParams, response: { 200: branchInfoSchema } } },
@@ -316,7 +325,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       if (!row) return notFound(reply);
       if (row.kind !== "branch")
         return err(reply, 409, "not_a_branch", "This agent isn't a branch.");
-      const first = await app.store.firstMessageTo(row.id);
+      const first = await app.store.briefOf(row.id);
       let startedBy: z.infer<typeof branchInfoSchema>["startedBy"] = null;
       if (first?.fromKind === "human") {
         const [u] = await app.db
@@ -337,10 +346,22 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     },
   );
 
+  // B3 §8.1 (Q61): without `confirm`, an archive that would end more than the agent is refused with 409
+  // `confirm_required` and what would end (`branches`, `working`); the web confirms and calls again with it.
   app.post(
     "/api/agents/:ref/archive",
-    { schema: { params: refParams, response: { 200: agentResponseSchema } } },
-    async (req) => ({ agent: await app.agents.archive(req.params.ref, human(req)) }),
+    {
+      schema: {
+        params: refParams,
+        body: z.object({ confirm: z.boolean().optional() }).nullish(),
+        response: { 200: agentResponseSchema },
+      },
+    },
+    async (req) => ({
+      agent: await app.agents.archive(req.params.ref, human(req), {
+        confirm: req.body?.confirm === true,
+      }),
+    }),
   );
 
   app.post(
@@ -348,6 +369,12 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     { schema: { params: refParams, response: { 200: agentResponseSchema } } },
     async (req) => ({ agent: await app.agents.unarchive(req.params.ref, human(req)) }),
   );
+
+  // B3 §8.5: a human deletes an archived branch (409 for a live branch or any other agent); the workspace stays.
+  app.delete("/api/agents/:ref", { schema: { params: refParams } }, async (req, reply) => {
+    await app.agents.deleteBranch(req.params.ref, human(req));
+    return reply.code(204).send();
+  });
 
   /** S7 §8: the one termination path, with the human as `by`. Idempotent: a terminated agent stays as it is. */
   app.post(

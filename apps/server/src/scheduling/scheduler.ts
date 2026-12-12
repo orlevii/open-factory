@@ -4,6 +4,7 @@ import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
+import { deliveryTarget, parentsOfBranches } from "../branching/redirect.ts";
 import { isDeadlock } from "../db-errors.ts";
 import { type GuardResult, type LoopGuard, pairOf } from "../messaging/loop-guard.ts";
 import { principalById } from "../principals/principal-store.ts";
@@ -248,9 +249,15 @@ export class Scheduler {
   private async fireOnce(id: string, targetAgentId: string): Promise<Outcome> {
     const now = this.d.now();
     const out = await this.d.db.transaction(async (tx): Promise<Outcome> => {
-      const [target] = await this.d.schedules.lockAgents(tx, [
+      // B3 §8.3: a branch target's parent is locked with it, for the redirect.
+      const locked = await this.d.schedules.lockAgents(tx, [
         { id: targetAgentId, mode: "share" },
+        ...(await parentsOfBranches(tx, [targetAgentId])).map((id) => ({
+          id,
+          mode: "share" as const,
+        })),
       ]);
+      const target = locked.find((a) => a.id === targetAgentId);
       const row = await this.d.schedules.lockForFiring(tx, id);
       if (!row) return { progress: false };
       const stillDue =
@@ -283,7 +290,11 @@ export class Scheduler {
         return { progress: true };
       }
       const base = { nextRunAt: f.next, failCount: 0, retryAt: null, updatedAt: now };
-      if (target.archivedAt) {
+      // B3 §8.3: an archived branch's firing goes to its live parent, marked; any other archived target is skipped.
+      const to = target.archivedAt
+        ? await deliveryTarget(tx, target.id)
+        : { toId: target.id, redirectedFrom: undefined };
+      if (target.archivedAt && !to.redirectedFrom) {
         // Q9, R5: no row, `last_fired_at` unchanged; the schedule stays and moves on.
         await this.d.schedules.update(tx, row.id, base);
         return { progress: true };
@@ -295,14 +306,21 @@ export class Scheduler {
           ? row.bodyAuthorId
           : undefined;
       let guard: GuardResult | undefined;
-      if (author && author !== row.targetAgentId)
-        await this.d.loopGuard.lockPairs(tx, [pairOf(author, row.targetAgentId)]);
+      if (author && author !== to.toId)
+        await this.d.loopGuard.lockPairs(tx, [pairOf(author, to.toId)]);
       const msg = await this.d.schedules.upsertFiring(
         tx,
-        { schedule: row, due: f.due, missed: f.missed, late: f.late, now },
-        author && author !== row.targetAgentId
+        {
+          schedule: row,
+          due: f.due,
+          missed: f.missed,
+          late: f.late,
+          now,
+          ...(to.redirectedFrom ? { redirect: { toId: to.toId, from: to.redirectedFrom } } : {}),
+        },
+        author && author !== to.toId
           ? async () => {
-              guard = await this.d.loopGuard.check(tx, author, row.targetAgentId);
+              guard = await this.d.loopGuard.check(tx, author, to.toId);
               return guard.held ? { holdId: guard.holdId } : undefined;
             }
           : undefined,

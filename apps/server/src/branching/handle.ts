@@ -13,7 +13,15 @@ const TRIES = 5;
 export type BranchHandleFailure =
   | { ok: false; code: "name_unusable"; message: string }
   | { ok: false; code: "name_too_long"; limit: number; message: string }
-  | { ok: false; code: "handle_taken"; state: "live" | "archived"; ref: string; message: string };
+  | {
+      ok: false;
+      code: "handle_taken";
+      state: "live" | "archived";
+      ref: string;
+      /** Whether the holder is a branch: only an archived branch can be restored instead (Q92). */
+      branch: boolean;
+      message: string;
+    };
 
 /** What holds a handle already: the agent's lifecycle state and ref. */
 export type HandleHolder = { state: "live" | "archived"; ref: string };
@@ -104,21 +112,23 @@ const NO_FREE_NAME: BranchHandleFailure = {
   message: "Couldn't find a free name for the branch; try again.",
 };
 
-/** The `handle_taken` refusal: a branch holding it is named as one; any other holder (M6) only as taken. */
+/** The `handle_taken` refusal (the CPO's copy, Q92): a branch holding it is named as one; any other holder only as taken. */
 function takenBy(name: string, handle: string, taken: HeldHandle): BranchHandleFailure {
   const archived = taken.state === "archived";
+  const branch = taken.branch === true;
   return {
     ok: false,
     code: "handle_taken",
     state: taken.state,
     ref: taken.ref,
-    message: taken.branch
+    branch,
+    message: branch
       ? archived
         ? `There's an archived branch called ${name}: @${handle}.`
         : `There's already a branch called ${name}: @${handle}.`
       : archived
-        ? `@${handle} belongs to an archived agent; choose another name.`
-        : `@${handle} is already taken; choose another name.`,
+        ? `@${handle} belongs to an archived agent. Choose another name.`
+        : `@${handle} is already taken. Choose another name.`,
   };
 }
 

@@ -1,15 +1,28 @@
+import { mentionOf } from "@open-factory/shared/mentions";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
+import type { AgentService } from "../agents/agent-service.ts";
 import type { EventStore } from "../agents/event-store.ts";
+import { notices } from "../agents/notices.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import type { Workspace } from "../workspace/workspace.ts";
-import { EPHEMERAL_TTL_MS, SWEEP_INTERVAL_MS, WORKSPACE_GRACE_MS } from "./lifecycle.ts";
+import {
+  BRANCH_IDLE_MS,
+  EPHEMERAL_TTL_MS,
+  SWEEP_INTERVAL_MS,
+  WORKSPACE_GRACE_MS,
+} from "./lifecycle.ts";
 import type { TerminateService } from "./terminate-service.ts";
 
 export interface ReaperDeps {
   store: Pick<
     EventStore,
     | "ttlCandidates"
+    | "idleBranchCandidates"
+    | "liveEphemeralReports"
+    | "lastMessageBody"
+    | "createNotice"
+    | "pendingRow"
     | "stuckCandidates"
     | "terminatedAmong"
     | "workspaceCandidates"
@@ -17,8 +30,10 @@ export interface ReaperDeps {
     | "refOfAgent"
     | "setWorkspaceDeleted"
   >;
-  runtimes: Pick<AgentRuntimes, "load" | "recordedRuntime">;
+  runtimes: Pick<AgentRuntimes, "load" | "recordedRuntime" | "statusOf" | "deliver">;
   terminator: Pick<TerminateService, "terminate">;
+  /** The idle branch archive (B3 §8.1): the factory is the actor, so it never needs `confirm`. */
+  agents: Pick<AgentService, "archiveByFactory">;
   workspace: Pick<Workspace, "deleteWorkspace">;
   /**
    * Absent when the factory has no Docker runtime. Listed once per run, so a terminated agent's leftover container is
@@ -33,7 +48,7 @@ export interface ReaperDeps {
 
 /**
  * The spawned-agent sweep (S7 §10.3): every `SWEEP_INTERVAL_MS`, plus one run at the end of boot. In order: the TTL,
- * stuck terminations, workspace deletion. One run at a time; a failure is logged and retried by the next run.
+ * idle branches, stuck terminations, workspace deletion. One run at a time; a failure is logged and retried by the next run.
  */
 export class Reaper {
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -74,6 +89,7 @@ export class Reaper {
   private async sweep(): Promise<void> {
     const now = this.d.now();
     await this.ttl(now);
+    await this.branches(now);
     const { still, dockerUnchecked } = await this.stuck(now);
     await this.workspaces(now, still, dockerUnchecked);
   }
@@ -100,6 +116,58 @@ export class Reaper {
             "terminating an idle spawned agent failed; retrying next sweep",
           ),
         );
+    }
+  }
+
+  /**
+   * B3 §8.1: branches idle for `BRANCH_IDLE_MS` are archived by the factory and their parent told. A branch whose
+   * process isn't idle or hibernated, or with a spawned agent still working or waiting, is left for a later sweep.
+   */
+  private async branches(now: number) {
+    const cutoff = now - BRANCH_IDLE_MS;
+    // A stale persisted last_activity_at (a lost write) only delays or hastens the candidate read; the runtime is rechecked below.
+    for (const b of await this.d.store.idleBranchCandidates(new Date(cutoff))) {
+      if (this.stopped) return;
+      try {
+        if (!b.reportsTo) {
+          this.d.log.warn({ agent: b.handle }, "an idle branch has no parent; not archiving it");
+          continue;
+        }
+        const kids = await this.d.store.liveEphemeralReports(b.id);
+        // Read last, after the final await: input that arrived since the candidate read keeps the branch.
+        const status = this.d.runtimes.statusOf(b);
+        if (status !== "idle" && status !== "hibernated") continue;
+        if (
+          kids.some((k) => {
+            const s = this.d.runtimes.statusOf(k);
+            return s === "working" || s === "waiting";
+          })
+        )
+          continue;
+        if (await this.d.agents.archiveByFactory(b.id)) await this.tellParent(b.id, b.reportsTo);
+      } catch (err) {
+        this.d.log.error(
+          { err, agent: b.handle },
+          "archiving an idle branch failed; retrying next sweep",
+        );
+      }
+    }
+  }
+
+  /** The parent's `branch_idle_archived` notice; it wakes the parent like a message. Logged, never thrown. */
+  private async tellParent(branchId: string, parentId: string) {
+    try {
+      const notice = await this.d.store.createNotice({
+        toAgentId: parentId,
+        notice: "branch_idle_archived",
+        body: notices.branchIdleArchived({
+          branch: mentionOf(await this.d.store.refOfAgent(branchId)),
+          last: await this.d.store.lastMessageBody(branchId, parentId),
+        }),
+      });
+      await this.d.runtimes.deliver(await this.d.store.pendingRow(notice.id), "agent");
+    } catch (err) {
+      this.d.log.error({ err, agent: branchId }, "telling a parent its branch was archived failed");
     }
   }
 

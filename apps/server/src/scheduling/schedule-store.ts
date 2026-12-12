@@ -27,6 +27,7 @@ import { type ScheduleRow, schema } from "@open-factory/db";
 import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Exec } from "../agents/event-store.ts";
+import { deliveryTarget } from "../branching/redirect.ts";
 import { type RedactedPrincipal, redactedByRefs } from "../principals/principal-store.ts";
 import { type Viewer, visibleAgents } from "../principals/viewer.ts";
 
@@ -54,6 +55,8 @@ export type ScheduleRecord = ScheduleRow & {
     status: string;
     archivedAt: Date | null;
     terminatedAt: Date | null;
+    /** B3 §8.3: an archived branch whose firings go to its live parent (`deliveryTarget`). */
+    redirected: boolean;
   };
   createdBy: SchedulePrincipal;
   bodyAuthor: SchedulePrincipal;
@@ -223,9 +226,12 @@ export class ScheduleStore {
             terminatedAt: a?.terminatedAt ?? null,
           }
         : { kind: "human", ref: p.ref, handle: p.handle });
+    const redirected = new Set<string>();
+    for (const id of new Set(rows.filter((r) => r.ta.archivedAt).map((r) => r.s.targetAgentId)))
+      if ((await deliveryTarget(tx, id)).redirectedFrom) redirected.add(id);
     return rows.map((r) => ({
       ...r.s,
-      target: r.ta,
+      target: { ...r.ta, redirected: redirected.has(r.s.targetAgentId) },
       createdBy: principal(r.cp, r.ca),
       bodyAuthor: principal(r.bp, r.ba),
       pendingFiring: Boolean(r.pending),
@@ -324,11 +330,20 @@ export class ScheduleStore {
    */
   async upsertFiring(
     tx: Exec,
-    f: { schedule: ScheduleRow; due: Date; missed: number; late: boolean; now: Date },
+    f: {
+      schedule: ScheduleRow;
+      due: Date;
+      missed: number;
+      late: boolean;
+      now: Date;
+      /** B3 §8.3: the target is an archived branch: the row goes to its parent (`toId`), marked with the branch. */
+      redirect?: { toId: string; from: string };
+    },
     /** Runs only on the insert path (no open row), before the insert; `{ holdId }` inserts the row `loop_held`. */
     beforeInsert?: () => Promise<{ holdId: string } | undefined>,
   ): Promise<string | undefined> {
     const s = f.schedule;
+    const toId = f.redirect?.toId ?? s.targetAgentId;
     const [pending] = await tx
       .select({
         id: messages.id,
@@ -340,7 +355,7 @@ export class ScheduleStore {
       .where(
         and(
           eq(messages.scheduleId, s.id),
-          eq(messages.toId, s.targetAgentId),
+          eq(messages.toId, toId),
           inArray(messages.state, ["pending", "loop_held"]),
         ),
       )
@@ -365,7 +380,8 @@ export class ScheduleStore {
     await tx.insert(messages).values({
       id,
       kind: "scheduled",
-      toId: s.targetAgentId,
+      toId,
+      redirectedFrom: f.redirect?.from ?? null,
       scheduleId: s.id,
       authorId: s.bodyAuthorId,
       dueAt: f.due,

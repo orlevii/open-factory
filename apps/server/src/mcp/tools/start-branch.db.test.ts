@@ -141,7 +141,7 @@ test("a branch lists restart_agent and the schedule tools like a persistent agen
     expect(names, name).toContain(name);
 });
 
-test("refusals: no completed turn, a taken or archived name", async () => {
+test("refusals: no completed turn, a taken name", async () => {
   await startBranch(tokenOf(lead), { name: "pricing", brief: "Price it." });
   // The new branch runs; it has finished no turn of its own yet.
   const p = await procOf("cpo-pricing");
@@ -149,15 +149,30 @@ test("refusals: no completed turn, a taken or archived name", async () => {
     err: true,
     text: "There's already a branch called pricing: @cpo-pricing.",
   });
+  expect(await startBranch(tokenOf(p), { name: "x", brief: "y" })).toMatchObject({
+    err: true,
+    text: "You can branch once this turn ends.",
+  });
+});
+
+test("handle_taken for an archived non-branch has no Restore tail; for an archived branch it has it", async () => {
+  // An archived persistent agent holds the handle a branch named "ops" would take.
+  const ops = await t.seedAgent({ handle: "cpo-ops" });
+  await t.sql`update agents set archived_at = now() where id = ${ops.id}`;
+  expect(await startBranch(tokenOf(lead), { name: "ops", brief: "Run it." })).toMatchObject({
+    err: true,
+    text: "@cpo-ops belongs to an archived agent. Choose another name.",
+  });
+  await t.sql`update agents set archived_at = null where id = ${ops.id}`;
+  expect(await startBranch(tokenOf(lead), { name: "ops", brief: "Run it." })).toMatchObject({
+    err: true,
+    text: "@cpo-ops is already taken. Choose another name.",
+  });
+  await startBranch(tokenOf(lead), { name: "pricing", brief: "Price it." });
   await t.sql`update agents set archived_at = now() where kind = 'branch'`;
   expect(await startBranch(tokenOf(lead), { name: "pricing", brief: "Again." })).toMatchObject({
     err: true,
     text: "There's an archived branch called pricing: @cpo-pricing. Restore it with unarchive_agent, or pick another name.",
-  });
-  await t.sql`update agents set archived_at = null where kind = 'branch'`;
-  expect(await startBranch(tokenOf(p), { name: "x", brief: "y" })).toMatchObject({
-    err: true,
-    text: "You can branch once this turn ends.",
   });
 });
 

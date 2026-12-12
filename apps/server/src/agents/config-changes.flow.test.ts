@@ -144,6 +144,7 @@ function world(
         (o.children?.[id] ?? []).filter(
           (kid) => !only?.followingCredential || !o.ownCredential?.includes(kid),
         ),
+      liveBranches: async () => [],
       allLive: async () => o.agents ?? [],
       currentEffective: async (id, kits) => {
         // A read through `kits` must reach the index's lock-free `peekLayer`.

@@ -28,6 +28,7 @@ import type { TaskStatus } from "@open-factory/shared";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Exec } from "../agents/event-store.ts";
 import { managerChain } from "../principals/manager-chain.ts";
+import { shownHandle } from "../principals/principal-store.ts";
 
 const { tasks, taskDependencies, taskLinks, taskComments, taskEvents, agents, principals } = schema;
 
@@ -262,7 +263,7 @@ export class TaskStore {
         title: taskLinks.title,
         agentId: taskLinks.agentId,
         agentRef: principals.ref,
-        agentHandle: principals.handle,
+        agentHandle: shownHandle(principals),
         agentDisplayName: agents.displayName,
         agentArchivedAt: agents.archivedAt,
         agentTerminatedAt: agents.terminatedAt,

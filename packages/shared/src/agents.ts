@@ -145,6 +145,10 @@ export const managerRefSchema = z
   .transform((s) => normaliseRef(s) ?? "")
   .pipe(z.string().min(1, MSG.managerUnknown));
 
+/** How an archived branch ended (spec §10, from `archived_with_parent` then `archived_by`). */
+export const BRANCH_ENDED_HOW = ["handed_back", "parent", "human", "idle", "with_parent"] as const;
+export type BranchEndedHow = (typeof BRANCH_ENDED_HOW)[number];
+
 export const agentSummarySchema = z.object({
   /** The agent's principal ref: what URLs and protocol keys name it by. `handle` is its current, renamable name. */
   ref: z.string(),
@@ -170,13 +174,20 @@ export const agentSummarySchema = z.object({
   reports: z.number().int().nonnegative().default(0),
   /** B2 §5: the agent's branches, live and archived (the web fetches the branch list only when there is one). */
   branchCount: z.number().int().nonnegative().default(0),
-  /** A branch only: its name (null = unnamed), the brief's first line, its parent's ref and when it started. */
+  /**
+   * A branch only: its name (null = unnamed), the brief's first line, its parent's ref, when it started and whether its
+   * parent is archived (B3 §8.2: Restore is disabled then). An archived branch also says how it ended (spec §10):
+   * `handed_back` (itself), `parent`, `human` (with `endedByName`), `idle` (the factory) or `with_parent` (the cascade).
+   */
   branch: z
     .object({
       name: z.string().nullable(),
       briefLine: z.string(),
       parentRef: z.string(),
       startedAt: z.string(),
+      parentArchived: z.boolean(),
+      endedHow: z.enum(BRANCH_ENDED_HOW).optional(),
+      endedByName: z.string().optional(),
     })
     .optional(),
   /** Whether the Branch button is drawn: absent = not drawn (Chief of Staff, spawned, archived, terminated), "offered" (a live branch too: it starts a sibling), "unavailable" = the harness can't branch. */
@@ -307,6 +318,12 @@ export const sendMessagesResultSchema = z.object({
   reason: z.string().optional(),
   /** Set when `status` is `refused`. */
   code: z.enum(REFUSAL_CODES).optional(),
+  /**
+   * B3 §8.3: `to` is an archived branch and the message went to its parent: the parent's mention, and the note
+   * "<@branch> is archived; delivered to <@parent>."
+   */
+  deliveredTo: z.array(z.string()).optional(),
+  note: z.string().optional(),
 });
 export const sendMessagesResponseSchema = z.object({ results: z.array(sendMessagesResultSchema) });
 export type SendMessagesResponse = z.infer<typeof sendMessagesResponseSchema>;
@@ -364,8 +381,9 @@ export const restartAgentResponseSchema = z.object({ status: restartStatusSchema
 export type RestartStatus = z.infer<typeof restartStatusSchema>;
 
 // Strict: `?archived=` was renamed to `?ended=` in S7, and an old caller must get a 400, not a silently changed list.
+// `branches` (B3 §8.5): the archived branches the viewer can see, for the palette; `only` never lists a branch.
 export const agentListQuerySchema = z.strictObject({
-  ended: z.enum(["exclude", "only"]).default("exclude"),
+  ended: z.enum(["exclude", "only", "branches"]).default("exclude"),
 });
 export const SPAWN_SUFFIX_PATTERN = /^[a-z0-9-]+$/;
 export const spawnAgentToolSchema = (profiles: [string, ...string[]]) =>
@@ -589,3 +607,25 @@ export const branchInfoSchema = z.object({
   firstMessageId: z.string().nullable(),
 });
 export type BranchInfo = z.infer<typeof branchInfoSchema>;
+
+/** One row of a parent's Branches section (spec §10). `endedHow`/`endedByName` are the summary's (archived rows only). */
+export const branchRowSchema = z.object({
+  ref: z.string(),
+  handle: z.string(),
+  name: z.string().nullable(),
+  status: agentStatusSchema,
+  lastActivityAt: z.string(),
+  /** The branch's latest message to its parent. */
+  lastMessage: z.object({ at: z.string(), body: z.string() }).optional(),
+  archivedAt: z.string().optional(),
+  endedHow: z.enum(BRANCH_ENDED_HOW).optional(),
+  endedByName: z.string().optional(),
+});
+export type BranchRow = z.infer<typeof branchRowSchema>;
+
+/** `GET /api/agents/:ref/branches`: live by latest activity, archived newest end first; deleted ones are in neither. */
+export const branchListSchema = z.object({
+  live: z.array(branchRowSchema),
+  archived: z.array(branchRowSchema),
+});
+export type BranchList = z.infer<typeof branchListSchema>;

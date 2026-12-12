@@ -141,7 +141,14 @@ export class ChatStore {
     // the system's read of ids the rows hold.
     const refs = await principalsByIds(
       this.db,
-      [t.agent.id, t.user.id, ...picked.flatMap(({ m }) => m.recipientIds ?? [])],
+      [
+        t.agent.id,
+        t.user.id,
+        ...picked.flatMap(({ m }) => [
+          ...(m.recipientIds ?? []),
+          ...(m.redirectedFrom ? [m.redirectedFrom] : []),
+        ]),
+      ],
       SYSTEM,
     );
     // The foreign keys make a missing principal impossible: fail loudly rather than write a blank ref.
@@ -167,6 +174,7 @@ export class ChatStore {
         ...(m.state === "rejected" ? { rejectReason } : {}),
         ...(m.attachments ? { attachments: m.attachments } : {}),
         ...(m.clientMessageId ? { clientMessageId: m.clientMessageId } : {}),
+        ...(m.redirectedFrom ? { redirectedFrom: { ref: refOf(m.redirectedFrom) } } : {}),
       },
     }));
     const start = hasOlder && oldest ? oldest.iso : null;

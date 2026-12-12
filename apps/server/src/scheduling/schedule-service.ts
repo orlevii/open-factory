@@ -735,7 +735,7 @@ export class ScheduleService {
       ? "done"
       : paused
         ? "paused"
-        : r.target.archivedAt
+        : r.target.archivedAt && !r.target.redirected
           ? "skipped_archived"
           : r.pendingFiring && targetErrored
             ? "pending_errored"

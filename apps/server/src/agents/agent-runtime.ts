@@ -295,6 +295,8 @@ type MessageEntry = {
   /** The subject agent's `<@ref>` mention (the envelope's `about`). */
   about?: string;
   subject?: Subject;
+  /** B3 §8.3: the archived branch a redirected row was meant for, as a `<@ref>` mention (the envelope's `for`). */
+  redirectedFrom?: string;
 };
 /**
  * I1 §6.3 (D3): a written batch, kept until the turn that consumes it closes. `workingFor` answers from these, so a page
@@ -418,6 +420,7 @@ function entryOf(r: PendingRow): MessageEntry {
     subjectHandle,
     subjectRef,
     subjectDisplayName,
+    redirectedFromMention,
     ...row
   } = r;
   let from: string;
@@ -438,6 +441,7 @@ function entryOf(r: PendingRow): MessageEntry {
     ...(fromRef && senderKind ? { fromMention: mentionOf(fromRef) } : {}),
     ...(recipientMentions ? { recipientMentions } : {}),
     ...(subjectRef ? { about: mentionOf(subjectRef) } : {}),
+    ...(redirectedFromMention ? { redirectedFrom: redirectedFromMention } : {}),
   };
   if ((row.kind === "peer_joined" || row.kind === "peer_left") && subjectHandle) {
     const left = row.kind === "peer_left" ? peerLeftOf(row.body) : undefined;
@@ -500,6 +504,8 @@ const toBatchRow = (e: MessageEntry): BatchRow => ({
   body: e.row.body,
   createdAt: e.row.createdAt,
   ...(e.about ? { about: e.about } : {}),
+  // B3 §8.3: delivered to the parent of the archived branch it was meant for.
+  ...(e.redirectedFrom ? { redirectedFrom: e.redirectedFrom } : {}),
   // A report's fact (spec §9.1) carries its fact code: the envelope's `fact`, with `about` naming the report.
   ...(isFactRow(e.row) && e.row.notice ? { fact: e.row.notice } : {}),
   ...(e.subject ? { subject: e.subject } : {}),
@@ -586,6 +592,7 @@ async function toEnvelopes(
     ...(r.to ?? []),
     ...(r.about ? [r.about] : []),
     ...(r.by ? [r.by] : []),
+    ...(r.redirectedFrom ? [r.redirectedFrom] : []),
   ]);
   const lookup = await mentionLookup(texts);
   const show = (t: string) => renderMentions(t, lookup, "agent");
@@ -597,11 +604,15 @@ async function toEnvelopes(
       ...(r.to ? { to: r.to.map(show) } : {}),
       ...(r.about ? { about: show(r.about) } : {}),
       ...(r.by ? { by: show(r.by) } : {}),
+      ...(r.redirectedFrom ? { redirectedFrom: show(r.redirectedFrom) } : {}),
     })),
   );
   // Viewport spec §5.4: the hand-back notices lead their batch ("anything that arrived meanwhile follows"), ahead of
   // notices older than them, which groupEnvelopes orders by time; among themselves, in queue order (as they happened).
-  const lead = batch.filter((e) => e.row.notice === "viewport_handback").map((e) => e.row.id);
+  // B3 §8.2: so does a restored branch's `branch_restored`, ahead of rows left pending at its archive.
+  const lead = batch
+    .filter((e) => e.row.notice === "viewport_handback" || e.row.notice === "branch_restored")
+    .map((e) => e.row.id);
   if (!lead.length) return out;
   const leads = lead.flatMap((id) => out.filter((m) => m.id === id));
   return [...leads, ...out.filter((m) => !lead.includes(m.id))];
@@ -819,6 +830,11 @@ export class AgentRuntime {
   private pendingFork: ForkFrom | undefined;
   /** Spec §7.5 step 5: the anchor a fork started from, checked once at the branch's first turn end on its own session. */
   private forkCheck: { anchor: string } | undefined;
+  /**
+   * The branch's last fork carried the parent's turn (`FORK_CARRIED`), and no new fork was set since: a later
+   * `FORK_LOST` keeps that reason, so the next Restart cuts again instead of reusing the snapshot that carried it.
+   */
+  private forkWasCarried: boolean;
   /** A Chief of Staff whose owner is disabled: it acts for them, so nothing starts (its queue is kept). */
   private ownerDisabled = false;
   // The runtime of the last launched process (or of a container a start left that couldn't be stopped): its exit and
@@ -891,6 +907,7 @@ export class AgentRuntime {
     this.errored = d.agent.status === "errored";
     this.erroredForwarded = d.agent.erroredReported;
     this.lastError = d.agent.lastError ?? undefined;
+    this.forkWasCarried = d.agent.lastError === FORK_CARRIED;
     const kind = errorKindSchema.safeParse(d.agent.errorKind);
     this.errorKind = kind.success ? kind.data : undefined;
     this.attempting = d.agent.attempting;
@@ -1249,6 +1266,21 @@ export class AgentRuntime {
     return this.run(async () => {
       if (this.terminationCommitted) return;
       await this.addNotice("browser_start_failed", notices.browserStartFailed(problem));
+    });
+  }
+
+  /**
+   * B3 §8.2: a restored branch. The `branch_restored` notice is queued and the branch wakes with `unarchived`, resuming
+   * its own session; `unarchived` isn't one of `ERRORED_WAKES`, so an errored branch keeps the notice for its next wake.
+   */
+  restored(body: string): Promise<void> {
+    return this.run(async () => {
+      if (this.terminated || this.archived) return;
+      // First in the queue (after any hand-back), so its batch opens with it (`toEnvelopes`).
+      await this.addNotice("branch_restored", body, undefined, { first: true });
+      if (this.proc) await this.flushOrStop("flush after a restore failed");
+      else await this.wakeToDeliver("unarchived", { attempts: false, inline: false });
+      this.publishStatus();
     });
   }
 
@@ -3864,6 +3896,7 @@ export class AgentRuntime {
    */
   forkOnStart(from: ForkFrom): void {
     this.pendingFork = from;
+    this.forkWasCarried = false;
   }
 
   /**
@@ -3913,7 +3946,10 @@ export class AgentRuntime {
    * session is dropped (D62: a §7.5 failure's session carried the parent's turn), so it has no session and no fork:
    * the one state a Restart forks again from.
    */
-  private async failFork(message: string) {
+  private async failFork(failure: string) {
+    if (failure === FORK_CARRIED) this.forkWasCarried = true;
+    // The kept snapshot carried the parent's turn: the reason the Restart reads to cut again stays.
+    const message = failure === FORK_LOST && this.forkWasCarried ? FORK_CARRIED : failure;
     this.pendingFork = undefined;
     this.forkCheck = undefined;
     await this.d.store.setSessionId(this.agent.id, null);
@@ -3936,6 +3972,7 @@ export class AgentRuntime {
   refork(from: ForkFrom): Promise<void> {
     return this.run(async () => {
       this.pendingFork = from;
+      this.forkWasCarried = false;
     });
   }
 

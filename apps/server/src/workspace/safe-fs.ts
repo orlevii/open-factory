@@ -75,6 +75,10 @@ const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBL
  * session copy, the shared memory folder) while the parent may be running, its container up with that
  * workdir mounted. The parents of those writes are not race-free against the running parent; the
  * O_NOFOLLOW / O_EXCL / rename guarantees on the final component still hold.
+ *
+ * `remove` (recursive) carries the same accepted limit: a process that can write the shared workdir could
+ * swap an inner folder for a symlink between rm's lstat and its readdir. It is accepted for the same
+ * reason as B2's writes and the workspace deletion.
  */
 export class SafeFs {
   constructor(readonly root: string) {}
@@ -207,6 +211,18 @@ export class SafeFs {
     const abs = this.abs(rel);
     if (!st.isSymbolicLink()) throw new WorkspaceError(`${abs} isn't a link; move it away.`);
     await unlink(abs);
+  }
+
+  /**
+   * Removes the entry at `rel` after checking its parents: a link is unlinked (never followed), a folder is removed with
+   * its contents (`rm` never follows links inside it), a file is unlinked. Missing is fine.
+   */
+  async remove(rel: string): Promise<void> {
+    const st = await this.entry(rel);
+    if (!st) return;
+    const abs = this.abs(rel);
+    if (st.isDirectory()) await rm(abs, { recursive: true, force: true });
+    else await unlink(abs);
   }
 
   /**

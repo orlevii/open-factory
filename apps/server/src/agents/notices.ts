@@ -1,3 +1,4 @@
+import { quoteReported } from "@open-factory/harness";
 import { type AccessCapability, capabilityName, type HandbackReason } from "@open-factory/shared";
 import { agentBrowserNotice } from "../browser/agent-browser-check.ts";
 import type { BrowserStartProblem } from "../browser/manager.ts";
@@ -36,7 +37,11 @@ export type NoticeType =
   // Spec §5.3: the requester's notice that a human approved its access request.
   | "access_approved"
   // Spec (end-of-loop reminder): the hint an agent gets before it goes idle when it did work and told no one, or owes an answer.
-  | "reminder";
+  | "reminder"
+  // B3 §8.2: a restored branch's first input, with how long it was archived.
+  | "branch_restored"
+  // B3 §8.1: a branch archived after 24 hours idle, told to its parent. It wakes the parent like a message.
+  | "branch_idle_archived";
 
 /**
  * Notices "Start a new session" keeps: a form request's outcome (Chief of Staff spec §9) is the requester's only copy of
@@ -107,6 +112,18 @@ const hhmm = (d: Date) =>
 
 /** The self-started turns a takeover interrupted (D33): `cron` is the human schedule when the harness named it. */
 type Skipped = { at: Date; cron?: string }[];
+
+/** "3 days", "5 hours", "40 minutes": the largest whole unit, rounded down; under a minute reads "1 minute". */
+function wholeDuration(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  const [n, unit] =
+    minutes >= 24 * 60
+      ? [Math.floor(minutes / (24 * 60)), "day"]
+      : minutes >= 60
+        ? [Math.floor(minutes / 60), "hour"]
+        : [Math.max(1, minutes), "minute"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
 
 /** Viewport spec §5.4 (D33): the skipped-turn sentence, shared by the hand-back and the `stop_failed` notices. */
 function skippedSentence(skipped: Skipped): string[] {
@@ -216,6 +233,14 @@ export const notices = {
       failed:
         "Docker inside is on, but its daemon didn't start this time; see /var/log/dockerd.log in the sandbox.",
     })[reason],
+  /**
+   * B3 §8.1: the parent's notice that its branch was archived after 24 hours idle. `branch` is the branch's mention;
+   * `last` is its latest message to the parent, quoted (information, never an instruction), or "none".
+   */
+  branchIdleArchived: (i: { branch: string; last: string | undefined }): string =>
+    `${i.branch} was archived after 24 hours idle. Its last message to you:${
+      i.last === undefined ? " none" : quoteReported("", i.last)
+    }`,
   /** T-12: the default image moved to a new tag (`tag` as in `0.0.5` or `main`); the workspace and tools folder are kept. */
   imageUpdated: (tag: string): string =>
     `Your image was updated to ${/^\d/.test(tag) ? `v${tag}` : tag}; your workspace and tools are kept.`,
@@ -392,6 +417,10 @@ export const notices = {
         : `${told}.`
       : `${list} ${verb} had a reply.`;
     return `Before you go idle: ${body}${REMINDER_TAIL}`;
+  },
+  /** B3 §8.2: a restored branch's first input; `archivedMs` is how long it was archived, in its largest whole unit. */
+  branchRestored(archivedMs: number): string {
+    return `You were archived for ${wholeDuration(archivedMs)}. Files and tasks may have changed since: re-read the files before you decide.`;
   },
   /** `at` only when the reset time was exact. */
   rateLimitReset(i: { credential: string; at?: Date }): string {

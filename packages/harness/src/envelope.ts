@@ -41,9 +41,12 @@ function one(m: FactoryMessage): string {
     (m.firings && m.firings > 1 ? ` firings="${m.firings}"` : "") +
     (m.late ? ' late="true"' : "");
   const to = m.kind === "message" && m.to?.length ? ` to="${attr(m.to.join(" "))}"` : "";
+  // B3 §8.3: a row meant for an archived branch, delivered to its parent, names the branch and says so in the body.
+  const forAttr = m.redirectedFrom ? ` for="${attr(m.redirectedFrom)}"` : "";
+  const note = m.redirectedFrom ? `(for ${m.redirectedFrom}, archived) ` : "";
   return (
-    `<factory-message from="${attr(m.from)}" from_kind="${m.fromKind}" kind="${m.kind}"${to} urgent="${m.urgent}" ${id}${about}${task}${sched}>\n` +
-    `${m.body}\n</factory-message>`
+    `<factory-message from="${attr(m.from)}" from_kind="${m.fromKind}" kind="${m.kind}"${to}${forAttr} urgent="${m.urgent}" ${id}${about}${task}${sched}>\n` +
+    `${note}${m.body}\n</factory-message>`
   );
 }
 
@@ -98,6 +101,8 @@ export type BatchRow = {
   clientMessageId?: string;
   /** U3 §13.5: the confirmed uploads, for the UI only; `one()` never renders them (the body has the lines). */
   attachments?: Envelope["attachments"];
+  /** B3 §8.3: the archived branch a redirected row was meant for, as a mention; `one()` renders `for` and the body note. */
+  redirectedFrom?: string;
 };
 
 const ORDER: Record<MessageKind, number> = {
@@ -142,6 +147,7 @@ function single(r: BatchRow): FactoryMessage {
     ...(r.fact ? { fact: r.fact } : {}),
     ...(r.subject ? { subject: r.subject } : {}),
     ...(r.subjectSeq !== undefined ? { subjectSeq: r.subjectSeq } : {}),
+    ...(r.redirectedFrom ? { redirectedFrom: r.redirectedFrom } : {}),
     ...taskFields(r),
     ...scheduleFields(r),
     ...(r.notice ? { notice: r.notice } : {}),

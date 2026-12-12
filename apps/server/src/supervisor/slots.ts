@@ -18,6 +18,7 @@ export type WakeReason =
   | "task_message" // a task message (S8 §7.4); never wakes an errored agent
   | "fact" // a report's errored, crashed or lost-work fact (spec §9.1); an errored agent makes one attempt
   | "reminder" // the end-of-loop hint (spec: end-of-loop reminder); never wakes an errored agent
+  | "unarchived" // a restored branch's first wake (B3 §8.2); never wakes an errored agent
   | "agent_message"; // another agent's message (S6 spec §7.3); never wakes an errored agent
 
 /** The seam between an `AgentRuntime` and the Supervisor that owns the running set (spec §5.2, §5.5). */

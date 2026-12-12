@@ -66,6 +66,13 @@ export const agents = pgTable(
     branchName: text("branch_name"),
     /** A branch's full brief, for "Show brief" and the tooltip; null for any other kind. */
     brief: text("brief"),
+    /**
+     * B3 Q111: a branch's brief as sent, the message a re-fork resends and branch-info names the starter of; null for
+     * any other kind, and for a branch whose brief was refused.
+     */
+    briefMessageId: text("brief_message_id").references((): AnyPgColumn => messages.id, {
+      onDelete: "set null",
+    }),
     /** The manager: a human or an agent principal. An ephemeral agent's is its spawner (an agent, app-enforced). */
     reportsTo: text("reports_to")
       .notNull()
@@ -92,6 +99,18 @@ export const agents = pgTable(
      */
     dockerInsideNotified: text("docker_inside_notified"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /**
+     * B3 Q71, Q113: who archived it (an agent or a human); null when the factory did (a branch's idle end) and on rows
+     * archived before this column. Cleared on unarchive.
+     */
+    archivedBy: text("archived_by").references(() => principals.id),
+    /** B3 Q75: a branch archived by its parent's archive (the cascade). Cleared on unarchive. */
+    archivedWithParent: boolean("archived_with_parent").notNull().default(false),
+    /**
+     * B3 §8.5 (Q112): a deleted branch, kept as a tombstone (archived, its handle `~<ref>`) so what others hold still
+     * names it. Set by `DELETE /api/agents/:ref` only.
+     */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     terminatedAt: timestamp("terminated_at", { withTimezone: true }),
     /** Who ended it: the spawner or a human; null when the factory did (the idle TTL). */
     terminatedBy: text("terminated_by").references(() => principals.id),
@@ -130,10 +149,12 @@ export const agents = pgTable(
     // One Chief of Staff per human: the owner is `reports_to`, and the partial index refuses a second.
     uniqueIndex("agents_chief_of_staff_owner_unique").on(t.reportsTo).where(sql`${t.chiefOfStaff}`),
     index("agents_spawned_idx").on(t.reportsTo, t.createdAt).where(sql`${t.kind} = 'ephemeral'`),
-    // The Ended list (Task 16): newest end first, limit 200.
+    // The Ended list (Task 16): newest end first, limit 200. Branches have their own list (B3 §8.5).
     index("agents_ended_idx")
       .on(sql`coalesce(${t.terminatedAt}, ${t.archivedAt}) desc`)
-      .where(sql`${t.terminatedAt} is not null or ${t.archivedAt} is not null`),
+      .where(
+        sql`${t.kind} <> 'branch' and (${t.terminatedAt} is not null or ${t.archivedAt} is not null)`,
+      ),
   ],
 );
 
@@ -245,6 +266,8 @@ export const messages = pgTable(
     // The recipient principal; an agent for the agent-only kinds, a human or an agent for messages.
     toId: text("to_id").references(() => principals.id, { onDelete: "cascade" }),
     toAllHumans: boolean("to_all_humans").notNull().default(false),
+    // B3 §8.3: the archived branch this row was meant for, delivered to its parent (`to_id`) instead. Null otherwise.
+    redirectedFrom: text("redirected_from").references((): AnyPgColumn => agents.id),
     fromToolUseId: text("from_tool_use_id"),
     deliveredEventSeq: integer("delivered_event_seq"),
     // I1: the full recipient list of a `kind='message'` row, as principal ids (a fan-out writes one row per recipient).

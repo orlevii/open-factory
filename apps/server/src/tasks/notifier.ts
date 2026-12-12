@@ -17,6 +17,8 @@ export type PlannedRow = {
   inboxKind?: "mention" | "task_event";
   /** A human's comment to an agent wakes it as a human message; everything else as a task message. */
   wake: "human" | "task_message";
+  /** B3 §8.3: the archived branch this row was meant for; `to` is its parent. */
+  redirectedFrom?: string;
 };
 
 type TaskInfo = {
@@ -39,6 +41,11 @@ export type PlanInput = {
   actorLabel: string;
   /** Agent ids that are live under the lock. */
   live: ReadonlySet<string>;
+  /**
+   * B3 §8.3: archived branches whose parent is live under the lock (branch id → parent id, `redirectsOf`). A row meant
+   * for one goes to the parent, marked; never one the parent is the actor of.
+   */
+  redirects?: ReadonlyMap<string, string>;
   task: TaskInfo;
   /** null = the task was just created. */
   before: Snapshot | null;
@@ -58,6 +65,11 @@ export type PlanInput = {
     mentionedAgentIds: string[];
     mentionedUserIds: string[];
   };
+  /**
+   * B3 Q69, Q114: an ended branch's task handed to its parent, the parent as the actor. The parent still gets its
+   * `task_assigned` (it never owes it: the assignment is its own, `loopOutcome`).
+   */
+  toActor?: true;
 };
 
 /** Highest first (spec §7.1). */
@@ -84,13 +96,47 @@ type Entry = {
 
 /**
  * Spec §7.1: from a change, its actor and the task's people, the message rows to write. Pure. Never to the actor, never
- * to an agent that isn't live, at most one row per recipient per task per action.
+ * to an agent that isn't live, at most one row per recipient per task per action. B3 §8.3: a row for an archived branch
+ * in `redirects` goes to its parent instead, marked with the branch (dropped when the parent is the actor).
  */
 export function plan(i: PlanInput): PlannedRow[] {
+  const redirects = i.redirects ?? new Map<string, string>();
+  const rows = planRows(i, redirects).flatMap((r): PlannedRow[] => {
+    const parent = r.to.kind === "agent" ? redirects.get(r.to.id) : undefined;
+    if (!parent) return [r];
+    if (i.actor.kind === "agent" && i.actor.id === parent) return [];
+    return [{ ...r, to: { kind: "agent", id: parent }, redirectedFrom: r.to.id }];
+  });
+  // One row per recipient per task. A comment: a parent reached itself and through its branch gets one, marked with the
+  // branch (so a mention of the branch is owed, `loopOutcome`). An assignment or update: the parent's own row wins, and a
+  // redirected one is kept, marked, only when it is the parent's sole row.
+  const isComment = (r: PlannedRow) => r.kind === "task_comment";
+  const sameSlot = (a: PlannedRow, b: PlannedRow) =>
+    isComment(a) === isComment(b) &&
+    a.taskId === b.taskId &&
+    a.to.kind === b.to.kind &&
+    a.to.id === b.to.id;
+  const out: PlannedRow[] = [];
+  for (const r of rows) {
+    const at = out.findIndex((o) => sameSlot(o, r));
+    if (at < 0) {
+      out.push(r);
+      continue;
+    }
+    const same = out[at] as PlannedRow;
+    if (isComment(r)) {
+      if (r.redirectedFrom && !same.redirectedFrom) same.redirectedFrom = r.redirectedFrom;
+    } else if (same.redirectedFrom && !r.redirectedFrom) out[at] = r;
+  }
+  return out;
+}
+
+function planRows(i: PlanInput, redirects: ReadonlyMap<string, string>): PlannedRow[] {
   const entries = new Map<string, Entry>();
   const isActorAgent = (id: string) => i.actor.kind === "agent" && i.actor.id === id;
   const isActorHuman = (id: string) => i.actor.kind === "human" && i.actor.id === id;
-  const agentOk = (id: string | null): id is string => !!id && !isActorAgent(id) && i.live.has(id);
+  const reachable = (id: string) => i.live.has(id) || redirects.has(id);
+  const agentOk = (id: string | null): id is string => !!id && !isActorAgent(id) && reachable(id);
 
   const entryFor = (to: Entry["to"], task: { id: string; key: string; title: string }): Entry => {
     const k = `${to.kind === "agent" ? "a" : "u"}:${to.id}|${task.id}`;
@@ -116,13 +162,17 @@ export function plan(i: PlanInput): PlannedRow[] {
   const t = { id: i.task.id, key: i.task.key, title: i.after.title };
   const { before, after } = i;
 
+  // The new assignee may be the actor only for a hand-back (`toActor`).
+  const assigneeOk = (id: string | null): id is string =>
+    agentOk(id) || (!!i.toActor && !!id && isActorAgent(id) && i.live.has(id));
+
   if (!before) {
     if (agentOk(after.assigneeId))
       entryFor({ kind: "agent", id: after.assigneeId }, t).assigned = true;
   } else {
     // Assignment.
     if (before.assigneeId !== after.assigneeId) {
-      if (agentOk(after.assigneeId))
+      if (assigneeOk(after.assigneeId))
         entryFor({ kind: "agent", id: after.assigneeId }, t).assigned = true;
       if (agentOk(before.assigneeId)) {
         const e = entryFor({ kind: "agent", id: before.assigneeId }, t);
@@ -206,7 +256,7 @@ export function plan(i: PlanInput): PlannedRow[] {
     });
   }
 
-  if (i.comment) rows.push(...commentRows(i, i.comment));
+  if (i.comment) rows.push(...commentRows(i, i.comment, reachable));
   return rows;
 }
 
@@ -222,14 +272,18 @@ function statusLine(e: Entry, i: PlanInput, to: TaskStatus) {
   if (!e.notices.includes(notice)) e.notices.push(notice);
 }
 
-function commentRows(i: PlanInput, c: NonNullable<PlanInput["comment"]>): PlannedRow[] {
+function commentRows(
+  i: PlanInput,
+  c: NonNullable<PlanInput["comment"]>,
+  reachable: (id: string) => boolean,
+): PlannedRow[] {
   const from: Who = { kind: i.actor.kind, id: i.actor.id };
   const rows: PlannedRow[] = [];
   const agents: string[] = [];
   for (const id of [i.after.assigneeId, ...c.mentionedAgentIds]) {
     if (!id || agents.includes(id)) continue;
     if (i.actor.kind === "agent" && i.actor.id === id) continue;
-    if (!i.live.has(id)) continue;
+    if (!reachable(id)) continue;
     agents.push(id);
   }
   for (const agentId of agents) {

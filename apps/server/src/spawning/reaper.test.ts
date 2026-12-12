@@ -72,6 +72,7 @@ async function setup() {
     store: app.app.store,
     runtimes: app.app.runtimes,
     terminator: app.app.terminator,
+    agents: app.app.agents,
     workspace: app.app.workspace,
     log,
     now: () => now,
@@ -625,4 +626,235 @@ test("a stopped reaper starts no run, and a run requested during one joins it", 
   s.reaper.stop();
   await s.reaper.run();
   expect(candidates).toHaveBeenCalledTimes(1);
+});
+
+/** B3 §8.1: a branch of `lead` (a row; it never starts), idle since `idleMs` before the injected clock. */
+async function idleBranch(s: S, name: string, idleMs: number) {
+  const id = `branch-${name}`;
+  await insertAgent(s.t.sql, {
+    id,
+    handle: `lead-${name}`,
+    kind: "branch",
+    reportsTo: s.lead.id,
+    branchName: name,
+    brief: "Look into it.",
+  });
+  await s.t
+    .sql`update agents set last_activity_at = ${new Date(now - idleMs).toISOString()} where id = ${id}`;
+  return id;
+}
+const refOfId = async (s: S, id: string) =>
+  (await s.t.sql<{ ref: string }[]>`select ref from principals where id = ${id}`)[0]?.ref ?? "";
+const archivedBy = async (s: S, id: string) => {
+  const [r] = await s.t.sql<{ archived_at: Date | null; archived_by: string | null }[]>`
+    select archived_at, archived_by from agents where id = ${id}`;
+  return r;
+};
+const idleNotices = (s: S) =>
+  s.t.sql<{ body: string; state: string }[]>`
+    select body, state from messages where kind = 'system' and notice = 'branch_idle_archived' and to_id = ${s.lead.id}`;
+
+test("a branch idle for 24 hours is archived by the factory and its parent told with its last message", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day + 1000);
+  await s.t.sql`insert into messages (id, kind, from_id, to_id, body, state, recipient_ids)
+    values ('m-old', 'message', ${id}, ${s.lead.id}, 'first', 'delivered', ${[s.lead.id]}),
+           ('m-last', 'message', ${id}, ${s.lead.id}, 'Prices are in the sheet.', 'delivered', ${[s.lead.id]})`;
+  await s.t.sql`update messages set created_at = now() - interval '2 hours' where id = 'm-old'`;
+  await s.reaper.run();
+  const a = await archivedBy(s, id);
+  expect(a?.archived_at).not.toBeNull();
+  expect(a?.archived_by).toBeNull(); // the factory
+  const [n, ...rest] = await idleNotices(s);
+  expect(rest).toEqual([]);
+  expect(n?.body).toBe(
+    `${mentionOf(await refOfId(s, id))} was archived after 24 hours idle. Its last message to you:\n> Prices are in the sheet.`,
+  );
+  // A message-like notice wakes the parent: it reaches the parent's process, not left passive in the queue.
+  await vi.waitFor(() =>
+    expect(
+      JSON.stringify(
+        s.driver.starts.filter((p) => p.spec.agentId === s.lead.id).map((p) => p.sent),
+      ),
+    ).toContain("was archived after 24 hours idle"),
+  );
+});
+
+test("a branch with no message to its parent says none", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "quiet", day + 1000);
+  await s.reaper.run();
+  expect((await idleNotices(s))[0]?.body).toBe(
+    `${mentionOf(await refOfId(s, id))} was archived after 24 hours idle. Its last message to you: none`,
+  );
+});
+
+test("a branch idle for 23 hours isn't archived", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day - 3_600_000);
+  await s.reaper.run();
+  expect((await archivedBy(s, id))?.archived_at).toBeNull();
+  expect(await idleNotices(s)).toEqual([]);
+});
+
+test("a branch whose spawned agent is working isn't archived", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day + 1000);
+  await insertAgent(s.t.sql, {
+    id: "kid",
+    handle: "lead-pricing-kid",
+    kind: "ephemeral",
+    reportsTo: id,
+  });
+  const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
+  vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
+    a.id === "kid" ? "working" : real(a),
+  );
+  await s.reaper.run();
+  expect((await archivedBy(s, id))?.archived_at).toBeNull();
+  expect(await idleNotices(s)).toEqual([]);
+});
+
+test("a branch that is itself working isn't archived", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day + 1000);
+  const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
+  vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
+    a.id === id ? "working" : real(a),
+  );
+  await s.reaper.run();
+  expect((await archivedBy(s, id))?.archived_at).toBeNull();
+});
+
+test("the sweep archives a branch with idle spawned children without confirm, and never reaches one with working children", async () => {
+  const s = await setup();
+  const idle = await idleBranch(s, "calm", day + 1000);
+  await insertAgent(s.t.sql, {
+    id: "kid-idle",
+    handle: "lead-calm-kid",
+    kind: "ephemeral",
+    reportsTo: idle,
+  });
+  const busy = await idleBranch(s, "busy", day + 2000);
+  await insertAgent(s.t.sql, {
+    id: "kid-busy",
+    handle: "lead-busy-kid",
+    kind: "ephemeral",
+    reportsTo: busy,
+  });
+  const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
+  vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
+    a.id === "kid-busy" ? "working" : real(a),
+  );
+  await s.reaper.run();
+  expect(s.log.error).not.toHaveBeenCalled();
+  expect((await archivedBy(s, idle))?.archived_at).not.toBeNull();
+  expect((await archivedBy(s, busy))?.archived_at).toBeNull();
+  expect(
+    (
+      await s.t.sql<
+        { terminated_at: Date | null }[]
+      >`select terminated_at from agents where id = 'kid-idle'`
+    )[0]?.terminated_at,
+  ).not.toBeNull(); // the idle child ended with its branch
+});
+
+test("a spawned agent that is waiting keeps its branch from being archived", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day + 1000);
+  await insertAgent(s.t.sql, {
+    id: "kid",
+    handle: "lead-pricing-kid",
+    kind: "ephemeral",
+    reportsTo: id,
+  });
+  const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
+  vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
+    a.id === "kid" ? "waiting" : real(a),
+  );
+  await s.reaper.run();
+  expect((await archivedBy(s, id))?.archived_at).toBeNull();
+});
+
+test("a loaded branch whose process is idle (not only hibernated) is archived", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day + 1000);
+  const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
+  vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
+    a.id === id ? "idle" : real(a),
+  );
+  await s.reaper.run();
+  expect((await archivedBy(s, id))?.archived_at).not.toBeNull();
+  expect(await idleNotices(s)).toHaveLength(1);
+});
+
+test("a branch that gets input after the candidate read is left alone", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day + 1000);
+  let busy = false;
+  const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
+  vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
+    a.id === id && busy ? "working" : real(a),
+  );
+  const reports = s.t.app.store.liveEphemeralReports.bind(s.t.app.store);
+  vi.spyOn(s.t.app.store, "liveEphemeralReports").mockImplementation(async (b) => {
+    const r = await reports(b);
+    busy = true; // a message lands while the reports are being read
+    return r;
+  });
+  const archive = vi.spyOn(s.t.app.agents, "archiveByFactory");
+  await s.reaper.run();
+  expect(archive).not.toHaveBeenCalled();
+  expect((await archivedBy(s, id))?.archived_at).toBeNull();
+  expect(await idleNotices(s)).toEqual([]);
+});
+
+test("a branch archived by someone else in between gets no idle notice", async () => {
+  const s = await setup();
+  const id = await idleBranch(s, "pricing", day + 1000);
+  const reports = s.t.app.store.liveEphemeralReports.bind(s.t.app.store);
+  vi.spyOn(s.t.app.store, "liveEphemeralReports").mockImplementation(async (b) => {
+    const r = await reports(b);
+    await s.t.sql`update agents set archived_at = now() where id = ${id}`; // a human's archive landed
+    return r;
+  });
+  await s.reaper.run();
+  expect(await idleNotices(s)).toEqual([]);
+  expect(s.log.error).not.toHaveBeenCalled();
+});
+
+test("one branch's failing archive doesn't stop the next", async () => {
+  const s = await setup();
+  const a = await idleBranch(s, "first", day + 5000);
+  const b = await idleBranch(s, "second", day + 1000);
+  const real = s.t.app.agents.archiveByFactory.bind(s.t.app.agents);
+  vi.spyOn(s.t.app.agents, "archiveByFactory").mockImplementation(async (id) => {
+    if (id === a) throw new Error("the database blipped");
+    return real(id);
+  });
+  await s.reaper.run();
+  expect(s.log.error).toHaveBeenCalledWith(
+    expect.objectContaining({ agent: "lead-first" }),
+    "archiving an idle branch failed; retrying next sweep",
+  );
+  expect((await archivedBy(s, a))?.archived_at).toBeNull();
+  expect((await archivedBy(s, b))?.archived_at).not.toBeNull();
+});
+
+test("the reaper never deletes a workspace because of a branch", async () => {
+  const s = await setup();
+  // Branches long ended: one archived, one deleted (its tombstone), both idle and archived 10 days before the clock.
+  const archived = await idleBranch(s, "archived", 10 * day);
+  const deleted = await idleBranch(s, "deleted", 10 * day);
+  await s.t.sql`update agents set archived_at = ${new Date(now - 10 * day).toISOString()}
+    where id in (${archived}, ${deleted})`;
+  await s.t
+    .sql`update agents set deleted_at = ${new Date(now - 9 * day).toISOString()} where id = ${deleted}`;
+  const workdir = s.t.app.workspace.workdir(await refOfId(s, s.lead.id));
+  writeFileSync(path.join(workdir, "notes.md"), "shared work");
+  await s.reaper.run();
+  expect(existsSync(path.join(workdir, "notes.md"))).toBe(true);
+  const rows = await s.t.sql<{ terminated_at: Date | null; workspace_deleted_at: Date | null }[]>`
+    select terminated_at, workspace_deleted_at from agents where id in (${archived}, ${deleted}, ${s.lead.id})`;
+  expect(rows).toEqual(Array(3).fill({ terminated_at: null, workspace_deleted_at: null }));
 });

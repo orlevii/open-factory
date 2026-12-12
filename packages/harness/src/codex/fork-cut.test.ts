@@ -14,6 +14,29 @@ describe("lastCompletedTurn", () => {
     expect(lastCompletedTurn(fixture("rollout-inflight"))).toEqual({
       turnId: "01a26084-29a9-7c80-a983-0f7163584595",
       contextTokens: 14190,
+      contextWindow: 258400,
+    });
+  });
+
+  test("the window comes from the cut's token_count; a rollout without it gives none", () => {
+    const line = (payload: object) => JSON.stringify({ type: "event_msg", payload });
+    const usage = (total: number, window?: number) =>
+      line({
+        type: "token_count",
+        info: {
+          last_token_usage: { total_tokens: total },
+          ...(window ? { model_context_window: window } : {}),
+        },
+      });
+    const done = line({ type: "task_complete", turn_id: "t-1" });
+    expect(lastCompletedTurn([usage(10, 1_000_000), usage(20), done].join("\n"))).toEqual({
+      turnId: "t-1",
+      contextTokens: 20,
+    });
+    expect(lastCompletedTurn([usage(20, 400_000), done].join("\n"))).toEqual({
+      turnId: "t-1",
+      contextTokens: 20,
+      contextWindow: 400_000,
     });
   });
 

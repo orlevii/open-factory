@@ -63,6 +63,7 @@ export async function makeAgentServiceHarness() {
   const runtimes = {
     get: vi.fn(async (_id: string) => undefined),
     refresh: vi.fn(async (_id: string) => {}),
+    statusOf: vi.fn((_a: { id: string }) => "hibernated" as const),
     requestRestart: vi.fn(async (_id: string, _o?: unknown) => {}),
     liveFields: vi.fn(async () => ({
       status: "hibernated" as const,

@@ -3,6 +3,7 @@ import {
   type AgentConfigResponse,
   actsAsHuman,
   addSkillSourceToolSchema,
+  archiveAgentToolSchema,
   type CapabilityView,
   createAgentToolSchema,
   createKitToolSchema,
@@ -218,6 +219,87 @@ const OWNER_GATED_TOOLS: ReadonlySet<string> = new Set([
 /** Said by every kit tool that can assign a secret. */
 const KIT_SECRET_GRANT =
   "In kit.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { FIGMA_TOKEN: figma-bot-token }`), and assigning a secret in a kit grants its value to every agent that carries the kit (and every agent spawned from a profile that carries it).";
+
+/**
+ * `archive_agent` and `unarchive_agent` (B3 §8.1): the Chief of Staff's, and also those of branches and of agents that
+ * may branch (`archiveTools`). Who may archive what is the service's rule (proxy R4).
+ */
+function archiveToolDefs(d: { agents: AgentService; viewer: Viewer }) {
+  return [
+    {
+      name: "archive_agent",
+      description:
+        "Archive an agent; a branch may archive itself. Refused while it has reports; the refusal names them. Archiving an agent with branches, or a branch whose spawned agents work, needs confirm: true.",
+      schema: archiveAgentToolSchema,
+      run: async (
+        { target, confirm }: z.infer<typeof archiveAgentToolSchema>,
+        actor: AgentActor,
+      ) => {
+        const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
+        const a = await d.agents.archive(ref, actor, confirm ? { confirm } : {});
+        return {
+          handle: a.handle,
+          mention,
+          archived: true,
+          ...warned(warning),
+        };
+      },
+    },
+    {
+      name: "unarchive_agent",
+      description:
+        "Unarchive an agent. An agent can unarchive only its own branches; a Chief of Staff can unarchive any agent except another Chief of Staff (humans only). Refused when its manager is archived (a branch's parent must be restored first). A restored branch wakes in its previous session and is told how long it was archived.",
+      schema: getAgentToolSchema,
+      run: async ({ target }: z.infer<typeof getAgentToolSchema>, actor: AgentActor) => {
+        const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
+        const a = await d.agents.unarchive(ref, actor);
+        return {
+          handle: a.handle,
+          mention,
+          archived: false,
+          ...warned(warning),
+        };
+      },
+    },
+  ] as const;
+}
+
+/**
+ * B3 §8.1: `archive_agent` and `unarchive_agent` for a branch and for an agent that may branch (not a Chief of Staff,
+ * which has them in `orgTools`). The call-time check: the caller must still exist and be live.
+ */
+export function archiveTools(d: {
+  viewer: Viewer;
+  agents: AgentService;
+  loadAgent(id: string): Promise<AgentRecord | undefined>;
+  agentActor(id: string): Promise<AgentActor>;
+  actions?: OrgActionsPort;
+}): ToolRegistration[] {
+  return archiveToolDefs(d).map((t) => ({
+    register(server: McpServer) {
+      server.registerTool(
+        t.name,
+        { description: t.description, inputSchema: t.schema as z.ZodType<unknown> },
+        async (args: unknown, tctx: ToolContext) => {
+          let actor: AgentActor | undefined;
+          try {
+            const row = await d.loadAgent(callerOf(tctx));
+            if (!row || row.archivedAt || row.terminatedAt)
+              throw new OrgRefusedError("You are archived; ask a human.");
+            actor = await d.agentActor(row.id);
+            // The SDK parsed `args` with `t.schema`.
+            return textResult(await t.run(args as never, actor));
+          } catch (err) {
+            return toolErrorOf(
+              err,
+              actor ? { actor, tool: t.name, args, actions: d.actions } : undefined,
+            );
+          }
+        },
+      );
+    },
+  }));
+}
 
 /**
  * The org tools (I7 §7.1), registered only for a Chief of Staff caller. Results are one text block of compact
@@ -638,35 +720,8 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
         };
       },
     ),
-    tool(
-      "archive_agent",
-      "Archive an agent (not yourself). Refused while it has reports; the refusal names them.",
-      getAgentToolSchema,
-      async ({ target }, actor) => {
-        const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
-        const a = await d.agents.archive(ref, actor);
-        return {
-          handle: a.handle,
-          mention,
-          archived: true,
-          ...warned(warning),
-        };
-      },
-    ),
-    tool(
-      "unarchive_agent",
-      "Unarchive an agent. Refused when its manager is archived, or when it is a Chief of Staff.",
-      getAgentToolSchema,
-      async ({ target }, actor) => {
-        const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
-        const a = await d.agents.unarchive(ref, actor);
-        return {
-          handle: a.handle,
-          mention,
-          archived: false,
-          ...warned(warning),
-        };
-      },
+    ...archiveToolDefs({ agents: d.agents, viewer: d.viewer }).map((t) =>
+      tool(t.name, t.description, t.schema, t.run),
     ),
     tool(
       "list_library",

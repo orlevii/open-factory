@@ -59,9 +59,11 @@ export function startBranchTool(d: {
             }));
           } catch (err) {
             if (!(err instanceof ApiError)) throw err;
-            // The CPO's copy: an archived branch can be restored instead.
+            // The CPO's copy (Q92): an archived branch can be restored instead; another archived agent can't.
             return toolError(
-              err.code === "handle_taken" && err.extra.state === "archived"
+              err.code === "handle_taken" &&
+                err.extra.state === "archived" &&
+                err.extra.branch === true
                 ? `${err.message} Restore it with unarchive_agent, or pick another name.`
                 : err.message,
             );

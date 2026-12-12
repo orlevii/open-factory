@@ -571,6 +571,24 @@ test("a branch's usage row is kind branch and names its parent as spawner, and i
   expect(page?.total.turns).toBe(1);
 });
 
+test("a deleted branch is shown by its display name marked (deleted), never its ~ref handle", async () => {
+  const ref = await refOfHandle(t.db, "lead-pricing");
+  await t.sql`update principals set handle = ${`~${ref}`} where ref = ${ref}`;
+  await t.sql`update agents set deleted_at = now() where id = 'a-br1'`;
+  try {
+    const r = await usage.agents({ kind: "calendar", days: 30 }, SYSTEM);
+    const kid = r.agents.find((a) => a.ref === testRef("a-brkid"));
+    expect(kid?.spawner).toEqual({ ref, handle: "Lead · pricing (deleted)" });
+    const page = await usage.agent(ref, 30);
+    expect(page?.agent.handle).toBe("Lead · pricing (deleted)");
+    const lead = await usage.agent(testRef("a-lead"), 30);
+    expect(lead?.spawned.map((c) => c.handle)).not.toContainEqual(expect.stringMatching(/^~/));
+  } finally {
+    await t.sql`update agents set deleted_at = null where id = 'a-br1'`;
+    await t.sql`update principals set handle = 'lead-pricing' where ref = ${ref}`;
+  }
+});
+
 test("agent(): a spawned agent's figure is its own; byTask holds the top 20; unknown handle", async () => {
   const kid = await usage.agent(await refOfHandle(t.db, "kid1"), 90);
   expect(kid?.agent.kind).toBe("ephemeral");

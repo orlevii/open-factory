@@ -86,6 +86,7 @@ function world(
   startedDoc: ConfigDoc,
   startedLibrary: Effective["library"] = NO_LIBRARY,
   libraryOf: (names: string[]) => Effective["library"] = () => NO_LIBRARY,
+  over: { kitsOf?: () => Promise<string[]> } = {},
 ) {
   const driver = new FakeDriver();
   const prepareStart: PrepareStart = async (a) => {
@@ -113,6 +114,7 @@ function world(
   const changes = new ConfigChanges({
     agents: {
       ...dbConfigChangeAgents(h.t.db, echoResolver, noConfigs),
+      ...(over.kitsOf ? { kitsOf: over.kitsOf } : {}),
       currentEffective: async (id) => {
         reads += 1;
         const d = current.get(id);
@@ -124,7 +126,7 @@ function world(
     bus,
     log: silentLog,
     resolver: { libraryOf: async (names) => libraryOf(names) },
-    kits: noKitSaves,
+    kits: { ...noKitSaves, peekDoc: async () => undefined },
     profiles: { scan: async () => [] },
   });
   /** Starts the agent and leaves a turn open, so a requested restart stays pending. */
@@ -147,6 +149,7 @@ function world(
     return rt;
   };
   return {
+    driver,
     harnesses: testHarnesses(driver),
     runtimes,
     changes,
@@ -334,6 +337,75 @@ test("a save built on stale reads arriving after a newer save doesn't cancel the
     restartPending: true,
     restartChanges: describeChanges(snap(started), snap(committed)),
   });
+});
+
+test("a parent's credential change restarts its idle live branch, which resumes its own session; an archived branch isn't touched", async () => {
+  const before = doc({ credential: "work" });
+  const after = doc({ credential: "home" });
+  const w = world(before);
+  const lead = await agent();
+  const branch = await agent({ kind: "branch", reportsTo: lead, sessionId: "sess-0" });
+  const archived = await agent({ kind: "branch", reportsTo: lead, archived: true });
+  // The branch ran a turn on its own session and is idle.
+  const rt = await w.runBusy(branch);
+  w.driver.last.emit(ev.usage(), ev.end());
+  await rt?.settled();
+  expect(rt?.live().status).toBe("idle");
+  // Only the branch runs in this world: every start is its own.
+  expect(w.driver.starts).toHaveLength(1);
+  const first = w.driver.last;
+  await w.changes.configSaved(
+    await rowOf(lead),
+    { kind: "human", ref: "k7x2m9qd", handle: "or" },
+    eff(before),
+    eff(after),
+  );
+  // Restarted when idle: the process stops, and the next start resumes the branch's own session.
+  await vi.waitFor(() => expect(first.stopped).toBe(true));
+  await rt?.settled();
+  const row = await h.store.createMessage({
+    from: { userId: "u1" },
+    toAgentId: branch,
+    recipientIds: [branch],
+    body: "again",
+    urgent: false,
+  });
+  await w.runtimes.deliver(row, "human");
+  await vi.waitFor(() => expect(w.driver.starts).toHaveLength(2));
+  const own = (await rowOf(branch)).sessionId;
+  expect(own).toBeTruthy();
+  expect(w.driver.last.opts).toEqual({ resumeSessionId: own });
+  const notices = async (id: string) =>
+    (
+      await h.t.sql<{ body: string }[]>`
+        select body from messages where to_id = ${id} and notice = 'config_changed'`
+    ).map((r) => parseConfigNotice(r.body));
+  expect(await notices(branch)).toEqual([describeChanges(snap(before), snap(after))]);
+  expect(await notices(archived)).toEqual([]);
+});
+
+test("a kit newly applying to a parent, and one removed, each reach its live branch once; an archived branch isn't touched", async () => {
+  const human = { kind: "human", ref: "k7x2m9qd", handle: "or" } as const;
+  for (const applies of [true, false]) {
+    const w = world(doc(), NO_LIBRARY, () => NO_LIBRARY, { kitsOf: async () => ["tools"] });
+    const lead = await agent();
+    const branch = await agent({ kind: "branch", reportsTo: lead });
+    const archived = await agent({ kind: "branch", reportsTo: lead, archived: true });
+    // The kit applies to the lead after the write (or before it).
+    if (!applies) w.current.set(lead, doc());
+    const restarts = vi.spyOn(w.runtimes, "requestRestart");
+    await w.changes.kitSaved("tools", human, async () => {
+      if (applies) w.current.set(lead, doc());
+      else w.current.delete(lead);
+    });
+    await vi.waitFor(() =>
+      expect(restarts.mock.calls.filter(([id]) => id === branch)).toHaveLength(1),
+    );
+    await Promise.resolve();
+    const reached = (id: string) => restarts.mock.calls.filter(([to]) => to === id).length;
+    expect(reached(branch)).toBe(1);
+    expect(reached(archived)).toBe(0);
+  }
 });
 
 test("a save on an archived agent writes the event only; values never reach rows", async () => {

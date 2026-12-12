@@ -17,7 +17,7 @@ import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
-import { COMPACT_THRESHOLD } from "./branch-service.ts";
+import { compactThreshold } from "./branch-service.ts";
 import {
   branchSession,
   claudeProjectDir,
@@ -297,7 +297,16 @@ test("a closed turn without a recorded anchor is a missing anchor, not a refusal
   });
 });
 
+test.each([
+  [undefined, 100_000],
+  [200_000, 100_000],
+  [1_000_000, 500_000],
+])("compactThreshold: a context window of %s compacts from %i tokens", (window, tokens) => {
+  expect(compactThreshold(window)).toBe(tokens);
+});
+
 test("a large context starts with a compact around the brief; a small one doesn't", async () => {
+  const COMPACT_THRESHOLD = compactThreshold();
   await parentRan({ contextTokens: COMPACT_THRESHOLD });
   const { branch, started } = await start();
   await started;
@@ -315,7 +324,6 @@ test("a large context starts with a compact around the brief; a small one doesn'
   p.emit(ev.session("sess-b"), ev.turn(), ev.end({ command: "compact" }));
   await vi.waitFor(() => expect(p.sent.length).toBe(1));
   expect(p.sent[0]?.[0]).toMatchObject({ fromKind: "human" });
-  expect(COMPACT_THRESHOLD).toBe(100_000);
   // Small: one token under the threshold, no compaction.
   writeFile(
     path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"),
@@ -789,4 +797,124 @@ test("a clean first turn passes the fork check", async () => {
   await rt?.settled();
   expect(rt?.live().status).not.toBe("errored");
   expect(p.stopped).toBe(false);
+});
+
+/** The carried fork of the branch's first turn: it errors, stops and drops its session; the parent then moves on. */
+async function forkCarried(branch: AgentRecord) {
+  const p = await procOf(branch.handle);
+  writeFile(
+    path.join(branchProjectOf(branch), "sess-b.jsonl"),
+    branchSession(ANCHOR, "sess-b", { foreign: true }),
+  );
+  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
+  const rt = await runtimeOf(t.app, branch.handle);
+  await vi.waitFor(() => expect(rt?.live()).toMatchObject({ lastError: CARRIED }));
+  await rt?.settled();
+  await parentMovedOn("a-2");
+  return rt;
+}
+const branchInfo = async (branch: AgentRecord) =>
+  (
+    await t.app.inject({
+      method: "GET",
+      url: `/api/agents/${branch.ref}/branch-info`,
+      headers: { cookie },
+    })
+  ).json();
+/** A message from `fromId` that reached the branch before anything else (it was delivered). */
+async function earlierMessage(branch: AgentRecord, fromId: string, body: string) {
+  await t.sql`
+    insert into messages (id, kind, from_id, to_id, recipient_ids, body, state, created_at)
+    values (${`m-${body}`}, 'message', ${fromId}, ${branch.id}, ${[branch.id]}, ${body}, 'delivered', ${new Date(branch.createdAt.getTime() - 1000).toISOString()})`;
+}
+const bodiesTo = async (id: string) =>
+  (
+    await t.sql<{ body: string }[]>`
+      select body from messages where to_id = ${id} and kind = 'message' order by created_at`
+  ).map((r) => r.body);
+
+test("a peer message that reaches a new branch before its brief: a re-fork resends the brief from its starter, and branch-info names the starter", async () => {
+  const dev = await t.seedAgent({ handle: "dev" });
+  await parentRan();
+  const { branch, started } = await start();
+  await started;
+  await earlierMessage(branch, dev.id, "Hi from dev.");
+  const [brief] = await t.sql<{ id: string }[]>`
+    select id from messages where to_id = ${branch.id} and body = ${BRIEF}`;
+  expect(await branchInfo(branch)).toMatchObject({
+    startedBy: { kind: "human", name: "Or" },
+    firstMessageId: brief?.id,
+  });
+  await forkCarried(branch);
+  expect((await restart(branch)).statusCode).toBe(202);
+  expect(await briefsTo(branch.id)).toEqual([or.id, or.id]);
+  expect(await bodiesTo(branch.id)).toEqual(["Hi from dev.", BRIEF, BRIEF]);
+});
+
+test("a refused brief: no resend, and branch-info has startedBy null", async () => {
+  // The starter is archived by the time the brief goes: the router refuses its send.
+  const gone = await t.seedAgent({ handle: "gone" });
+  await t.sql`update agents set archived_at = now() where id = ${gone.id}`;
+  const dev = await t.seedAgent({ handle: "dev" });
+  await parentRan({ anchor: "something-else" });
+  const { branch, started } = await start({ starter: { kind: "agent", id: gone.id } });
+  await started;
+  expect(await bodiesTo(branch.id)).toEqual([]);
+  await earlierMessage(branch, dev.id, "Hi from dev.");
+  expect(await branchInfo(branch)).toMatchObject({ startedBy: null, firstMessageId: null });
+  // The Restart forks again and sends nothing: dev's message never stands in for the brief.
+  writeFile(path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"), claudeSession(ANCHOR));
+  expect((await restart(branch)).statusCode).toBe(202);
+  await procOf("cpo-pricing");
+  expect(await bodiesTo(branch.id)).toEqual(["Hi from dev."]);
+});
+
+test("a carried fork that later fails with FORK_LOST still cuts again on Restart", async () => {
+  await parentRan();
+  const { branch, started } = await start();
+  await started;
+  const rt = await forkCarried(branch);
+  // A start with no fork to take (a Restart that didn't fork again first) fails FORK_LOST.
+  await rt
+    ?.restartNow({ by: "@or", force: false, changes: null, runtimeAllowed: true })
+    .catch(() => undefined);
+  await rt?.settled();
+  expect(rt?.live()).toMatchObject({ errorKind: "fork_failed", lastError: CARRIED });
+  expect(driver.startsOf("cpo-pricing")).toHaveLength(1);
+  expect((await restart(branch)).statusCode).toBe(202);
+  await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(2));
+  // Cut again at the parent's current turn, not the kept snapshot that carried its turn.
+  expect(readFileSync(path.join(branchProjectOf(branch), `${branch.id}.jsonl`), "utf8")).toContain(
+    '"uuid":"a-2"',
+  );
+});
+
+test("two Restarts at once send the brief once", async () => {
+  await parentRan();
+  const { branch, started } = await start();
+  await started;
+  await forkCarried(branch);
+  const codes = (await Promise.all([restart(branch), restart(branch)])).map((r) => r.statusCode);
+  expect(codes).toContain(202);
+  await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(2));
+  expect(await briefsTo(branch.id)).toEqual([or.id, or.id]);
+});
+
+test("a parent archived between the start's checks and its insert refuses the start: no live branch under an archived parent", async () => {
+  await parentRan();
+  const { resolver } = (
+    t.app.branches as unknown as { d: { resolver: { harnessOf: () => unknown } } }
+  ).d;
+  const real = resolver.harnessOf.bind(resolver);
+  vi.spyOn(resolver, "harnessOf").mockImplementationOnce(async (...a: unknown[]) => {
+    // The archive commits after the parent check, before the branch's row is written.
+    const [me] = await t.sql<{ ref: string }[]>`select ref from principals where id = ${or.id}`;
+    await t.app.agents.archive(cpo.ref, { kind: "human", ref: me?.ref ?? "", handle: "or" });
+    return (real as (...x: unknown[]) => unknown)(...a);
+  });
+  await expect(start()).rejects.toMatchObject({ status: 409, code: "branching_unavailable" });
+  expect(
+    await t.sql`select a.id from agents a join agents p on p.id = a.reports_to
+      where a.kind = 'branch' and a.archived_at is null and p.archived_at is not null`,
+  ).toEqual([]);
 });

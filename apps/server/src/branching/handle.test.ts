@@ -122,7 +122,7 @@ describe("resolving a branch handle", () => {
     expect(calls).toBe(5);
   });
 
-  test("a taken handle's message names a branch only when a branch holds it (M6)", async () => {
+  test("a taken handle's message names a branch only when a branch holds it, and says whether one does (M6, Q92)", async () => {
     const held =
       (branch: boolean, state: "live" | "archived" = "live") =>
       async () => ({
@@ -131,16 +131,20 @@ describe("resolving a branch handle", () => {
         branch,
       });
     expect(await resolveBranchHandle("of-cpo", "pricing", held(true))).toMatchObject({
+      branch: true,
       message: "There's already a branch called pricing: @of-cpo-pricing.",
     });
     expect(await resolveBranchHandle("of-cpo", "pricing", held(true, "archived"))).toMatchObject({
+      branch: true,
       message: "There's an archived branch called pricing: @of-cpo-pricing.",
     });
     expect(await resolveBranchHandle("of-cpo", "pricing", held(false))).toMatchObject({
-      message: "@of-cpo-pricing is already taken; choose another name.",
+      branch: false,
+      message: "@of-cpo-pricing is already taken. Choose another name.",
     });
     expect(await resolveBranchHandle("of-cpo", "pricing", held(false, "archived"))).toMatchObject({
-      message: "@of-cpo-pricing belongs to an archived agent; choose another name.",
+      branch: false,
+      message: "@of-cpo-pricing belongs to an archived agent. Choose another name.",
     });
   });
 
@@ -201,6 +205,7 @@ describe("claiming a branch handle (M6)", () => {
       code: "handle_taken",
       state: "live",
       ref: "abcd2345",
+      branch: true,
       message: "There's already a branch called pricing: @of-cpo-pricing.",
     });
   });

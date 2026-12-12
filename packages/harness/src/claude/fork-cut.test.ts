@@ -148,6 +148,42 @@ describe("cutClaudeSession", () => {
     // A missing usage field counts as 0.
     expect(r.contextTokens).toBe(3);
   });
+
+  test("the window is the anchor model's from the last cost-state before the cut; none without one", () => {
+    const line = (o: object) => JSON.stringify(o);
+    const cost = (windows: Record<string, number>) =>
+      line({
+        type: "cost-state",
+        modelUsage: Object.fromEntries(
+          Object.entries(windows).map(([m, w]) => [m, { inputTokens: 1, contextWindow: w }]),
+        ),
+      });
+    const turn = (n: number) => [
+      line({ type: "user", uuid: `u${n}`, message: { content: "go" } }),
+      line({ type: "assistant", uuid: `a${n}`, message: { model: "claude-opus-5-5" } }),
+    ];
+    const jsonl = [
+      ...turn(1),
+      cost({ "claude-opus-5-5": 200_000 }),
+      ...turn(2),
+      cost({ "claude-haiku-5-5": 200_000, "claude-opus-5-5": 1_000_000 }),
+      ...turn(3),
+      // After the cut: never read.
+      cost({ "claude-opus-5-5": 50_000 }),
+    ].join("\n");
+    expect(cut(jsonl, "a3").contextWindow).toBe(1_000_000);
+    expect(cut(jsonl, "a2").contextWindow).toBe(200_000);
+    // No cost-state before the cut (the CLI writes one only at exit), or none naming the anchor's model.
+    expect(cut(jsonl, "a1")).not.toHaveProperty("contextWindow");
+    expect(
+      cut(
+        turn(1)
+          .concat(cost({ "claude-haiku-5-5": 200_000 }), turn(2))
+          .join("\n"),
+        "a2",
+      ),
+    ).not.toHaveProperty("contextWindow");
+  });
 });
 
 test("a session's project folder is its cwd with every non-alphanumeric character as -", () => {

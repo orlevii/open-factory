@@ -8,6 +8,9 @@ import {
   actorMention,
   actsAsHuman,
   agentPolicyIssues,
+  type BranchEndedHow,
+  type BranchList,
+  type BranchRow,
   CHIEF_LOCKS,
   type ConfigSnapshot,
   type CreateAgentBody,
@@ -25,10 +28,11 @@ import {
   treeOrder,
 } from "@open-factory/shared";
 import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
-import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { briefLine } from "../branching/brief-line.ts";
 import { branchDisplayName } from "../branching/handle.ts";
 import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
+import { withDeadlockRetry } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import type { FormService } from "../forms/form-service.ts";
@@ -66,9 +70,11 @@ import { localRefusalFor, validateConfigWrite } from "./config-validate.ts";
 import { chiefLocked, OrgRefusedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { Exec, Tx } from "./event-store.ts";
+import { notices } from "./notices.ts";
 import { type PolicyInputs, resolveProfileRuntime } from "./policy-inputs.ts";
 import { agentYamlText, copyFiles, NO_PROFILE_COPY, readProfileCopy } from "./profile-copy.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
+import { ownerRef } from "./workspace-owner.ts";
 
 /**
  * What `planUpdate` validated: `write` runs in the caller's transaction (which holds the row lock, see `writePlan`),
@@ -160,6 +166,28 @@ function materializeFailure(err: unknown, actor: Actor): unknown {
   );
 }
 
+/** Who archives (B3 §8.1): an actor with its principal id, or null for the factory (Q113: `archived_by` null). */
+type Archiver = { actor: Actor; principalId: string | null } | null;
+
+/** Who ended a branch, as its `branch_ended` row's audience and wording need it (spec §10, Q79). */
+export type BranchEnder = { kind: "human" | "agent"; id: string };
+
+const endedActor = (by: NonNullable<Archiver>): BranchEnder | null =>
+  by.principalId ? { kind: by.actor.kind, id: by.principalId } : null;
+
+/**
+ * B3 §8.1: what a branch's archive does beyond its own row, from services built after this one: its spawned agents
+ * terminated (the factory as the actor, §8.4), its open tasks handed to the parent (Q69, Q114) and the `branch_ended`
+ * row in the parent's Chat (Q79). `by` null is the factory.
+ */
+export type BranchEnding = {
+  terminate(agentId: string): Promise<void>;
+  reassignTasks(branchId: string, parentId: string): Promise<void>;
+  recordEnded(branchId: string, parentId: string, by: BranchEnder | null): Promise<void>;
+  /** B3 §8.2: the `branch_restored` row in the parent's Chat, to the same audience as `recordEnded` (Q79). */
+  recordRestored(branchId: string, parentId: string, by: BranchEnder): Promise<void>;
+};
+
 /** S7 §9.3: a spawner's live spawned agents block its archive; terminate them, don't move them. */
 function spawnedMessage(spawner: string, handles: string[]): string {
   return `@${spawner} has live spawned agents: ${handles.map((h) => `@${h}`).join(", ")}. Terminate them first.`;
@@ -178,8 +206,9 @@ function reportsMessage(handles: string[]): string {
 export const ENDED_LIST_LIMIT = 200;
 
 /**
- * The ended agents (archived or terminated), newest end first. Its WHERE and ORDER BY are `agents_ended_idx`'s
- * predicate and expression, so it is served by that index whatever the spawn history.
+ * The ended agents (archived or terminated), newest end first; never a branch (B3 §8.5: `endedBranchesQuery`). Its
+ * WHERE and ORDER BY are `agents_ended_idx`'s predicate and expression, so it is served by that index whatever the
+ * spawn history.
  */
 export function endedAgentsQuery(db: Exec, viewer: Viewer) {
   const endedAt = sql`coalesce(${schema.agents.terminatedAt}, ${schema.agents.archivedAt})`;
@@ -188,11 +217,29 @@ export function endedAgentsQuery(db: Exec, viewer: Viewer) {
     .from(schema.agents)
     .where(
       and(
+        sql`${schema.agents.kind} <> 'branch'`,
         or(isNotNull(schema.agents.terminatedAt), isNotNull(schema.agents.archivedAt)),
         visibleAgents(viewer),
       ),
     )
     .orderBy(desc(endedAt))
+    .limit(ENDED_LIST_LIMIT + 1);
+}
+
+/** B3 §8.5: the archived branches `viewer` can see (the palette), deleted ones left out; newest archive first. */
+function endedBranchesQuery(db: Exec, viewer: Viewer) {
+  return db
+    .select()
+    .from(schema.agents)
+    .where(
+      and(
+        eq(schema.agents.kind, "branch"),
+        isNotNull(schema.agents.archivedAt),
+        isNull(schema.agents.deletedAt),
+        visibleAgents(viewer),
+      ),
+    )
+    .orderBy(desc(schema.agents.archivedAt), asc(schema.agents.id))
     .limit(ENDED_LIST_LIMIT + 1);
 }
 
@@ -214,6 +261,71 @@ function terminationFields(r: AgentRow, m: Managers) {
           ).toISOString(),
         }),
   };
+}
+
+const notArchived = () =>
+  new ApiError(409, "not_archived", "Only an archived branch can be deleted. Archive it first.");
+
+/**
+ * B3 §8.5: a deleted branch's own rows, in the caller's transaction. The rows others hold (messages it sent, its tasks,
+ * comments, schedules, its ended spawned agents) stay; a kept message's link to a deleted hold or request is cleared.
+ */
+async function deleteBranchRows(tx: Tx, id: string): Promise<void> {
+  const { messages, loopHolds, handoffRequests, formRequests, sessionEvents, turns, inboxItems } =
+    schema;
+  await tx.delete(messages).where(eq(messages.toId, id));
+  // Its chat messages to people stay, but their Chat with it is gone: unread, they would be an Inbox chat row (and a
+  // count) that opens nothing, so they are read.
+  await tx
+    .update(inboxItems)
+    .set({ readAt: new Date() })
+    .where(
+      and(
+        isNull(inboxItems.readAt),
+        eq(inboxItems.kind, "message"),
+        inArray(
+          inboxItems.messageId,
+          tx
+            .select({ id: messages.id })
+            .from(messages)
+            .where(and(eq(messages.fromId, id), eq(messages.kind, "message"))),
+        ),
+      ),
+    );
+  const holds = (
+    await tx
+      .select({ id: loopHolds.id })
+      .from(loopHolds)
+      .where(or(eq(loopHolds.agentA, id), eq(loopHolds.agentB, id)))
+  ).map((h) => h.id);
+  if (holds.length) {
+    // Still held, they never reached anyone.
+    await tx
+      .delete(messages)
+      .where(and(inArray(messages.loopHoldId, holds), eq(messages.state, "loop_held")));
+    await tx.update(messages).set({ loopHoldId: null }).where(inArray(messages.loopHoldId, holds));
+    await tx.delete(loopHolds).where(inArray(loopHolds.id, holds));
+  }
+  const handoffs = tx
+    .select({ id: handoffRequests.id })
+    .from(handoffRequests)
+    .where(eq(handoffRequests.agentId, id));
+  await tx
+    .update(messages)
+    .set({ handoffRequestId: null })
+    .where(inArray(messages.handoffRequestId, handoffs));
+  await tx.delete(handoffRequests).where(eq(handoffRequests.agentId, id));
+  const forms = tx
+    .select({ id: formRequests.id })
+    .from(formRequests)
+    .where(eq(formRequests.agentId, id));
+  await tx
+    .update(messages)
+    .set({ formRequestId: null })
+    .where(inArray(messages.formRequestId, forms));
+  await tx.delete(formRequests).where(eq(formRequests.agentId, id));
+  await tx.delete(sessionEvents).where(eq(sessionEvents.agentId, id));
+  await tx.delete(turns).where(eq(turns.agentId, id));
 }
 
 export class AgentService {
@@ -265,6 +377,8 @@ export class AgentService {
       };
       /** Chief of Staff spec §9.7: archiving withdraws the agent's open form requests in its transaction. */
       forms?: Pick<FormService, "withdrawFor">;
+      /** B3 §8.1: a branch's archive beyond its own row (absent in tests that build the service alone). */
+      ending?: BranchEnding;
     },
   ) {}
 
@@ -304,15 +418,18 @@ export class AgentService {
 
   /**
    * `exclude`: the live agents (neither archived nor terminated), in tree order. `only`: the ended ones (archived or
-   * terminated), flat, newest end first, at most `ENDED_LIST_LIMIT` (`more` says whether older ones exist), so the cost
+   * terminated) but branches, flat, and `branches` the archived branches (B3 §8.5) the same way: newest end first, at most `ENDED_LIST_LIMIT` (`more` says whether older ones exist), so the cost
    * stays flat as spawn history grows (S7 §14).
    */
   async list(
-    ended: "exclude" | "only",
+    ended: "exclude" | "only" | "branches",
     viewer: Viewer,
   ): Promise<{ agents: AgentSummary[]; more: boolean }> {
     if (ended === "exclude") return { agents: await this.listLive(viewer), more: false };
-    const rows = await endedAgentsQuery(this.d.db, viewer);
+    const rows = await (ended === "only" ? endedAgentsQuery : endedBranchesQuery)(
+      this.d.db,
+      viewer,
+    );
     const more = rows.length > ENDED_LIST_LIMIT;
     const shown = rows.slice(0, ENDED_LIST_LIMIT);
     return {
@@ -414,6 +531,87 @@ export class AgentService {
     return out;
   }
 
+  /**
+   * For each branch: whether its parent is archived, and for an archived one how it ended (spec §10): the cascade
+   * (`archived_with_parent`), else from `archived_by`: itself, its parent, a human (with the name; a Chief of Staff acts
+   * as its owner), or nobody (the factory's idle end).
+   */
+  private async branchEnds(
+    branches: AgentRow[],
+  ): Promise<
+    Map<string, { parentArchived: boolean; endedHow?: BranchEndedHow; endedByName?: string }>
+  > {
+    const out = new Map<
+      string,
+      { parentArchived: boolean; endedHow?: BranchEndedHow; endedByName?: string }
+    >();
+    if (branches.length === 0) return out;
+    const { db } = this.d;
+    const parents = new Map(
+      (
+        await db
+          .select({ id: schema.agents.id, archivedAt: schema.agents.archivedAt })
+          .from(schema.agents)
+          .where(
+            inArray(
+              schema.agents.id,
+              branches.map((b) => b.reportsTo),
+            ),
+          )
+      ).map((p) => [p.id, p.archivedAt !== null]),
+    );
+    const enders = unique(
+      branches.flatMap((b) =>
+        b.archivedAt && b.archivedBy && b.archivedBy !== b.id && b.archivedBy !== b.reportsTo
+          ? [b.archivedBy]
+          : [],
+      ),
+    );
+    // A Chief of Staff acts for its owner: its end reads as the owner's.
+    const chiefs = new Map(
+      enders.length
+        ? (
+            await db
+              .select({ id: schema.agents.id, owner: schema.agents.reportsTo })
+              .from(schema.agents)
+              .where(inArray(schema.agents.id, enders))
+          ).map((a) => [a.id, a.owner])
+        : [],
+    );
+    const userIds = unique(enders.map((id) => chiefs.get(id) ?? id));
+    const names = new Map(
+      userIds.length
+        ? (
+            await db
+              .select({ id: schema.users.id, name: schema.users.name })
+              .from(schema.users)
+              .where(inArray(schema.users.id, userIds))
+          ).map((u) => [u.id, u.name])
+        : [],
+    );
+    for (const b of branches) {
+      const parentArchived = parents.get(b.reportsTo) ?? false;
+      if (!b.archivedAt) {
+        out.set(b.id, { parentArchived });
+        continue;
+      }
+      const ended: { endedHow: BranchEndedHow; endedByName?: string } = b.archivedWithParent
+        ? { endedHow: "with_parent" }
+        : !b.archivedBy
+          ? { endedHow: "idle" }
+          : b.archivedBy === b.id
+            ? { endedHow: "handed_back" }
+            : b.archivedBy === b.reportsTo
+              ? { endedHow: "parent" }
+              : {
+                  endedHow: "human",
+                  endedByName: names.get(chiefs.get(b.archivedBy) ?? b.archivedBy) ?? "",
+                };
+      out.set(b.id, { parentArchived, ...ended });
+    }
+    return out;
+  }
+
   /** The parsed agent.yaml of each ref (null when it doesn't parse or can't be read), read once per ref. */
   private yamlReader() {
     const seen = new Map<string, Promise<AgentYaml | null>>();
@@ -500,6 +698,7 @@ export class AgentService {
       )
       .groupBy(schema.tasks.assigneeAgentId))
       if (r.agentId) openTasks.set(r.agentId, r.n);
+    const branchEnds = await this.branchEnds(rows.filter((r) => r.kind === "branch"));
     // S9: schedules targeting each shown agent that are neither deleted nor done (the strip's link).
     const scheduleCount = new Map<string, number>();
     for (const r of await db
@@ -560,6 +759,8 @@ export class AgentService {
                   briefLine: briefLine(r.brief ?? ""),
                   parentRef: managers.get(r.reportsTo)?.ref ?? "",
                   startedAt: r.createdAt.toISOString(),
+                  parentArchived: false,
+                  ...branchEnds.get(r.id),
                 },
               }
             : {}),
@@ -626,6 +827,87 @@ export class AgentService {
       if (!a) throw this.notFound();
       return a;
     });
+  }
+
+  /**
+   * A parent's branches (spec §10): live by latest activity, archived newest end first, deleted ones left out. One query
+   * for the rows, one for their latest messages to the parent, and the batched summaries for status and how each ended.
+   */
+  async branchList(ref: string, viewer: Viewer): Promise<BranchList> {
+    const parent = await this.rowByRef(ref, viewer);
+    const { db } = this.d;
+    const rows = await db
+      .select()
+      .from(schema.agents)
+      .where(
+        and(
+          eq(schema.agents.kind, "branch"),
+          eq(schema.agents.reportsTo, parent.id),
+          isNull(schema.agents.deletedAt),
+        ),
+      );
+    if (rows.length === 0) return { live: [], archived: [] };
+    const last = new Map<string, { at: Date; body: string }>();
+    for (const m of await db
+      .selectDistinctOn([schema.messages.fromId], {
+        fromId: schema.messages.fromId,
+        at: schema.messages.createdAt,
+        body: schema.messages.body,
+      })
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.kind, "message"),
+          eq(schema.messages.toId, parent.id),
+          inArray(
+            schema.messages.fromId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      )
+      .orderBy(schema.messages.fromId, desc(schema.messages.createdAt)))
+      if (m.fromId) last.set(m.fromId, { at: m.at, body: m.body });
+    const refs = new Map(
+      (
+        await db
+          .select({ id: schema.principals.id, ref: schema.principals.ref })
+          .from(schema.principals)
+          .where(
+            inArray(
+              schema.principals.id,
+              rows.map((r) => r.id),
+            ),
+          )
+      ).map((p) => [p.id, p.ref]),
+    );
+    const summaries = await this.summaries([...refs.values()], viewer);
+    const byRef = new Map(summaries.map((s) => [s.ref, s]));
+    const toRow = (r: AgentRow): BranchRow => {
+      const s = byRef.get(refs.get(r.id) ?? "");
+      const m = last.get(r.id);
+      return {
+        ref: s?.ref ?? "",
+        handle: s?.handle ?? "",
+        name: s?.branch?.name ?? null,
+        status: s?.status ?? "hibernated",
+        lastActivityAt: r.lastActivityAt.toISOString(),
+        ...(m ? { lastMessage: { at: m.at.toISOString(), body: m.body } } : {}),
+        ...(r.archivedAt ? { archivedAt: r.archivedAt.toISOString() } : {}),
+        ...(s?.branch?.endedHow ? { endedHow: s.branch.endedHow } : {}),
+        ...(s?.branch?.endedByName ? { endedByName: s.branch.endedByName } : {}),
+      };
+    };
+    const time = (d: Date | null) => d?.getTime() ?? 0;
+    return {
+      live: rows
+        .filter((r) => !r.archivedAt)
+        .sort((a, b) => time(b.lastActivityAt) - time(a.lastActivityAt))
+        .map(toRow),
+      archived: rows
+        .filter((r) => r.archivedAt)
+        .sort((a, b) => time(b.archivedAt) - time(a.archivedAt))
+        .map(toRow),
+    };
   }
 
   /** The agent's own `config/avatar.svg` (U2 §15.3 link checks), or null; 404 for an unknown ref. */
@@ -1292,86 +1574,295 @@ export class AgentService {
     return p.handle;
   }
 
-  async archive(ref: string, actor: Actor): Promise<AgentSummary> {
-    const { db, runtimes } = this.d;
+  /**
+   * Archives an agent (B3 §8.1). A branch may archive itself, its parent may archive it, and a human or a Chief of Staff
+   * may archive any agent but a Chief of Staff; any other agent actor is refused. `confirm` agrees to what ends with it:
+   * a branch's working spawned agents, or a parent's live branches (which are archived first, by this same path).
+   */
+  async archive(
+    ref: string,
+    actor: Actor,
+    opts: { confirm?: boolean } = {},
+  ): Promise<AgentSummary> {
+    const { db } = this.d;
     const viewer = await viewerOfActor(db, actor);
     const row = await this.rowByRef(ref, viewer);
     // The lock first: it holds for the Chief of Staff itself and for its owner alike.
     if (row.chiefOfStaff) throw chiefLocked(CHIEF_LOCKS.archive);
-    if (actor.kind === "agent" && actor.id === row.id)
-      throw new OrgRefusedError("Ask a human to archive you.");
-    await this.assertAgentNotLocal(actor, ref);
+    const own =
+      actor.kind === "agent" &&
+      row.kind === "branch" &&
+      (actor.id === row.id || actor.id === row.reportsTo);
+    if (actor.kind === "agent" && !own) {
+      if (actor.id === row.id) throw new OrgRefusedError("Ask a human to archive you.");
+      if (!(await this.isChief(actor.id)))
+        throw new OrgRefusedError(
+          `You can archive only yourself as a branch, or your own branches; ask a human to archive @${await this.handleOfId(row.id)}.`,
+        );
+    }
+    // A branch has no config of its own: the local-runtime rule reads its parent's. Its own end, or its parent's, is not
+    // that rule's (an agent managing a local agent).
+    if (!own)
+      await this.assertAgentNotLocal(
+        actor,
+        row.kind === "branch" ? await this.refOfId(row.reportsTo) : ref,
+      );
     this.assertPersistent(row);
     if (row.archivedAt) return this.summary(ref, viewer);
-    // S7 §5.7: the row lock first (`FOR NO KEY UPDATE`, never `FOR UPDATE`), then the live reports in the same
-    // transaction, so a spawn committing in between can't leave an archived spawner a live child.
-    const before = await db.transaction(async (tx) => {
-      const [locked] = await tx
-        .select({ archivedAt: schema.agents.archivedAt })
-        .from(schema.agents)
-        .where(eq(schema.agents.id, row.id))
-        .for("no key update");
-      // A concurrent archive committed while this one waited on the lock: it wrote the peer events.
-      if (locked?.archivedAt) return undefined;
-      const liveRows = await tx
-        .select({ id: schema.agents.id, kind: schema.agents.kind })
-        .from(schema.agents)
-        .where(and(eq(schema.agents.reportsTo, row.id), liveAgent));
-      // Live reports of an agent: never a Chief of Staff (it reports to a human), so the system's read shows no more.
-      const handles = await principalsByIds(
-        tx,
-        liveRows.map((r) => r.id),
-        SYSTEM,
-      );
-      const live = liveRows.map((r) => ({ kind: r.kind, handle: handles.get(r.id)?.handle ?? "" }));
-      const spawned = live
-        .filter((r) => r.kind === "ephemeral")
-        .map((r) => r.handle)
-        .sort();
-      if (spawned.length)
+    const by: Archiver = {
+      actor,
+      principalId:
+        actor.kind === "agent" ? actor.id : viewer.kind === "human" ? viewer.userId : null,
+    };
+    await this.archiveRow(row, by, { confirm: opts.confirm === true, withParent: false });
+    return this.summary(ref, viewer);
+  }
+
+  /**
+   * B3 §8.1 (Q113): the factory's archive of a branch (the idle end): `archived_by` null, no confirm, no permission
+   * check. A branch whose spawned agent works is skipped (the caller skips it too, but rechecked here, right before its
+   * spawned agents would be terminated). A branch already archived is left as it is. Resolves
+   * whether this call archived it (false: it was already archived, or never a branch).
+   */
+  async archiveByFactory(agentId: string): Promise<boolean> {
+    const row = await this.rowById(agentId);
+    if (!row || row.archivedAt || row.kind !== "branch") return false;
+    return this.archiveRow(row, null, { confirm: true, withParent: false, idle: true });
+  }
+
+  private async rowById(id: string): Promise<AgentRow | undefined> {
+    const [r] = await this.d.db.select().from(schema.agents).where(eq(schema.agents.id, id));
+    return r;
+  }
+
+  private async isChief(agentId: string): Promise<boolean> {
+    const [r] = await this.d.db
+      .select({ chief: schema.agents.chiefOfStaff })
+      .from(schema.agents)
+      .where(eq(schema.agents.id, agentId));
+    return r?.chief === true;
+  }
+
+  private async refOfId(id: string): Promise<string> {
+    const p = await principalById(this.d.db, id);
+    if (!p) throw new Error(`No principal ${id}`);
+    return p.ref;
+  }
+
+  /** The live reports of `id` (handle, kind) and, of the ephemeral ones, those working or waiting. */
+  private async liveReports(
+    tx: Exec,
+    id: string,
+  ): Promise<{ id: string; kind: string; handle: string; working: boolean }[]> {
+    const rows = await tx
+      .select({ id: schema.agents.id, kind: schema.agents.kind, status: schema.agents.status })
+      .from(schema.agents)
+      .where(and(eq(schema.agents.reportsTo, id), liveAgent));
+    // Live reports of an agent: never a Chief of Staff (it reports to a human), so the system's read shows no more.
+    const handles = await principalsByIds(
+      tx,
+      rows.map((r) => r.id),
+      SYSTEM,
+    );
+    return rows
+      .map((r) => {
+        // Only a spawned agent's work is lost with it (a branch's are counted by its own archive).
+        const status = r.kind === "ephemeral" ? this.d.runtimes.statusOf(r) : undefined;
+        return {
+          id: r.id,
+          kind: r.kind,
+          handle: handles.get(r.id)?.handle ?? "",
+          working: status === "working" || status === "waiting",
+        };
+      })
+      .sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0));
+  }
+
+  /** Today's `has_reports` refusals: a live spawned agent, then any other live report that isn't a branch. */
+  private async refuseReports(id: string, live: { kind: string; handle: string }[]): Promise<void> {
+    const spawned = live.filter((r) => r.kind === "ephemeral").map((r) => r.handle);
+    if (spawned.length)
+      throw new ApiError(409, "has_reports", spawnedMessage(await this.handleOfId(id), spawned), {
+        reports: spawned,
+      });
+    const reports = live.filter((r) => r.kind !== "branch").map((r) => r.handle);
+    if (reports.length)
+      throw new ApiError(409, "has_reports", reportsMessage(reports), { reports });
+  }
+
+  /**
+   * B3 §8.1, one agent: the checks against what would end with it, the confirm, the cascade (a parent's branches, each
+   * by this path) or a branch's spawned agents terminated, then the archive under the row lock, the stop, the notices,
+   * and for a branch its tasks to the parent and the `branch_ended` row. A refusal before the cascade archives nothing.
+   */
+  private async archiveRow(
+    row: AgentRow,
+    by: Archiver,
+    o: { confirm: boolean; withParent: boolean; idle?: boolean },
+  ): Promise<boolean> {
+    const { db, runtimes } = this.d;
+    const isBranch = row.kind === "branch";
+    let before: Awaited<ReturnType<AgentService["snapshot"]>> | undefined;
+    /** What the confirm covered: the branches and working spawned agents of the first read. */
+    let confirmed: Set<string> | undefined;
+    for (let attempt = 0; ; attempt++) {
+      // Read first, outside any lock: nothing ends before every refusal has had its say.
+      const live = await this.liveReports(db, row.id);
+      const branches = isBranch ? [] : live.filter((r) => r.kind === "branch");
+      const spawned = isBranch ? live.filter((r) => r.kind === "ephemeral") : [];
+      if (!isBranch) await this.refuseReports(row.id, live);
+      // A branch's own reports are only spawned agents (Q76): anything else still refuses.
+      else
+        await this.refuseReports(
+          row.id,
+          live.filter((r) => r.kind !== "ephemeral"),
+        );
+      const branchKids = new Map<string, { id: string; handle: string; working: boolean }[]>();
+      for (const b of branches)
+        branchKids.set(
+          b.id,
+          (await this.liveReports(db, b.id)).filter((r) => r.kind === "ephemeral"),
+        );
+      const working = [
+        ...spawned.filter((r) => r.working),
+        ...[...branchKids.values()].flat().filter((r) => r.working),
+      ].map((r) => r.handle);
+      // The factory's idle end (Q113) never ends a spawned agent at work: the branch stays, for a later sweep.
+      if (o.idle && working.length > 0) return false;
+      const ending = [...branches.map((b) => b.handle), ...working];
+      if (o.confirm && !confirmed) confirmed = new Set(ending);
+      // A retry ("again") that found more to end than the confirm covered asks again rather than ending it unconfirmed.
+      const unconfirmed = !o.confirm || ending.some((h) => !confirmed?.has(h));
+      if (unconfirmed && ending.length > 0)
+        throw await this.confirmRequired(
+          by,
+          row.id,
+          branches.map((b) => b.handle),
+          working,
+        );
+      // The parent cascade (Q6): each live branch by this same path, archived by the parent's archiver. Not atomic: a
+      // failure part-way leaves the branches archived so far archived and the parent live; a retry archives the rest
+      // (an archived branch is skipped) and then the parent, so it converges.
+      for (const b of branches) {
+        const [branchRow] = await db.select().from(schema.agents).where(eq(schema.agents.id, b.id));
+        if (branchRow && !branchRow.archivedAt)
+          await this.archiveRow(branchRow, by, { confirm: true, withParent: true });
+      }
+      // A branch's spawned agents end with it (§8.4), the factory as the actor, before the branch is archived. The idle
+      // end reads their status once more right before: one that started working since is never ended unconfirmed.
+      if (
+        o.idle &&
+        (await this.liveReports(db, row.id)).some((r) => r.kind === "ephemeral" && r.working)
+      )
+        return false;
+      for (const c of spawned) await this.d.ending?.terminate(c.id);
+      // S7 §5.7: the row lock first (`FOR NO KEY UPDATE`, never `FOR UPDATE`), then the live reports in the same
+      // transaction, so a spawn or a branch committing in between can't leave an archived agent a live one.
+      const done = await db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ archivedAt: schema.agents.archivedAt })
+          .from(schema.agents)
+          .where(eq(schema.agents.id, row.id))
+          .for("no key update");
+        // A concurrent archive committed while this one waited on the lock: it wrote the peer events.
+        if (locked?.archivedAt) return "already" as const;
+        const now = await this.liveReports(tx, row.id);
+        if (isBranch) {
+          await this.refuseReports(
+            row.id,
+            now.filter((r) => r.kind !== "ephemeral"),
+          );
+          // Spawned since the read: end them too, then try again.
+          if (now.length) return "again" as const;
+        } else {
+          await this.refuseReports(row.id, now);
+          // Branched since the read: archive it too, then try again.
+          if (now.length) return "again" as const;
+        }
+        const snap = await this.snapshot(row.id, tx);
+        await tx
+          .update(schema.agents)
+          .set({
+            archivedAt: new Date(),
+            archivedBy: by?.principalId ?? null,
+            archivedWithParent: o.withParent,
+          })
+          .where(eq(schema.agents.id, row.id));
+        // Spec §9.7 (U3): its open form requests are withdrawn with it, after its row lock (agent rows before requests).
+        await this.d.forms?.withdrawFor(tx, row.id, by?.principalId ?? null);
+        return snap;
+      });
+      if (done === "already") return false;
+      if (done !== "again") {
+        before = done;
+        break;
+      }
+      if (attempt >= 2)
         throw new ApiError(
           409,
-          "has_reports",
-          spawnedMessage(await this.handleOfId(row.id), spawned),
-          {
-            reports: spawned,
-          },
+          "archive_conflict",
+          "The agent changed while it was being archived; try again.",
         );
-      const reports = live.map((r) => r.handle).sort();
-      if (reports.length)
-        throw new ApiError(409, "has_reports", reportsMessage(reports), { reports });
-      const snap = await this.snapshot(row.id, tx);
-      await tx
-        .update(schema.agents)
-        .set({ archivedAt: new Date() })
-        .where(eq(schema.agents.id, row.id));
-      // Spec §9.7 (U3): its open form requests are withdrawn with it, after its row lock (agent rows before requests).
-      await this.d.forms?.withdrawFor(
-        tx,
-        row.id,
-        viewer.kind === "human" ? viewer.userId : actor.kind === "agent" ? actor.id : null,
-      );
-      return snap;
-    });
-    if (!before) return this.summary(ref, viewer);
+    }
+    const actor = by?.actor;
     const rt = await runtimes.get(row.id);
-    rt?.markArchived(actorMention(actor));
+    // Only this agent's process stops (B1): a branch's parent shares its workspace and keeps running.
+    rt?.markArchived(actor ? actorMention(actor) : "@factory");
     try {
       await rt?.stop({ graceMs: 3000, termWaitMs: 10_000 });
     } catch (err) {
-      this.d.log.error({ err, agent: ref }, "Stopping an archived agent failed");
+      this.d.log.error({ err, agent: row.id }, "Stopping an archived agent failed");
     }
     await runtimes.refresh(row.id);
     await this.peerEvents(
       row.id,
-      { kind: "left", reason: "archived", ...this.byOf(actor) },
+      {
+        kind: "left",
+        reason: "archived",
+        ...(actor ? this.byOf(actor) : { by: "@factory" }),
+      },
       before,
     );
     await this.d.publishPrincipal(row.id);
-    await this.orgAction(actor, "agent_archived", ref);
-    return this.summary(ref, viewer);
+    const ref = await this.refOfId(row.id);
+    if (actor) await this.orgAction(actor, "agent_archived", ref);
+    if (isBranch && this.d.ending) {
+      // Q69, Q114: after the commit, its open tasks go to the parent, the parent as the actor.
+      try {
+        await this.d.ending.reassignTasks(row.id, row.reportsTo);
+      } catch (err) {
+        this.d.log.error({ err, agent: row.id }, "Handing an archived branch's tasks back failed");
+      }
+      await this.d.ending.recordEnded(row.id, row.reportsTo, by ? endedActor(by) : null);
+    }
+    return true;
   }
 
+  /**
+   * 409 `confirm_required` (Q61): what would end with the agent. A human gets the lists to confirm; an agent the same as
+   * a sentence that says to call again with `confirm: true` (the CPO's copy).
+   */
+  private async confirmRequired(
+    by: Archiver,
+    id: string,
+    branches: string[],
+    working: string[],
+  ): Promise<ApiError> {
+    const at = (hs: string[]) => hs.map((h) => `@${h}`).join(", ");
+    const parts = [
+      ...(branches.length ? [`branches ${at(branches)}`] : []),
+      ...(working.length ? [`working spawned agents ${at(working)}`] : []),
+    ];
+    const text = `Archiving @${await this.handleOfId(id)} also ends: ${parts.join("; ")}. Call archive_agent again with confirm: true to archive them all.`;
+    if (by?.actor.kind === "agent") return new OrgRefusedError(text);
+    return new ApiError(409, "confirm_required", text, { branches, working });
+  }
+
+  /**
+   * Unarchives an agent. A human or a Chief of Staff may unarchive any agent but a Chief of Staff (only a human may);
+   * any other agent only its own branches (B3 §8.2). A branch whose parent is archived is refused (`parent_archived`,
+   * Q60); a restored branch wakes with `unarchived` in its own session, its first input the `branch_restored` notice.
+   */
   async unarchive(ref: string, actor: Actor): Promise<AgentSummary> {
     const { db, runtimes } = this.d;
     const viewer = await viewerOfActor(db, actor);
@@ -1380,51 +1871,158 @@ export class AgentService {
       throw new OrgRefusedError(
         `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
       );
-    await this.assertAgentNotLocal(actor, ref);
+    const isBranch = row.kind === "branch";
+    const own = actor.kind === "agent" && isBranch && actor.id === row.reportsTo;
+    if (actor.kind === "agent" && !own && !(await this.isChief(actor.id)))
+      throw new OrgRefusedError(
+        `You can unarchive only your own branches; ask a human to unarchive @${await this.handleOfId(row.id)}.`,
+      );
+    // As for the archive: a branch's local-runtime rule reads its parent's config, and its parent's own act isn't that
+    // rule's.
+    if (!own)
+      await this.assertAgentNotLocal(actor, isBranch ? await this.refOfId(row.reportsTo) : ref);
     this.assertPersistent(row);
     if (!row.archivedAt) return this.summary(ref, viewer);
     // S9 §10.1: the agent row `FOR NO KEY UPDATE` first, then its schedules (agents before schedules). The manager
     // check is inside the lock too, and a concurrent unarchive that lost the race changes nothing and emits nothing.
-    const changed = await db.transaction(async (tx) => {
-      const [locked] = await tx
-        .select({
-          archivedAt: schema.agents.archivedAt,
-          reportsTo: schema.agents.reportsTo,
-          chiefOfStaff: schema.agents.chiefOfStaff,
-        })
-        .from(schema.agents)
-        .where(eq(schema.agents.id, row.id))
-        .for("no key update");
-      if (!locked?.archivedAt) return false;
-      // A human may have made it a Chief of Staff since the read above.
-      if (!actsAsHuman(actor) && locked.chiefOfStaff)
-        throw new OrgRefusedError(
-          `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
-        );
-      if (locked.reportsTo) {
-        const [m] = await tx
-          .select()
-          .from(schema.agents)
-          .where(eq(schema.agents.id, locked.reportsTo));
-        if (m?.archivedAt)
-          throw new ApiError(
-            409,
-            "manager_archived",
-            `Its manager @${await this.handleOfId(m.id)} is archived. Change its manager first.`,
-          );
-      }
-      await tx.update(schema.agents).set({ archivedAt: null }).where(eq(schema.agents.id, row.id));
-      await this.d.scheduling?.recomputeForTarget(tx, row.id);
-      return true;
-    });
+    let archivedAt: Date | undefined;
+    // A manager scheduling to its archived report locks agents in id order, so this child-then-parent order can deadlock
+    // with it: retried once like the schedule side. The body is DB work only (`archivedAt` is reassigned on a retry);
+    // every notice, wake and action row follows the commit.
+    const changed = await withDeadlockRetry(
+      () =>
+        db.transaction(async (tx) => {
+          const [locked] = await tx
+            .select({
+              archivedAt: schema.agents.archivedAt,
+              reportsTo: schema.agents.reportsTo,
+              chiefOfStaff: schema.agents.chiefOfStaff,
+              deletedAt: schema.agents.deletedAt,
+            })
+            .from(schema.agents)
+            .where(eq(schema.agents.id, row.id))
+            .for("no key update");
+          // B3 §8.5: deleted since the read above, it is gone.
+          if (locked?.deletedAt) throw this.notFound();
+          if (!locked?.archivedAt) return false;
+          archivedAt = locked.archivedAt;
+          // A human may have made it a Chief of Staff since the read above.
+          if (!actsAsHuman(actor) && locked.chiefOfStaff)
+            throw new OrgRefusedError(
+              `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
+            );
+          if (locked.reportsTo) {
+            // `FOR SHARE`, after the agent's own row: a parent's archive in flight (its row `FOR NO KEY UPDATE`) commits
+            // first and is read here, or waits for this restore and then sees the branch among its live reports.
+            const [m] = await tx
+              .select()
+              .from(schema.agents)
+              .where(eq(schema.agents.id, locked.reportsTo))
+              .for("share");
+            // Q60: a branch's manager never changes, so the way back is its parent's restore.
+            const parent = m?.archivedAt && isBranch ? await principalById(tx, m.id) : undefined;
+            if (parent)
+              throw new ApiError(
+                409,
+                "parent_archived",
+                `Restore ${agentMentionOf(parent)} first.`,
+                {
+                  parentRef: parent.ref,
+                },
+              );
+            if (m?.archivedAt)
+              throw new ApiError(
+                409,
+                "manager_archived",
+                `Its manager @${await this.handleOfId(m.id)} is archived. Change its manager first.`,
+              );
+          }
+          await tx
+            .update(schema.agents)
+            .set({ archivedAt: null, archivedBy: null, archivedWithParent: false })
+            .where(eq(schema.agents.id, row.id));
+          await this.d.scheduling?.recomputeForTarget(tx, row.id);
+          return true;
+        }),
+      () =>
+        new ApiError(
+          409,
+          "unarchive_conflict",
+          "Another change to this agent is in progress. Try again.",
+        ),
+    );
     if (!changed) return this.summary(ref, viewer);
     await runtimes.refresh(row.id);
     // After the refresh: a firing in the millisecond before it reaches a runtime that still thinks the agent is
     // archived and is rejected (accepted, spec §10.1).
     this.d.scheduling?.changed();
+    // B3 §8.2: a branch resumes its own session at once, told how long it was away. Restoring a parent restores none of
+    // its branches.
+    if (isBranch && archivedAt) {
+      const away = Date.now() - archivedAt.getTime();
+      try {
+        await (await runtimes.get(row.id))?.restored(notices.branchRestored(away));
+      } catch (err) {
+        this.d.log.error({ err, agent: row.id }, "Waking a restored branch failed");
+      }
+    }
     await this.peerEvents(row.id, { kind: "joined", ...this.byOf(actor) }, noPeers);
     await this.d.publishPrincipal(row.id);
     await this.orgAction(actor, "agent_unarchived", ref);
+    const by = actor.kind === "agent" ? actor.id : viewer.kind === "human" ? viewer.userId : null;
+    if (isBranch && by)
+      await this.d.ending?.recordRestored(row.id, row.reportsTo, { kind: actor.kind, id: by });
     return this.summary(ref, viewer);
+  }
+
+  /**
+   * B3 §8.5 (Q112): a human deletes an archived branch. Its own data goes: its turns, session events, the messages
+   * addressed to it (its chat messages to people are marked read), its loop holds (with the rows still held in them, which reached nobody), handoff and form requests,
+   * and its files (`Workspace.removeBranchFiles`: its per-process dir with its snapshot, its key file). Every row others
+   * hold stays, attributed to it. Its `agents` and `principals` rows stay as a tombstone: `deleted_at` set and the handle
+   * `~<ref>` (freed for a new branch; the ref stays, so old mentions resolve) in one transaction, under the owner's
+   * workspace lock. The shared workspace is never touched.
+   */
+  async deleteBranch(ref: string, actor: Actor): Promise<void> {
+    const { db } = this.d;
+    if (actor.kind !== "human")
+      throw new ApiError(409, "human_only", "Only a person can delete a branch.");
+    const row = await this.rowByRef(ref, await viewerOfActor(db, actor));
+    if (row.kind !== "branch")
+      throw new ApiError(409, "not_a_branch", "Only a branch can be deleted.");
+    if (!row.archivedAt) throw notArchived();
+    const owner = await ownerRef(db, row);
+    await this.d.workspace.lock.run(owner, async () => {
+      const outcome = await db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ archivedAt: schema.agents.archivedAt, deletedAt: schema.agents.deletedAt })
+          .from(schema.agents)
+          .where(eq(schema.agents.id, row.id))
+          .for("no key update");
+        if (!locked || locked.deletedAt) return "gone" as const;
+        // Restored since the read above.
+        if (!locked.archivedAt) return "live" as const;
+        await deleteBranchRows(tx, row.id);
+        await tx
+          .update(schema.agents)
+          .set({ deletedAt: new Date() })
+          .where(eq(schema.agents.id, row.id));
+        await tx
+          .update(schema.principals)
+          .set({ handle: `~${ref}` })
+          .where(eq(schema.principals.id, row.id));
+        return "deleted" as const;
+      });
+      if (outcome === "gone") throw this.notFound();
+      if (outcome === "live") throw notArchived();
+      // After the commit: the branch is gone for every reader, so a file that can't go is logged, never a failed delete.
+      try {
+        await this.d.workspace.removeBranchFiles(owner, ref);
+      } catch (err) {
+        this.d.log.error({ err, agent: row.id }, "Removing a deleted branch's files failed");
+      }
+    });
+    await this.d.runtimes.refresh(row.id);
+    await this.d.publishPrincipal(row.id);
   }
 }

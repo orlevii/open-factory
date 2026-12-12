@@ -19,6 +19,7 @@ import { agentMentionOf, mentionOf } from "@open-factory/shared/mentions";
 import {
   and,
   asc,
+  desc,
   eq,
   gt,
   inArray,
@@ -42,6 +43,7 @@ import {
   principalById,
   principalsByIds,
   redactedByRefs,
+  shownHandle,
   terminatorMention,
 } from "../principals/principal-store.ts";
 import { type AgentFacing, agentFacing, mentionLookupFor } from "../principals/principal-text.ts";
@@ -123,6 +125,8 @@ export type PendingRow = MessageRow & {
   scheduleZone: string | null;
   authorMention: string | null;
   authorKind: "human" | "agent" | null;
+  /** B3 §8.3: the archived branch a redirected row was meant for, as a `<@ref>` mention (the envelope's `for`). */
+  redirectedFromMention: string | null;
 };
 export interface MessageLookup {
   id: string;
@@ -454,6 +458,50 @@ export class EventStore {
       )
       .orderBy(asc(agents.lastActivityAt), asc(agents.id));
     return rows.map((r) => r.agent);
+  }
+  /** B3 §8.1: live branches idle since before `cutoff` (the 24-hour archive's candidates; the runtime is checked after). */
+  async idleBranchCandidates(cutoff: Date): Promise<AgentRecord[]> {
+    const rows = await this.db
+      .select({ agent: agentRecordColumns })
+      .from(agents)
+      .innerJoin(principals, eq(principals.id, agents.id))
+      .where(
+        and(
+          eq(agents.kind, "branch"),
+          isNull(agents.terminatedAt),
+          isNull(agents.archivedAt),
+          lt(agents.lastActivityAt, cutoff),
+        ),
+      )
+      .orderBy(asc(agents.lastActivityAt), asc(agents.id));
+    return rows.map((r) => r.agent);
+  }
+  /** The live spawned agents (`ephemeral`) reporting to `parentId`. */
+  async liveEphemeralReports(parentId: string): Promise<AgentRecord[]> {
+    return this.db
+      .select(agentRecordColumns)
+      .from(agents)
+      .innerJoin(principals, eq(principals.id, agents.id))
+      .where(
+        and(
+          eq(agents.reportsTo, parentId),
+          eq(agents.kind, "ephemeral"),
+          isNull(agents.terminatedAt),
+          isNull(agents.archivedAt),
+        ),
+      );
+  }
+  /** The body of the latest `message` row from `fromId` to `toId`, if any. */
+  async lastMessageBody(fromId: string, toId: string): Promise<string | undefined> {
+    const [row] = await this.db
+      .select({ body: messages.body })
+      .from(messages)
+      .where(
+        and(eq(messages.fromId, fromId), eq(messages.toId, toId), eq(messages.kind, "message")),
+      )
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .limit(1);
+    return row?.body;
   }
   /**
    * S7 §10.3 step 2, bounded (never every terminated agent): a failed stop or removal (`stop_failed`, which every
@@ -1169,7 +1217,8 @@ export class EventStore {
    * The end-of-loop outcome of an agent's loop since `since`. `told`: it sent a message or a task comment in the loop.
    * `owed`: the distinct principals whose rows were delivered to it in the loop and still wait for its answer, in
    * first-delivered order. Owed (spec §4.5, the CPO's rule): a human's message, a task assigned to the agent, and a
-   * task comment that mentions it (stored text holds `<@ref>` or `<@ref|handle>`). Never owed: an agent's message (a
+   * task comment that mentions it (stored text holds `<@ref>` or `<@ref|handle>`). A row redirected from an archived
+   * branch (B3 §8.3, Q62) counts by the same rules, and its comment also when it mentions that branch. Never owed: an agent's message (a
    * report's update doesn't make its manager owe a reply), a comment that reached it only as the assignee, factory and
    * scheduled rows. A message is answered by a message from the agent to that sender; a task row by that or by a
    * comment of the agent on that task.
@@ -1182,7 +1231,7 @@ export class EventStore {
     // latest `created`/`assignee` event at or before the row.
     const owed = await this.db.execute<{ sender: string }>(sql`
       with rows as (
-        select m.kind, m.task_id, m.delivered_at, m.body,
+        select m.kind, m.task_id, m.delivered_at, m.body, m.redirected_from,
           case when m.kind = 'task_assigned' then (
             select e.actor_id from task_events e
             where e.task_id = m.task_id and e.type in ('created', 'assignee') and e.at <= m.created_at
@@ -1196,12 +1245,14 @@ export class EventStore {
       from rows r
       join principals sp on sp.id = r.sender
       join principals me on me.id = ${agentId}
+      left join principals rf on rf.id = r.redirected_from
       where r.sender <> ${agentId}
         and (
           (r.kind = 'message' and sp.kind = 'human')
           or r.kind = 'task_assigned'
           or (r.kind = 'task_comment'
-            and (strpos(r.body, '<@' || me.ref || '>') > 0 or strpos(r.body, '<@' || me.ref || '|') > 0))
+            and (strpos(r.body, '<@' || me.ref || '>') > 0 or strpos(r.body, '<@' || me.ref || '|') > 0
+              or strpos(r.body, '<@' || rf.ref || '>') > 0 or strpos(r.body, '<@' || rf.ref || '|') > 0))
         )
         and not exists (
           select 1 from messages a
@@ -1231,20 +1282,26 @@ export class EventStore {
   }
 
   /**
-   * An agent's first message (a branch's brief, B2 §10: who started it is its sender): its id and sender, with the
-   * sender's kind; undefined when it has none yet.
+   * A branch's brief as sent (B3 Q111, `agents.brief_message_id`): its id, body and sender, with the sender's kind.
+   * Undefined when it has none (any other kind, or a brief that was refused), never another message to it.
    */
-  async firstMessageTo(
+  async briefOf(
     agentId: string,
-  ): Promise<{ id: string; fromId: string; fromKind: string } | undefined> {
+  ): Promise<{ id: string; fromId: string; fromKind: string; body: string } | undefined> {
     const [row] = await this.db
-      .select({ id: messages.id, fromId: messages.fromId, fromKind: principals.kind })
-      .from(messages)
+      .select({
+        id: messages.id,
+        fromId: messages.fromId,
+        fromKind: principals.kind,
+        body: messages.body,
+      })
+      .from(agents)
+      .innerJoin(messages, eq(messages.id, agents.briefMessageId))
       .innerJoin(principals, eq(principals.id, messages.fromId))
-      .where(and(eq(messages.toId, agentId), eq(messages.kind, "message")))
-      .orderBy(asc(messages.createdAt), asc(messages.id))
-      .limit(1);
-    return row?.fromId ? { id: row.id, fromId: row.fromId, fromKind: row.fromKind } : undefined;
+      .where(eq(agents.id, agentId));
+    return row?.fromId
+      ? { id: row.id, fromId: row.fromId, fromKind: row.fromKind, body: row.body }
+      : undefined;
   }
 
   // messages
@@ -1263,6 +1320,8 @@ export class EventStore {
       /** `loop_held` parks the row under an open loop hold (I8 §6.3); it is never handed over. */
       state?: "pending" | "loop_held";
       loopHoldId?: string | null;
+      /** B3 §8.3: the archived branch this row was meant for (`toAgentId` is its parent). */
+      redirectedFrom?: string | null;
     },
     tx: Exec = this.db,
   ): Promise<PendingRow> {
@@ -1271,6 +1330,7 @@ export class EventStore {
       id,
       kind: "message",
       ...(m.state ? { state: m.state } : {}),
+      redirectedFrom: m.redirectedFrom ?? null,
       loopHoldId: m.loopHoldId ?? null,
       clientMessageId: m.clientMessageId ?? null,
       attachments: m.attachments?.length ? m.attachments : null,
@@ -1298,6 +1358,8 @@ export class EventStore {
       urgent: boolean;
       clientMessageId: string;
       attachments?: MessageAttachment[] | null;
+      /** B3 §8.3: the archived branch this row was meant for (`toAgentId` is its parent). */
+      redirectedFrom?: string | null;
     },
     tx: Exec = this.db,
   ): Promise<{ row: PendingRow; created: boolean }> {
@@ -1307,6 +1369,7 @@ export class EventStore {
       .values({
         id,
         kind: "message",
+        redirectedFrom: m.redirectedFrom ?? null,
         clientMessageId: m.clientMessageId,
         attachments: m.attachments?.length ? m.attachments : null,
         fromId: m.fromUserId,
@@ -1387,6 +1450,8 @@ export class EventStore {
       /** `loop_held` parks the row under an open loop hold (I8 §6.3); it is never handed over. */
       state?: "pending" | "loop_held";
       loopHoldId?: string | null;
+      /** B3 §8.3: the archived branch this row was meant for (`toAgentId` is its parent). */
+      redirectedFrom?: string;
     },
   ): Promise<PendingRow> {
     const id = randomUUID();
@@ -1394,6 +1459,7 @@ export class EventStore {
       id,
       kind: m.kind,
       taskId: m.taskId,
+      redirectedFrom: m.redirectedFrom ?? null,
       commentId: m.commentId ?? null,
       notice: m.notice ?? null,
       fromId: m.from ? ("userId" in m.from ? m.from.userId : m.from.agentId) : null,
@@ -1443,13 +1509,14 @@ export class EventStore {
     const au = alias(principals, "au");
     const fp = alias(principals, "fp");
     const sp = alias(principals, "sp");
+    const rp = alias(principals, "rp");
     const q = tx
       .select({
         m: messages,
-        fromHandle: fp.handle,
+        fromHandle: shownHandle(fp),
         fromRef: fp.ref,
         fromKind: fp.kind,
-        subjectHandle: sp.handle,
+        subjectHandle: shownHandle(sp),
         subjectRef: sp.ref,
         subjectDisplayName: sa.displayName,
         taskNumber: tasks.number,
@@ -1458,6 +1525,7 @@ export class EventStore {
         scheduleZone: schedules.timezone,
         authorRef: au.ref,
         authorKind: au.kind,
+        redirectedFromRef: rp.ref,
       })
       .from(messages)
       .leftJoin(fp, eq(fp.id, messages.fromId))
@@ -1465,7 +1533,8 @@ export class EventStore {
       .leftJoin(sp, eq(sp.id, messages.subjectAgentId))
       .leftJoin(tasks, eq(tasks.id, messages.taskId))
       .leftJoin(schedules, eq(schedules.id, messages.scheduleId))
-      .leftJoin(au, eq(au.id, messages.authorId));
+      .leftJoin(au, eq(au.id, messages.authorId))
+      .leftJoin(rp, eq(rp.id, messages.redirectedFrom));
     return {
       where: async (w: SQL | undefined, order: SQL[] = []): Promise<PendingRow[]> => {
         const rows = await q.where(w).orderBy(...order);
@@ -1476,7 +1545,7 @@ export class EventStore {
           rows.flatMap((r) => r.m.recipientIds ?? []),
           SYSTEM,
         );
-        return rows.map(({ m, scheduleNumber, authorRef, ...rest }) => ({
+        return rows.map(({ m, scheduleNumber, authorRef, redirectedFromRef, ...rest }) => ({
           ...m,
           ...rest,
           recipientMentions:
@@ -1487,6 +1556,7 @@ export class EventStore {
             }) ?? null,
           scheduleKey: scheduleNumber === null ? null : formatKey("S", scheduleNumber),
           authorMention: authorRef ? mentionOf(authorRef) : null,
+          redirectedFromMention: redirectedFromRef ? mentionOf(redirectedFromRef) : null,
         }));
       },
     };
@@ -1698,10 +1768,10 @@ export class EventStore {
     const [r] = await this.db
       .select({
         m: messages,
-        fromHandle: fp.handle,
+        fromHandle: shownHandle(fp),
         fromRef: fp.ref,
         fromKind: fp.kind,
-        toHandle: tp.handle,
+        toHandle: shownHandle(tp),
         toRef: tp.ref,
         toKind: tp.kind,
         scheduleNumber: schedules.number,

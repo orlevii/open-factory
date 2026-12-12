@@ -32,7 +32,7 @@ describe("renderRules", () => {
   it.skipIf(!bin)("is accepted by codex execpolicy", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "rules-"));
     try {
-      const file = path.join(dir, "rules", "factory.rules");
+      const file = path.join(dir, "rules", "brownie.rules");
       mkdirSync(path.dirname(file));
       writeFileSync(file, renderRules([["git", "push", "--force"]]));
       const r = spawnSync(

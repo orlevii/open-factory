@@ -124,7 +124,7 @@ describe("a local Codex agent", () => {
     const toml = readFileSync(path.join(workdir, ".codex-home", "config.toml"), "utf8");
     expect(toml).toContain('approval_policy = "never"');
     expect(toml).toContain('sandbox_mode = "danger-full-access"');
-    expect(readFileSync(path.join(workdir, ".codex-home", "rules", "factory.rules"), "utf8")).toBe(
+    expect(readFileSync(path.join(workdir, ".codex-home", "rules", "brownie.rules"), "utf8")).toBe(
       "",
     );
     // The host user's home is never touched (no scrub).
@@ -153,7 +153,7 @@ describe("a local Codex agent", () => {
     writeFileSync(toml, 'forbidden_commands = [["git", "push", "--force"]]\n');
     await send(a.ref, "hello");
     await until(async () => (await sessionId(a.id)) !== null);
-    expect(readFileSync(path.join(workdir, ".codex-home", "rules", "factory.rules"), "utf8")).toBe(
+    expect(readFileSync(path.join(workdir, ".codex-home", "rules", "brownie.rules"), "utf8")).toBe(
       'prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")\n',
     );
   });

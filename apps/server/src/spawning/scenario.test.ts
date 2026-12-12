@@ -657,7 +657,7 @@ test("a Claude Code lead spawns a Codex profile and the child runs on Codex with
   const workdir = agentWorkdir(h.brownieHome, childRow?.ref ?? "");
   expect(childProc.spec.env.CODEX_HOME).toBe(path.join(workdir, ".codex-home"));
   expect(existsSync(path.join(workdir, ".codex-home", "config.toml"))).toBe(true);
-  expect(readFileSync(path.join(workdir, ".codex-home", "rules", "factory.rules"), "utf8")).toBe(
+  expect(readFileSync(path.join(workdir, ".codex-home", "rules", "brownie.rules"), "utf8")).toBe(
     'prefix_rule(pattern=["git", "push"], decision="forbidden")\n' +
       'prefix_rule(pattern=["rm", "-rf"], decision="forbidden")\n',
   );
@@ -688,7 +688,7 @@ test("a Codex lead spawns a Claude Code profile in bypass and the child runs byp
   const leadWorkdir = agentWorkdir(h.brownieHome, leadRow?.ref ?? "");
   mkdirSync(path.join(leadWorkdir, ".codex-home", "rules"), { recursive: true });
   writeFileSync(
-    path.join(leadWorkdir, ".codex-home", "rules", "factory.rules"),
+    path.join(leadWorkdir, ".codex-home", "rules", "brownie.rules"),
     'prefix_rule(pattern=["lead-only-deny"], decision="forbidden")\n',
   );
   const r = await spawn();

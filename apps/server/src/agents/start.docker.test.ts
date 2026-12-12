@@ -19,10 +19,11 @@ import { SYSTEM } from "../principals/viewer.ts";
 import { ContainerManager, containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import {
   dockerTransport,
-  HARNESS_PID_FILE,
   HARNESS_WRAPPER,
+  harnessPidFile,
 } from "../runtime/docker/exec-transport.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
+import { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary } from "../test/library.ts";
 import {
@@ -51,6 +52,23 @@ import { noForward, noopTokens, sendAs, silentLog } from "./testing/runtime-harn
  * checkMounts, ContainerManager, exec transport, ClaudeProcess and Supervisor. The fake daemon runs each exec's
  * claude path as a local child (the fake claude), so no test seam exists in production code.
  */
+
+/** B1 has no branch kind: a second process of one workspace exists only through this stub (B2 adds the real case). */
+const owners = vi.hoisted(() => new Map<string, string>());
+/** The owners' refs, by id, for the transport's `ownerOf`. */
+const ownerRefs = new Map<string, string>();
+vi.mock("./workspace-owner.ts", async () => {
+  const { principalById } = await import("../principals/principal-store.ts");
+  const workspaceOwner = (a: { id: string }) => owners.get(a.id) ?? a.id;
+  return {
+    workspaceOwner,
+    ownerRef: async (store: Parameters<typeof principalById>[0], a: { id: string }) => {
+      const p = await principalById(store, workspaceOwner(a));
+      if (!p) throw new Error(`No principal ${workspaceOwner(a)}`);
+      return p.ref;
+    },
+  };
+});
 
 const KEY = "k".repeat(40);
 const IMAGE = "open-factory-base:dev";
@@ -83,6 +101,7 @@ interface World {
   rt: AgentRuntime;
   agent: AgentRecord;
   workspace: Workspace;
+  configs: AgentConfigStore;
   prepareStart: PrepareStart;
   cliBundle: string;
   fakeBin: string;
@@ -95,6 +114,8 @@ let world: World | undefined;
 const extra: ChildProcess[] = [];
 
 afterEach(async () => {
+  owners.clear();
+  ownerRefs.clear();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   if (world) {
@@ -189,10 +210,21 @@ async function setup(
     serverImage: IMAGE,
     warmWindowMinutes: () => 70,
   });
+  // One handle for the starts, the runtimes and the transport, as in buildApp.
+  const hosts = new WorkspaceHosts();
   const driver = createClaudeDriver({
     transports: {
       local: localTransport,
-      docker: dockerTransport({ docker, containers, commOf: () => "claude" }),
+      docker: dockerTransport({
+        docker,
+        containers,
+        commOf: () => "claude",
+        ownerOf: (id) => {
+          const o = owners.get(id);
+          return o ? { id: o, ref: ownerRefs.get(o) ?? "" } : undefined;
+        },
+        hosts,
+      }),
     },
   });
   const harnesses = createHarnessRegistry([
@@ -211,6 +243,7 @@ async function setup(
     resolver,
     lock,
     containers,
+    hosts,
     neighborhood: new Neighborhood(t.db),
   });
   const runtimes = new AgentRuntimes({
@@ -225,6 +258,7 @@ async function setup(
     docker: {
       containers,
       resolver,
+      hosts,
     },
   });
   const rt = await runtimes.byRef(await refOfHandle(t.db, handle), SYSTEM);
@@ -236,6 +270,7 @@ async function setup(
     rt,
     agent: { ...agent, handle, ref: testRef(agent.id) },
     workspace,
+    configs,
     prepareStart,
     cliBundle,
     fakeBin: fake.bin,
@@ -303,7 +338,12 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   expect(exec?.args[0]).toBe(container(w)?.id);
   expect(o.user).toBe("501:20");
   expect(o.workdir).toBe(w.workdir);
-  expect(o.cmd.slice(0, 4)).toEqual(["sh", "-c", HARNESS_WRAPPER, w.fakeBin]);
+  expect(o.cmd.slice(0, 4)).toEqual([
+    "/bin/sh",
+    "-c",
+    HARNESS_WRAPPER(harnessPidFile(w.agent.ref)),
+    w.fakeBin,
+  ]);
   const env = Object.fromEntries(o.env.map((kv) => kv.split(/=(.*)/s).slice(0, 2)));
   expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-1");
   expect(env.CLAUDE_CONFIG_DIR).toBe(path.join(w.workdir, ".claude-config"));
@@ -780,8 +820,8 @@ test.each(["abc", "0", "-5", "12345678901"])(
     // `exited` is appended mid-job and the slot is released further down that same job: let the job finish.
     await w.rt.settled();
 
-    expect(execRuns(w)).toContainEqual(["cat", HARNESS_PID_FILE]);
-    expect(execRuns(w).some((cmd) => cmd[0] === "kill")).toBe(false);
+    expect(execRuns(w)).toContainEqual(["/bin/cat", harnessPidFile(w.agent.ref)]);
+    expect(execRuns(w).some((cmd) => cmd[0] === "/bin/kill")).toBe(false);
     const evs = await events(w);
     expect(evs).toContainEqual({ type: "stop_escalated", how: "container_stop" });
     expect(evs.filter((e) => e.type === "exited")).toHaveLength(1);
@@ -797,7 +837,7 @@ test("a good pid file: terminate SIGTERMs Claude in the container, no escalation
   await until(() => expect(w.rt.live().turnOpen).toBe(true));
   const pid = w.docker.live(container(w)?.id ?? "")[0]?.pid;
   await w.rt.stop({ graceMs: 50, termWaitMs: 5000 });
-  expect(execRuns(w)).toContainEqual(["kill", "-TERM", String(pid)]);
+  expect(execRuns(w)).toContainEqual(["/bin/kill", "-TERM", "--", `-${pid}`]);
   expect(w.fakeLog()).toContainEqual({ kind: "exit", code: 143 });
   expect((await events(w)).map((e) => e.type)).not.toContain("stop_escalated");
   await until(() => expect(container(w)).toMatchObject({ running: false })); // the exit stops the container
@@ -820,4 +860,109 @@ test("image.next follows an image change before the restart; image.running keeps
   expect(await w.rt.hibernate("warm_window")).toBe(true);
   await until(() => expect(w.rt.live().status).toBe("hibernated"));
   expect(w.rt.live().image).toEqual({ running: null, next: "ghcr.io/acme/dev:2" });
+});
+
+/** A second agent whose process runs in `w`'s workspace and container (its owner is `w`'s agent, through the stub). */
+async function secondProcess(w: World): Promise<{ id: string; rt: AgentRuntime }> {
+  const id = `0123abcd-${seq}-b`;
+  const handle = `dock-${seq}-b`;
+  const { ref } = await seedTestPrincipal(t.db, "agent", handle, id);
+  await t.db
+    .insert(schema.agents)
+    .values({ id, displayName: "Dock B", reportsTo: await testManagerUserId(t.db) });
+  await w.configs.create(ref, {
+    "agent.yaml": "harness: claude\nruntime: docker\ncredential: work\n",
+    "AGENTS.md": "# Dock B\n",
+  });
+  owners.set(id, w.agent.id);
+  ownerRefs.set(w.agent.id, w.ref);
+  const rt = await w.runtimes.byRef(ref, SYSTEM);
+  if (!rt) throw new Error("no runtime");
+  return { id, rt };
+}
+
+test("a second process's start doesn't stop the running container", async () => {
+  const w = await setup();
+  await idleAgent(w);
+  const running = container(w)?.id;
+  const b = await secondProcess(w);
+  w.docker.calls = [];
+
+  await sendAs(store, b.rt, { fromUserId: "u1", fromHandle: "or", body: "hi", urgent: false });
+  await until(() => expect(b.rt.live().status).toBe("idle"));
+
+  const ops = w.docker.ops();
+  expect(ops).not.toContain("stop");
+  expect(ops).not.toContain("remove");
+  expect(ops).not.toContain("create");
+  expect(execs(w).map((c) => c.args[0])).toEqual([running]);
+  expect(container(w)).toMatchObject({ id: running, running: true });
+  expect(w.rt.live().status).toBe("idle");
+});
+
+test("a branch's failed start or termination doesn't stop or remove the owner's running container", async () => {
+  const w = await setup();
+  await idleAgent(w);
+  const running = container(w)?.id;
+  const b = await secondProcess(w);
+  afterEnsure(w, () => {
+    throw new Error("label lookup failed");
+  });
+  w.docker.calls = [];
+
+  // The second process's start fails after its ensure: the container another process runs in is left running. (The
+  // delivery may wake it inline and report the start failure.)
+  await sendAs(store, b.rt, {
+    fromUserId: "u1",
+    fromHandle: "or",
+    body: "hi",
+    urgent: false,
+  }).catch(() => undefined);
+  await until(() => expect(b.rt.live().status).toBe("errored"));
+  await b.rt.settled();
+  expect(w.docker.ops()).not.toContain("stop");
+  expect(container(w)).toMatchObject({ id: running, running: true });
+
+  // Its termination neither stops nor removes it.
+  b.rt.markTerminated({ committed: true });
+  await b.rt.terminateStop("@or");
+  await b.rt.settled();
+  expect(w.docker.ops()).not.toContain("stop");
+  expect(w.docker.ops()).not.toContain("remove");
+  expect(container(w)).toMatchObject({ id: running, running: true });
+  expect(w.rt.live().status).toBe("idle");
+
+  // Both are released: the owner's own hibernate, now the last process, stops the container as before.
+  expect(await w.rt.hibernate("warm_window")).toBe(true);
+  await until(() => expect(container(w)).toMatchObject({ running: false }));
+});
+
+test("a clean exit while a sibling is live kills the exited process's group; the sibling's group and the container stay", async () => {
+  const w = await setup();
+  await idleAgent(w);
+  const cid = container(w)?.id ?? "";
+  const [own] = w.docker.live(cid);
+  const b = await secondProcess(w);
+  await sendAs(store, b.rt, { fromUserId: "u1", fromHandle: "or", body: "hi", urgent: false });
+  await until(() => expect(b.rt.live().status).toBe("idle"));
+  const sibling = w.docker.live(cid).find((p) => p !== own);
+  // A background shell in each harness's group.
+  const shell = spawn("sleep", ["60"]);
+  const siblingShell = spawn("sleep", ["60"]);
+  extra.push(shell, siblingShell);
+  w.docker.track(cid, shell, own?.pid);
+  w.docker.track(cid, siblingShell, sibling?.pid);
+  // Both starts were verified (their pid files were read after the exec) before the hibernate.
+  await until(() => expect(execRuns(w)).toContainEqual(["/bin/cat", `/proc/${sibling?.pid}/comm`]));
+
+  // Hibernate closes stdin: the harness exits by itself, and nothing else signals its group.
+  expect(await w.rt.hibernate("warm_window")).toBe(true);
+  await until(() => expect(w.rt.live().status).toBe("hibernated"));
+  await until(() => expect(shell.signalCode).toBe("SIGKILL"));
+  expect(execRuns(w)).toContainEqual(["/bin/kill", "-KILL", "--", `-${own?.pid}`]);
+  expect(siblingShell.exitCode).toBeNull();
+  expect(siblingShell.signalCode).toBeNull();
+  expect(sibling && w.docker.live(cid).includes(sibling)).toBe(true);
+  expect(container(w)).toMatchObject({ id: cid, running: true });
+  expect(b.rt.live().status).toBe("idle");
 });

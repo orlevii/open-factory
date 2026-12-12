@@ -10,7 +10,8 @@ Sources:
 - **The spike** [`docs/spikes/2026-12-10-agent-branches.md`](../../spikes/2026-12-10-agent-branches.md) (PR #388). It wins on what the harnesses do.
 - **Or's answers through the owner proxy**, batches 1–2 (Q1–Q9). Decisions rated 3/5 or lower are listed in §12. The full log, with alternatives and reasoning, is in the decision issue.
 - **The CPO** (T-13): ADR numbers 0049–0051 are reserved, and the ADR text below is the build source. The CPO copies it into the product bundle after Or approves.
-- **Code read at main `badab6b8`.** File references are to that commit.
+- **Code read at main `badab6b8`** for stack A. File references in §4 are to that commit. Stack B (§5–§10) was re-read at main `5c79c90d`, after stack A merged; its file references are to that commit.
+- **Or's rulings on stack B** (2026-12-10, via the CPO on T-13): the branch UI design is approved with the mark in the chevron slot; Q6 is confirm-and-cascade; Q8 keeps the stack A limit; a human's message redirected from an archived branch is owed by the parent; B0 runs against the real Codex backend (Q63).
 
 Pre-release: no backward compatibility and no data migrations. Schema changes ship as generated Drizzle migrations only.
 
@@ -40,7 +41,7 @@ Stack A removes the watching cost: a manager hears only what a report chose to t
 - A `report` tool. Or chose `send_message` after comparing the two.
 - A "latest message" line in `list_peers`. The manager reads sessions instead.
 - Branches for the Chief of Staff. A load signal ("split this role?"). Automatic branches per person. A label on `send_message` for open decisions. (Brief, "Later".)
-- The Chief of Staff reading every session its owner can see (Q8; under Later, §13).
+- The Chief of Staff reading every session its owner can see (Q8, Or kept the limit; under Later, §13).
 - Threads inside an agent, or routing between branches. You write to the agent that owns the topic.
 
 ### Anti-goals
@@ -52,22 +53,23 @@ Stack A removes the watching cost: a manager hears only what a report chose to t
 
 ## 2. Delivery: two stacks
 
-Or merges whole stacks. Stack A ships first, alone. Stack B starts after the CPO's designer has designed the branch UI and Or has approved it. **B4 is pending design.**
+Or merges whole stacks. Stack A ships first, alone (merged). Stack B started after Or approved the CPO's designer's branch UI (2026-12-10).
 
 | PR | Branch | Scope |
 |---|---|---|
 | A1 | `feat/explicit-reporting` | No text forwarding: `member_update` and its debounce and setting removed; facts as `system` notes; instruction text (server, plus the Settings field and Session rows on the web) (§4.1–4.2, §4.6) |
 | A2 | `feat/explicit-reporting-2` | `list_peers` filters and the `read_session` tool (server) (§4.3–4.4) |
 | A3 | `feat/explicit-reporting-3` | The end-of-loop hint (server, plus its Session row) (§4.5) |
-| B0 | none (a check) | The spike's Codex items re-run against the real backend, if Or provides a spike-only key (§9.2) |
-| B1 | `feat/branches` | Per-process runtime state, with no behaviour change for single agents (server) (§6) |
-| B2 | `feat/branches-2` | Branches: schema, `start_branch` and REST, the fork per harness, compaction, instructions, `list_peers` relation `branch` (server) (§5, §7) |
-| B3 | `feat/branches-3` | Branch lifecycle: archive, unarchive, delete, idle archive, redirected delivery, task moves, spawned children (server) (§8) |
-| B4 | `feat/branches-4` | Branch UI: **pending design** (web) (§10) |
+| B0 | none (a check) | The spike's Codex items re-run against the real backend (§9.2). Results go into the spike doc, committed on `feat/branches` |
+| B1 | `feat/branches` | This spec's stack B update, the B0–B5 plans, and per-process runtime state, with no behaviour change for single agents (server) (§6) |
+| B2 | `feat/branches-2` | Branches: schema, `start_branch` and REST, the fork per harness, compaction, instructions, `list_peers` relation `branch`, the summary fields the web needs (server) (§5, §7, §10) |
+| B3 | `feat/branches-3` | Branch lifecycle: archive with the confirm protocol, the parent cascade, unarchive, delete, idle archive, redirected delivery, task moves, spawned children (server) (§8, §10) |
+| B4 | `feat/branches-4` | Branch UI: tree rows, the Branch button and start sheet, the branch page, End, Restore and Delete, the parent's archive confirm (web) (§10) |
+| B5 | `feat/branches-5` | Branch UI: the parent's Branches section, action rows, the redirect mark, the palette, push titles (web) (§10) |
 
 **Every commit** is authored and committed by Or Levi, with no Co-Authored-By trailer: `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit …`. Check with `git log --format='%an <%ae>%n%b'` before every push.
 
-Stack B is ordered B1 → B2 → B3 → B4. Or decides merge order; he merges whole stacks.
+Stack B is ordered B1 → B2 → B3 → B4 → B5, each PR based on the one before. Or decides merge order; he merges whole stacks.
 
 ## 3. The ADRs
 
@@ -179,12 +181,13 @@ generated: { by: "tech-lead-branches/claude-opus-5-5", at: "2026-12-10T00:00:00Z
 - **Ending one.** A branch ends by archive:
   - when it hands back;
   - when the parent or a human ends it (agents use the existing `archive_agent`, humans the End button);
-  - after 24 hours idle, in which case the parent is told, with the branch's last message.
+  - after 24 hours idle, in which case the parent is told, with the branch's last message;
+  - when its parent is archived: a human confirms a list of the parent's live branches, and they are archived with it (Q6).
 
   After archiving:
   - Its assigned tasks move to the parent.
   - Anything delivered to it goes to the parent, marked.
-  - A human or the parent restores it (`unarchive_agent`), and it continues the same session.
+  - A human or the parent restores it (`unarchive_agent`), and it continues the same session. A branch whose parent is archived can't be restored until the parent is.
   - Only a human deletes a branch, and never its workspace.
 - **Who may branch.** Every persistent agent except the Chief of Staff. Spawned agents can't branch. There is no limit on the number of branches: cost and the shared credential's rate limit are the real limits.
 - **Spawned children of a branch.** A branch may spawn if its parent may, and its spawned children end with it.
@@ -200,7 +203,7 @@ generated: { by: "tech-lead-branches/claude-opus-5-5", at: "2026-12-10T00:00:00Z
 - A spawned agent with a long brief. That is today's handover cost.
 - Threads or channels inside one agent. They hide who owns a topic.
 - Routing messages to the right branch. You write to the agent that owns the topic.
-- Cascading archive from the parent. It would silently end topics with people attached, so archiving a parent is refused while it has live branches (Q6).
+- Refusing to archive a parent while it has live branches (Q6, the spec's first version). Or chose confirm-and-cascade: the confirm names the branches, so nothing ends silently, and a person doesn't have to end each branch by hand first.
 - A per-branch copy of the agent's memory. Copies drift, so memory is shared (Q1).
 
 **Why:** Or wants leaders to work on many topics at once. A branch starts knowing everything its parent knew, owns its topic in the open, and costs its parent almost nothing to hand over or to watch.
@@ -287,7 +290,7 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 
 **Name and access.** `read_session` is a factory MCP tool.
 - **Access:** the caller must be in the target's manager chain (`managerChain(target).includes(caller)`), checked at every call. Otherwise it is refused with "<@x> isn't below you".
-- **The Chief of Staff** follows the same rule: only agents below it (Q8, certainty 2, flagged for Or).
+- **The Chief of Staff** follows the same rule: only agents below it. Or kept this limit for v1 (Q8, 2026-12-10): session text is untrusted, and the Chief of Staff has its owner's powers.
 - Humans use the Session view.
 
 **Input**
@@ -440,9 +443,9 @@ The CPO reviews the copy (§11).
 **Config.** A branch has no `config/` folder and no `agent.yaml`. Its effective config is the parent's, resolved at each start (`config-resolver.ts`): a change to the parent applies to its branches at their next start. Configure is hidden for a branch (brief §13).
 
 **Handle and name**
-- The handle is `<parent handle>-<slug(name)>`, made unique with `-<5 chars>` on a collision. An empty name gets `<parent handle>-<5 chars>`, the same generator as `spawning/handle.ts`.
-- The handle limit is 40 characters (`handle.ts`). If the parent handle plus the slug is too long, the slug is cut.
-- The display name is derived at read time as `<parent display name> · <name>`, never stored, so a parent rename shows at once. An unnamed branch shows its suffix.
+- The handle is `<parent handle>-<slug(name)>`. An empty name gets `<parent handle>-<5 chars>`, the same generator as `spawning/handle.ts`, retried on a collision.
+- **A named handle is never cut or suffixed** (Q65; design §2.4). The handle limit is 40 characters (`spawning/handle.ts:4`), so the name limit is the smaller of 24 and what fits after `<parent handle>-`. A longer name is refused with the limit. A taken handle is refused, naming the live or archived agent that has it, for the tool and the route alike.
+- The display name is `<parent display name> · <name>` (an unnamed branch shows its suffix). **It is stored** on the branch's principal, and a parent rename rewrites its branches' display names in the same transaction (Q64). Was "derived at read time, never stored" (Q22); changed at the stack B refresh because about five readers use the stored display name raw.
 
 **Shared memory (Q1).**
 - **Claude:** the branch's `<cfg>/projects/<encoded cwd>/memory` is a symlink to the owner's `.claude-config/projects/<encoded cwd>/memory`, created before the first start.
@@ -455,11 +458,11 @@ B1 changes no behaviour for an agent without branches. It makes the per-workspac
 
 | Today (per agent) | After B1 |
 |---|---|
-| `KeyedMutex` keyed by the agent's ref (`start.ts:252`) | Keyed by the **workspace owner's** ref. Every other user of the key (Workspace delete, uploads, pin, AgentConfigStore) resolves the ref through `workspaceOwner()` first, so an upload to a branch takes the same lock as its parent's start. |
-| `stopIfRunning` / `remove` before every start (`start.ts:436–442`) | A `WorkspaceHost` per owner counts live processes. The container is stopped or removed only when the count is 0. Recreating for a spec-hash change waits until every process in the workspace is idle or hibernated: it is the "apply changes when idle" rule, extended to the workspace. |
+| `KeyedMutex` keyed by the agent's ref (`start.ts:249-250`) | Keyed by the **workspace owner's** ref. Every other user of the key (Workspace delete, uploads, pin, AgentConfigStore) resolves the ref through `workspaceOwner()` first, so an upload to a branch takes the same lock as its parent's start. |
+| `stopIfRunning` / `remove` before every start (`start.ts:437–442`) | A `WorkspaceHost` per owner counts live processes. The container is stopped or removed only when the count is 0. A spec-hash change while another process runs doesn't recreate the container: the start uses it as it is, and the first start with no other process recreates it (Q66). The counts start empty at boot, because reconcile stops every leftover container first. |
 | `HOME_SCRUB` before each Docker harness start (`exec-transport.ts:27`, Codex `.agents/skills`) | Runs when the container is created or first started, never while another process of the workspace runs. |
 | `/tmp/open-factory-harness.pid` (`exec-transport.ts:15`) | `/tmp/open-factory-harness-<ref>.pid`, written by `HARNESS_WRAPPER`. `signalHarness` reads its own process's file and keeps the `/proc/<pid>/comm` check. |
-| `forceKill` stops the container (`exec-transport.ts:197`) | Kills by the in-container pid (`kill -KILL`, then a `comm` check). It stops the container only when no other process of the workspace runs. |
+| `forceKill` stops the container (`exec-transport.ts:199-204`) | Kills by the in-container pid (`kill -KILL`, then a `comm` check). It stops the container only when no other process of the workspace runs. |
 | The container stop kills a process's background shells | Each harness runs in its own process group (`setsid` in `HARNESS_WRAPPER`). Stop and force-kill signal the whole group (`kill -TERM -<pgid>`, then `-KILL`), so a process's background shells end with it, not with the container. |
 | The container is named and labelled by agent ref (`open-factory-<ref>`, `containers.ts:59`) | The container, its name and its labels belong to the **workspace owner**. A branch's `docker exec` targets the owner's container. |
 | `.claude-config/` rewritten at every start (`harnesses/claude/workspace.ts:21`) | The process's own config dir (§5) is rewritten. The shared files (`.mcp.json`, `.claude/skills` links) are written only when the content changes. They are identical for every process: identity comes from `OPEN_FACTORY_AGENT_TOKEN` in the env, so `.mcp.json` never differs (spike §3). |
@@ -470,7 +473,11 @@ B1 changes no behaviour for an agent without branches. It makes the per-workspac
 - Every command the server runs in a container (the pid-file read, `kill`, the `comm` check, `test`) uses absolute paths (`/bin/cat`, `/bin/kill`, `/usr/bin/test`) and `ROOT_EXEC_ENV`'s fixed `PATH`, including those run as the agent user.
 - B1 moves `signalHarness` from relative binary names to absolute paths.
 
-**Local runtime.** Each harness already runs in its own process group (`transport/local.ts`) and is killed by `-pid`. Only the lock key, the config dirs and the key-file layout change.
+**Per-owner container operations** (Q72). `ensure` and every stop or remove of a workspace's container run through one serial chain per owner (not the workspace lock, which a config save holds while it waits for a restart). A stop re-checks that no process is live when it runs, so a sibling that started in between keeps its container.
+
+**A clean exit with a sibling live** (Q73). A process that exits while another process of the workspace runs has its process group killed by the group id recorded when its start was verified (as the agent user), so its background shells don't outlive it. Shells that start their own session escape any group kill; they end only with the container. This is a known limit.
+
+**Local runtime.** Each harness already runs in its own process group (`packages/harness/src/transport/local.ts`, `detached: true`). `forceKill` kills the group (`-pid`); a graceful `terminate` signals the leader only, as today. Only the lock key, the config dirs and the key-file layout change.
 
 **`AgentRuntimes`, `SerialQueue`, the Supervisor and crons** stay per agent id. A branch is its own runtime. Rate-limit pauses are keyed by credential, so a branch and its parent pause together, which is correct: they share the limit.
 
@@ -488,7 +495,7 @@ There is no count limit (brief §12).
 
 ### 7.2 The tool and the route
 
-**Tool.** `start_branch(name: string (1..24 chars, required), brief: string (1..20000))` returns `{ branch: "<@ref|handle>" }` as soon as the snapshot is taken. The branch starts in the background.
+**Tool.** `start_branch(name: string (1..24 chars, and within the name limit of §5; required), brief: string (1..20000))` returns `{ branch: "<@ref|handle>" }` as soon as the snapshot is taken. The branch starts in the background.
 
 **Route.** `POST /api/agents/:ref/branches { brief: string (required), name?: string }` returns the agent row.
 - The human must be able to see the parent.
@@ -504,7 +511,7 @@ The steps run inside the owner's workspace lock:
 2. **Create** the `agents` row: kind `branch`, name, brief, handle, and `reports_to` = the original parent.
 3. **Snapshot** the source session at its last completed turn (§7.5), reading the source's files once. The source is the caller, or the parent for the human route.
 4. **Write** the branch's config dir, instruction file, memory link and session copy.
-5. **Notify:** send the parent a `peer_joined` note naming the branch and who started it (Q5a, Q7). It is passive and doesn't wake the parent. When a branch starts a sibling, the note also names that branch.
+5. **Notify:** send the parent, and only the parent, a `peer_joined` note naming the branch and who started it (Q5a, Q7, Q67). It is passive and doesn't wake the parent. When a branch starts a sibling, the note also names that branch. A `branch_started` action row goes to the parent's Chat (§10).
 6. **Release** the lock and return.
 7. **Start** the branch's runtime: fork, optional compaction (§7.7), then the brief as the first message.
 
@@ -530,7 +537,7 @@ The original gets the passive `peer_joined` note naming both (Q5a). A branch's `
    - **Fail loudly.** A missing anchor (no `end_entry_id`, or no entry with that uuid in the JSONL) fails the branch start: the branch is errored with a clear reason ("couldn't find the parent's last completed turn in its session file"). There is no fallback rule and no warning-and-continue.
    - Why: the factory's own id for the turn's end is exact. Comparing timestamps written by two processes on two clocks is not, and envelopes the factory writes mid-turn look like user prompts.
    - **To verify first (B2 Task 1):** that the pinned Claude CLI's stream-json carries a per-message `uuid` equal to the JSONL entry's `uuid` (`packages/harness/src/claude` doesn't parse it today). If it doesn't, B2 stops and the tech lead picks another anchor.
-   - **If the source has no completed turn,** `start_branch` is refused with "Branch after your first turn."
+   - **If the source has no completed turn,** `start_branch` is refused with "You can branch once this turn ends."
 3. **Write** the copy as `<branch cfg>/projects/<encoded workdir>/<snapshot uuid>.jsonl`. Copy the sidecar folder `<source sid>/` to `<snapshot uuid>/` if present. The spike didn't see one; B2 tests a session with subagents.
 4. **Start** with `--resume <snapshot uuid> --fork-session`. The `session_started` event gives the branch's own session id, which becomes `agents.session_id`. Keep the snapshot file until the branch is deleted.
 5. **Guard.** After the first turn, check that the branch's JSONL holds no entry after the anchor other than its own. If it does, fail the start loudly (errored, with "fork carried the parent's in-flight turn").
@@ -563,6 +570,7 @@ The original gets the passive `peer_joined` note naming both (Q5a). A branch's `
 - For the parent, a branch's row has `relation: "branch"`, plus `branchName` and `briefLine` (the brief's first line, up to 80 characters).
 - `relation: "reports"` includes branches.
 - For a branch, its siblings are `peers` with `relation: "branch"`. The parent is its `manager`.
+- `restart_agent` and the schedule tools, today persistent-only, are listed for branches too (Q68).
 
 ### 7.7 Compacting around the brief
 
@@ -591,23 +599,27 @@ A branch is archived by any of:
 - **A human:** the End button.
 - **`@factory`:** 24 hours idle. A new step in the 10-minute reaper (`spawning/reaper.ts`) picks branches that are idle or hibernated, whose `last_activity_at` is older than 24 h, and that have no working spawned children.
 
-**Tools: the existing `archive_agent` and `unarchive_agent`** (`mcp/tools/org-tools.ts` around :644 and :659), not a new pair (proxy R4). They are registered for agents that may branch and for branches, as well as the Chief of Staff, and the rules live in `agent-service`:
+**Tools: the existing `archive_agent` and `unarchive_agent`** (`mcp/tools/org-tools.ts:641-668`), not a new pair (proxy R4). Today they are only in the Chief of Staff's `orgTools` bundle (`app.ts:1216-1224`). B3 registers the two on their own for agents that may branch and for branches, and the rules live in `agent-service`:
 - a non-Chief-of-Staff agent may archive only itself when it is a branch, or a branch it parents;
 - it may unarchive only its own branches;
 - anything else is refused, as today. The Chief of Staff's behaviour is unchanged.
 
 Today's archive refuses an agent archiving itself ("Ask a human to archive you.") and refuses non-persistent agents. Branches are the exception: a branch may archive itself, and the parent may archive its branch.
 
-**The archive** reuses `agent-service.archive` (`agent-service.ts:1202`), extended for branches:
-1. **Refuse** if the branch has spawned children still working:
-   - an agent (the branch itself or the parent) gets "Its spawned agents are still working: @x";
-   - a human gets 409 with the list, and the UI asks to confirm, which terminates them first.
-2. **Terminate** idle spawned children (§8.4).
-3. **Set `archived_at`** and stop the branch's process through `markArchived`. Only its own process stops (§6), which releases its key file.
-4. **Reassign** the branch's open assigned tasks to the parent through the normal reassign path. `@factory` is the actor, and the parent gets `task_assigned` (Q4).
-5. **Tell the parent.** When `@factory` archived the branch, the parent gets a `system` note: "<@branch> was archived after 24 hours idle. Its last message to you: …". It quotes the branch's last `send_message` to the parent, or "none". When the parent or a human archived it, a passive `peer_left` note is enough.
+**The confirm protocol** (one for humans and agents; Q61). The archive route (`POST /api/agents/:ref/archive`) and `archive_agent` take `confirm?: boolean`. Without it, an archive that would end more than the agent itself is refused with 409 `confirm_required`, which names what would end: `{ branches: [handles], working: [handles] }`. The web shows the confirm (design §5.3; for a parent, Q6). An agent gets the same list in the refusal text and calls again with `confirm: true`. Nothing else ends without a confirm. The idle archive (`@factory`) never needs one: it skips a branch with working children.
 
-**Archiving a parent** that has live branches is refused like any agent with live reports, with "End its branches first: @x, @y" (Q6).
+**The archive** reuses `agent-service.archive` (`agent-service.ts:1202`), extended for branches:
+1. **Confirm** if the branch has spawned children still working (`working`). Today's `has_reports` refusal for live spawned children doesn't apply to a branch: they end with it (§8.4).
+2. **Terminate** its spawned children, `@factory` as the actor (§8.4).
+3. **Set `archived_at` and `archived_by`** (the actor's principal: the branch, the parent, a human or `@factory`) and stop the branch's process through `markArchived`. Only its own process stops (§6), which releases its key file. `archived_by` gives the ended notice its reason (§10).
+4. **Reassign** the branch's open assigned tasks to the parent. `@factory` is the actor, and the parent gets `task_assigned` (Q4). `TaskService`'s actor is only an agent or a human (`tasks/permission.ts:4-6`), so this is an internal `TaskService` method that writes the same events and rows with the factory principal as the actor. It is not a new public actor kind (Q69). A `task_assigned` from `@factory` is never owed (§4.5).
+5. **Tell the parent.** When `@factory` archived the branch, the parent gets a `system` note: "<@branch> was archived after 24 hours idle. Its last message to you: …". It quotes the branch's last `send_message` to the parent, or "none". When the parent or a human archived it, a passive `peer_left` note is enough. A `branch_ended` action row goes to the parent's Chat (§10).
+
+**Archiving a parent** that has live branches archives them with it (Or, Q6, 2026-12-10):
+- Without `confirm`, it is refused with `confirm_required`, listing the live branches (handles; the web shows up to five, then "and N more") and their working spawned agents (the lost-work wording of design §5.3).
+- With `confirm`, each live branch is archived first by the steps above, `archived_by` = the actor who archived the parent and `archived_with_parent = true` (Q75), then the parent. The branch's notice reads "archived with @parent" (CPO).
+- The parent's other live reports still refuse the archive, with today's `has_reports` message. Branches are not reports for that check.
+- Who may: as today (a human, or the Chief of Staff). A parent's archive is never a branch's own act.
 
 ### 8.2 Unarchive
 
@@ -620,7 +632,8 @@ Today's archive refuses an agent archiving itself ("Ask a human to archive you."
 - It wakes with a new wake reason, `unarchived` (`supervisor/slots.ts`). The first input is a `system` note from `@factory`:
   > "You were archived for {duration}. Files and tasks may have changed since: re-read the files before you decide."
 - Nothing moves back. Tasks reassigned to the parent stay with it (Q4).
-- Archiving the parent isn't possible while branches are live, so an unarchived branch always has a live parent. Unarchiving a branch whose parent is archived is refused with "Restore <@parent> first."
+- **A branch whose parent is archived** can't be restored (Or, 2026-12-10). The unarchive is refused with 409 `parent_archived` and "Restore <@parent> first." (today's "Change its manager first." doesn't fit: a branch's manager never changes). The web disables Restore and links the text to the parent. Restoring the parent doesn't restore its branches.
+- A `branch_restored` action row goes to the parent's Chat (§10).
 
 ### 8.3 Delivery to an archived branch
 
@@ -629,9 +642,15 @@ Today, sending to an archived agent is refused (`router.ts:613`). For a branch, 
 - `task_comment` mentions and task notices for tasks it created (Q4: `created_by` is not rewritten);
 - scheduled messages.
 
-**The row** has `toId = parent` and `redirected_from = branch`. The envelope gets `for="<@branch>"` and the note "(for <@branch>, archived)". It never wakes the branch.
+**The row** has `toId = parent` and `redirected_from = branch`. The envelope gets `for="<@branch>"` (a new attribute in `packages/harness/src/envelope.ts` `one()`, `:33-48`) and the note "(for <@branch>, archived)". It never wakes the branch.
+
+**When the parent is archived too** (the parent cascade, Q74): there is no redirect. A message to the branch is refused as for any archived agent ("… is archived and can't receive messages."), task rows for it are dropped and its schedules are skipped, as for any archived agent today. The redirect resumes when the parent is restored. The ended notice says so: "Messages sent to it aren't delivered while @of-cpo is archived." (CPO).
+
+**Where it is resolved.** Messages at the router (`router.ts:611-615`, which refuses an archived recipient today). Task rows earlier: the task notifier drops a recipient that isn't live before any row is planned (`tasks/notifier.ts:93`, `:228`), so the redirect goes into the notifier's recipient set, not only into the insert. Scheduled messages at the firing (`scheduling/scheduler.ts:286-290`, which skips an archived target today).
 
 **The sender's result** reads `delivered_to: [<@parent>]`, with "<@branch> is archived; delivered to <@parent>." Human senders see the same in the composer.
+
+**The parent owes a redirected request** (Or, 2026-12-10). A human's message redirected from an archived branch is a human's message to the parent for the end-of-loop reminder (§4.5): `loopOutcome` counts it as owed, and a `send_message`/`reply` naming that human answers it. A redirected task request counts by the same rules as one addressed to the parent. A redirected message from an agent is still never owed.
 
 ### 8.4 Spawned children of a branch
 
@@ -643,9 +662,11 @@ Today, sending to an archived agent is refused (`router.ts:613`). For a branch, 
 
 ### 8.5 Delete
 
-Only a human deletes a branch: an archived branch's menu has Delete, and there is `DELETE /api/agents/:ref` for branches. Deleting removes:
-- the agent row, with its turns, session events and messages, as today;
-- its per-process dirs (`.claude-config-<ref>` or `.codex-home-<ref>`) and its key file.
+Only a human deletes a branch: an archived branch's menu has Delete, and there is `DELETE /api/agents/:ref` for archived branches (a new route; nothing deletes an agent today).
+
+Deleting removes the branch's own conversation: its turns, session events and the messages addressed to it, its per-process dirs (`.claude-config-<ref>` or `.codex-home-<ref>`), its snapshot and its key file. It keeps what other agents and people hold, attributed to the branch: messages it sent, tasks and comments it wrote, schedules, and its ended spawned children's history. The principal row is referenced from those tables without a cascade (and `agents.reports_to` is `restrict`), so it is not hard-deleted. The deleted branch's handle is freed for a new branch. The exact form (a tombstone principal, and how readers show it) is set when B3 is refreshed against B2 (Q70, certainty 3).
+
+**Deleting a parent** deletes its branches (Or, 2026-12-10). No route deletes a persistent agent in v1, so this has no code in stack B. It is the rule for when one is added.
 
 **The shared workspace is never deleted with a branch.** The reaper's `workspaceCandidates` (`event-store.ts:479`) excludes `kind = 'branch'`, and the 3-day TTL doesn't apply to branches.
 
@@ -687,26 +708,41 @@ The spike passed Codex only against a mock Responses endpoint. Unverified:
 - real model behaviour;
 - a ChatGPT-account token refresh through a branch's `auth.json` symlink.
 
-**If Or provides a spike-only key** (requested through the CTO on 2026-12-10; pipeline agents never use the live factory's credentials):
-- B0 re-runs the spike's Codex items against the real backend early in stack B, before B2's Codex-specific code.
-- The results are recorded in the spike doc.
+**The key.** Or put a test-only `OPENAI_API_KEY` in the dev environment (2026-12-10). Pipeline agents never use the live factory's credentials or vault.
+- B0 re-runs the spike's Codex items against the real backend early in stack B, before B2's Codex-specific code. Each run is short and cheap, and the CTO approves the plan and its expected cost first.
+- The results, with the real cost, are recorded in the spike doc.
 
-**If no key is provided, or B0 fails:**
+**If B0 fails:**
 - Codex branching ships **off**: `start_branch` isn't listed for Codex agents, and the Branch button is disabled with "Branching isn't available for Codex agents yet."
 - The Codex code paths still ship, with their fake-Codex tests.
 
 This is a capability in the Codex adapter (`caps.branches`, ADR 0043). Turning it on is a one-line change after a passing B0.
 
-## 10. Stack B UI: pending design
+## 10. Stack B UI
 
-The CPO's designer designs the branch UI, and Or approves it before B4 is planned. The brief's intent (§13) is the input. It is listed here so the design covers it, not as the design:
-- **Tree.** A branch is nested under its parent, with the parent's avatar and a branch mark. The tooltip is the brief's first line (about 80 characters). The handle is `@of-cpo-pricing`, and the display name is "Factory CPO · pricing".
-- **Agent page.** A branch has the same tabs as any agent, End, and no Configure. The header shows the name, with the brief under "Show brief". An archived branch shows Restore and Delete.
-- **The parent's page** lists live branches, each with its latest message to the parent. Archived branches are in a collapsed group.
-- **Branch button.** It is on the agent page. The brief is required and the name optional. It is disabled for Codex until B0 passes, and absent for the Chief of Staff and spawned agents.
-- **End** asks to confirm when spawned children are working (§8.1).
-- **Redirected messages** show in the parent's Chat and Session view with the "for @branch, archived" mark.
-- Open for the designer and CPO: a one-click "end all branches" when archiving a parent is refused (Q6).
+**Source.** The approved design, "Branches UI" (the CPO's designer; Or approved it on 2026-12-10). It is the build source for the web: the layout, the states and every string (its §9). Its §10 amends `DESIGN.md` word for word. This section lists only what the design asks of the server and how it maps onto §5–§8.
+
+**Or's rulings on the design (2026-12-10).**
+- The branch mark is a 12px `GitBranch` glyph in the tree row's chevron slot, never on the avatar (Q58).
+- Archiving a parent with live branches confirms and cascades (§8.1, Q6). Deleting a parent deletes its branches (Q59; no delete route for a persistent agent exists in v1).
+- A branch whose parent is archived can't be restored: Restore is disabled with "Restore @parent first.", linking to the parent (§8.2, Q60).
+
+**What the web needs from the server**
+- **The agent summary** (`AgentSummary`) gains, for a branch: `kind: "branch"` and `branch: { name, briefLine, parentRef, startedAt, parentArchived }` (`briefLine` is the brief's first line, at most 80 characters with the "…" added by the server when cut (Q78), for the tree tooltip), and for an archived branch `endedHow: "handed_back" | "parent" | "human" | "idle" | "with_parent"` with the human's name when a human ended it. `with_parent` comes from a new `agents.archived_with_parent` (Q75), set by the parent cascade (§8.1). Every agent gains `branching` ("offered", "unavailable" for a harness without branches, or absent where the button isn't drawn) and `branchCount`; `reports` excludes branches. The shared tree order puts branches after their parent's other reports, oldest first. The full brief is read with the branch's page, not in every summary. Its display name is stored (§5, Q64).
+- **The archive reason** comes from a new `agents.archived_by` (Q71) (the principal who archived it): the branch itself is "handed back", the parent is "ended by @parent", a human is "ended by <name>", and `@factory` is "ended after 24 hours idle". `archived_at` stays the time.
+- **Who started it** ("Started by Or · 10 Dec, 14:02") is the sender of the branch's first message (the brief, §7.2). No column.
+- **The parent's Branches section:** `GET /api/agents/:ref/branches` returns the parent's live and archived branches, each with its status, `endedHow`, `archived_at`, and its latest `send_message` to the parent (time and body). Live ones are sorted by latest activity and archived ones by newest end. The web groups and pages them.
+- **Name checks on blur:** `GET /api/agents/:ref/branches/handle?name=` returns the handle, the real name limit (§5), and a conflict with a live or an archived agent (with the archived branch's ref, for "Restore it"). The start route repeats the check and answers a lost race with 409.
+- **End with working spawned agents and archiving a parent with live branches** use one confirm protocol (§8.1): the archive route answers 409 with what would end, and the web shows the confirm and retries with `confirm: true`.
+- **Delete:** `DELETE /api/agents/:ref`, for an archived branch only (§8.5).
+- **Action rows** ("Started branch pricing", "Ended branch pricing", "Restored branch pricing") are `chat_action` rows from the parent with three new verbs: `branch_started`, `branch_ended` and `branch_restored`. Every start, end and restore gets one, whoever did it: the parent, another agent, a human, or the idle end (the CPO, 2026-12-10, keeping the approved design §2.6, §6.4). Nothing goes to the parent's human manager's Chat. A `chat_action` row is stored per agent–human pair (`chat-store.ts:214-262`). **Who gets it** (Q79, CPO-confirmed), with no duplicates: (1) the human who acted, when a human acted; (2) the human who started the branch, when a human started it (this covers a hand-back, an end by the parent and the idle end); (3) when the parent agent itself acts (`start_branch`, `archive_agent`, `unarchive_agent`), every human whose message the parent received in its current loop. If the list is empty there is no row and no fallback. The payload carries who acted (`actor`: a human with the name, an agent, or the factory; Q80), so the web words the row: "Or started branch pricing →", "Started branch pricing", "Branch pricing ended after 24 hours idle →".
+- **The parent's Session view** renders a `start_branch` tool call like the spawn block, titled "Started branch @of-cpo-pricing" with the brief under the 40-line clamp, with the `GitBranch` glyph (design §2.6).
+- **No report under a branch** (Q76). A branch can't have a persistent report: the server refuses an agent created with, or moved to, a branch as its manager, and the web offers no New report on a branch and no branch in the manager picker. A branch may still spawn, when its parent may.
+- **Usage.** A branch's usage rolls into its parent's total like a spawned agent's (Q77).
+- **Redirected messages** show in the parent's Chat and Session view with the "(for @branch, archived)" mark (§8.3).
+- **The Agents index's Ended list** excludes branches. The palette finds archived branches under "Archived", with the parent in the subtitle.
+
+**Not in v1 (design §12):** a branch tree view beyond the sidebar, branch-to-branch messaging UI, comparing or merging branches, name suggestions, per-branch configuration, and branch counts on the parent's header.
 
 ## 11. Copy for the CPO to confirm
 
@@ -716,9 +752,13 @@ These strings are drafts in this spec:
 - the archive and idle notes (§8.1);
 - the unarchive note (§8.2);
 - the redirect mark and the sender's result (§8.3);
-- the refusals ("Branch after your first turn.", "End its branches first: …", "Restore <@parent> first.", "Its spawned agents are still working: …", "Branching isn't available for Codex agents yet.").
+- the refusals ("You can branch once this turn ends.", "Restore <@parent> first.", "Its spawned agents are still working: …", "Branching isn't available for Codex agents yet."). "End its branches first: …" is gone (Q6).
 
 The CPO confirmed them on T-13 (2026-12-10), with the Codex refusal reworded as above.
+
+**From the design review (2026-12-10), confirmed by the CPO:** a branch archived with its parent ("Ended 3 Dec, 14:02 · archived with @of-cpo." and "Messages sent to it aren't delivered while @of-cpo is archived."; in Agent details "Ended 3 Dec · archived with @of-cpo"); the Branches section with no live branch (the title "Branches" with no count, then "Archived branches · N"); "Couldn't load the brief. Try again." and "Couldn't load branches. Try again."; the idle-end action row "Branch pricing ended after 24 hours idle →".
+
+**New at the stack B refresh (2026-12-10), confirmed by the CPO the same day** (the exact strings are in the B2–B5 plans): the agent-facing `confirm_required` refusal (§8.1), the `handle_taken` refusals for the tool (§5), the `branched` peer note (§7.3), the parent-archive confirm on the web (title, body and button; the design has the End confirm only), and the sheet's error when the agent has no completed turn yet ("@of-cpo can branch once it finishes a turn."), and the redirect mark in the UI ("For @of-cpo-pricing (archived)"). The refusal "Branch after your first turn." became "You can branch once this turn ends.": existing agents already have turns from before deploy. Action rows: see §10 (the CPO withdrew the "human actor only" rule in the design review). The web strings of the approved design (its §9) are final.
 
 **Designer S6, accepted by the CPO (2026-12-10).**
 - "Reminder" is the one term in everything agents read, in the notice name (`reminder`) and in the UI. "Hint" stays only as this spec's internal name.
@@ -728,8 +768,11 @@ The CPO confirmed them on T-13 (2026-12-10), with the Codex refusal reworded as 
 ## 12. Decisions rated 3 or lower
 
 - **Q4, tasks the branch created (certainty 3).** `created_by` is not rewritten. Deliveries to the archived branch go to the parent, marked: the same boundary rule as messages.
-- **Q6, archiving a parent with live branches (certainty 4, open with Or).** The spec refuses: "End its branches first: …". The designer's proposal, sent to Or with the design: archiving a parent ends its live branches after a confirm that lists them, and deleting a parent deletes its branches. Until Or answers, the refusal stands. If Or picks the design's version, §8.1 and ADR 0051's "Rejected" change.
-- **Q8, the Chief of Staff and `read_session` (certainty 2, Or decides).** In v1 it reads only agents below it. Parity with the human, reading any session its owner can see, is under Later.
+
+Or ruled on the two questions that were open here (2026-12-10). They are no longer low-certainty, and are kept here for the history:
+- **Q6, archiving a parent with live branches.** Was "refuse: End its branches first: …". Now confirm-and-cascade (§8.1): the confirm lists the branches, and they are archived with the parent. A branch whose parent is archived can't be restored until the parent is (§8.2).
+- **Q8, the Chief of Staff and `read_session`.** Or kept the stack A limit for v1: it reads only agents below it. Parity with the human stays under Later.
+- **A human's message redirected from an archived branch** (§8.3) makes the parent owe that human a reply, so the end-of-loop reminder applies (Q62).
 
 The full decision log, with alternatives, the proxy's answers and certainties, and my technical rulings, is a comment on the decision issue.
 

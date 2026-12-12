@@ -11,7 +11,7 @@ import { parseFrontmatter } from "../library/skill-md.ts";
 import { SafeFs, UnsafePathError, WorkspaceError } from "./safe-fs.ts";
 
 const CLAUDE = ".claude";
-const USER_LEVEL = [".claude-config/skills", ".claude-config/agents", ".claude-config/commands"];
+const USER_LEVEL = ["skills", "agents", "commands"];
 /** Larger than any real settings file or frontmatter; a bigger one can't be checked, so it fails. */
 const MAX_BYTES = 256 * 1024;
 const MAX_DEPTH = 5;
@@ -20,9 +20,13 @@ const MAX_DEPTH = 5;
  * Empties `.claude-config/{skills,agents,commands}` (R12): the factory never writes there, and Claude Code loads
  * user-level skills, subagents and commands from them. A link is removed as a link.
  */
-export async function scrubAgentFolders(workdir: string): Promise<void> {
+export async function scrubAgentFolders(
+  workdir: string,
+  /** The process's config dir, relative to the workdir (a branch's is `.claude-config-<ref>`). */
+  configRel = ".claude-config",
+): Promise<void> {
   const safe = new SafeFs(workdir);
-  for (const rel of USER_LEVEL) await safe.emptyDir(rel);
+  for (const sub of USER_LEVEL) await safe.emptyDir(path.join(configRel, sub));
 }
 
 /** The text of a regular file, following links like Claude Code does; undefined when absent or not a regular file. */

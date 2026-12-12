@@ -387,6 +387,32 @@ test("an agent mid-turn at crash gets turn_cut_off and one boot_resume wake (att
   expect(boot.starts(id)).toHaveLength(1);
 });
 
+test("boot reconcile stops leftover containers before the first start", async () => {
+  // B1 (ADR 0049): a workspace's live-process counts are in memory and start empty at boot. That is only right while
+  // every leftover container is stopped before any process starts, so none can run with a count of 0.
+  const id = await agent();
+  await pending(id, "older message");
+  await openTurn(id);
+  boot = new Boot();
+  boot.docker.containers.set("left", {
+    id: "left",
+    name: containerName(testRef(id)),
+    running: true,
+    labels: { [LABEL_AGENT_ID]: id },
+    opts: {},
+  });
+  const stopListed = vi.spyOn(boot.containers, "stopListed");
+  const start = vi.spyOn(boot.driver, "start");
+  await boot.run();
+  await boot.settleAll([id]);
+  expect(stopListed).toHaveBeenCalledWith("left");
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(stopListed.mock.invocationCallOrder[0]).toBeLessThan(
+    start.mock.invocationCallOrder[0] ?? 0,
+  );
+  expect(boot.docker.containers.get("left")?.running).toBe(false);
+});
+
 test("Task 15b: a journaled cut turn (its row already closed by the interrupt) gets one turn_cut_off at boot, with the tasks-stopped line", async () => {
   const id = await agent();
   await setJournal(id, { tasks: [], crons: [], turnWasOpen: true, ambient: true });

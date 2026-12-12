@@ -286,7 +286,7 @@ test("a prepare that fails empties what the credential delivery just wrote", asy
   prepareError = new WorkspaceError("no", "config");
   const a = await seedAgent("harness: claude\nruntime: local\ncredential: work\n");
   await expect(prepareStart(a, { agentToken: "tok" })).rejects.toThrow();
-  expect(released).toEqual([{ ref: testRef(a.id), how: "stop" }]);
+  expect(released).toEqual([{ ref: testRef(a.id), ownerRef: testRef(a.id), how: "stop" }]);
 });
 
 test("a spawned agent never starts on a credential of another harness (a hand edit): nothing is delivered or marked rejected", async () => {

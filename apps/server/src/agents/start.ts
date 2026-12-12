@@ -26,6 +26,7 @@ import { SYSTEM, viewerOfAgent } from "../principals/viewer.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
 import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
+import type { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import { MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "../scheduling/limits.ts";
 import { type Inherited, inheritFrom, spawnerHolds } from "../spawning/inherit.ts";
 import { maySpawn } from "../spawning/may-spawn.ts";
@@ -45,6 +46,7 @@ import { credentialHarnessIssue } from "./config-validate.ts";
 import { AgentArchivedError, AgentStartError, secretStartError } from "./errors.ts";
 import { notices } from "./notices.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
+import { ownerRef, workspaceOwner } from "./workspace-owner.ts";
 
 /**
  * What a Docker start still has to do outside the workspace lock (spec §10 step 4): `ContainerManager.ensure` with the
@@ -228,6 +230,11 @@ export function createPrepareStart(d: {
   lock: KeyedMutex;
   /** The one ContainerManager (built in buildApp). Docker starts fail without it. */
   containers?: Pick<ContainerManager, "stopIfRunning" | "remove">;
+  /**
+   * The live processes of each workspace (B1), shared with the runtimes and the exec transport. A Docker start takes its
+   * place here, under the workspace lock; the runtime gives it back. Absent: no process is counted (a test).
+   */
+  hosts?: Pick<WorkspaceHosts, "acquire" | "release" | "othersLive">;
   neighborhood: Neighborhood;
   serverEnv?: NodeJS.ProcessEnv;
   /** Runs `agent-browser --version` for a local agent's check (a test injects it). */
@@ -243,11 +250,16 @@ export function createPrepareStart(d: {
 }): PrepareStart {
   const serverEnv = d.serverEnv ?? process.env;
   return async (stale, { agentToken, loaded }) => {
-    // The lock is named by the ref, which `principals` holds and a rename never changes.
-    const lockPrincipal = await principalById(d.db, stale.id);
-    if (!lockPrincipal) throw new AgentStartError(`Agent @${stale.handle} no longer exists.`);
-    const lockRef = lockPrincipal.ref;
-    return d.lock.run(lockRef, async () => {
+    // The lock is named by the workspace owner's ref, which `principals` holds and a rename never changes: every
+    // process of one workspace takes the same lock.
+    if (!(await principalById(d.db, stale.id)))
+      throw new AgentStartError(`Agent @${stale.handle} no longer exists.`);
+    const lockRef = await ownerRef(d.db, stale);
+    const owner = workspaceOwner(stale);
+    // Set once this Docker start has taken its place in the workspace's count: a prepare that then fails gives it back
+    // (the container is left as it is, as before B1).
+    let acquired = false;
+    const prepareLocked = async (): Promise<PreparedSpec> => {
       const [agent] = await agentRecords(d.db, SYSTEM, eq(schema.agents.id, stale.id));
       if (!agent) throw new AgentStartError(`Agent @${stale.handle} no longer exists.`);
       if (agent.archivedAt) throw new AgentArchivedError(agent.handle);
@@ -366,7 +378,13 @@ export function createPrepareStart(d: {
         return { ref: p.ref, handle: p.handle };
       };
       const self = mentioned(agent.id);
+      // `ref` names this process (its key file, its container exec); `workRef` the workspace it runs in: workdir,
+      // config, state, tools (the same for every process of the workspace, so the container spec never differs).
       const ref = self.ref;
+      const workRef = lockRef;
+      const workdir = agentWorkdir(d.config.factoryHome, workRef);
+      // This process's own files (config dir or Codex home, instruction file): the owner's keep their bare names.
+      const processDir = adapter.processDir(workdir, ref, workspaceOwner(agent) === agent.id);
       let manager: ManagerRef | undefined;
       const [m] = await d.db
         .select({ displayName: schema.agents.displayName })
@@ -433,25 +451,34 @@ export function createPrepareStart(d: {
       // Spec §10 step 2: a container left running (a missed reconciliation, a dropped exec) is stopped before any
       // host-side write, so nothing inside it races the checks and no leftover Claude runs beside the new one.
       // A local start removes any container left under the agent's name, so no Claude runs in it beside the local one
-      // and no stale container stays. An unreachable daemon runs nothing.
-      try {
-        if (docker) await d.containers?.stopIfRunning(agent.id, ref);
-        else await d.containers?.remove(agent.id, ref);
-      } catch (err) {
-        if (docker || !dockerUnreachable(err)) throw dockerStartError(err);
+      // and no stale container stays. An unreachable daemon runs nothing. B1: the container is the workspace owner's,
+      // and while another process of the workspace runs in it, it is neither stopped nor removed.
+      if (!d.hosts?.othersLive(owner, agent.id)) {
+        try {
+          if (docker) await d.containers?.stopIfRunning(owner, workRef);
+          else await d.containers?.remove(owner, workRef);
+        } catch (err) {
+          if (docker || !dockerUnreachable(err)) throw dockerStartError(err);
+        }
+      }
+      // Counted from here, under the workspace lock: another process's start then sees this one before its own stop.
+      if (docker && d.hosts) {
+        d.hosts.acquire(owner, agent.id);
+        acquired = true;
       }
 
       // The credential's files are written before the workspace is prepared: a Docker start mounts them, a local one
       // links them (spec §8.1). Env-only adapters (Claude Code) return none.
       const credential = adapter.deliverCredential(
         { kind: cred.kind, value: credentialValue, accountKey: cred.accountKey ?? undefined },
-        { ref, workdir: agentWorkdir(d.config.factoryHome, ref) },
+        { ref, ownerRef: workRef, workdir, processDir },
       );
       let prepared: Awaited<ReturnType<Workspace["prepare"]>>;
       try {
         prepared = await d.workspace.prepare({
           credentialFiles: credential.files,
-          ref,
+          ref: workRef,
+          processDir,
           handle: self.handle,
           displayName: agent.displayName,
           description: show(agent.description),
@@ -486,7 +513,7 @@ export function createPrepareStart(d: {
         });
       } catch (err) {
         // A start that fails here never runs, so the key it just wrote doesn't wait for a stop to be emptied.
-        await adapter.releaseCredential?.({ ref, how: "stop" }).catch(() => {});
+        await adapter.releaseCredential?.({ ref, ownerRef: workRef, how: "stop" }).catch(() => {});
         if (err instanceof WorkspaceError)
           throw new AgentStartError(err.message, err.fix, err.diagnosis);
         throw err;
@@ -496,7 +523,7 @@ export function createPrepareStart(d: {
       // which re-checks them right before the container create or start.
       if (docker && !prepared.mountCheck)
         throw new Error("prepare returned no mount check context for a Docker agent");
-      const dockerInside: DockerInsideMode = docker ? await dockerInsideMode(d, ref) : "off";
+      const dockerInside: DockerInsideMode = docker ? await dockerInsideMode(d, workRef) : "off";
 
       // Run state (spec §5): the credential this process starts on, recorded before it is spawned. The rate-limit
       // pause and the TTL sweep read it; what the agent *should* use stays its agent.yaml.
@@ -551,10 +578,10 @@ export function createPrepareStart(d: {
             launch: {
               image: config.image,
               mountCheck: prepared.mountCheck,
-              toolsDir: toolsDir(d.config.factoryHome, ref),
+              toolsDir: toolsDir(d.config.factoryHome, workRef),
               dockerInside,
               ...(dockerInside === "on"
-                ? { dockerDataDir: dockerDataDir(d.config.factoryHome, ref) }
+                ? { dockerDataDir: dockerDataDir(d.config.factoryHome, workRef) }
                 : {}),
             },
           }
@@ -565,6 +592,12 @@ export function createPrepareStart(d: {
             credentialGeneration: cred.generation,
             effective,
           };
-    });
+    };
+    try {
+      return await d.lock.run(lockRef, prepareLocked);
+    } catch (err) {
+      if (acquired) d.hosts?.release(owner, stale.id);
+      throw err;
+    }
   };
 }

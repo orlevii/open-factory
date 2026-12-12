@@ -17,7 +17,7 @@ import type { Entry } from "@open-factory/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Effective } from "../../agents/config-resolver.ts";
 import { SafeFs, WorkspaceError } from "../../workspace/safe-fs.ts";
-import type { WorkspaceContext } from "../types.ts";
+import type { CredentialFile, WorkspaceContext } from "../types.ts";
 import { prepareCodexWorkspace } from "./workspace.ts";
 
 const REFUSAL = (file: string) =>
@@ -45,11 +45,12 @@ function ctx(
     mcp?: Entry<unknown>[];
     checkOnly?: boolean;
     runtime?: "docker" | "local";
-    credentialFiles?: { hostPath: string; mountTarget: string; readOnly: boolean }[];
+    credentialFiles?: CredentialFile[];
   } = {},
 ): WorkspaceContext {
   const base = {
     workdir,
+    processDir: path.join(workdir, ".codex-home"),
     safe: new SafeFs(workdir),
     skills: [{ name: "review", dir: skillDir }],
     bundled: [],
@@ -247,6 +248,73 @@ describe("prepareCodexWorkspace", () => {
     it("no credential files: no auth.json at all", async () => {
       await prepareCodexWorkspace(ctx());
       expect(existsSync(path.join(home(), "auth.json"))).toBe(false);
+    });
+  });
+
+  describe("the workspace's key folder (spec §8.1, B1)", () => {
+    let keys: string;
+    beforeEach(() => {
+      keys = path.join(root, "state", "workspaces", "own", "keys");
+      mkdirSync(keys, { recursive: true });
+      writeFileSync(path.join(keys, "own.json"), "sk-test-FAKE");
+    });
+    const mount = () => path.join(workdir, ".of-keys");
+    const files = (): CredentialFile[] => [
+      {
+        hostPath: keys,
+        mountTarget: mount(),
+        readOnly: true,
+        keys: { file: "own.json", link: path.join(home(), "auth.json") },
+      },
+    ];
+
+    it("Docker: auth.json links to this process's file through the mount; the mount point is an empty folder", async () => {
+      await prepareCodexWorkspace(ctx({ credentialFiles: files() }));
+      expect(readlinkSync(path.join(home(), "auth.json"))).toBe(path.join(mount(), "own.json"));
+      expect(lstatSync(mount()).isDirectory()).toBe(true);
+      expect(readdirSync(mount())).toEqual([]);
+      // Nothing of the key is in the workspace: on the host the link resolves to nothing.
+      expect(existsSync(path.join(home(), "auth.json"))).toBe(false);
+    });
+
+    it("Docker: a file or a link the agent left at auth.json or .of-keys is replaced", async () => {
+      mkdirSync(home(), { recursive: true });
+      writeFileSync(path.join(home(), "auth.json"), "sk-test-FAKE-left");
+      symlinkSync(keys, mount());
+      await prepareCodexWorkspace(ctx({ credentialFiles: files() }));
+      expect(readlinkSync(path.join(home(), "auth.json"))).toBe(path.join(mount(), "own.json"));
+      expect(lstatSync(mount()).isSymbolicLink()).toBe(false);
+      expect(lstatSync(mount()).isDirectory()).toBe(true);
+      rmSync(mount(), { recursive: true });
+      writeFileSync(mount(), "x");
+      await prepareCodexWorkspace(ctx({ credentialFiles: files() }));
+      expect(lstatSync(mount()).isDirectory()).toBe(true);
+      expect(readFileSync(path.join(keys, "own.json"), "utf8")).toBe("sk-test-FAKE");
+    });
+
+    it("local: auth.json links to the key file on the host, and no mount point is made", async () => {
+      mkdirSync(home(), { recursive: true });
+      writeFileSync(path.join(home(), "auth.json"), "");
+      await prepareCodexWorkspace(ctx({ runtime: "local", credentialFiles: files() }));
+      expect(readlinkSync(path.join(home(), "auth.json"))).toBe(path.join(keys, "own.json"));
+      expect(existsSync(mount())).toBe(false);
+    });
+
+    it("a key file name that isn't one segment, or a link outside the workspace, is refused", async () => {
+      const [f] = files();
+      if (!f?.keys) throw new Error("no key folder");
+      await expect(
+        prepareCodexWorkspace(
+          ctx({ credentialFiles: [{ ...f, keys: { ...f.keys, file: "../x" } }] }),
+        ),
+      ).rejects.toThrow(WorkspaceError);
+      await expect(
+        prepareCodexWorkspace(
+          ctx({
+            credentialFiles: [{ ...f, keys: { ...f.keys, link: path.join(root, "auth.json") } }],
+          }),
+        ),
+      ).rejects.toThrow(WorkspaceError);
     });
   });
 });

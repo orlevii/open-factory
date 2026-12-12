@@ -699,6 +699,69 @@ describe("a harness credential file (spec §8.1)", () => {
   });
 });
 
+describe("a Codex workspace's key folder (spec §8.1, B1)", () => {
+  const target = () => path.join(inputs.workdir, ".of-keys");
+  const keys = (owner = "lead") => path.join(home, "state/workspaces", owner, "keys");
+  const declared = (hostPath = keys(), readOnly = true, mountTarget = target()) => ({
+    ...ctx,
+    credentialFiles: [
+      {
+        hostPath,
+        mountTarget,
+        readOnly,
+        keys: { file: "lead.json", link: path.join(inputs.workdir, ".codex-home/auth.json") },
+      },
+    ],
+  });
+  const mount = (over: Partial<{ source: string; target: string; readOnly: boolean }> = {}) => ({
+    source: keys(),
+    target: target(),
+    readOnly: true,
+    ...over,
+  });
+  beforeEach(() => {
+    mkdirSync(keys(), { recursive: true });
+    writeFileSync(path.join(keys(), "lead.json"), "");
+  });
+
+  test("exactly the owner's keys/ folder is allowed, read-only, at <workdir>/.of-keys", async () => {
+    await expect(checkMounts([mount()], declared())).resolves.toEqual([mount()]);
+  });
+
+  test("writable, undeclared, or at another target, it is refused", async () => {
+    await expect(checkMounts([mount({ readOnly: false })], declared())).rejects.toThrow(
+      MountRefusedError,
+    );
+    await expect(
+      checkMounts([mount({ readOnly: false })], declared(keys(), false)),
+    ).rejects.toThrow(MountRefusedError);
+    await expect(checkMounts([mount()], ctx)).rejects.toThrow(MountRefusedError);
+    for (const t of [
+      path.join(inputs.workdir, "elsewhere"),
+      path.join(inputs.workdir, ".codex-home/auth.json"),
+      "/etc",
+    ]) {
+      await expect(checkMounts([mount({ target: t })], declared(keys(), true, t))).rejects.toThrow(
+        MountRefusedError,
+      );
+    }
+  });
+
+  test("another workspace's keys/, its parent, one key file, or a link in its place is refused", async () => {
+    mkdirSync(keys("bob"), { recursive: true });
+    const file = path.join(keys(), "lead.json");
+    for (const p of [keys("bob"), path.dirname(keys()), file])
+      await expect(checkMounts([mount({ source: p })], declared(p))).rejects.toThrow(
+        MountRefusedError,
+      );
+    const real = path.join(home, "state/workspaces/lead/real-keys");
+    mkdirSync(real);
+    rmSync(keys(), { recursive: true });
+    symlinkSync(real, keys());
+    await expect(checkMounts([mount()], declared())).rejects.toThrow(MountRefusedError);
+  });
+});
+
 describe("a ChatGPT account file (spec §8.1)", () => {
   const target = () => path.join(inputs.workdir, ".codex-home/auth.json");
   const acct = (id = "acct-1") => path.join(home, "state/credentials/codex", id, "auth.json");

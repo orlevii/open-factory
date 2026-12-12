@@ -10,6 +10,12 @@ export const agentConfigDir = (factoryHome: string, ref: string) =>
   path.join(agentDir(factoryHome, ref), "config");
 /** Claude Code's own config dir (CLAUDE_CONFIG_DIR) inside the workdir. */
 export const claudeConfigDir = (workdir: string) => path.join(workdir, ".claude-config");
+/** One process's Claude config dir in the owner's workdir: the owner's is `.claude-config`, a branch's `.claude-config-<ref>`. */
+export const claudeConfigDirOf = (workdir: string, ref: string, owner: boolean) =>
+  path.join(workdir, owner ? ".claude-config" : `.claude-config-${ref}`);
+/** One process's `CODEX_HOME` in the owner's workdir: the owner's is `.codex-home`, a branch's `.codex-home-<ref>`. */
+export const codexHomeOf = (workdir: string, ref: string, owner: boolean) =>
+  path.join(workdir, owner ? ".codex-home" : `.codex-home-${ref}`);
 
 /** Factory-owned per-agent state. Outside the workdir: the agent can't write it, and it is never mounted whole. */
 export const agentStateDir = (factoryHome: string, ref: string) =>
@@ -27,6 +33,12 @@ export const dockerDataDir = (factoryHome: string, ref: string) =>
 /** The agent's tools folder (mise installs, caches), bound read-write at `/opt/factory/tools`. Under state, never in the workdir. */
 export const toolsDir = (factoryHome: string, ref: string) =>
   path.join(agentStateDir(factoryHome, ref), "tools");
+
+/** `<home>/state/workspaces/<ownerRef>/keys`: the workspace's Codex key files, one per process; mounted once. */
+export const workspaceKeysDir = (factoryHome: string, ownerRef: string) =>
+  path.join(factoryHome, "state", "workspaces", ownerRef, "keys");
+/** `<workdir>/.of-keys`: where the owner's `keys/` folder is mounted, read-only, in its container. */
+export const workspaceKeysMount = (workdir: string) => path.join(workdir, ".of-keys");
 
 /** `<home>/kits`: every kit's folder (spec §5.1). Never mounted. */
 export const kitsDir = (factoryHome: string) => path.join(factoryHome, "kits");

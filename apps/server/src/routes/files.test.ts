@@ -5,6 +5,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
@@ -489,7 +490,8 @@ describe("credentials under the factory's state folder", () => {
   const FAKE = "sk-test-FAKE-credential-do-not-leak";
   const plant = () => {
     const ref = t.seededRef("ada");
-    const real = path.join(t.factoryHome, "state", "agents", ref, "codex-auth.json");
+    // A local Codex agent's key: its file in the workspace's keys/ under state/ (B1).
+    const real = path.join(t.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`);
     mkdirSync(path.dirname(real), { recursive: true });
     writeFileSync(real, JSON.stringify({ OPENAI_API_KEY: FAKE }));
     const home = path.join(t.seededWorkdir("ada"), ".codex-home");
@@ -508,7 +510,7 @@ describe("credentials under the factory's state folder", () => {
 
   test("open, raw and save refuse a link into state, and the file is untouched", async () => {
     const real = plant();
-    for (const p of [".codex-home/auth.json", ".codex-home/state-dir/codex-auth.json"]) {
+    for (const p of [".codex-home/auth.json", `.codex-home/state-dir/${t.seededRef("ada")}.json`]) {
       refused(await open(p));
       refused(await call("GET", url("ada", `raw?path=${encodeURIComponent(p)}`)));
       refused(await call("GET", url("ada", `raw?download=1&path=${encodeURIComponent(p)}`)));
@@ -541,7 +543,8 @@ describe("a Docker Codex agent's key and the file browser", () => {
   const GONE = "This file holds a credential and is never shown.";
   let seeded: Promise<unknown> | undefined;
 
-  /** The Docker start's workspace step, as the runtime runs it: the key written under state/, the empty mount target made. */
+  /** The Docker start's workspace step, as the runtime runs it: the key written in the owner's keys/ under state/, the
+   *  folder's mount point made and auth.json linked through it. */
   async function dockerWorkspace() {
     seeded ??= t.seedAgent({ handle: "dcx", harness: "codex" });
     await seeded;
@@ -550,12 +553,15 @@ describe("a Docker Codex agent's key and the file browser", () => {
     const home = path.join(workdir, ".codex-home");
     const delivery = deliverCodexKey({
       stateDir: path.join(t.factoryHome, "state"),
+      ownerRef: ref,
       ref,
+      workdir,
       codexHome: home,
       key: FAKE,
     });
     await prepareCodexWorkspace({
       workdir,
+      processDir: home,
       safe: new SafeFs(workdir),
       skills: [],
       bundled: [],
@@ -570,7 +576,8 @@ describe("a Docker Codex agent's key and the file browser", () => {
         capabilities: { mcpServers: [] },
       } as unknown as Effective,
     });
-    return { workdir, home, key: delivery.files[0]?.hostPath ?? "" };
+    const f = delivery.files[0];
+    return { workdir, home, key: f?.keys ? path.join(f.hostPath, f.keys.file) : "" };
   }
   const every = (p: string) =>
     [
@@ -580,17 +587,15 @@ describe("a Docker Codex agent's key and the file browser", () => {
       ["save", () => call("PUT", url("dcx", `file?baseHash=none&path=${encodeURIComponent(p)}`))],
     ] as const;
 
-  test("the mount target is an empty regular file in the workspace; the key is outside it", async () => {
+  test("auth.json links through the empty mount point in the workspace; the key is outside it", async () => {
     const { workdir, home, key } = await dockerWorkspace();
     const target = path.join(home, "auth.json");
-    expect(lstatSync(target).isFile()).toBe(true);
-    expect(lstatSync(target).isSymbolicLink()).toBe(false);
-    expect(readFileSync(target, "utf8")).toBe("");
+    const ref = t.seededRef("dcx");
+    expect(readlinkSync(target)).toBe(path.join(workdir, ".of-keys", `${ref}.json`));
+    expect(readdirSync(path.join(workdir, ".of-keys"))).toEqual([]);
     expect(readFileSync(key, "utf8")).toContain(FAKE);
     expect(path.relative(workdir, key).startsWith("..")).toBe(true);
-    expect(key).toBe(
-      path.join(t.factoryHome, "state", "agents", t.seededRef("dcx"), "codex-auth.json"),
-    );
+    expect(key).toBe(path.join(t.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`));
   });
 
   test("every operation on .codex-home/auth.json returns nothing of the key", async () => {
@@ -600,9 +605,8 @@ describe("a Docker Codex agent's key and the file browser", () => {
       expect(res.body).not.toContain(FAKE);
     }
     const opened = await call("GET", url("dcx", "file?path=.codex-home%2Fauth.json"));
-    expect(opened.statusCode).toBe(200);
     expect(JSON.stringify(opened.json())).not.toContain("OPENAI_API_KEY");
-    // A save over the empty mount target stays in the workspace: the key file is untouched.
+    // A save through the link stays in the workspace (the host's empty mount point): the key file is untouched.
     expect(readFileSync(key, "utf8")).toContain(FAKE);
   });
 
@@ -620,8 +624,8 @@ describe("a Docker Codex agent's key and the file browser", () => {
     }
     const paths = [
       "planted-key",
-      "planted-dir/codex-auth.json",
-      `planted-home/state/agents/${t.seededRef("dcx")}/codex-auth.json`,
+      `planted-dir/${t.seededRef("dcx")}.json`,
+      `planted-home/state/workspaces/${t.seededRef("dcx")}/keys/${t.seededRef("dcx")}.json`,
       "planted-rel",
     ];
     for (const p of paths) {

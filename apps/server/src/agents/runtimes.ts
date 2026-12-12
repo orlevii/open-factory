@@ -18,6 +18,7 @@ import type { ContainerManager } from "../runtime/docker/containers.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
 import type { SysboxPort } from "../runtime/docker/sysbox.ts";
 import type { ProcessJournal } from "../runtime/local/journal.ts";
+import { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import type { WakeReason } from "../supervisor/slots.ts";
 import { Supervisor } from "../supervisor/supervisor.ts";
 import type { HandoffPort } from "../viewports/handoffs.ts";
@@ -37,6 +38,7 @@ import type { EventBus } from "./event-bus.ts";
 import type { EventStore, PendingRow } from "./event-store.ts";
 import { notices } from "./notices.ts";
 import type { PrepareStart } from "./start.ts";
+import { workspaceOwner } from "./workspace-owner.ts";
 
 export interface RuntimesDeps {
   store: EventStore;
@@ -82,6 +84,11 @@ export interface RuntimesDeps {
     >;
     /** I2 §6.2: a loaded Docker agent's `nextImage` comes from its effective config at load. */
     resolver: Pick<ConfigResolver, "effective">;
+    /**
+     * The live processes of each workspace (B1): the one handle `prepareStart` and the exec transport share. Absent: the
+     * runtimes keep their own (a test that wires no shared one).
+     */
+    hosts?: WorkspaceHosts;
   };
 }
 
@@ -112,17 +119,22 @@ export function localCleanup(
 }
 
 /**
- * The Docker cleanup (spec §9.2 step 1, §9.6, §11.3): stop the agent's container (bounded `stop({t: 5})`, never
- * removed), which kills everything in it, background shells included. A Docker error throws: the caller makes the
- * agent `stop_failed`, keeping its slot. Local agents have nothing here; an unknown runtime stops it (idempotent).
+ * The Docker cleanup (spec §9.2 step 1, §9.6, §11.3): the agent's process leaves its workspace's count, and the last
+ * one out stops the workspace owner's container (bounded `stop({t: 5})`, never removed), which kills everything in it,
+ * background shells included. While another process of the workspace runs, the container is left running and nothing
+ * is stopped here (undefined). A Docker error throws: the caller makes the agent `stop_failed`, keeping its slot.
+ * Local agents have nothing here; an unknown runtime stops it (idempotent).
  */
 export function dockerCleanup(
   containers: Pick<ContainerManager, "stopIfRunning">,
   store: Pick<EventStore, "refOfAgent">,
+  hosts: Pick<WorkspaceHosts, "release">,
 ): (agent: CleanupTarget) => Promise<CleanupResult | undefined> {
   return async (agent) => {
     if (agent.runtime === "local") return undefined;
-    return (await containers.stopIfRunning(agent.id, await store.refOfAgent(agent.id)))
+    const owner = workspaceOwner(agent);
+    if (hosts.release(owner, agent.id) > 0) return undefined;
+    return (await containers.stopIfRunning(owner, await store.refOfAgent(owner)))
       ? { container: "stopped" }
       : undefined;
   };
@@ -163,7 +175,10 @@ export class AgentRuntimes {
   private readonly loaded = new Map<string, AgentRuntime>();
   /** The one owner of the running set; every runtime starts through it. */
   readonly supervisor: Supervisor;
+  /** The live processes of each workspace: the one `RuntimesDeps.docker.hosts`, or this server's own. */
+  private readonly hosts: WorkspaceHosts;
   constructor(private readonly d: RuntimesDeps) {
+    this.hosts = d.docker?.hosts ?? new WorkspaceHosts();
     this.supervisor = new Supervisor({
       runtimes: { get: (id) => this.loaded.get(id), all: () => this.loaded.values() },
       bus: d.bus,
@@ -343,6 +358,7 @@ export class AgentRuntimes {
         ? {
             docker: {
               containers: this.d.docker.containers,
+              hosts: this.hosts,
               onImageMissing: (ref: string) => this.supervisor.forgetImage(ref),
             },
           }
@@ -494,7 +510,7 @@ export class AgentRuntimes {
   } {
     const local = this.d.journal ? localCleanup(this.d.store, this.d.journal) : undefined;
     const docker = this.d.docker
-      ? dockerCleanup(this.d.docker.containers, this.d.store)
+      ? dockerCleanup(this.d.docker.containers, this.d.store, this.hosts)
       : undefined;
     if (!local && !docker) return {};
     return {

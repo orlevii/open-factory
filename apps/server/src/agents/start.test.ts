@@ -35,6 +35,7 @@ import { PolicyInputs } from "./policy-inputs.ts";
 import { createPrepareStart, deriveInheritance, type StartPreparer } from "./start.ts";
 import { FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
+import { ownerRef } from "./workspace-owner.ts";
 
 const KEY = "k".repeat(40);
 const vault = new Vault(KEY);
@@ -226,6 +227,31 @@ const deny = (rules: string[], hard: string[] = []) =>
     permissions: { deny: rules },
     ...(hard.length ? { autoMode: { hard_deny: ["$defaults", ...hard] } } : {}),
   });
+
+// ---------- The workspace lock ----------
+
+test("a start takes the workspace lock by the owner's ref", async () => {
+  const keys: string[] = [];
+  const recording = new KeyedMutex();
+  const run = recording.run.bind(recording);
+  recording.run = (key, fn) => {
+    keys.push(key);
+    return run(key, fn);
+  };
+  const prepare = createPrepareStart({
+    db: t.db,
+    config: factoryConfig,
+    harnesses: testHarnesses(new FakeDriver()),
+    vault,
+    workspace,
+    resolver,
+    lock: recording,
+    neighborhood: new Neighborhood(t.db),
+  });
+  await prepare(agent, { agentToken: "tok", loaded: () => undefined });
+  expect(keys).toEqual([await ownerRef(t.db, agent)]);
+  expect(keys).toEqual([testRef(agent.id)]);
+});
 
 // ---------- What a start assembles ----------
 

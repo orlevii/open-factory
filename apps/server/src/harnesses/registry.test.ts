@@ -36,16 +36,22 @@ test("the Claude adapter's fixed values", async () => {
     docker: "/usr/local/bin/claude",
     imageLabel: "io.open-factory.claude.version",
   });
-  expect(a.contextFile("/w/a")).toBe("/w/a/.claude-config/CLAUDE.md");
+  expect(a.contextFile("/w/a/.claude-config")).toBe("/w/a/.claude-config/CLAUDE.md");
   expect(
-    a.deliverCredential({ kind: "api_key", value: "k" }, { ref: "r", workdir: "/w" }),
+    a.deliverCredential(
+      { kind: "api_key", value: "k" },
+      { ref: "r", ownerRef: "r", workdir: "/w", processDir: "/w/.claude-config" },
+    ),
   ).toMatchObject({
     env: { ANTHROPIC_API_KEY: "k" },
     files: [],
     unset: ["CLAUDE_CODE_OAUTH_TOKEN"],
   });
   expect(
-    a.deliverCredential({ kind: "oauth_token", value: "t" }, { ref: "r", workdir: "/w" }).env,
+    a.deliverCredential(
+      { kind: "oauth_token", value: "t" },
+      { ref: "r", ownerRef: "r", workdir: "/w", processDir: "/w/.claude-config" },
+    ).env,
   ).toEqual({
     CLAUDE_CODE_OAUTH_TOKEN: "t",
   });

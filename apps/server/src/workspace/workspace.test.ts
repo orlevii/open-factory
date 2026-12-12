@@ -28,7 +28,7 @@ import { DockerData } from "../runtime/docker/docker-data.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { KeyedMutex } from "./lock.ts";
-import { agentStateDir, agentWorkdir, dockerDataDir, toolsDir } from "./paths.ts";
+import { agentStateDir, agentWorkdir, dockerDataDir, toolsDir, workspaceKeysDir } from "./paths.ts";
 import { Workspace } from "./workspace.ts";
 
 function setup(fakeEnv: Record<string, string> = {}) {
@@ -543,7 +543,7 @@ function deletionSetup() {
     if (withDockerData) mkdirSync(dockerDataDir(home, ref), { recursive: true });
     return { wd, state };
   };
-  return { ws, docker, agent };
+  return { ws, docker, agent, home };
 }
 
 test("an agent with a docker data folder has its workdir and state folder removed by the helper; one without keeps SafeFs", async () => {
@@ -578,6 +578,22 @@ test("an agent with a docker data folder has its workdir and state folder remove
   for (const p of [withData.wd, withData.state, without.wd, without.state])
     expect(existsSync(p)).toBe(false);
   expect(marked).toEqual(["withdata", "nodata"]);
+});
+
+test("deleting a workspace removes its Codex keys/ folder under state/workspaces too", async () => {
+  const { ws, agent, home } = deletionSetup();
+  agent("keyed", false);
+  const keys = workspaceKeysDir(home, "keyed");
+  mkdirSync(keys, { recursive: true });
+  writeFileSync(path.join(keys, "keyed.json"), "");
+  expect(
+    await ws.deleteWorkspace(
+      "keyed",
+      async () => true,
+      async () => {},
+    ),
+  ).toBe(true);
+  expect(existsSync(path.dirname(keys))).toBe(false);
 });
 
 test("a helper that fails leaves the agent's folders and its deletion unrecorded", async () => {

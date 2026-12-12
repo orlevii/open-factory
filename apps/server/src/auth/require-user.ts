@@ -34,11 +34,24 @@ export function decorateViewer(app: FastifyInstance): void {
   });
 }
 
-/** The one session check: better-auth getSession handles both cookie and Authorization: Bearer. */
-export async function getUser(request: FastifyRequest): Promise<RequestUser | null> {
-  const session = await request.server.auth.api.getSession({
+/**
+ * The one session check: better-auth getSession handles both cookie and Authorization: Bearer. When a session is due
+ * for renewal, getSession extends its row and sets a renewed cookie, which goes onto `reply` (added to any cookies it
+ * already has); without it the browser drops its cookie 7 days after sign-in while the row lives on. A check with no
+ * reply (the WebSocket upgrade) never renews: extending the row there would lose the cookie and leave the next HTTP
+ * call nothing to renew.
+ */
+export async function getUser(
+  request: FastifyRequest,
+  reply?: FastifyReply,
+): Promise<RequestUser | null> {
+  const { headers, response: session } = await request.server.auth.api.getSession({
     headers: fromNodeHeaders(request.headers),
+    query: { disableRefresh: !reply },
+    returnHeaders: true,
   });
+  const cookies = headers.getSetCookie();
+  if (reply && cookies.length) reply.header("set-cookie", cookies);
   if (!session) return null;
   const u = session.user as {
     id: string;
@@ -55,7 +68,7 @@ export async function getUser(request: FastifyRequest): Promise<RequestUser | nu
 }
 
 export async function requireUser(request: FastifyRequest, reply: FastifyReply) {
-  const user = await getUser(request);
+  const user = await getUser(request, reply);
   if (!user) {
     return reply.code(401).send({ error: { code: "unauthorized", message: "Not signed in" } });
   }

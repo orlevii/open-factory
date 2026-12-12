@@ -42,6 +42,30 @@ test("cookie + matching origin: hello, then ping/pong, invalid message gets erro
   ws.close();
 });
 
+test("an upgrade leaves a session due for renewal to the next API call, which sends the renewed cookie", async () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const s = await signUp(t.app);
+  const due = new Date(Date.now() + 5 * DAY_MS);
+  // Signed in two days ago: past the one-day updateAge.
+  await t.db
+    .update(schema.sessions)
+    .set({ expiresAt: due, updatedAt: new Date(Date.now() - 2 * DAY_MS) })
+    .where(eq(schema.sessions.userId, s.user.id));
+
+  const { ws } = await open({ cookie: s.cookie, origin: TEST_ORIGIN });
+  ws.close();
+  const [row] = await t.db
+    .select({ expiresAt: schema.sessions.expiresAt })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.userId, s.user.id));
+  expect(row?.expiresAt).toEqual(due);
+
+  const res = await t.app.inject({ method: "GET", url: "/api/me", headers: { cookie: s.cookie } });
+  expect([res.headers["set-cookie"] ?? []].flat().join("\n")).toMatch(
+    /better-auth\.session_token=[^;]+;.*Max-Age=604800/i,
+  );
+});
+
 test("a visible frame's view counts for its user, its ref in canonical form, and closing the socket uncounts it", async () => {
   const { ws } = await open({ cookie: session.cookie, origin: TEST_ORIGIN });
   const userId = session.user.id;

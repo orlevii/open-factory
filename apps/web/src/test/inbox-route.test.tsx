@@ -28,7 +28,7 @@ const base = {
   messageId: "m",
   kind: "notice",
   read: true,
-  from: { kind: "factory" },
+  from: { kind: "system" },
   to: "@alice",
   urgent: false,
   createdAt: new Date(2026, 10, 25, 13, 50).toISOString(),

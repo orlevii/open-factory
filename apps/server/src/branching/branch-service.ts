@@ -619,7 +619,7 @@ export class BranchService {
         humans,
         { verb, subjectKind: "agent", subject: branch.ref },
         by === null
-          ? { actor: { kind: "factory" } }
+          ? { actor: { kind: "system" } }
           : by.kind === "human"
             ? { actor: { kind: "human", name: await this.humanName(by.id) } }
             : { actor: { kind: "agent" }, turnOf: parentActed ? parentId : undefined },

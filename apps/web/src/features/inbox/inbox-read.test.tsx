@@ -48,7 +48,7 @@ const mention = item(1, {
 });
 const taskEvent = item(2, {
   kind: "task_event",
-  from: { kind: "factory" },
+  from: { kind: "system" },
   fact: "done",
   to: "@or",
   task: { key: "T-40", title: "Add usage export" },

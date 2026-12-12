@@ -249,7 +249,7 @@ const NAME_CLASS = "font-medium text-foreground";
  *  across kinds). */
 export type PartyKind = "agent" | "human";
 /** A sender can also be the factory itself. */
-export type SenderKind = PartyKind | "factory";
+export type SenderKind = PartyKind | "system";
 /** A recipient: its handle as written (labels and the several-recipients summary), and its `<@ref>` mention when the ref is
  *  known, so the line shows the principal live. */
 export type Party = { handle: string; mention?: string; kind?: PartyKind | undefined };
@@ -301,7 +301,7 @@ function HandleSpeaker({
   useEffect(() => {
     if (needEnded) requestEnded();
   }, [needEnded, requestEnded]);
-  if (known === "factory")
+  if (known === "system")
     return (
       <span dir="auto" className="min-w-0 truncate font-mono text-foreground">
         @{handle}

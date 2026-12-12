@@ -863,7 +863,7 @@ try {
     await step("7. ceo's turn ends", () => turnOf("ceo", ask3, from3));
     const first = envelopes(await since("ceo", from3))[0];
     check(
-      "7. the first batch starts with the crons_stopped notice from @factory, then @or's message",
+      "7. the first batch starts with the crons_stopped notice from @brownie, then @or's message",
       first?.envs[0]?.kind === "system" &&
         first.envs[0].body.includes("stopped your crons") &&
         first.envs[1]?.id === ask3,

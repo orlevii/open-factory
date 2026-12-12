@@ -458,12 +458,12 @@ test("the first batch after a notice begins with it, even ahead of an older pend
   await rt.init(); // as after a restart: "old" is pending
   await rt.postNotice("crash", "it crashed"); // no process: nothing is written
   expect(rt.queueItems().map((q) => [q.kind, q.from, q.body])).toEqual([
-    ["notice", "@factory", "it crashed"],
+    ["notice", "@brownie", "it crashed"],
     ["message", `<@${testRef("u1")}>`, "old"],
   ]);
   await send("new"); // starts the process
   expect(driver.last.sent[0]).toMatchObject([
-    { from: "@factory", kind: "system", body: "it crashed" },
+    { from: "@brownie", kind: "system", body: "it crashed" },
     { from: OR_MENTION, kind: "message", body: "old" },
     { from: OR_MENTION, kind: "message", body: "new" },
   ]);
@@ -475,9 +475,9 @@ test("a notice is written ahead of older pending messages in one batch", async (
   await send("a");
   await send("b");
   driver.last.failWrites = false;
-  await rt.postNotice("factory_restarted", "restarted");
+  await rt.postNotice("server_restarted", "restarted");
   expect(driver.last.sent.at(-1)).toMatchObject([
-    { from: "@factory", kind: "system", body: "restarted" },
+    { from: "@brownie", kind: "system", body: "restarted" },
     { from: OR_MENTION, kind: "message", body: "a" },
     { from: OR_MENTION, kind: "message", body: "b" },
   ]);
@@ -588,7 +588,7 @@ test("a Chief of Staff's first batch starts with the welcome as a system envelop
   await send("hello");
   expect(driver.last.sent[0]).toMatchObject([
     {
-      from: "@factory",
+      from: "@brownie",
       kind: "system",
       body: `You already greeted Or with this message:\n\n${WELCOME}`,
     },

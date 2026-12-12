@@ -714,9 +714,9 @@ try {
   const firstIn = recovered.find((e) => e.type === "message_in");
   const first = firstIn?.type === "message_in" ? firstIn.messages[0] : undefined;
   check(
-    "8. the resume's first batch begins with the @factory crash notice",
+    "8. the resume's first batch begins with the @brownie crash notice",
     first?.kind === "system" &&
-      first.from === "@factory" &&
+      first.from === "@brownie" &&
       first.body.startsWith("Your previous process stopped unexpectedly"),
     brief(JSON.stringify(first)),
   );

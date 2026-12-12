@@ -556,7 +556,7 @@ describe("Stop and take over while pausing (upgrade)", () => {
     expect(ada.control()).toMatchObject({ phase: "driving", you: "driver" });
     answerPings(ada, bob);
     await advance(10 * MIN);
-    expect(rt.ends).toEqual([{ by: "@factory", reason: "idle" }]);
+    expect(rt.ends).toEqual([{ by: "@brownie", reason: "idle" }]);
   });
 
   test("the old takeover's stop_failed after an adoption is told but ends nothing", async () => {
@@ -724,11 +724,11 @@ describe("idle", () => {
     expect(rt.ends).toEqual([]);
 
     await advance(1 * MIN);
-    expect(rt.ends).toEqual([{ by: "@factory", reason: "idle" }]);
+    expect(rt.ends).toEqual([{ by: "@brownie", reason: "idle" }]);
     for (const v of [ada, bob]) {
       expect(v.last("handed_back")).toEqual({
         type: "handed_back",
-        by: "@factory",
+        by: "@brownie",
         reason: "idle",
       });
       expect(v.sent.at(-1)).toMatchObject({ type: "control", phase: "watching", driver: null });
@@ -751,7 +751,7 @@ describe("idle", () => {
     expect(rt.ends).toEqual([]);
     expect(ada.control().idleAt).toBe(new Date(T0.getTime() + 19 * MIN).toISOString());
     await advance(1 * MIN);
-    expect(rt.ends).toEqual([{ by: "@factory", reason: "idle" }]);
+    expect(rt.ends).toEqual([{ by: "@brownie", reason: "idle" }]);
   });
 
   test("input resets idle and is forwarded", async () => {
@@ -778,7 +778,7 @@ describe("idle", () => {
     expect(rt.ends).toEqual([{ by: mention(ADA), reason: "handed_back" }]);
     expect(bob.control()).toMatchObject({ phase: "driving", you: "driver" });
     await advance(4 * MIN);
-    expect(rt.ends.at(-1)).toEqual({ by: "@factory", reason: "idle" });
+    expect(rt.ends.at(-1)).toEqual({ by: "@brownie", reason: "idle" });
   });
 });
 
@@ -801,10 +801,10 @@ describe("disconnect", () => {
     await advance(2 * MIN - 1000);
     expect(rt.ends).toEqual([]);
     await advance(1000);
-    expect(rt.ends).toEqual([{ by: "@factory", reason: "disconnected" }]);
+    expect(rt.ends).toEqual([{ by: "@brownie", reason: "disconnected" }]);
     expect(bob.last("handed_back")).toEqual({
       type: "handed_back",
-      by: "@factory",
+      by: "@brownie",
       reason: "disconnected",
     });
     expect(bob.control()).toMatchObject({ phase: "watching", driver: null });
@@ -1030,7 +1030,7 @@ describe("runtime subscription", () => {
     await sessions.settled(AGENT);
     expect(rt.listeners.size).toBe(1);
     await advance(2 * MIN);
-    expect(rt.ends).toEqual([{ by: "@factory", reason: "disconnected" }]);
+    expect(rt.ends).toEqual([{ by: "@brownie", reason: "disconnected" }]);
     expect(rt.listeners.size).toBe(0);
   });
 });
@@ -1067,7 +1067,7 @@ describe("driver in step with the runtime", () => {
 
     expect(bob.last("handed_back")).toEqual({
       type: "handed_back",
-      by: "@factory",
+      by: "@brownie",
       reason: "idle",
     });
     await send(bob, { type: "take_over" });
@@ -1173,7 +1173,7 @@ describe("driver in step with the runtime", () => {
     expect(ada.inputs).toEqual([]);
     expect(ada.control().idleAt).toBeDefined();
     await advance(1 * MIN);
-    expect(rt.ends).toEqual([{ by: "@factory", reason: "idle" }]);
+    expect(rt.ends).toEqual([{ by: "@brownie", reason: "idle" }]);
   });
 
   test("idle keeps running through the grace: a reconnect does not extend it", async () => {
@@ -1188,7 +1188,7 @@ describe("driver in step with the runtime", () => {
     expect(again.control()).toMatchObject({ phase: "driving", you: "driver" });
 
     await advance(30_000);
-    expect(rt.ends).toEqual([{ by: "@factory", reason: "idle" }]);
+    expect(rt.ends).toEqual([{ by: "@brownie", reason: "idle" }]);
   });
 
   test("keepalive while pausing does not reset idle: a wedged pausing still ends", async () => {
@@ -1201,7 +1201,7 @@ describe("driver in step with the runtime", () => {
     await advance(4 * MIN);
     await send(ada, { type: "keepalive" });
     await advance(1 * MIN);
-    expect(rt.ends).toEqual([{ by: "@factory", reason: "idle" }]);
+    expect(rt.ends).toEqual([{ by: "@brownie", reason: "idle" }]);
   });
 });
 

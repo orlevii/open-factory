@@ -406,7 +406,7 @@ describe("a form request", () => {
     messageId: "m-f1",
     kind: "notice",
     read: false,
-    from: { kind: "factory" },
+    from: { kind: "system" },
     about,
     to: "@alice",
     preview: `<@${refFor("dev")}> asked you for some details.`,

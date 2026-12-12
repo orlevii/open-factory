@@ -1,4 +1,4 @@
-import type { AnyEvent, FactoryEvent, SubagentProgress } from "@brownie/shared";
+import type { AnyEvent, ServerEvent, SubagentProgress } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
@@ -304,7 +304,7 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
       // Every factory event has its copy above (config_changed has its own line): a new one fails to compile here
       // instead of showing its raw type. A harness event with no case keeps its type as a last resort.
       const harnessEvent:
-        | Exclude<typeof e, FactoryEvent>
+        | Exclude<typeof e, ServerEvent>
         | Extract<typeof e, { type: "config_changed" }> = e;
       return harnessEvent.type;
     }

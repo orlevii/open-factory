@@ -66,8 +66,8 @@ export async function verifyCredential(
       .send([
         {
           id: "verify",
-          from: "@factory",
-          fromKind: "factory",
+          from: "@brownie",
+          fromKind: "system",
           kind: "message",
           urgent: false,
           body: PROMPT,

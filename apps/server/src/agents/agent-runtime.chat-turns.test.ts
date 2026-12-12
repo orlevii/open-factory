@@ -125,7 +125,7 @@ test("closeDanglingTurns stamps the dangling turn's delivered messages", async (
   expect(await deliveredTurn(m.id)).toBeNull(); // the starting batch is stamped at close
   await h.store.closeDanglingTurns();
   const turn = (await turnRows()).at(-1);
-  expect(turn).toMatchObject({ terminal_reason: "factory_restarted", is_error: true });
+  expect(turn).toMatchObject({ terminal_reason: "server_restarted", is_error: true });
   expect(turn?.end_event_seq).toBeGreaterThan(0);
   expect(await deliveredTurn(m.id)).toBe(turnId);
 });

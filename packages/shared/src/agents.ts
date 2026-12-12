@@ -236,7 +236,7 @@ export const queueItemSchema = z.object({
   urgent: z.boolean().optional(),
   from: z.string(),
   /** What `from` is; the UI never guesses it from the handle. */
-  fromKind: z.enum(["human", "agent", "factory"]),
+  fromKind: z.enum(["human", "agent", "system"]),
   taskKey: z.string().optional(),
   taskTitle: z.string().optional(),
   commentId: z.string().optional(),

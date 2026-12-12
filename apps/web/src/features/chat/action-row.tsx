@@ -254,7 +254,7 @@ function leadOf(entry: ActionEntry, did: string): { lead: string; idle: boolean 
   const kind = entry.actor?.kind;
   if (kind === "human")
     return { lead: `${entry.actor?.name || "A person"} ${lowerFirst(did)}`, idle: false };
-  if (kind === "factory" && entry.verb === "branch_ended") return { lead: "Branch", idle: true };
+  if (kind === "system" && entry.verb === "branch_ended") return { lead: "Branch", idle: true };
   return { lead: did, idle: false };
 }
 

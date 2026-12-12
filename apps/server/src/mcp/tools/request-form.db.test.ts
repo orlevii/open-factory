@@ -295,7 +295,7 @@ test("a request makes one unread Inbox item for the addressee and no unread chat
       kind: "notice",
       notice: "form_requested",
       read: false,
-      from: { kind: "factory" },
+      from: { kind: "system" },
       about: "a",
       link: { kind: "session", agentRef: h.seededRef("a") },
       form: {

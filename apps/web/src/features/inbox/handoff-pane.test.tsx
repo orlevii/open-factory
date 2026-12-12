@@ -36,7 +36,7 @@ const handoffItem = (o: Partial<Handoff> = {}, item: Record<string, unknown> = {
   messageId: "m-i1",
   kind: "notice",
   read: false,
-  from: { kind: "factory" },
+  from: { kind: "system" },
   about: "ada",
   to: "@alice",
   preview: `<@${refFor("ada")}> asked you to take over its browser.`,

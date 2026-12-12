@@ -65,7 +65,7 @@ test("a factory item names what it is about; a row without seq links to the chat
         chats: [],
         items: [
           item(1, {
-            from: { kind: "factory" },
+            from: { kind: "system" },
             about: "ops",
             link: { kind: "session", agentRef: refFor("ops") },
           }),
@@ -489,7 +489,7 @@ const credItem = (c: { name: string; expiresAt: string | null; current: boolean 
   item(1, {
     kind: "credential",
     read: false,
-    from: { kind: "factory" },
+    from: { kind: "system" },
     to: "@alice",
     credential: c,
     link: { kind: "credential", name: c.name },

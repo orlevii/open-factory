@@ -17,11 +17,11 @@ import {
 
 const R1 = "<@r1aaaaaa|dev>";
 const R2 = "<@r2bbbbbb|qa>";
-/** A report's fact as an envelope: `@factory`, `kind="system"`, its fact code, `about` the report. */
+/** A report's fact as an envelope: `@brownie`, `kind="system"`, its fact code, `about` the report. */
 const fact = (about: string, id: string) => ({
   id,
-  from: "@factory",
-  fromKind: "factory" as const,
+  from: "@brownie",
+  fromKind: "system" as const,
   kind: "system" as const,
   fact: "denied",
   about,
@@ -105,8 +105,8 @@ test("a reminder notice doesn't count as a new message", () => {
   seq = 0;
   const reminder = {
     id: "r1",
-    from: "@factory",
-    fromKind: "factory" as const,
+    from: "@brownie",
+    fromKind: "system" as const,
     kind: "system" as const,
     notice: "reminder",
     urgent: false,

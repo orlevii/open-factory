@@ -707,8 +707,8 @@ test("a windowed view counts speech in newSpeech: messages, agent text and sends
           },
           {
             id: "f0",
-            from: "@factory",
-            fromKind: "factory",
+            from: "@brownie",
+            fromKind: "system",
             kind: "system",
             fact: "denied",
             about: "<@r1aaaaaa|dev>",

@@ -37,7 +37,7 @@ afterEach(() => {
 /** The server's envelope: every sender is `@handle`, and `fromKind` says what it is. */
 const HUMANS = new Set(["@or", "@alice", "@sam"]);
 const kindOfFrom = (from: string) =>
-  from === "@factory" || from === "@scheduler" ? "factory" : HUMANS.has(from) ? "human" : "agent";
+  from === "@brownie" || from === "@scheduler" ? "system" : HUMANS.has(from) ? "human" : "agent";
 const env = (o: Record<string, unknown>) => {
   const from = typeof o.from === "string" && !o.from.startsWith("@") ? `@${o.from}` : o.from;
   // One part per row, as the server sends it; a test of a merged group passes its own `parts`.
@@ -202,9 +202,9 @@ test("AgentLink: an unknown handle is plain once both lists have loaded and noth
   expect(screen.getByText("@nobody")).toBeInTheDocument();
 });
 
-/** A report's fact as the server sends it: `@factory`, `kind="system"`, its fact code, `about` the report. */
+/** A report's fact as the server sends it: `@brownie`, `kind="system"`, its fact code, `about` the report. */
 const factEnv = (o: Record<string, unknown>) =>
-  env({ from: "@factory", kind: "system", about: mentionFor("b"), ...o });
+  env({ from: "@brownie", kind: "system", about: mentionFor("b"), ...o });
 
 test("a report fact is its chip, the sentence from the fact code and Show details, never the server's prose", async () => {
   await open(
@@ -427,7 +427,7 @@ test("a peer event renders from subject, not from the body", async () => {
         messages: [
           env({
             id: "p1",
-            from: "@factory",
+            from: "@brownie",
             kind: "peer_left",
             about: "b",
             body: "IGNORED PROSE",
@@ -463,7 +463,7 @@ test("a peer that moved names its new manager by mention, shown by the manager's
         messages: [
           env({
             id: "p2",
-            from: "@factory",
+            from: "@brownie",
             kind: "peer_left",
             about: "b",
             body: "IGNORED PROSE",
@@ -868,7 +868,7 @@ test("every escaped envelope tag in a fact's quote is decoded, as text", async (
         messages: [
           env({
             id: "f3",
-            from: "@factory",
+            from: "@brownie",
             kind: "system",
             about: mentionFor("b"),
             fact: "denied",
@@ -1112,7 +1112,7 @@ test("a task_update renders as a message block from the factory, by kind, not by
         messages: [
           env({
             id: "t3",
-            from: "@factory",
+            from: "@brownie",
             kind: "task_update",
             fact: "unblocked",
             taskKey: "T-2",
@@ -1140,8 +1140,8 @@ test("a pending task message shows its badge in the pending block", async () => 
           {
             id: "q1",
             kind: "message",
-            from: "@factory",
-            fromKind: "factory",
+            from: "@brownie",
+            fromKind: "system",
             body: "Pending brief",
             taskKey: "T-9",
             taskTitle: "Queued task",
@@ -1269,7 +1269,7 @@ test("a task_assigned notice is a quiet line: the factory mark, the badge, and S
         messages: [
           env({
             id: "t1",
-            from: "@factory",
+            from: "@brownie",
             kind: "task_assigned",
             taskKey: "T-1",
             taskTitle: "Plan the migration",
@@ -1295,7 +1295,7 @@ const notice = (body: string): AnyEvent => ({
   messages: [
     env({
       id: "t1",
-      from: "@factory",
+      from: "@brownie",
       kind: "task_assigned",
       taskKey: "T-1",
       taskTitle: "P",

@@ -149,9 +149,9 @@ export async function mentionOfPrincipal(tx: Tx, id: string): Promise<string> {
   return mentionOf(p.ref);
 }
 
-/** Who ended an agent as the `terminated` event and peer notices write it: a principal's mention, or `@factory` for the TTL (null). */
+/** Who ended an agent as the `terminated` event and peer notices write it: a principal's mention, or `@brownie` for the TTL (null). */
 export async function terminatorMention(tx: Tx, terminatedBy: string | null): Promise<string> {
-  return terminatedBy ? mentionOfPrincipal(tx, terminatedBy) : "@factory";
+  return terminatedBy ? mentionOfPrincipal(tx, terminatedBy) : "@brownie";
 }
 
 export async function principalById(tx: Tx, id: string): Promise<Principal | undefined> {

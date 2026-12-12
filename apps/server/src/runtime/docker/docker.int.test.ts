@@ -484,7 +484,7 @@ docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, (
     const humanEnvelope =
       /^<brownie-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/brownie-message>$/;
     const reminder =
-      /^<brownie-message from="@factory" from_kind="factory" kind="system" urgent="false" id="[0-9a-f-]+">\nBefore you go idle: <@[0-9a-z]{8}\|or> hasn't had a reply\. [^\n]+\n<\/brownie-message>$/;
+      /^<brownie-message from="@brownie" from_kind="system" kind="system" urgent="false" id="[0-9a-f-]+">\nBefore you go idle: <@[0-9a-z]{8}\|or> hasn't had a reply\. [^\n]+\n<\/brownie-message>$/;
     const user: unknown[] = w.fake
       .log()
       .flatMap((e) =>
@@ -655,7 +655,7 @@ docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, (
     const afterResume = log.slice(log.indexOf(resumed as FakeLogEntry));
     const first = afterResume.find((e) => e.kind === "stdin" && JSON.parse(e.line).type === "user");
     expect(first?.kind === "stdin" && JSON.parse(first.line).message.content).toMatch(
-      /^<brownie-message from="@factory" from_kind="factory" kind="system"[^>]*>\nYou were restarted mid-turn; your last turn was cut off\./,
+      /^<brownie-message from="@brownie" from_kind="system" kind="system"[^>]*>\nYou were restarted mid-turn; your last turn was cut off\./,
     );
     expect(await claudes(w)).toHaveLength(1);
   });

@@ -288,7 +288,7 @@ test("an Inbox row for a deleted branch has deleted and parentRef (its parent's 
     link: { kind: "task", key: "T-1" },
   });
   expect(items.find((i) => i.kind === "notice")).toMatchObject({
-    from: { kind: "factory" },
+    from: { kind: "system" },
     about: "Factory CPO · pricing",
     deleted: true,
     parentRef: bobRef,
@@ -327,7 +327,7 @@ test("a task event: done from an agent reaches the human creator with fact and a
   expect(item).toMatchObject({
     kind: "task_event",
     fact: "done",
-    from: { kind: "factory" },
+    from: { kind: "system" },
     task: { key: "T-1", title: "Plan" },
     link: { kind: "task", key: "T-1" },
   });
@@ -599,7 +599,7 @@ test("?unread=true&notify=true returns the chats and only mention, agent_errored
   });
   await notice("agent_errored", "errored");
   await notice("loop_held", "held");
-  await notice("factory_restarted", "restarted"); // never notifies
+  await notice("server_restarted", "restarted"); // never notifies
   const r = await get("/api/inbox?unread=true&notify=true");
   expect(r.statusCode).toBe(200);
   const page = r.json();

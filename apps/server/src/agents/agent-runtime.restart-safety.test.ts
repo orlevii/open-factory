@@ -289,7 +289,7 @@ test("restart notice says the ambient tasks stopped: shutdown with a live ambien
   expect(queued[0]).toContain(TASKS_STOPPED);
 });
 
-test("a shutdown mid-turn with a live ambient task: one turn_cut_off carrying the tasks-stopped line, no factory_restarted", async () => {
+test("a shutdown mid-turn with a live ambient task: one turn_cut_off carrying the tasks-stopped line, no server_restarted", async () => {
   await midTurn();
   h.driver.last.emit(ev.background([{ taskId: "m1", ambient: true }]));
   await h.rt.settled();

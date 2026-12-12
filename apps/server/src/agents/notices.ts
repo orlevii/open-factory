@@ -3,10 +3,10 @@ import { type AccessCapability, capabilityName, type HandbackReason } from "@bro
 import { agentBrowserNotice } from "../browser/agent-browser-check.ts";
 import type { BrowserStartProblem } from "../browser/manager.ts";
 
-/** The fixed texts of every `@factory` system message (spec §9.5). Every claim is literally true. */
+/** The fixed texts of every `@brownie` system message (spec §9.5). Every claim is literally true. */
 export type NoticeType =
   | "crash"
-  | "factory_restarted"
+  | "server_restarted"
   | "restart"
   | "restart_applied"
   | "restart_crons"
@@ -168,7 +168,7 @@ function handbackNote(note: string | undefined): string | undefined {
 const REMINDER_TAIL =
   " If someone needs to know, tell them now with `send_message`: your manager, or whoever is waiting. If nothing is worth telling, end your turn without writing anything.";
 
-/** The `by` of a notice is the requester's mention (`<@ref>`) or `@factory` / `@scheduler`, written as the caller holds it. */
+/** The `by` of a notice is the requester's mention (`<@ref>`) or `@brownie` / `@scheduler`, written as the caller holds it. */
 export const notices = {
   /** Browser spec §6.1 (T19): passive; a local agent's host has no agent-browser, or another version. */
   browserToolMissing: agentBrowserNotice,
@@ -271,7 +271,7 @@ export const notices = {
     ].join(" ");
   },
   /** `cutOff` and `ambient` as for `crash`. */
-  factoryRestarted(i: { tasks: string[]; cutOff?: boolean; ambient?: boolean }): string {
+  serverRestarted(i: { tasks: string[]; cutOff?: boolean; ambient?: boolean }): string {
     return [
       "The factory restarted while you were working.",
       ...tasksSentence(i.tasks),

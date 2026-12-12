@@ -132,7 +132,7 @@ export interface MessageLookup {
   id: string;
   kind: MessageKind;
   from: string;
-  fromKind: "human" | "agent" | "factory";
+  fromKind: "human" | "agent" | "system";
   to: string;
   state: "pending" | "loop_held" | "delivered" | "rejected" | "cancelled";
   recipientEvent?: { agentRef: string; seq: number };
@@ -579,7 +579,7 @@ export class EventStore {
       .select({
         id: agents.id,
         handle: principals.handle,
-        resume: sql<boolean>`bool_or(${messages.notice} in ('factory_restarted', 'turn_cut_off'))`,
+        resume: sql<boolean>`bool_or(${messages.notice} in ('server_restarted', 'turn_cut_off'))`,
       })
       .from(agents)
       .innerJoin(principals, eq(principals.id, agents.id))
@@ -769,7 +769,7 @@ export class EventStore {
       await this.append(agentId, null, handback, tx);
     });
   }
-  /** The `terminated` event's `by` for who ended `agentId`: its mention, or `@factory` when the TTL did. */
+  /** The `terminated` event's `by` for who ended `agentId`: its mention, or `@brownie` when the TTL did. */
   async terminatorMentionOf(terminatedBy: string | null): Promise<string> {
     return terminatorMention(this.db, terminatedBy);
   }
@@ -1187,7 +1187,7 @@ export class EventStore {
   }
 
   /**
-   * Boot (spec §5.7 step 3): turns still open when the server stopped are closed as `factory_restarted`, errors.
+   * Boot (spec §5.7 step 3): turns still open when the server stopped are closed as `server_restarted`, errors.
    * In the same transaction each agent's delivered, unstamped `message` rows written after its previous closed turn
    * ended are stamped with its turn (I1 §6.3; older ones belong to no turn): the
    * starting batch is stamped only at close, so a restart leaves it unstamped. Absorbed rows were stamped when written.
@@ -1207,7 +1207,7 @@ export class EventStore {
             and delivered_turn_id is null and delivered_event_seq is not null
             and delivered_event_seq > coalesce((select max(end_event_seq) from turns
               where agent_id = ${t.agentId} and ended_at is not null and id <> ${t.id}), 0)`);
-        await this.closeTurn(t.id, { isError: true, terminalReason: "factory_restarted" }, tx);
+        await this.closeTurn(t.id, { isError: true, terminalReason: "server_restarted" }, tx);
       }
       return [...new Set(open.map((t) => t.agentId))];
     });
@@ -1569,7 +1569,7 @@ export class EventStore {
       .orderBy(asc(messages.createdAt), asc(messages.id));
   }
   /**
-   * A system notice from `@factory`. One pending notice of each type per agent: a second one replaces the pending
+   * A system notice from `@brownie`. One pending notice of each type per agent: a second one replaces the pending
    * one's body (same row); a written (delivered) one, or one in `inFlightIds`, is never touched.
    *
    * `config_changed` (I2 §7.3) and `report_config_changed` (I7 §8.2) merge instead: the pending body's lines and the new body's are merged into their
@@ -1808,8 +1808,8 @@ export class EventStore {
       from:
         m.kind === "scheduled"
           ? "@scheduler"
-          : (fromLabel ?? (r.fromHandle ? `@${r.fromHandle}` : "@factory")),
-      fromKind: m.kind === "scheduled" ? "factory" : (r.fromKind ?? "factory"),
+          : (fromLabel ?? (r.fromHandle ? `@${r.fromHandle}` : "@brownie")),
+      fromKind: m.kind === "scheduled" ? "system" : (r.fromKind ?? "system"),
       to: m.toAllHumans ? "everyone" : (toLabel ?? `@${r.toHandle ?? ""}`),
       state: m.state as MessageLookup["state"],
     };

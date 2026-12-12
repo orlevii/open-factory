@@ -127,7 +127,7 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
     if (!anyLost) continue;
     await d.store.append(a.id, null, {
       type: "background_work_lost",
-      reason: "factory_restarted",
+      reason: "server_restarted",
       ...lost,
     });
     await forward(d, a, "work_lost", {
@@ -173,8 +173,8 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
     if (cut ? !tasks.length : !tasks.length && !ambient) continue;
     await d.store.createNotice({
       toAgentId: a.id,
-      notice: "factory_restarted",
-      body: notices.factoryRestarted({
+      notice: "server_restarted",
+      body: notices.serverRestarted({
         tasks: tasks.map((t) => t.description || t.taskId),
         cutOff: cut,
         ambient,
@@ -216,7 +216,7 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
 
 /**
  * Viewport spec §5.7, one path for a crash and a graceful restart alike: each open takeover gets
- * `viewport_handback{reason: server_restart, by: @factory}` and the hand-back notice (first in the queue, as
+ * `viewport_handback{reason: server_restart, by: @brownie}` and the hand-back notice (first in the queue, as
  * `toEnvelopes` orders it), which step 6's `bootWakes` then wakes the agent for; an errored agent's notice waits, as
  * at a live hand-back. The notice's skipped turns are the `viewport_turn_interrupted` rows since the takeover began
  * and its stopped tasks the row's `stoppedBackground` plus what an upgrade of it stopped (`viewportSinceTakeover`; the
@@ -233,7 +233,7 @@ async function closeOpenTakeovers(d: ReconcileDeps, rows: AgentRecord[]): Promis
     const ended = Boolean(a.archivedAt || a.terminatedAt);
     const handback = {
       type: "viewport_handback" as const,
-      by: "@factory",
+      by: "@brownie",
       driver: o.by,
       from: o.since.toISOString(),
       to: to.toISOString(),
@@ -243,7 +243,7 @@ async function closeOpenTakeovers(d: ReconcileDeps, rows: AgentRecord[]): Promis
     try {
       if (ended) {
         await d.store.closeTakeoverAtBoot(a.id, handback);
-        await d.handoffs?.resolveOpen(a.id, { by: "@factory", resolution: "agent_ended" });
+        await d.handoffs?.resolveOpen(a.id, { by: "@brownie", resolution: "agent_ended" });
         continue;
       }
       const ref = scanMentions(o.by).tokens[0]?.ref;
@@ -262,7 +262,7 @@ async function closeOpenTakeovers(d: ReconcileDeps, rows: AgentRecord[]): Promis
         }),
       );
       // Spec §6.3: the hand-back resolves the open request, by the factory.
-      await d.handoffs?.resolveOpen(a.id, { by: "@factory", resolution: "handed_back" });
+      await d.handoffs?.resolveOpen(a.id, { by: "@brownie", resolution: "handed_back" });
     } catch (err) {
       d.log.error({ err, agent: a.handle }, "closing a takeover left open by the restart failed");
     }
@@ -288,7 +288,7 @@ async function openHandoffs(
     if (!a || skip.has(id)) continue;
     try {
       if (a.archivedAt || a.terminatedAt)
-        await d.handoffs.resolveOpen(id, { by: "@factory", resolution: "agent_ended" });
+        await d.handoffs.resolveOpen(id, { by: "@brownie", resolution: "agent_ended" });
       else await d.runtimes.load(id);
     } catch (err) {
       d.log.error({ err, agent: a.handle }, "loading an agent with an open handoff request failed");

@@ -39,7 +39,7 @@ describe("schemas", () => {
       messageId: "m",
       kind: "credential",
       read: false,
-      from: { kind: "factory" },
+      from: { kind: "system" },
       to: "everyone",
       preview: "work expires on 2027-11-12.",
       urgent: false,

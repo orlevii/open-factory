@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { MSG } from "./messages.ts";
 
-/** Addresses the product uses (@humans, @me, @scheduler, @factory, @all, @system). Specs that add an address add it here. */
+/** Addresses the product uses (@humans, @me, @scheduler, @brownie, @all, @system). Specs that add an address add it here. */
 export const RESERVED_HANDLES = [
   "humans",
   "me",
   "scheduler",
-  "factory",
+  "brownie",
   "all",
   "system",
   "unknown", // how a dangling mention renders

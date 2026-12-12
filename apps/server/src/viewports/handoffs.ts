@@ -181,7 +181,7 @@ export class HandoffService {
 
   /**
    * Resolves the agent's open request, if any, and marks its Inbox item read. `by` is a `<@ref>` mention (the human who
-   * handed back, who archived or terminated) or `@factory` (stored as null). Never for a cancelled or `stop_failed`
+   * handed back, who archived or terminated) or `@brownie` (stored as null). Never for a cancelled or `stop_failed`
    * hand-back: the caller decides (D43).
    */
   async resolveOpen(
@@ -386,7 +386,7 @@ export class HandoffService {
       : undefined;
   }
 
-  /** A `<@ref>` mention's principal id; null for `@factory` or a ref no longer known. */
+  /** A `<@ref>` mention's principal id; null for `@brownie` or a ref no longer known. */
   private async principalIdOf(by: string): Promise<string | null> {
     const ref = scanMentions(by).tokens[0]?.ref;
     if (!ref) return null;

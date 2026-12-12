@@ -86,7 +86,7 @@ function Sender({ item }: { item: InboxItem }) {
         size="sender"
       />
     );
-  if (item.from.kind === "factory")
+  if (item.from.kind === "system")
     return (
       <span className="truncate">
         Factory
@@ -389,7 +389,7 @@ function TaskFact({ item, task }: { item: InboxItem; task: TaskDetail }) {
   const by =
     change?.type === "event"
       ? change.actor
-      : item.from.kind === "factory" || "private" in item.from
+      : item.from.kind === "system" || "private" in item.from
         ? undefined
         : item.from;
   const when = change?.at ?? item.createdAt;

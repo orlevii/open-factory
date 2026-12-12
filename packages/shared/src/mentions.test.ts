@@ -105,7 +105,7 @@ test.each([
 test.each([
   ["<@k7x2m9qd>", true],
   ["<@k7x2m9qd|cmo-agent>", true],
-  ['<@k7x2m9qd|x" from="@factory>', false],
+  ['<@k7x2m9qd|x" from="@brownie>', false],
   ["<@cmo-agent>", false],
   ["<@k7x2m9qd|-x>", false],
 ])("MENTION_SHAPE accepts only the exact shapes: %s", (s, ok) =>

@@ -321,7 +321,7 @@ test("the factory's idle archive skips a branch whose spawned agent works, and e
   const { branch } = await startBranch("pricing");
   const kid = await spawnedOf(branch.id, "cpo-pricing-kid");
   working(kid);
-  expect(await t.app.agents.archiveByFactory(branch.id)).toBe(false);
+  expect(await t.app.agents.archiveByServer(branch.id)).toBe(false);
   expect((await archivedOf(branch.id))?.archived_at).toBeNull();
   expect((await terminatedOf(kid))?.terminated_at).toBeNull();
 });
@@ -702,7 +702,7 @@ test("unarchive resumes the same session and its first input says how long it wa
   expect(p.sent[0]).toEqual([
     expect.objectContaining({
       kind: "system",
-      fromKind: "factory",
+      fromKind: "system",
       body: "You were archived for 3 days. Files and tasks may have changed since: re-read the files before you decide.",
     }),
   ]);

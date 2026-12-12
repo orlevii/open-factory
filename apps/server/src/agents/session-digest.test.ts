@@ -131,8 +131,8 @@ test("an input line shows the sender, kind and the first 120 characters", () => 
       messages: [
         env({
           id: "f1",
-          from: "@factory",
-          fromKind: "factory",
+          from: "@brownie",
+          fromKind: "system",
           kind: "system",
           fact: "errored",
           about: "@dev",
@@ -142,7 +142,7 @@ test("an input line shows the sender, kind and the first 120 characters", () => 
     }),
   ];
   expect(digest(events)).toEqual([
-    { seq: 3, at: AT, type: "input", line: "fact from @factory: @dev errored" },
+    { seq: 3, at: AT, type: "input", line: "fact from @brownie: @dev errored" },
     { seq: 2, at: AT, type: "input", line: `operator input: ${"z".repeat(120)}` },
     { seq: 1, at: AT, type: "input", line: `message from @or: ${"y".repeat(120)}` },
   ]);
@@ -267,12 +267,12 @@ test("a fact line is clipped to 120 characters like an input line", () => {
     se(1, {
       type: "message_in",
       messages: [
-        env({ from: "@factory", kind: "system", about: `@${"d".repeat(300)}`, fact: "errored" }),
+        env({ from: "@brownie", kind: "system", about: `@${"d".repeat(300)}`, fact: "errored" }),
       ],
     }),
   ]);
   expect(e).toMatchObject({
-    line: `fact from @factory: @${"d".repeat(119)}`,
+    line: `fact from @brownie: @${"d".repeat(119)}`,
   });
 });
 

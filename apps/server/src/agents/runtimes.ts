@@ -151,7 +151,7 @@ function senderLabel(row: PendingRow): string {
   if (row.fromRef) return mentionOf(row.fromRef);
   if (row.kind === "scheduled") return "@scheduler";
   // S8: `task_assigned` and `task_update` have no sender columns; they are from the factory (spec §7.4).
-  if (row.kind !== "message") return "@factory";
+  if (row.kind !== "message") return "@brownie";
   throw new Error(`message ${row.id} has no sender`);
 }
 

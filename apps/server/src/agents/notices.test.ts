@@ -33,10 +33,10 @@ test("notice texts are literal and omit empty lists", () => {
 });
 
 test("the other notices", () => {
-  expect(notices.factoryRestarted({ tasks: [] })).toBe(
+  expect(notices.serverRestarted({ tasks: [] })).toBe(
     "The factory restarted while you were working. Check the state of that work and continue where you left off.",
   );
-  expect(notices.factoryRestarted({ tasks: ["a", "b"] })).toContain("`a`, `b`.");
+  expect(notices.serverRestarted({ tasks: ["a", "b"] })).toContain("`a`, `b`.");
   expect(notices.restart({ by: "@or", tasks: [], crons: [] })).toBe(
     "Restarted by @or after an error.",
   );
@@ -111,10 +111,10 @@ test("turn_cut_off is fixed text; the tasks-stopped line is fixed too and joins 
 });
 
 test("the restart notices carry the tasks-stopped line, and drop their cut-off part when turn_cut_off says it", () => {
-  expect(notices.factoryRestarted({ tasks: [], ambient: true })).toBe(
+  expect(notices.serverRestarted({ tasks: [], ambient: true })).toBe(
     `The factory restarted while you were working. ${TASKS_STOPPED} Check the state of that work and continue where you left off.`,
   );
-  expect(notices.factoryRestarted({ tasks: ["x"], cutOff: true })).toBe(
+  expect(notices.serverRestarted({ tasks: ["x"], cutOff: true })).toBe(
     "The factory restarted while you were working. These background tasks were stopped: `x`.",
   );
   expect(

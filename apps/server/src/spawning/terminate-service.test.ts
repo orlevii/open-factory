@@ -383,7 +383,7 @@ test("a termination during app.close(): no factory-restarted notice for it, and 
       .select()
       .from(schema.messages)
       .where(
-        and(eq(schema.messages.toId, child.id), eq(schema.messages.notice, "factory_restarted")),
+        and(eq(schema.messages.toId, child.id), eq(schema.messages.notice, "server_restarted")),
       );
   expect(await notices()).toEqual([]);
   const terminatedEvents = async () =>

@@ -224,8 +224,8 @@ test("an agent the factory doesn't know is told to turn the setting on, and noth
 });
 
 test.each([
-  ["a reserved name", "@factory", "@factory"],
-  ["a reserved name without its @", "factory", "@factory"],
+  ["a reserved name", "@brownie", "@brownie"],
+  ["a reserved name without its @", "brownie", "@brownie"],
   ["a channel", "#general", "#general"],
 ])("naming %s is refused with the name as written", async (_, to, label) => {
   expect(await ask({ to, reason: "Log in to X" })).toEqual({
@@ -331,7 +331,7 @@ test("an automatic hand-back resolves the request by the factory", async () => {
   await ask({ to: "@sam", reason: "Log in to X" });
   const rt = await runtimeOf(h.app, "a");
   await rt?.beginTakeover({ by: `<@${sam.user.ref}>`, name: "Sam" });
-  await rt?.endTakeover({ by: "@factory", reason: "idle" });
+  await rt?.endTakeover({ by: "@brownie", reason: "idle" });
   expect((await requests())[0]).toMatchObject({ resolution: "handed_back", resolved_by: null });
 });
 

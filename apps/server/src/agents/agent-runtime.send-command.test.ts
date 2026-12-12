@@ -55,7 +55,7 @@ test("a self compact sent mid-turn runs after the turn; success delivers the con
   await h.rt.settled();
   expect(notices()).toEqual([FINISHED]);
   expect(h.driver.last.sent.at(-1)?.map((m) => ({ from: m.from, body: m.body }))).toEqual([
-    { from: "@factory", body: FINISHED },
+    { from: "@brownie", body: FINISHED },
   ]);
   // The notice is written as a batch: its turn is the agent continuing on its own.
   h.driver.last.emit(ev.turn(), ev.usage(), ev.end());

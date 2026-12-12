@@ -90,7 +90,7 @@ test("under a takeover a human message, an agent message, a scheduled row and a 
     toAgentId: h.agentId,
     body: "@or assigned you T-1",
   });
-  await h.rt.deliver(taskRow, { sender: "agent", fromLabel: "@factory", reason: "task_message" });
+  await h.rt.deliver(taskRow, { sender: "agent", fromLabel: "@brownie", reason: "task_message" });
   await h.rt.settled();
 
   expect(h.driver.last.sent).toHaveLength(written);
@@ -1517,7 +1517,7 @@ test("a hibernated taken-over agent is woken by none of a message, a scheduled f
     toAgentId: h.agentId,
     body: "@or assigned you T-1",
   });
-  await h.rt.deliver(taskRow, { sender: "agent", fromLabel: "@factory", reason: "task_message" });
+  await h.rt.deliver(taskRow, { sender: "agent", fromLabel: "@brownie", reason: "task_message" });
   await h.rt.settled();
 
   // Every wake went to the Supervisor, which holds it; nothing started.

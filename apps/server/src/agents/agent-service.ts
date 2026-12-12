@@ -1663,7 +1663,7 @@ export class AgentService {
    * spawned agents would be terminated). A branch already archived is left as it is. Resolves
    * whether this call archived it (false: it was already archived, or never a branch).
    */
-  async archiveByFactory(agentId: string): Promise<boolean> {
+  async archiveByServer(agentId: string): Promise<boolean> {
     const row = await this.rowById(agentId);
     if (!row || row.archivedAt || row.kind !== "branch") return false;
     return this.archiveRow(row, null, { confirm: true, withParent: false, idle: true });
@@ -1846,7 +1846,7 @@ export class AgentService {
     const actor = by?.actor;
     const rt = await runtimes.get(row.id);
     // Only this agent's process stops (B1): a branch's parent shares its workspace and keeps running.
-    rt?.markArchived(actor ? actorMention(actor) : "@factory");
+    rt?.markArchived(actor ? actorMention(actor) : "@brownie");
     try {
       await rt?.stop({ graceMs: 3000, termWaitMs: 10_000 });
     } catch (err) {
@@ -1858,7 +1858,7 @@ export class AgentService {
       {
         kind: "left",
         reason: "archived",
-        ...(actor ? this.byOf(actor) : { by: "@factory" }),
+        ...(actor ? this.byOf(actor) : { by: "@brownie" }),
       },
       before,
     );

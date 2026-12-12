@@ -59,7 +59,7 @@ export function Actor({ by }: { by: string }) {
   return b.kind === "mention" ? <Mention principalRef={b.ref} /> : <Mono>{by}</Mono>;
 }
 
-/** "by @lead" · "by @or" · "after 3 days without activity" (S7 UI design §4.4; never "@factory"). */
+/** "by @lead" · "by @or" · "after 3 days without activity" (S7 UI design §4.4; never "@brownie"). */
 export function terminatedPhrase(by: string): ReactNode {
   if (formatBy(by).kind === "ttl") return "after 3 days without activity";
   return (

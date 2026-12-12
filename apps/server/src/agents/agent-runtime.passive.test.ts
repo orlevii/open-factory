@@ -149,7 +149,7 @@ test("a later human message goes out as one batch with the notice first, then th
   await rt.settled();
   const batch = driver.last.sent[1] ?? [];
   expect(batch.map((m) => [m.kind, m.from])).toEqual([
-    ["system", "@factory"],
+    ["system", "@brownie"],
     ["message", `<@${testRef("u1")}|or>`],
   ]);
 });
@@ -222,7 +222,7 @@ test("recordReportNotice on a running idle manager queues the notice without sen
   expect(batch.map((m) => [m.kind, m.from, m.body])).toEqual([
     [
       "system",
-      "@factory",
+      "@brownie",
       `<@hr000000|unknown> changed <@${testRef(`rep${n}`)}|rep${n}>'s configuration:\n- added skill tdd`,
     ],
     ["message", `<@${testRef("u1")}|or>`, "hello again"],
@@ -302,7 +302,7 @@ test("an idle manager is woken by an errored fact about its report, and the batc
   await make();
   await insertAgent(t.sql, { id: rep, handle: rep, reportsTo: id });
   const row = await factOf("errored", rep);
-  await rt.deliver(row, { sender: "agent", fromLabel: "@factory", reason: "fact" });
+  await rt.deliver(row, { sender: "agent", fromLabel: "@brownie", reason: "fact" });
   await rt.settled();
   expect(driver.starts).toHaveLength(1);
   const sent = (driver.last.sent[0] ?? []).filter((m) => m.kind === "system");
@@ -336,7 +336,7 @@ test("an errored manager starts one attempt for a waking fact", async () => {
   await insertAgent(t.sql, { id: rep, handle: rep, reportsTo: id });
   await rt.deliver(await factOf("errored", rep), {
     sender: "agent",
-    fromLabel: "@factory",
+    fromLabel: "@brownie",
     reason: "fact",
   });
   await rt.settled();
@@ -378,7 +378,7 @@ test("an errored fact's batch envelope carries its fact code and names the repor
   await insertAgent(t.sql, { id: rep, handle: rep, reportsTo: id });
   await rt.deliver(await factOf("errored", rep), {
     sender: "agent",
-    fromLabel: "@factory",
+    fromLabel: "@brownie",
     reason: "fact",
   });
   await rt.settled();
@@ -419,7 +419,7 @@ test("a waking fact delivered mid-turn reaches the running turn's batch", async 
   await rt.settled();
   await rt.deliver(await factOf("errored", rep), {
     sender: "agent",
-    fromLabel: "@factory",
+    fromLabel: "@brownie",
     reason: "fact",
   });
   await rt.settled();

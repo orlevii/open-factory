@@ -132,7 +132,7 @@ export class LoopGuard {
   }
 
   /**
-   * Spec §6.4, in the hold's transaction: one `@factory` message for every human (one inbox item per user), and one new
+   * Spec §6.4, in the hold's transaction: one `@brownie` message for every human (one inbox item per user), and one new
    * notice row per live manager of the pair (never the pair's own members). Returns the manager rows.
    */
   private async onOpened(

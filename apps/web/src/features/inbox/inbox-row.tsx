@@ -35,7 +35,7 @@ function Sender({ item }: { item: InboxItem }) {
     ) : (
       <AgentChip agentRef={requester.ref} size={16} />
     );
-  if (item.from.kind === "factory")
+  if (item.from.kind === "system")
     return (
       <>
         <span className="shrink-0">Factory</span>
@@ -183,7 +183,7 @@ function labelOf(item: InboxItem, time: string, now: number): string {
     return `${unread}${who}, ${line.charAt(0).toLowerCase()}${line.slice(1)}, ${time}`;
   }
   const who =
-    item.from.kind === "factory"
+    item.from.kind === "system"
       ? `Factory${item.about ? ` about ${aboutOf(item)}` : ""}`
       : whoOf(item.from);
   const hold = item.loopHold ? `, ${item.loopHold.resumedAt ? "resumed" : "held"}` : "";

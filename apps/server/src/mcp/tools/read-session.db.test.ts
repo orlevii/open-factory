@@ -251,8 +251,8 @@ test("an input line and a fact line keep their 120 characters of body after quot
     messages: [
       inEnv({
         id: "f1",
-        from: "@factory",
-        fromKind: "factory",
+        from: "@brownie",
+        fromKind: "system",
         kind: "system",
         about: `@${"d".repeat(300)}`,
         fact: "errored",
@@ -262,7 +262,7 @@ test("an input line and a fact line keep their 120 characters of body after quot
   const r = await call("lead", { agent: "dev" });
   const [fact, input] = r.json.entries.map((e: { line: string }) => e.line);
   expect(input).toBe(`> message from @or: ${"y".repeat(120)}`);
-  expect(fact).toBe(`> fact from @factory: @${"d".repeat(119)}`);
+  expect(fact).toBe(`> fact from @brownie: @${"d".repeat(119)}`);
 });
 
 test("an input line of astral characters is not cut again or split", async () => {

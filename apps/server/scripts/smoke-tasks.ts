@@ -554,8 +554,8 @@ try {
   const first = envelopes(await since("dev", devFrom))[0];
   const env = first?.envs.find((m) => m.kind === "task_assigned");
   check(
-    "2. AC 1: dev's first batch holds a task_assigned envelope from @factory with task T-1",
-    env?.taskKey === "T-1" && env.from === "@factory",
+    "2. AC 1: dev's first batch holds a task_assigned envelope from @brownie with task T-1",
+    env?.taskKey === "T-1" && env.from === "@brownie",
     first?.envs.map(envBrief).join(" ; "),
   );
   say(`    dev: ${toolTrace(turn)}`);
@@ -672,8 +672,8 @@ try {
   );
   if (unblocked) say(`    tester got: ${envBrief(unblocked)}`);
   check(
-    "5. the unblocked update is from @factory about T-2",
-    unblocked?.from === "@factory" && unblocked.taskKey === "T-2",
+    "5. the unblocked update is from @brownie about T-2",
+    unblocked?.from === "@brownie" && unblocked.taskKey === "T-2",
     unblocked ? envBrief(unblocked) : "none",
   );
   const t2After = (await api("GET", "/api/tasks/T-2")).json() as {

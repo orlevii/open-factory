@@ -154,7 +154,7 @@ describe("I1 §6.3: the chat thread", () => {
     await msg("user", "d", 10, { turnId: t4 });
     const t5 = await turn(14, 15, { reason: "process_exited", isError: true });
     await msg("user", "e", 13, { turnId: t5 });
-    const t6 = await turn(17, 18, { reason: "factory_restarted", isError: true });
+    const t6 = await turn(17, 18, { reason: "server_restarted", isError: true });
     await msg("user", "f", 16, { turnId: t6 });
     const t7 = await turn(20, 21, { reason: "completed", isError: true });
     await msg("user", "g", 19, { turnId: t7 });

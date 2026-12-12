@@ -27,8 +27,8 @@ test("a merged envelope with parts and a factory fact parse", () => {
       },
       {
         id: "m3",
-        from: "@factory",
-        fromKind: "factory",
+        from: "@brownie",
+        fromKind: "system",
         kind: "system",
         about: "dev",
         fact: "denied",
@@ -40,8 +40,8 @@ test("a merged envelope with parts and a factory fact parse", () => {
       },
       {
         id: "m4",
-        from: "@factory",
-        fromKind: "factory",
+        from: "@brownie",
+        fromKind: "system",
         kind: "peer_left",
         about: "dev",
         urgent: false,

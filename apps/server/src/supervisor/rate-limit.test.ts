@@ -317,7 +317,7 @@ test("the cut-off agent gets exactly one notice at reset, batched first with pen
   const batch = w.proc(a).sent[1] ?? [];
   expect(batch.map((m) => [handleOf(m.from), m.kind, m.body])).toEqual([
     [
-      "@factory",
+      "@brownie",
       "system",
       notices.rateLimitReset({ credential: name, at: new Date(resetsAt * 1000) }),
     ],

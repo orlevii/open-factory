@@ -33,7 +33,7 @@ export interface AgentRuntimeSpec {
 export interface BrownieMessage {
   id: string;
   from: string;
-  fromKind: "human" | "agent" | "factory";
+  fromKind: "human" | "agent" | "system";
   kind: MessageKind;
   /** The recipients of a `kind: "message"`, as mentions; rendered as the envelope's `to`. */
   to?: string[];

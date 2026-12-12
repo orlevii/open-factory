@@ -280,14 +280,14 @@ export type AfterExit =
   | { kind: "internal" }; // S3's onJobFailure stop
 
 /**
- * A pending message row (S6 §8): `from` is the envelope sender (`@factory`, `@scheduler`, else the sender's mention); `about` the subject of a factory row; `subject` what
+ * A pending message row (S6 §8): `from` is the envelope sender (`@brownie`, `@scheduler`, else the sender's mention); `about` the subject of a factory row; `subject` what
  * the UI needs for a peer event.
  */
 type MessageEntry = {
   kind: "message";
   row: MessageRow;
   from: string;
-  fromKind: "human" | "agent" | "factory";
+  fromKind: "human" | "agent" | "system";
   /** The sender's `<@ref>` mention (absent for the factory and the scheduler). */
   fromMention?: string;
   /** A `message` row's recipients as `<@ref>` mentions (the envelope's `to`, rendered when it is written). */
@@ -424,15 +424,15 @@ function entryOf(r: PendingRow): MessageEntry {
     ...row
   } = r;
   let from: string;
-  let fromKind: MessageEntry["fromKind"] = "factory";
-  if (row.kind === "system") from = "@factory";
+  let fromKind: MessageEntry["fromKind"] = "system";
+  if (row.kind === "system") from = "@brownie";
   // S9: a scheduled row has no sender columns; it is from the scheduler (its author travels as `by`).
   else if (row.kind === "scheduled") from = "@scheduler";
   else if (fromHandle && senderKind) {
     from = `@${fromHandle}`;
     fromKind = senderKind;
   } else if (row.kind === "message") throw new Error(`message ${row.id} has no sender`);
-  else from = "@factory";
+  else from = "@brownie";
   const entry: MessageEntry = {
     kind: "message",
     row,
@@ -580,8 +580,8 @@ async function toEnvelopes(
     rows.push({
       id: welcome.id,
       kind: "system",
-      from: "@factory",
-      fromKind: "factory",
+      from: "@brownie",
+      fromKind: "system",
       urgent: false,
       body: `You already greeted ${welcome.ownerName} with this message:\n\n${welcome.body}`,
       createdAt: new Date(0), // before everything: notices sort by time
@@ -1131,7 +1131,7 @@ export class AgentRuntime {
   }
 
   /**
-   * Adds (or refreshes) a `@factory` notice. Call inside a job. A new notice goes ahead of every non-notice entry
+   * Adds (or refreshes) a `@brownie` notice. Call inside a job. A new notice goes ahead of every non-notice entry
    * (older pending messages, rolled-back batches); a replaced pending one only changes its body. `first`: it goes (or
    * moves) to the head of the queue, ahead of other notices too (the hand-back, viewport spec §5.4). Starts nothing.
    */
@@ -1180,8 +1180,8 @@ export class AgentRuntime {
       this.queue.splice(at === -1 ? this.queue.length : at, 0, {
         kind: "message",
         row,
-        from: "@factory",
-        fromKind: "factory",
+        from: "@brownie",
+        fromKind: "system",
       });
     }
   }
@@ -2871,7 +2871,7 @@ export class AgentRuntime {
 
   /**
    * Synchronous: the archive route calls it before it stops the process, so no new send gets in. `by` is who archived
-   * it (a mention), for the hand-back that ends a takeover in `stop()` (viewport spec §5.6); `@factory` when unnamed.
+   * it (a mention), for the hand-back that ends a takeover in `stop()` (viewport spec §5.6); `@brownie` when unnamed.
    */
   markArchived(by?: string): void {
     this.archived = true;
@@ -3348,7 +3348,7 @@ export class AgentRuntime {
         this.restartPending = false;
         this.pendingWake = false;
         // Viewport spec §5.6: an archive ends a takeover first; a shutdown leaves it for boot to close (§5.7).
-        if (this.archived) await this.endTakeoverForEnd(this.archivedBy ?? "@factory");
+        if (this.archived) await this.endTakeoverForEnd(this.archivedBy ?? "@brownie");
         // Task 15b: journaled before the stop, so a factory killed before the exit is recorded still nudges.
         if (this.proc && this.openTurnId && !this.archived) await this.markTurnCut();
         // After the stop begins, so no write slips in between: `stopping` holds them from here.
@@ -5018,7 +5018,7 @@ export class AgentRuntime {
       // Review Focus 5: one silent restart per episode (the exit redelivers what was cut and resumes the thread).
       this.authRestarted = true;
       await this.markAttempting("auth_retry");
-      this.beginForceStop({ kind: "restart", by: "@factory" }, { graceMs: 0, termWaitMs: 3000 });
+      this.beginForceStop({ kind: "restart", by: "@brownie" }, { graceMs: 0, termWaitMs: 3000 });
       return true;
     }
     await this.setErrored(bad.message, "start");
@@ -5304,8 +5304,8 @@ export class AgentRuntime {
     // Task 15b: a cut turn's nudge (and ambient line) is `turn_cut_off`'s; this notice then only names stopped tasks.
     if (reason === "shutdown" && (turnWasOpen ? lost.tasks.length > 0 : anyLost || ambient))
       await this.addNotice(
-        "factory_restarted",
-        notices.factoryRestarted({
+        "server_restarted",
+        notices.serverRestarted({
           tasks: lost.tasks.map((t) => t.description || t.taskId),
           cutOff: turnWasOpen,
           ambient,

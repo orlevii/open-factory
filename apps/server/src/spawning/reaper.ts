@@ -33,7 +33,7 @@ export interface ReaperDeps {
   runtimes: Pick<AgentRuntimes, "load" | "recordedRuntime" | "statusOf" | "deliver">;
   terminator: Pick<TerminateService, "terminate">;
   /** The idle branch archive (B3 §8.1): the factory is the actor, so it never needs `confirm`. */
-  agents: Pick<AgentService, "archiveByFactory">;
+  agents: Pick<AgentService, "archiveByServer">;
   workspace: Pick<Workspace, "deleteWorkspace">;
   /**
    * Absent when the factory has no Docker runtime. Listed once per run, so a terminated agent's leftover container is
@@ -144,7 +144,7 @@ export class Reaper {
           })
         )
           continue;
-        if (await this.d.agents.archiveByFactory(b.id)) await this.tellParent(b.id, b.reportsTo);
+        if (await this.d.agents.archiveByServer(b.id)) await this.tellParent(b.id, b.reportsTo);
       } catch (err) {
         this.d.log.error(
           { err, agent: b.handle },

@@ -1752,7 +1752,7 @@ test("a row's mention chip never wraps inside itself (its background would split
 });
 
 test("the idle end reads Branch pricing ended after 24 hours idle, naming the branch first", async () => {
-  await renderBranchRow(branchRow("branch_ended", { kind: "factory" }));
+  await renderBranchRow(branchRow("branch_ended", { kind: "system" }));
   await waitFor(() =>
     expect(actionLines()).toEqual(["Branch @of-cpo-pricing ended after 24 hours idle"]),
   );

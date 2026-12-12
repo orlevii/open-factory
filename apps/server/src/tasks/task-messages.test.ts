@@ -68,7 +68,7 @@ test("a task_assigned row hands off without throwing, wakes a hibernated agent w
   expect(row.taskNumber).toBe(1);
   await handOff(row, "task_message");
   expect(proc("dev")?.sent[0]?.[0]).toMatchObject({
-    from: "@factory",
+    from: "@brownie",
     kind: "task_assigned",
     taskKey: "T-1",
     taskTitle: "Plan the migration",

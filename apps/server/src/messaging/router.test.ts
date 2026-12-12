@@ -399,7 +399,7 @@ test("AC 4: list_peers returns relations, relation all, and the humans every tim
   expect(all.peers.find((x: { handle: string }) => x.handle === "@ada")).toBeUndefined();
 });
 
-test("a report's fact reaches its agent manager as a system note from @factory about the report", async () => {
+test("a report's fact reaches its agent manager as a system note from @brownie about the report", async () => {
   const a = await agentRowOf(h.app, "ada");
   const lead = await agentRowOf(h.app, "lead");
   if (!a || !lead) throw new Error("seed");
@@ -582,7 +582,7 @@ test("receive: a recipient that fails to load is logged, never thrown or unhandl
   }
 });
 
-test("reconcile forwards factory_restarted lost work to the manager", async () => {
+test("reconcile forwards server_restarted lost work to the manager", async () => {
   const a = await agentRowOf(h.app, "ada");
   const lead = await agentRowOf(h.app, "lead");
   if (!a || !lead) throw new Error("seed");

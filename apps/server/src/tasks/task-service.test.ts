@@ -73,7 +73,7 @@ test("create assigned to a hibernated agent wakes it with the brief (AC 1)", asy
   await settle("dev");
   const env = sentTo("dev");
   expect(env).toHaveLength(1);
-  expect(env[0]).toMatchObject({ from: "@factory", kind: "task_assigned", taskKey: "T-1" });
+  expect(env[0]).toMatchObject({ from: "@brownie", kind: "task_assigned", taskKey: "T-1" });
   // Delivered with the author's current handle.
   const orMention = `${OR.slice(0, -1)}|${(await h.sql`select handle from principals where ref = ${OR.slice(2, -1)}`)[0]?.handle}>`;
   expect(env[0]?.body).toContain(

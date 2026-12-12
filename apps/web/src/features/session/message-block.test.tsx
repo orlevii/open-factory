@@ -85,7 +85,7 @@ test("Show all moves focus to its row without scrolling it into view (nothing ab
 });
 
 const notice = (body: string) => (
-  <MessageBlock from="@factory" fromKind="factory" system body={body} at="2026-11-19T10:00:00Z" />
+  <MessageBlock from="@brownie" fromKind="system" system body={body} at="2026-11-19T10:00:00Z" />
 );
 
 test("once layout has measured a notice, the measurement decides: a long notice that fits has no Show all", () => {

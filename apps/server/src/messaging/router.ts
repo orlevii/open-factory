@@ -96,7 +96,7 @@ function asRedirected(r: RecipientResult, branch: string, parent: string): Recip
 /**
  * What happened to the subject of a peer event (S6 spec §10.2, S7 §9.1). `spawned` is a join. `by` (I7 §8.2) is the
  * `<@ref>` mention of an agent actor, set only when one caused the change; a terminator's `by` is its own field, a mention or
- * `@factory`. `moved.to` is the new manager's mention.
+ * `@brownie`. `moved.to` is the new manager's mention.
  */
 export type PeerChange =
   | { kind: "joined"; by?: string }
@@ -825,7 +825,7 @@ export class Router {
 
   /**
    * Spec §9.1: one fact about a report, persisted before this resolves (the report's job awaits it, §16). The manager is
-   * read from the database (a change moves future rows only). A manager agent gets a `system` row from `@factory` about
+   * read from the database (a change moves future rows only). A manager agent gets a `system` row from `@brownie` about
    * the report, with the fact code as its notice, handed over once boot is done and never awaited; the manager's runtime
    * delivers it by the fact's wake rule. A human manager gets only an `errored` fact, as an `agent_errored` notice to
    * that user alone; the other facts stay in its session.

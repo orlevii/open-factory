@@ -507,7 +507,7 @@ describe("loopOutcome", () => {
       to: "lo-fac",
       at: at(1),
       delivered: at(1),
-      notice: "factory_restarted",
+      notice: "server_restarted",
     });
     await msg({
       kind: "task_assigned",

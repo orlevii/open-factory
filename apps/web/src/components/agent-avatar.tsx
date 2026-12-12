@@ -2,7 +2,7 @@ import type { AgentStatus } from "@brownie/shared";
 import { CircleAlert } from "lucide-react";
 import { type CSSProperties, memo, useState } from "react";
 import { useAvatarSeed } from "@/features/agents/use-agent-index";
-import { type BotParts, botParts } from "../lib/factory-bot";
+import { type BotParts, botParts } from "../lib/brownie-bot";
 
 /** Parts are a pure function of the agent's ref (stable across renames), so one result serves every avatar of that agent. */
 const PARTS = new Map<string, BotParts>();

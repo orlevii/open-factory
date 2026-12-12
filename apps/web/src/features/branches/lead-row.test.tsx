@@ -132,11 +132,11 @@ test("the lead row's chip keeps the handle's tail and truncates the head", async
   const tail = chip.querySelector("[data-chip-tail]");
   expect(head).toHaveClass("min-w-0", "truncate");
   expect(head).toHaveAttribute("aria-hidden", "true");
-  expect(head).toHaveTextContent("@factory-cpo-pricing-");
+  expect(head).toHaveTextContent("@brownie-cpo-pricing-");
   expect(tail).toHaveClass("shrink-0");
   expect(tail).toHaveAttribute("aria-hidden", "true");
   expect(tail).toHaveTextContent(/^team$/);
-  expect(chip.querySelector(".sr-only")).toHaveTextContent("@factory-cpo-pricing-team");
+  expect(chip.querySelector(".sr-only")).toHaveTextContent("@brownie-cpo-pricing-team");
   expect(lead()?.firstElementChild).toHaveClass("flex-nowrap");
 });
 

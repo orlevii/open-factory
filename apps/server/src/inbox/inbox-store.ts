@@ -102,7 +102,7 @@ export interface InboxEntry {
   task?: { key: string; title: string };
   /** A task event's notice, so the UI never parses the preview. */
   fact?: "done" | "cancelled";
-  /** An @factory notice's type, so the UI never parses the preview. */
+  /** An @brownie notice's type, so the UI never parses the preview. */
   notice?: string;
   /** The credential a `credential` item is about; `current` while its expiry notice has not been re-armed. */
   credential?: { name: string; expiresAt: string | null; current: boolean };
@@ -371,7 +371,7 @@ export class InboxStore {
           messageId: r.m.id,
           kind: "credential",
           read: r.item.readAt !== null,
-          from: { kind: "factory" },
+          from: { kind: "system" },
           to: r.m.toAllHumans ? "everyone" : `@${r.toHandle ?? ""}`,
           preview: r.preview,
           urgent: r.m.urgent,
@@ -413,7 +413,7 @@ export class InboxStore {
         read: r.item.readAt !== null,
         from:
           factory || !r.fromHandle || !r.fromRef || !r.fromKind
-            ? { kind: "factory" }
+            ? { kind: "system" }
             : fromHidden
               ? { kind: "agent", ref: r.fromRef, private: fromHidden }
               : {
@@ -697,7 +697,7 @@ export class InboxStore {
         ne(messages.kind, "message"),
         cursor,
         o.unread || o.notify ? isNull(inboxItems.readAt) : undefined,
-        // What notifies (I8 §5.1): a mention, a credential, or an @factory error, held loop, handoff or form request.
+        // What notifies (I8 §5.1): a mention, a credential, or an @brownie error, held loop, handoff or form request.
         o.notify
           ? or(
               inArray(inboxItems.kind, ["mention", "credential"]),

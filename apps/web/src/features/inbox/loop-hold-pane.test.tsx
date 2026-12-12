@@ -52,7 +52,7 @@ const holdItem = (o: Partial<Hold> = {}) => ({
   messageId: "m-i1",
   kind: "notice",
   read: true,
-  from: { kind: "factory" },
+  from: { kind: "system" },
   about: "a",
   to: "@alice",
   preview: BODY,

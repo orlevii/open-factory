@@ -70,14 +70,14 @@ const errored = (about: string, over: Partial<ItemFixture> = {}) =>
     kind: "notice",
     notice: "agent_errored",
     about,
-    from: { kind: "factory" },
+    from: { kind: "system" },
     ...over,
   });
 
 const credential = (name: string, expiresAt: string | null, over: Partial<ItemFixture> = {}) =>
   item({
     kind: "credential",
-    from: { kind: "factory" },
+    from: { kind: "system" },
     credential: { name, expiresAt, current: true },
     link: { kind: "credential", name },
     ...over,
@@ -91,7 +91,7 @@ const loopItem = (
   item({
     kind: "notice",
     notice: "loop_held",
-    from: { kind: "factory" },
+    from: { kind: "system" },
     link: { kind: "session", agentRef: refFor("a") },
     loopHold: {
       id: holdId,
@@ -351,7 +351,7 @@ const handoffItem = (
     kind: "notice",
     notice: "handoff_requested",
     about: "ada",
-    from: { kind: "factory" },
+    from: { kind: "system" },
     link: { kind: "session", agentRef: refFor("ada") },
     handoff: {
       id,
@@ -447,7 +447,7 @@ const formItem = (
     kind: "notice",
     notice: "form_requested",
     about: "dev",
-    from: { kind: "factory" },
+    from: { kind: "system" },
     preview: `<@${refFor("dev")}> asked you for some details.`,
     link: { kind: "session", agentRef: refFor("dev") },
     form: {
@@ -579,7 +579,7 @@ describe("form request bursts", () => {
 describe("what does not notify", () => {
   test.each([
     ["a task event", item({ kind: "task_event", fact: "done", task: { key: "T-1", title: "x" } })],
-    ["a factory restart", item({ notice: "factory_restarted" })],
+    ["a factory restart", item({ notice: "server_restarted" })],
     ["a worktrees-kept notice", item({ notice: "worktrees_kept" })],
   ])("%s produces no burst", (_, i) => {
     expect(burstsOf({ chats: [], items: [i] })).toEqual([]);
@@ -809,7 +809,7 @@ describe("a hidden Chief of Staff's about", () => {
       kind: "notice",
       notice: "agent_errored",
       about: { ref, private: { ownerLabel } },
-      from: { kind: "factory" },
+      from: { kind: "system" },
       ...over,
     });
 

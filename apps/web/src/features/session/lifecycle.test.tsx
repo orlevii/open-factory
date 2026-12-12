@@ -279,8 +279,8 @@ test("Factory notice: sender 'Factory', icon aria-hidden, never announced", asyn
     id: "n1",
     kind: "notice",
     body: "Restarted by @or after an error.",
-    from: "@factory",
-    fromKind: "factory",
+    from: "@brownie",
+    fromKind: "system",
     createdAt: "2026-11-19T09:00:00.000Z",
   };
   world({ status: "queued" }, [notice]);
@@ -291,8 +291,8 @@ test("Factory notice: sender 'Factory', icon aria-hidden, never announced", asyn
         messages: [
           envelope({
             id: "m9",
-            from: "@factory",
-            fromKind: "factory",
+            from: "@brownie",
+            fromKind: "system",
             kind: "system",
             urgent: true,
             body: "Your previous process stopped unexpectedly.",
@@ -308,7 +308,7 @@ test("Factory notice: sender 'Factory', icon aria-hidden, never announced", asyn
   expect(within(block).getByText("Factory")).toBeInTheDocument();
   expect(block.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   expect(within(block).queryByText("Urgent")).not.toBeInTheDocument();
-  expect(block.textContent).not.toMatch(/@factory/);
+  expect(block.textContent).not.toMatch(/@brownie/);
   // The queued notice is a "Not delivered yet" block with the same sender.
   const queued = screen
     .getByText("Restarted by @or after an error.")

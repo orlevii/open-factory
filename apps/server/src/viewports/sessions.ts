@@ -19,7 +19,7 @@ const PINGS_MISSED_TO_CLOSE = 2;
 const RETRY_MS = 30_000;
 /** A `stop_failed` that found the driver in its grace is told to that user's next socket within this. */
 const PENDING_REFUSAL_MS = 30_000;
-const FACTORY = "@factory";
+const BROWNIE = "@brownie";
 
 export type ViewerUser = { id: string; ref: string; name: string };
 
@@ -629,7 +629,7 @@ export class ViewportSessions {
         const by =
           ended.reason === "handed_back" || ended.reason === "cancelled"
             ? mentionOf(d.user.ref)
-            : FACTORY;
+            : BROWNIE;
         this.finishDrive(s, d, by, ended.reason);
       }
       if (ended.reason === "agent_ended") this.closeAll(s);
@@ -754,10 +754,10 @@ export class ViewportSessions {
     d.graceUntil = undefined;
   }
 
-  /** Idle or disconnected: `@factory` hands back. A failed write is tried again (the agent must not stay held). */
+  /** Idle or disconnected: `@brownie` hands back. A failed write is tried again (the agent must not stay held). */
   private async endAutomatically(s: Session, d: Driver, reason: "idle" | "disconnected") {
     try {
-      await s.runtime?.endTakeover({ by: FACTORY, reason });
+      await s.runtime?.endTakeover({ by: BROWNIE, reason });
     } catch (err) {
       this.d.log.error({ err, agent: s.agentId, reason }, "viewport automatic hand back failed");
       if (s.driver !== d) return;
@@ -772,7 +772,7 @@ export class ViewportSessions {
       else d.grace = retry;
       return;
     }
-    this.afterEnd(s, d, FACTORY, reason);
+    this.afterEnd(s, d, BROWNIE, reason);
   }
 
   // --- control frames ---

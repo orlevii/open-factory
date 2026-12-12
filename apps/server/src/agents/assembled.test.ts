@@ -298,7 +298,7 @@ test("assembled: graceful shutdown mid-turn → next boot delivers the turn_cut_
     const restartedNotices = written.filter((l) => l.includes(TURN_CUT_OFF));
     expect(restartedNotices).toHaveLength(1);
     expect(restartedNotices[0]).toMatch(
-      /^<brownie-message from="@factory" from_kind="factory" kind="system"/,
+      /^<brownie-message from="@brownie" from_kind="system" kind="system"/,
     );
     expect(await notices()).toEqual([{ state: "delivered" }]);
     expect(

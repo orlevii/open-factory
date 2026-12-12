@@ -2,7 +2,7 @@ import { quoteReported } from "@brownie/harness";
 import type { FactCode } from "@brownie/shared";
 
 /**
- * One fact a report forwards to its manager (spec §9.1): a factory fact about the report, sent as `@factory` with
+ * One fact a report forwards to its manager (spec §9.1): a factory fact about the report, sent as `@brownie` with
  * `subject_agent_id` = the report. A report's own text is not forwarded.
  */
 export type Forward = {

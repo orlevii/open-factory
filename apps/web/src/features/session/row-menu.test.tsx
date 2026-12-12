@@ -467,8 +467,8 @@ test("the menu's title names the row: who a message is from, the tool, with the 
     key: "8:0",
     envelope: envelope({
       id: "e8",
-      from: "@factory",
-      fromKind: "factory",
+      from: "@brownie",
+      fromKind: "system",
       kind: left ? "peer_left" : "peer_joined",
       urgent: false,
       body: "",

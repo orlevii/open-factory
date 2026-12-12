@@ -221,7 +221,7 @@ export const handbackReasonSchema = z.enum([
 export type HandbackReason = z.infer<typeof handbackReasonSchema>;
 
 /** Appended by the server, never produced by a driver. */
-export const factoryEventSchema = z.discriminatedUnion("type", [
+export const serverEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("process_started"),
     resumed: z.boolean(),
@@ -304,7 +304,7 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
       "shutdown",
       "archived",
       "restart",
-      "factory_restarted",
+      "server_restarted",
       "terminated",
       "crons_stopped",
     ]),
@@ -378,11 +378,11 @@ export const factoryEventSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
-export type FactoryEvent = z.infer<typeof factoryEventSchema>;
+export type ServerEvent = z.infer<typeof serverEventSchema>;
 
 export const anyEventSchema = z.discriminatedUnion("type", [
   ...harnessEventSchema.options,
-  ...factoryEventSchema.options,
+  ...serverEventSchema.options,
 ]);
 export type AnyEvent = z.infer<typeof anyEventSchema>;
 

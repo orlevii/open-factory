@@ -180,6 +180,25 @@ test("the same browser subscribing as another user moves the endpoint to them", 
   ).toHaveLength(1);
 });
 
+test("a subscription belongs to the session that made it, not another session of the same user", async () => {
+  const signIn = await h.app.inject({
+    method: "POST",
+    url: "/api/auth/sign-in/email",
+    headers: { origin: "http://localhost:3000" },
+    payload: { email: or.email, password: "password123" },
+  });
+  expect(signIn.statusCode).toBe(200);
+  const sessions = await h.db
+    .select()
+    .from(schema.sessions)
+    .where(eq(schema.sessions.userId, or.id))
+    .orderBy(schema.sessions.createdAt);
+  expect(sessions).toHaveLength(2);
+  expect((await subscribe()).statusCode).toBe(201);
+  const [row] = await rows();
+  expect(row?.sessionId).toBe(sessions[0]?.id);
+});
+
 test("a user can't remove or test another user's device", async () => {
   const sam = await signUp(h.app, { handle: "sam" });
   const mine = (await subscribe()).json();

@@ -1340,7 +1340,7 @@ test("the users list is fetched alongside the events, not after them (no name po
 const UP1 = "0b6f1c1e-6a4e-4c1a-9a43-1d1f6f8f2a10";
 const UP2 = "7c2d9e0f-1b3a-4d5e-8f60-718293a4b5c6";
 const attachedLine = (id: string, safe: string) =>
-  `[attached: .factory/uploads/20261122-${id}-${safe}]`;
+  `[attached: .brownie/uploads/20261122-${id}-${safe}]`;
 
 test("a confirmed attachment is a chip and its line is hidden; images preview through the authenticated GET", async () => {
   await open(
@@ -1404,7 +1404,7 @@ test("a typed [attached: …] line without a confirmed upload stays text", async
   );
   const block = screen.getByText(/read this/).closest("[data-message-block]") as HTMLElement;
   expect(block).toHaveTextContent("[attached: ../x]");
-  expect(block).toHaveTextContent(`[attached: .factory/uploads/20261122-${UP1}-a.png]`);
+  expect(block).toHaveTextContent(`[attached: .brownie/uploads/20261122-${UP1}-a.png]`);
   expect(within(block).queryByRole("list", { name: "Attached files" })).toBeNull();
 });
 

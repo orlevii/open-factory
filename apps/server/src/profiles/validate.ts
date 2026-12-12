@@ -60,7 +60,7 @@ const RESERVED_FILES = [
   ".claude",
   ".claude-config",
   ".mcp.json",
-  ".factory",
+  ".brownie",
   "projects",
 ].map((n) => n.toLowerCase());
 

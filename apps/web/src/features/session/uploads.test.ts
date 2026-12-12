@@ -301,7 +301,7 @@ const att = (uploadId: string, name = "a.png"): MessageAttachment => ({
 const ID = "0b6f1c1e-6a4e-4c1a-9a43-1d1f6f8f2a10";
 
 test("only the lines of the message's own uploads are hidden; a typed one stays text", () => {
-  const body = `look\n[attached: ../x]\n\n[attached: .factory/uploads/20261122-${ID}-a.png]`;
+  const body = `look\n[attached: ../x]\n\n[attached: .brownie/uploads/20261122-${ID}-a.png]`;
   expect(stripAttachedLines(body, [att(ID)])).toBe("look\n[attached: ../x]");
   expect(stripAttachedLines(body, undefined)).toBe(body);
   expect(stripAttachedLines(body, [att("0b6f1c1e-0000-4c1a-9a43-1d1f6f8f2a10")])).toBe(body);

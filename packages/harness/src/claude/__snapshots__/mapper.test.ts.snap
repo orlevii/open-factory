@@ -76,7 +76,7 @@ exports[`persisted events stay the same > resume-after-sigkill-orphans 1`] = `"1
 
 exports[`persisted events stay the same > session-state-changed-background 1`] = `"16 80417c089665ff7c490fe90ae862bfef1608f9302eaa4d09e8ee593224ffc1bc"`;
 
-exports[`persisted events stay the same > u3/attach-file-path 1`] = `"15 2c2869372a0caea5d9c0b22a0d40b3f5d4e22730766650da17fdd4d7b531b120"`;
+exports[`persisted events stay the same > u3/attach-file-path 1`] = `"15 8306f095ecbf57f5364c73d93df7c684400ae296c2049c144854e906f20ba424"`;
 
 exports[`persisted events stay the same > u3/control-initialize-2.1.331-internal 1`] = `"0 4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"`;
 

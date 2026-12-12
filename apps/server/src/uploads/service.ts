@@ -107,9 +107,9 @@ export class UploadService {
   }
 
   /**
-   * Streams `source` into the agent's `.factory/uploads/`, then records the row. An empty file returns the refusal;
+   * Streams `source` into the agent's `.brownie/uploads/`, then records the row. An empty file returns the refusal;
    * over the cap throws `UploadTooLargeError`; an agent that ended meanwhile loses the file and throws
-   * `UploadAgentEndedError`. On the first upload (and idempotently after), `.factory/` goes into `info/exclude`.
+   * `UploadAgentEndedError`. On the first upload (and idempotently after), `.brownie/` goes into `info/exclude`.
    */
   async create(
     agent: AgentRecord,
@@ -199,7 +199,7 @@ export class UploadService {
       throw err;
     }
     await this.exclude(agent, store.root).catch((err: unknown) =>
-      this.d.log.warn({ err, agent: agent.handle }, "adding .factory/ to info/exclude failed"),
+      this.d.log.warn({ err, agent: agent.handle }, "adding .brownie/ to info/exclude failed"),
     );
     return uploadInfo(row);
   }

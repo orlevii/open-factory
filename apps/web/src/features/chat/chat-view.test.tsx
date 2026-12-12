@@ -81,7 +81,7 @@ test("a human message keeps its urgent badge, attachments and Also-to", async ()
         mine(1, {
           urgent: true,
           recipients: [{ ref: DEV_REF }, { ref: QA_REF }],
-          body: "see this\n\n[attached: .factory/uploads/20261123-0a1b2c3d-0000-4000-8000-000000000001-notes.txt]",
+          body: "see this\n\n[attached: .brownie/uploads/20261123-0a1b2c3d-0000-4000-8000-000000000001-notes.txt]",
           attachments: [
             {
               uploadId: "0a1b2c3d-0000-4000-8000-000000000001",

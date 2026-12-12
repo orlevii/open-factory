@@ -335,7 +335,7 @@ test("attachments ride on the envelope for the UI and are never rendered into th
   const attachments = [
     { uploadId: "u1", name: "a.png", kind: "image" as const, bytes: 120, width: 2, height: 3 },
   ];
-  const body = "see\n\n[attached: .factory/uploads/20261122-u1-a.png]";
+  const body = "see\n\n[attached: .brownie/uploads/20261122-u1-a.png]";
   const [env] = groupEnvelopes([msg({ body, attachments })]);
   expect(env?.attachments).toEqual(attachments);
   expect(renderEnvelopes(groupEnvelopes([msg({ body, attachments })]))).toBe(

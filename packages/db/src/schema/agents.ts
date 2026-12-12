@@ -503,7 +503,7 @@ export const inboxItems = pgTable(
 export type InboxItemRow = typeof inboxItems.$inferSelect;
 
 /**
- * U3 §13.5: a file a human uploaded into an agent's workspace (`.factory/uploads/<stored>`). `message_id` is null until
+ * U3 §13.5: a file a human uploaded into an agent's workspace (`.brownie/uploads/<stored>`). `message_id` is null until
  * the message carrying it is sent; an unsent row older than 24 hours is swept with its file.
  */
 export const uploads = pgTable(
@@ -516,7 +516,7 @@ export const uploads = pgTable(
     uploaderId: text("uploader_id")
       .notNull()
       .references(() => users.id),
-    /** Relative to the agent's workdir: `.factory/uploads/<yyyymmdd>-<id>-<safe>`. */
+    /** Relative to the agent's workdir: `.brownie/uploads/<yyyymmdd>-<id>-<safe>`. */
     storedPath: text("stored_path").notNull(),
     originalName: text("original_name").notNull(),
     kind: text("kind").notNull().$type<"image" | "text" | "file">(),

@@ -3,8 +3,8 @@ import { open, realpath } from "node:fs/promises";
 import path from "node:path";
 import { SafeFs, WorkspaceError } from "../workspace/safe-fs.ts";
 
-const LINE = ".factory/";
-const PRESENT = new Set([".factory", ".factory/", "/.factory", "/.factory/"]);
+const LINE = ".brownie/";
+const PRESENT = new Set([".brownie", ".brownie/", "/.brownie", "/.brownie/"]);
 const APPEND_FLAGS =
   constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
 
@@ -16,7 +16,7 @@ const inside = (root: string, p: string) => {
 };
 
 /**
- * U3 §13.5: keeps `.factory/` out of the agent's repository by appending it to `info/exclude` (never a tracked
+ * U3 §13.5: keeps `.brownie/` out of the agent's repository by appending it to `info/exclude` (never a tracked
  * `.gitignore`), idempotently and append-only. Only a repository rooted at the workdir counts. A worktree's `.git` file
  * points at its git dir, whose `commondir` names the shared one: that common dir's `info/exclude` is written, so every
  * worktree shares the line. Everything on the way is agent-writable, so the git dir must lie inside one of

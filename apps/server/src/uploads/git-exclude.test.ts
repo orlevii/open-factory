@@ -27,7 +27,7 @@ const git = (cwd: string, ...args: string[]) =>
     stdio: "pipe",
   }).toString();
 
-test("appends .factory/ to info/exclude once, append-only, never touching .gitignore", async () => {
+test("appends .brownie/ to info/exclude once, append-only, never touching .gitignore", async () => {
   const wd = tmp("wd-");
   git(wd, "init", "-q");
   writeFileSync(path.join(wd, ".gitignore"), "node_modules\n");
@@ -36,12 +36,22 @@ test("appends .factory/ to info/exclude once, append-only, never touching .gitig
   writeFileSync(exclude, "# mine\n*.log");
   expect(await excludeFactoryDir(wd, [wd])).toBe("added");
   expect(await excludeFactoryDir(wd, [wd])).toBe("present");
-  expect(readFileSync(exclude, "utf8")).toBe("# mine\n*.log\n.factory/\n");
+  expect(readFileSync(exclude, "utf8")).toBe("# mine\n*.log\n.brownie/\n");
   expect(readFileSync(path.join(wd, ".gitignore"), "utf8")).toBe("node_modules\n");
   // Git really ignores the uploads.
-  mkdirSync(path.join(wd, ".factory/uploads"), { recursive: true });
-  writeFileSync(path.join(wd, ".factory/uploads/a.txt"), "x");
-  expect(git(wd, "status", "--porcelain")).not.toContain(".factory");
+  mkdirSync(path.join(wd, ".brownie/uploads"), { recursive: true });
+  writeFileSync(path.join(wd, ".brownie/uploads/a.txt"), "x");
+  expect(git(wd, "status", "--porcelain")).not.toContain(".brownie");
+});
+
+test("an exclude that already lists .brownie/ is left unchanged", async () => {
+  const wd = tmp("wd-");
+  git(wd, "init", "-q");
+  const exclude = path.join(wd, ".git/info/exclude");
+  mkdirSync(path.dirname(exclude), { recursive: true });
+  writeFileSync(exclude, "*.log\n/.brownie\n");
+  expect(await excludeFactoryDir(wd, [wd])).toBe("present");
+  expect(readFileSync(exclude, "utf8")).toBe("*.log\n/.brownie\n");
 });
 
 test("creates info/exclude when the repository has none", async () => {
@@ -50,7 +60,7 @@ test("creates info/exclude when the repository has none", async () => {
   const { rmSync } = await import("node:fs");
   rmSync(path.join(wd, ".git/info"), { recursive: true, force: true });
   expect(await excludeFactoryDir(wd, [wd])).toBe("added");
-  expect(readFileSync(path.join(wd, ".git/info/exclude"), "utf8")).toBe(".factory/\n");
+  expect(readFileSync(path.join(wd, ".git/info/exclude"), "utf8")).toBe(".brownie/\n");
 });
 
 test("a worktree writes the common git dir's exclude, shared by every worktree", async () => {
@@ -62,12 +72,12 @@ test("a worktree writes the common git dir's exclude, shared by every worktree",
   const wt = path.join(tmp("wts-"), "dev");
   git(repo, "worktree", "add", "-q", wt, "-b", "dev");
   expect(await excludeFactoryDir(wt, [wt, repo])).toBe("added");
-  expect(readFileSync(path.join(repo, ".git/info/exclude"), "utf8")).toContain(".factory/\n");
+  expect(readFileSync(path.join(repo, ".git/info/exclude"), "utf8")).toContain(".brownie/\n");
   expect(existsSync(path.join(repo, ".git/worktrees/dev/info/exclude"))).toBe(false);
   expect(await excludeFactoryDir(wt, [wt, repo])).toBe("present");
-  mkdirSync(path.join(wt, ".factory/uploads"), { recursive: true });
-  writeFileSync(path.join(wt, ".factory/uploads/a.txt"), "x");
-  expect(git(wt, "status", "--porcelain")).not.toContain(".factory");
+  mkdirSync(path.join(wt, ".brownie/uploads"), { recursive: true });
+  writeFileSync(path.join(wt, ".brownie/uploads/a.txt"), "x");
+  expect(git(wt, "status", "--porcelain")).not.toContain(".brownie");
 });
 
 test("no repository: nothing is written", async () => {

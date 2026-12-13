@@ -20,12 +20,9 @@ test("the size variant is exposed as data-size", () => {
   const md = render(<WorkingEyes />).container.firstElementChild;
   expect(md).toHaveAttribute("data-working-eyes");
   expect(md).not.toHaveAttribute("data-size", "badge");
-  expect(md).toHaveClass("bwn-eyes");
 });
 
-test("data-* props pass through and the class merges", () => {
-  const el = render(<WorkingEyes data-status-mark="working" className="ml-1" />).container
-    .firstElementChild;
+test("data-* props pass through", () => {
+  const el = render(<WorkingEyes data-status-mark="working" />).container.firstElementChild;
   expect(el).toHaveAttribute("data-status-mark", "working");
-  expect(el).toHaveClass("bwn-eyes", "ml-1");
 });

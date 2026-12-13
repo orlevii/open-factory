@@ -615,7 +615,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .bwn-eye-light {
-    animation: bwn-eye-light 1.2s var(--ease-out) infinite;
+    animation: bwn-eye-light 1.2s var(--ease-out) infinite backwards;
   }
 }
 

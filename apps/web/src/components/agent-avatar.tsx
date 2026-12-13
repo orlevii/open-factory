@@ -201,7 +201,7 @@ const MARKED: ReadonlySet<AgentStatus> = new Set([
 ]);
 
 /** Badge geometry per avatar size (spec §5.1): the badge's box (its longest side) and the shape's sizes. */
-export function badgeFor(status: AgentStatus, avatar: 16 | 20 | 24 | 48) {
+function badgeFor(status: AgentStatus, avatar: 16 | 20 | 24 | 48) {
   // Waiting, queued and paused are always 6px: their shape is too fine to read at 4px (paused is 2x6 bars).
   const dot =
     status === "waiting" || status === "queued" || status === "paused" || avatar !== 16 ? 6 : 4;
@@ -210,7 +210,7 @@ export function badgeFor(status: AgentStatus, avatar: 16 | 20 | 24 | 48) {
   // Paused's mark is a square: its corners sit ~4.2px from the centre, past the round hole's 4px radius, so it
   // needs a 10px hole (box + 4) to keep a plate-coloured gap all round. Round marks need box + 2.
   const hole = box + (status === "paused" ? 4 : 2);
-  return { dot, eyes: "badge" as const, box, hole };
+  return { dot, box, hole };
 }
 
 export const AgentAvatar = memo(function AgentAvatar({
@@ -261,7 +261,7 @@ export const AgentAvatar = memo(function AgentAvatar({
           className="absolute flex items-center justify-center"
           style={{ right: 0, bottom: 0, width: badge.box, height: badge.box }}
         >
-          <StatusMark status={status} size={badge.dot} eyes={badge.eyes} glyph={badge.dot} />
+          <StatusMark status={status} size={badge.dot} eyes="badge" glyph={badge.dot} />
         </span>
       ) : null}
     </span>

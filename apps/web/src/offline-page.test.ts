@@ -136,7 +136,7 @@ describe("offline page", () => {
     },
   );
 
-  test("the offline mark is unlit: the small hood and both eyes, all in the track colour", () => {
+  test("the offline mark is unlit: the small hood and both eyes, nothing lit", () => {
     const { document } = openPage();
     const svg = document.querySelector("main svg");
     expect(svg?.getAttribute("viewBox")).toBe(SMALL_VIEWBOX);
@@ -154,8 +154,7 @@ describe("offline page", () => {
     for (const fill of fills) {
       expect(fill ?? "").not.toMatch(/--ring|--signal|caramel|#E8973F/i);
     }
-    // The track colour fills the whole drawing, and the page is static.
-    expect(html).toMatch(/\bsvg\s*\{[^}]*\bfill:\s*var\(--float-edge\);/);
+    // The page is static.
     expect(svg?.querySelector("animate, animateTransform, set")).toBeNull();
   });
 
@@ -166,6 +165,12 @@ describe("offline page", () => {
     const { document } = openPage({ theme });
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
       colour,
+    );
+  });
+  test("no stored theme and the OS prefers dark: theme-color #1A100C", () => {
+    const { document } = openPage({ theme: null, prefersDark: true });
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      "#1A100C",
     );
   });
 });

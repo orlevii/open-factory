@@ -108,9 +108,7 @@ test("header: the Tasks back link, the key, the document title; the activity rea
   const heading = await screen.findByRole("heading", { level: 1 });
   expect(within(heading).getByRole("link", { name: "Tasks" })).toHaveAttribute("href", "/tasks");
   expect(within(heading).getByText("T-42")).toBeInTheDocument();
-  await waitFor(() =>
-    expect(document.title).toBe("T-42 · Plan the billing migration · Brownie"),
-  );
+  await waitFor(() => expect(document.title).toBe("T-42 · Plan the billing migration · Brownie"));
   const log = screen.getByRole("list", { name: "Activity" });
   expect(within(log).getByText(/created this task/)).toBeInTheDocument();
   expect(within(log).getByText(/assigned/)).toHaveTextContent("@or assigned @dev");

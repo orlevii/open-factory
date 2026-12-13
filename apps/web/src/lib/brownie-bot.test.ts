@@ -135,7 +135,12 @@ test("avatar ink reaches 3:1 on every fill in both themes (computed from styles.
   const css = readFileSync(join(SRC, "styles.css"), "utf8");
   const fills = [...css.matchAll(/--avatar-(\d+):\s*oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g)];
   expect(fills.length).toBe(24);
-  const ink = oklchToRelLuminance(0.2, 0.008, 255);
+  const inkHex = css.match(/--avatar-ink:\s*#([0-9a-f]{6})/i)?.[1] ?? "";
+  const lin = (i: number) => {
+    const v = Number.parseInt(inkHex.slice(i, i + 2), 16) / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const ink = 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4);
   for (const [, , l, c, h] of fills) {
     expect(
       contrast(oklchToRelLuminance(Number(l), Number(c), Number(h)), ink),
@@ -145,7 +150,7 @@ test("avatar ink reaches 3:1 on every fill in both themes (computed from styles.
 
 test("avatar-ink is declared in both themes", () => {
   const css = readFileSync(join(SRC, "styles.css"), "utf8");
-  expect(css.match(/--avatar-ink:\s*oklch\(0\.2 0\.008 255\)/g)?.length).toBe(2);
+  expect(css.match(/--avatar-ink:\s*#1a100c/g)?.length).toBe(2);
   expect(css).toContain("--color-avatar-ink: var(--avatar-ink)");
 });
 

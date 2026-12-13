@@ -17,7 +17,7 @@ CREATE TABLE "skill_sources" (
 	"skills" jsonb NOT NULL,
 	"state" text NOT NULL,
 	"started_at" timestamp with time zone NOT NULL,
-	"added_by" text NOT NULL,
+	"added_by_id" text NOT NULL,
 	"added_at" timestamp with time zone NOT NULL,
 	"deleted_at" timestamp with time zone,
 	CONSTRAINT "skill_sources_kind_check" CHECK ("skill_sources"."kind" IN ('folder','github')),
@@ -27,3 +27,5 @@ CREATE TABLE "skill_sources" (
           AND "skill_sources"."branch" IS NOT NULL AND "skill_sources"."commit" IS NOT NULL)),
 	CONSTRAINT "skill_sources_skills_check" CHECK (jsonb_array_length("skill_sources"."skills") >= 1)
 );
+--> statement-breakpoint
+ALTER TABLE "skill_sources" ADD CONSTRAINT "skill_sources_added_by_id_principals_id_fk" FOREIGN KEY ("added_by_id") REFERENCES "public"."principals"("id") ON DELETE no action ON UPDATE no action;

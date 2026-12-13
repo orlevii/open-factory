@@ -71,7 +71,7 @@ describe("ConfigResolver.effective", () => {
     expect(e.sources.image).toBe("default");
   });
 
-  test("an unset warm window follows the factory setting live", async () => {
+  test("an unset warm window follows the team setting live", async () => {
     await store.create("ana", {
       "agent.yaml": "harness: claude\nruntime: docker\ncredential: team\n",
     });

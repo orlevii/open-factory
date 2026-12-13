@@ -15,7 +15,7 @@ export interface Forbidden {
   name: string;
 }
 
-/** Canonical form of a path the factory names. A missing tail keeps its spelling under the
+/** Canonical form of a path Brownie names. A missing tail keeps its spelling under the
  *  canonical form of its deepest existing ancestor (a not-yet-created socket still compares right). */
 export async function canon(p: string): Promise<string> {
   const abs = path.resolve(p);
@@ -54,7 +54,7 @@ export async function forbiddenSet(ctx: ForbiddenContext): Promise<Forbidden[]> 
   for (const h of new Set([ctx.home, userDbHome()]))
     if (h) await forbid(h, "the host home directory");
   await forbid(ctx.brownieHome, "BROWNIE_HOME");
-  await forbid(path.join(ctx.brownieHome, "state"), "the factory state directory");
+  await forbid(path.join(ctx.brownieHome, "state"), "Brownie's state directory");
   for (const s of ctx.dockerSockets) await forbid(s, "a Docker socket");
   return forbidden;
 }

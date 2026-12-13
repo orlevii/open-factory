@@ -15,7 +15,7 @@ export const BROWNIE_VERSION: string =
   typeof __BROWNIE_VERSION__ === "string" ? __BROWNIE_VERSION__ : readRootVersion();
 
 /**
- * The tag of the factory's own images (`base`, `browser`): the version when the bundle was built at that version's
+ * The tag of Brownie's own images (`base`, `browser`): the version when the bundle was built at that version's
  * release tag, `main` for any other build and when running from source.
  */
 export const BROWNIE_IMAGE_TAG: string =

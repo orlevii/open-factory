@@ -33,7 +33,7 @@ export interface ReconcileDeps {
     | "closeTakeoverAtBoot"
   >;
   journal: Pick<ProcessJournal, "reap">;
-  /** Absent when the factory has no Docker runtime; step 2 is then skipped. */
+  /** Absent when Brownie has no Docker runtime; step 2 is then skipped. */
   containers?: Pick<ContainerManager, "listOurs" | "stopListed" | "removeListed">;
   supervisor: Pick<Supervisor, "pause">;
   runtimes: Pick<AgentRuntimes, "load" | "recordedRuntime">;
@@ -53,7 +53,7 @@ export interface ReconcileDeps {
 }
 
 /** The error of an agent whose attempt the server's stop cut short (spec §5.7 step 4), unless it already had one. */
-export const ATTEMPT_CUT_SHORT = "The factory restarted during a recovery attempt.";
+export const ATTEMPT_CUT_SHORT = "Brownie restarted during a recovery attempt.";
 
 const hasProcess = (j: AgentRecord["runtimeJournal"]) =>
   Boolean(j?.proc) || Boolean(j?.descendants?.length);
@@ -152,7 +152,7 @@ export async function reconcile(d: ReconcileDeps): Promise<void> {
         await forward(d, a, "errored", { text: a.lastError ?? ATTEMPT_CUT_SHORT });
     }
 
-  // 5. Interrupted work (R2): the factory-restarted notice, so the wake below resumes it (its single attempt). Task
+  // 5. Interrupted work (R2): the server-restarted notice, so the wake below resumes it (its single attempt). Task
   // 15b: a cut-off turn (a dangling turn row, or a journaled stop that cut one) gets the one `turn_cut_off` nudge
   // instead of the notice's cut-off part; one pending row per kind, so an exit that queued it already isn't doubled.
   // The nudge is queued for an errored or cut-short agent too: it isn't woken here, so the row waits for the human's
@@ -261,7 +261,7 @@ async function closeOpenTakeovers(d: ReconcileDeps, rows: AgentRecord[]): Promis
           skipped: since.skipped,
         }),
       );
-      // Spec §6.3: the hand-back resolves the open request, by the factory.
+      // Spec §6.3: the hand-back resolves the open request, by Brownie.
       await d.handoffs?.resolveOpen(a.id, { by: "@brownie", resolution: "handed_back" });
     } catch (err) {
       d.log.error({ err, agent: a.handle }, "closing a takeover left open by the restart failed");
@@ -355,7 +355,7 @@ async function stopLeftoverContainers(
   if (foreign.length)
     d.log.info(
       { containers: foreign },
-      "containers of another factory or a deleted agent were left alone",
+      "containers of another Brownie server or a deleted agent were left alone",
     );
   // A terminated agent's containers, grouped by agent: one `stop_failed` per agent whose removal failed.
   const leftovers = new Map<AgentRecord, string[]>();

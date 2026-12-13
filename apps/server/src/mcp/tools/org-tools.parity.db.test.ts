@@ -12,7 +12,7 @@ import { makeTestApp, TEST_ORIGIN } from "../../test/helpers.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 /**
- * The org tools for projects, factory settings and credential removal, as a Chief of Staff, against what the human
+ * The org tools for projects, team settings and credential removal, as a Chief of Staff, against what the human
  * routes answer: the same effects and the same refusal sentences, and never a credential value.
  */
 type T = Awaited<ReturnType<typeof makeTestApp>>;
@@ -165,7 +165,7 @@ describe("projects", () => {
   });
 });
 
-describe("factory settings", () => {
+describe("team settings", () => {
   test("get and update agree with the REST GET", async () => {
     const r = await tool("update_team_settings", {
       patch: { warmWindowMinutes: 91, loopGuardMessages: 12 },
@@ -284,7 +284,7 @@ describe("a plain agent", () => {
 
 const md = (name: string, extra = "") =>
   `---\nname: ${name}\ndescription: about ${name}\n${extra}---\n# ${name}\n`;
-/** A folder of skill folders outside the factory's own. */
+/** A folder of skill folders outside Brownie's own. */
 const skillsFolder = (...names: string[]) => {
   const root = folder();
   for (const n of names) {

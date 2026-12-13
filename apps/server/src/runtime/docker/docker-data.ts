@@ -12,8 +12,8 @@ export const DELETE_BUDGET_MS = 5 * 60_000;
 const LIST_BOUND_MS = 10_000;
 
 /**
- * Every helper container carries this label, its value the factory's home, so one a crash left behind is found and
- * removed by its own factory, never by another factory on the same daemon.
+ * Every helper container carries this label, its value Brownie's home, so one a crash left behind is found and
+ * removed by its own server, never by another server on the same daemon.
  */
 export const LABEL_HELPER = "io.brownie.helper";
 
@@ -40,7 +40,7 @@ async function isRealDir(p: string): Promise<boolean> {
 }
 
 /**
- * An agent's Docker data folder (T-11 spec §6.6, V10): inner root owns the files in it, so the factory user may not be
+ * An agent's Docker data folder (T-11 spec §6.6, V10): inner root owns the files in it, so the server user may not be
  * able to measure or delete it. Every read and deletion goes through a short-lived helper container: runc, no
  * privilege, no network, and only the agent's own folders bound.
  */
@@ -98,7 +98,7 @@ export class DockerData {
 
   /**
    * Empties the agent's workdir and state folder through the helper (T-11 spec §6.6): inner root may have left
-   * root-owned subfolders that the factory user can't delete. Only those two folders are bound, and a missing one is
+   * root-owned subfolders that the server user can't delete. Only those two folders are bound, and a missing one is
    * skipped (a bind would create it as root). The caller removes the emptied folders. Throws when the helper fails.
    */
   async emptyAgentFolders(ref: string): Promise<void> {
@@ -123,7 +123,7 @@ export class DockerData {
   }
 
   /**
-   * Removes this factory's helper containers that a crash or a failed removal left behind (each run's own cleanup is
+   * Removes this server's helper containers that a crash or a failed removal left behind (each run's own cleanup is
    * in `run`). Called at boot, before any helper runs. Never throws: an unreachable daemon, a listing past its bound or
    * a failed removal is logged.
    */

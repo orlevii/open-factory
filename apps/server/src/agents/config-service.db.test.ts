@@ -54,7 +54,7 @@ const drainAppends = async () => {
 const requestRestart = vi.fn(async () => {});
 /** The vault's secret values by key, as ConfigService reads them for the proxy password (browser spec §9). */
 const secretValues = new Map<string, string>();
-/** Whether this factory can run the browser (browser spec §4.5), as ConfigService asks it. */
+/** Whether this server can run the browser (browser spec §4.5), as ConfigService asks it. */
 let support: { ok: true } | { ok: false; reason: "rootless" | "remote" | "root" } = { ok: true };
 let sysbox: "present" | "absent" | "unknown" = "present";
 let sysboxReads = 0;
@@ -64,7 +64,7 @@ const library = {
 };
 
 const YAML = "harness: claude\nruntime: docker\ncredential: work\n";
-/** The factory's local-runtime gate (`BROWNIE_ALLOW_LOCAL_RUNTIME`). */
+/** Brownie's local-runtime gate (`BROWNIE_ALLOW_LOCAL_RUNTIME`). */
 let localAllowed = true;
 const configFile = (f: string) => path.join(agentConfigDir(home, ref), f);
 const events = async () => {
@@ -224,7 +224,7 @@ test("an invalid save is a 400 config_invalid with issues, and nothing is writte
     ),
   );
   expect(err).toMatchObject({ status: 400, code: "config_invalid" });
-  expect(JSON.stringify(err.extra)).toContain("CLAUDE_CONFIG_DIR is set by the factory.");
+  expect(JSON.stringify(err.extra)).toContain("CLAUDE_CONFIG_DIR is set by Brownie.");
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
 });
 
@@ -281,11 +281,11 @@ describe("secrets: ENV: key assignments through the one validator", () => {
     expect(readFileSync(configFile("agent.yaml"), "utf8")).toContain("GH_TOKEN: github-token");
   });
 
-  test("a human mapping PATH is refused with Reserved by the factory., nothing written", async () => {
+  test("a human mapping PATH is refused with Reserved by Brownie., nothing written", async () => {
     const err = await refusal(saveYaml(`${YAML}secrets:\n  PATH: github-token\n`, human));
     expect(err).toMatchObject({ status: 400, code: "config_invalid" });
     expect(err.extra).toMatchObject({
-      issues: [{ path: "secrets.PATH", message: "Reserved by the factory." }],
+      issues: [{ path: "secrets.PATH", message: "Reserved by Brownie." }],
     });
     expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
   });
@@ -361,11 +361,11 @@ test("a human changing the runtime (docker → local) writes it, records the cha
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
 });
 
-test("a human switching to local while the factory doesn't allow it is refused, nothing written", async () => {
+test("a human switching to local while the server doesn't allow it is refused, nothing written", async () => {
   localAllowed = false;
   const err = await refusal(saveYaml(LOCAL_YAML, human));
   expect(err).toMatchObject({ status: 400, code: "config_invalid" });
-  expect(JSON.stringify(err.extra)).toContain("Local is off on this factory.");
+  expect(JSON.stringify(err.extra)).toContain("Local is off on this server.");
   expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
   expect(requestRestart).not.toHaveBeenCalled();
 });
@@ -452,7 +452,7 @@ test("getConfig on a hand-written persistent agent.yaml without a credential sho
   });
 });
 
-test("getConfig on a hand-edited yaml env with a factory-owned name shows the issue and effective null", async () => {
+test("getConfig on a hand-edited yaml env with a Brownie-owned name shows the issue and effective null", async () => {
   writeFileSync(configFile("agent.yaml"), `${YAML}env:\n  BROWNIE_URL: http://evil\n`);
   const c = await cfg.getConfig(ref, SYSTEM);
   expect(c.effective).toBeNull();
@@ -460,7 +460,7 @@ test("getConfig on a hand-edited yaml env with a factory-owned name shows the is
     expect.objectContaining({
       file: "agent.yaml",
       path: "env.BROWNIE_URL",
-      message: "BROWNIE_URL is set by the factory.",
+      message: "BROWNIE_URL is set by Brownie.",
     }),
   );
 });
@@ -921,7 +921,7 @@ describe("the Browser setting on a setup that can't run it (browser spec §8.7)"
         severity: "warning",
         file: "agent.yaml",
         path: "browser.enabled",
-        message: "This factory can't run browsers: Docker is rootless",
+        message: "This server can't run browsers: Docker is rootless",
       },
     ]);
     await saveYaml(YAML, human);

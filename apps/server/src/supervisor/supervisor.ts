@@ -127,7 +127,7 @@ export class Supervisor implements SlotPort {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.closingSignal.abort(new Error("The factory is shutting down."));
+    this.closingSignal.abort(new Error("Brownie is shutting down."));
     const dropped = this.queue.splice(0);
     // Reset timers too (spec §5.6): the columns and owed flags are durable, boot re-arms them.
     for (const p of this.pauses.values()) clearTimeout(p.timer);

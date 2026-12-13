@@ -358,10 +358,10 @@ test("a failed transaction undoes the provisional latch: what arrived meanwhile 
   expect(child.rt.isTerminated()).toBe(false);
 });
 
-test("a termination during app.close(): no factory-restarted notice for it, and the reopened app adds nothing", async () => {
+test("a termination during app.close(): no server-restarted notice for it, and the reopened app adds nothing", async () => {
   const { t, driver, lead } = await setup();
   const child = await spawnIdle(t, driver, lead, "sd");
-  // Mid-turn with live background work: a plain shutdown would leave it a factory-restarted notice.
+  // Mid-turn with live background work: a plain shutdown would leave it a server-restarted notice.
   child.proc.emit(ev.turn(), ev.background([{ taskId: "t1", description: "build" }]));
   await child.rt.settled();
   const hold = holdTermination(t);

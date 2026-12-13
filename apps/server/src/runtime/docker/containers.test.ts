@@ -504,7 +504,7 @@ test("root host user is refused, even when non-root ids are injected", async () 
           mountCheck: ctx,
           toolsDir: tools(),
         }),
-      ).rejects.toThrow("The factory runs as root; Docker agents need a non-root host user.");
+      ).rejects.toThrow("Brownie runs as root; Docker agents need a non-root host user.");
       await expect(
         new ContainerManager({ docker, log, imageLabels: testImageLabels }).ensure({
           agentId: AGENT,
@@ -514,7 +514,7 @@ test("root host user is refused, even when non-root ids are injected", async () 
           mountCheck: ctx,
           toolsDir: tools(),
         }),
-      ).rejects.toThrow("The factory runs as root; Docker agents need a non-root host user.");
+      ).rejects.toThrow("Brownie runs as root; Docker agents need a non-root host user.");
     } finally {
       spy.mockRestore();
     }
@@ -600,7 +600,7 @@ test("a ready check the daemon never answers can't outlast the 30 s deadline", a
   expect((err as Error).message).toContain("still booting");
 });
 
-test("a container with the agent's name that the factory didn't create is never reused, stopped or removed", async () => {
+test("a container with the agent's name that Brownie didn't create is never reused, stopped or removed", async () => {
   const name = containerName("p3dh8vcn");
   const foreign: Record<string, string>[] = [{}, { "io.brownie.agent-id": "someone-else" }];
   for (const labels of foreign) {
@@ -612,7 +612,7 @@ test("a container with the agent's name that the factory didn't create is never 
       opts: {},
     });
     docker.calls = [];
-    const msg = `A container named ${name} exists that the factory didn't create.`;
+    const msg = `A container named ${name} exists that Brownie didn't create.`;
     await expect(
       mgr.ensure({
         agentId: AGENT,

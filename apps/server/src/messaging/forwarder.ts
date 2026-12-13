@@ -2,7 +2,7 @@ import { quoteReported } from "@brownie/harness";
 import type { FactCode } from "@brownie/shared";
 
 /**
- * One fact a report forwards to its manager (spec §9.1): a factory fact about the report, sent as `@brownie` with
+ * One fact a report forwards to its manager (spec §9.1): a Brownie fact about the report, sent as `@brownie` with
  * `subject_agent_id` = the report. A report's own text is not forwarded.
  */
 export type Forward = {
@@ -23,7 +23,7 @@ export type FactDetail = {
 };
 
 /**
- * The body of a factory fact (spec §9.1). `subject` is the subject's mention, `<@ref>`. What the report controls (an error
+ * The body of a Brownie fact (spec §9.1). `subject` is the subject's mention, `<@ref>`. What the report controls (an error
  * message, a denial reason, `last_error`, task descriptions) is quoted by `quoteReported`, which neutralises envelope tags.
  */
 export function factFor(kind: FactCode, subject: string, detail: FactDetail = {}): string {

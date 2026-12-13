@@ -119,7 +119,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
     p.emit(ev.usage(), ev.end());
     await settle(handle);
   };
-  /** A batch the factory wrote starts a turn when the process says so, and the turn ends. */
+  /** A batch Brownie wrote starts a turn when the process says so, and the turn ends. */
   const turn = async (handle: string, p: FakeProcess, text?: string) => {
     p.emit(ev.turn());
     await close(handle, p, text);
@@ -712,7 +712,7 @@ test("a Codex lead spawns a Claude Code profile in bypass and the child runs byp
     readFileSync(path.join(childWorkdir, ".claude-config", "settings.json"), "utf8"),
   );
   expect(settings.permissions.defaultMode).toBe("bypassPermissions");
-  // The profile's rule, then the factory's own built-in tool denies: nothing from the lead.
+  // The profile's rule, then Brownie's own built-in tool denies: nothing from the lead.
   expect(settings.permissions.deny).toEqual(["WebFetch", "SendMessage", "ListAgents"]);
   for (const root of [childWorkdir, agentConfigDir(h.brownieHome, childRow?.ref ?? "")])
     for (const f of listTree(root))

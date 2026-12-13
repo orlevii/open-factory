@@ -55,7 +55,7 @@ test.each([
     spawner({ runtime: "local" }),
     child({ runtime: "local" }),
     { localRuntimeAllowed: false },
-    "Profile tech-lead needs the local runtime, which this factory doesn't allow.",
+    "Profile tech-lead needs the local runtime, which this server doesn't allow.",
   ],
 ])("refusal %#", (s, c, e, refusal) => {
   expect(inheritFrom(s, c, e, TL)).toEqual({ ok: false, refusal });

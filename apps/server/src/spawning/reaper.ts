@@ -32,11 +32,11 @@ export interface ReaperDeps {
   >;
   runtimes: Pick<AgentRuntimes, "load" | "recordedRuntime" | "statusOf" | "deliver">;
   terminator: Pick<TerminateService, "terminate">;
-  /** The idle branch archive (B3 §8.1): the factory is the actor, so it never needs `confirm`. */
+  /** The idle branch archive (B3 §8.1): Brownie is the actor, so it never needs `confirm`. */
   agents: Pick<AgentService, "archiveByServer">;
   workspace: Pick<Workspace, "deleteWorkspace">;
   /**
-   * Absent when the factory has no Docker runtime. Listed once per run, so a terminated agent's leftover container is
+   * Absent when Brownie has no Docker runtime. Listed once per run, so a terminated agent's leftover container is
    * found however long ago it was terminated (S7 §8 step 5: a container still listed for it is stuck).
    */
   containers?: Pick<ContainerManager, "listOurs">;
@@ -120,7 +120,7 @@ export class Reaper {
   }
 
   /**
-   * B3 §8.1: branches idle for `BRANCH_IDLE_MS` are archived by the factory and their parent told. A branch whose
+   * B3 §8.1: branches idle for `BRANCH_IDLE_MS` are archived by Brownie and their parent told. A branch whose
    * process isn't idle or hibernated, or with a spawned agent still working or waiting, is left for a later sweep.
    */
   private async branches(now: number) {

@@ -235,7 +235,7 @@ test("a ref nobody holds is refused with the fix-it error", async () => {
   const r = await call("lead", "/context", "<@zzzzzzzz>");
   expect(r.err).toBe(true);
   expect(r.text).toBe(
-    "<@zzzzzzzz> isn't anyone in this factory; list_peers shows each agent and human with their mention.",
+    "<@zzzzzzzz> isn't anyone in this team; list_peers shows each agent and human with their mention.",
   );
 });
 

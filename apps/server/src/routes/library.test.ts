@@ -46,7 +46,7 @@ const call = (method: "GET" | "POST" | "DELETE", url: string, payload?: object) 
   });
 const libraryChanges = () => frames.filter((f) => f.type === "library_changed").length;
 
-/** A folder source of two skills outside the factory's folders. */
+/** A folder source of two skills outside Brownie's folders. */
 function folderOfSkills() {
   const root = path.join(tmp, "skills-folder");
   for (const n of ["alpha", "beta"]) {
@@ -93,7 +93,7 @@ test.each(ROUTES)(
   },
 );
 
-test("the factory MCP server lists no Library tool to an agent", async () => {
+test("the Brownie MCP server lists no Library tool to an agent", async () => {
   const lead = await h.seedAgent({ handle: "lead" });
   const { token } = h.app.agentTokens.mint(lead.id);
   const r = await mcpCall(`http://127.0.0.1:${h.app.agentListener.port}`, token, "tools/list", {});
@@ -388,7 +388,7 @@ test("adding a folder source lists it, publishes library_changed and survives a 
   expect(again.statusCode).toBe(409);
 });
 
-test("a folder that is the factory's own is refused with a field error", async () => {
+test("a folder that is Brownie's own is refused with a field error", async () => {
   const r = await call("POST", "/api/library/sources/preview", {
     kind: "folder",
     path: h.brownieHome,

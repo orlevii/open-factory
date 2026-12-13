@@ -63,7 +63,7 @@ const WHY = {
   session: "each agent keeps one session.",
   model: "the model and effort are set in Configure.",
   credentials: "credentials are managed in Settings \u2192 Credentials.",
-  process: "the factory runs this agent's process.",
+  process: "Brownie runs this agent's process.",
 };
 test.each([
   ["clear", WHY.session],

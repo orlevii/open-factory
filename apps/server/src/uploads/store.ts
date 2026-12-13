@@ -247,7 +247,7 @@ export class UploadStore {
 
   /**
    * Housekeeping (review M2): regular files in `.brownie/uploads/` that no row references — an upload's file older than
-   * `orphanBefore` whose id isn't in `known`, and a `.tmp-*` older than `tmpBefore`. Names the factory didn't make are
+   * `orphanBefore` whose id isn't in `known`, and a `.tmp-*` older than `tmpBefore`. Names Brownie didn't make are
    * left alone; links and folders are never touched. Returns how many were deleted.
    */
   async sweepFiles(o: {

@@ -43,7 +43,7 @@ const held = async (handle: string) =>
     await h.sql`select m.kind, m.notice, m.body from messages m join agents a on a.id = m.to_id
                 where a.id = (select id from principals where handle = ${handle}) and m.kind in ('peer_joined','peer_left') order by m.created_at`
   ).map((r) => ({ ...r }));
-/** An agent's mention, as the factory writes it in a body (its principal's ref). */
+/** An agent's mention, as Brownie writes it in a body (its principal's ref). */
 const mention = async (handle: string) =>
   mentionOf(testRef((await agentRowOf(h.app, handle))?.id ?? ""));
 /** The signed-in human `or`'s mention. */

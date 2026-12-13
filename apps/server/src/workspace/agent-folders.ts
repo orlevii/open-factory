@@ -1,6 +1,6 @@
 /**
  * The agent's own folders at a start (spec §6.4, §7.3 step 3, §7.10). The workdir is agent-writable, so the start
- * checks what Claude Code would load from it that can run code or change factory-owned settings, and fails closed
+ * checks what Claude Code would load from it that can run code or change Brownie-owned settings, and fails closed
  * rather than rewrite the agent's files. Every read of a file the agent may have planted is bounded and never blocks.
  */
 import { constants } from "node:fs";
@@ -17,7 +17,7 @@ const MAX_BYTES = 256 * 1024;
 const MAX_DEPTH = 5;
 
 /**
- * Empties `.claude-config/{skills,agents,commands}` (R12): the factory never writes there, and Claude Code loads
+ * Empties `.claude-config/{skills,agents,commands}` (R12): Brownie never writes there, and Claude Code loads
  * user-level skills, subagents and commands from them. A link is removed as a link.
  */
 export async function scrubAgentFolders(
@@ -68,7 +68,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 /**
  * `<workdir>/.claude/settings.json` and `settings.local.json` (R11). Claude Code ranks them above user settings, so a
- * reserved key there would override the factory's. A link at either path fails; so does a reserved key (naming the file
+ * reserved key there would override Brownie's. A link at either path fails; so does a reserved key (naming the file
  * and the key) and a file that isn't a JSON object. Nothing is stripped: the start fails instead.
  */
 export async function checkProjectSettings(workdir: string): Promise<void> {
@@ -187,7 +187,7 @@ async function checkMarkdownTree(
 
 /**
  * Agent-written skills, subagents and commands (R12). Skill and subagent frontmatter can declare `hooks`, and subagents
- * `mcpServers`. Entries of `.claude/skills/` the factory linked (`factoryLinks`, the names it just linked) may declare
+ * `mcpServers`. Entries of `.claude/skills/` Brownie linked (`factoryLinks`, the names it just linked) may declare
  * hooks: they are human-registered and shown under "Runs code". Profile `files/` can't write under `.claude`, so
  * everything else there is agent-written.
  */

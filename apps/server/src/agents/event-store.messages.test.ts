@@ -78,7 +78,7 @@ test("boot wakes no agent for a peer row", async () => {
   expect(wakes).not.toContain("a4");
 });
 
-test("a factory fact fans out one inbox item per existing user, delivered at once", async () => {
+test("a Brownie fact fans out one inbox item per existing user, delivered at once", async () => {
   const { row } = await inbox.createHumanMessage({
     kind: "system",
     notice: "agent_errored",
@@ -127,7 +127,7 @@ test("inboxPage pages newest first with a cursor; chat messages come back as cha
   const p1 = await inbox.inboxPage("u1", undefined, 2);
   expect(p1.items.map((i) => i.messageId)).toEqual([ids[2], ids[1]]);
   expect(p1.nextCursor).not.toBeNull();
-  expect(p1.items.every((i) => i.kind === "notice")).toBe(true); // a factory notice is `notice`, never `message`
+  expect(p1.items.every((i) => i.kind === "notice")).toBe(true); // a Brownie notice is `notice`, never `message`
   expect(p1.chats).toEqual([
     expect.objectContaining({
       ref: testRef("a1"),
@@ -247,7 +247,7 @@ test("messageLookup satisfies the shared schema and renders from and to", async 
   });
 });
 
-test("factory inbox items link the subject's session; unlinkable human rows are refused", async () => {
+test("Brownie inbox items link the subject's session; unlinkable human rows are refused", async () => {
   await t.sql`delete from messages where to_id in (select id from users) or to_all_humans`;
   await inbox.createHumanMessage({
     kind: "system",

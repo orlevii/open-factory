@@ -1259,7 +1259,7 @@ export class ProfileIndex {
         ),
       );
     if (!agentRow) throw new ApiError(404, "agent_not_found", NO_AGENT_AT_REF);
-    // Its role is built into the factory, so nobody (its owner and itself included) copies it.
+    // Its role is built into Brownie, so nobody (its owner and itself included) copies it.
     if (agentRow.chief) throw chiefLocked(CHIEF_LOCKS.profile);
     // A link at the agent's own folder or at one of the four files fails here (SafeFs).
     const agentFiles = await this.configs.read(b.agentRef);

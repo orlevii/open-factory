@@ -1,5 +1,5 @@
 /**
- * Usage rollups over `turns` (S10 spec §6, §7). Each method is ONE SQL statement with `now` and the factory timezone
+ * Usage rollups over `turns` (S10 spec §6, §7). Each method is ONE SQL statement with `now` and the team timezone
  * passed as parameters (never Postgres `now()`), and nothing is cached. A turn counts when it has `ended_at`, by
  * `started_at`; NULL tokens count as 0. A turn with no usage event (closed by a crash or a restart: NULL tokens) counts
  * as a cost of 0 and keeps the total complete; a turn with usage but NULL cost is left out of the sum and marks the

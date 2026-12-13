@@ -3,7 +3,7 @@ import { strict } from "../config-base.ts";
 import type { ProfileIssue } from "../profiles.ts";
 import type { HarnessMeta, PermissionPolicy } from "./index.ts";
 
-/** Codex (spec §6.2): what the factory knows of it without running it. */
+/** Codex (spec §6.2): what Brownie knows of it without running it. */
 export const CODEX: HarnessMeta = {
   id: "codex",
   label: "Codex",
@@ -37,7 +37,7 @@ export const CODEX: HarnessMeta = {
   agentEditable: ["web_search", "forbidden_commands"],
 };
 
-/** `codex.toml` (spec §9.1): the only Codex settings a config holds. Sandbox, approvals, MCP, hooks, model and features are the factory's. */
+/** `codex.toml` (spec §9.1): the only Codex settings a config holds. Sandbox, approvals, MCP, hooks, model and features are Brownie's. */
 export const codexTomlSchema = strict({
   web_search: z.enum(["live", "disabled"]).optional(),
   forbidden_commands: z.array(z.array(z.string().min(1)).min(1)).optional(),

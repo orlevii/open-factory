@@ -1,6 +1,6 @@
 /**
  * The one module for env-name rules (spec §7.4), in two tiers:
- * 1. reserved for everyone (`isReservedEnvName`): the `ENV_NAME` syntax, the names the factory injects and the
+ * 1. reserved for everyone (`isReservedEnvName`): the `ENV_NAME` syntax, the names Brownie injects and the
  *    process-critical ones. Refused in `env:`, `secrets:` and MCP server `env`, whoever writes;
  * 2. refused for agent actors (`isRefusedEnv`): tier 1 plus proxies, TLS, loaders and Claude Code's own names, and
  *    `${X}` references to them. A human may still set `HTTPS_PROXY` or `CLAUDE_CODE_MAX_OUTPUT_TOKENS`.
@@ -14,7 +14,7 @@ export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const isStrictEnvDisplayName = (name: string): boolean =>
   /^[A-Z_][A-Z0-9_]{0,63}$/.test(name);
 
-/** Env names the factory sets itself: no config file can override them (spec §5.1). */
+/** Env names Brownie sets itself: no config file can override them (spec §5.1). */
 export const BROWNIE_ENV_NAMES: readonly string[] = [
   "CLAUDE_CONFIG_DIR",
   "CODEX_HOME",
@@ -34,13 +34,13 @@ const BROWNIE_ENV_PREFIX = "BROWNIE_";
 export const isBrownieEnvName = (name: string): boolean =>
   BROWNIE_ENV_NAMES.includes(name) || name.startsWith(BROWNIE_ENV_PREFIX);
 
-/** Names a process can't run without as the factory set them. */
+/** Names a process can't run without as Brownie set them. */
 const PROCESS_CRITICAL_ENV = {
   names: ["PATH", "HOME", "USER", "SHELL", "TMPDIR"],
   prefixes: ["LD_", "DYLD_"],
 } as const;
 
-/** Tier 1: whether no actor may set this name (a bad name, a factory-owned or a process-critical one). */
+/** Tier 1: whether no actor may set this name (a bad name, a Brownie-owned or a process-critical one). */
 export function isReservedEnvName(name: string): boolean {
   return (
     !ENV_NAME.test(name) ||
@@ -84,7 +84,7 @@ export function tier1EnvIssues(layer: {
           !named || !plain
             ? MSG.reservedEnv
             : isBrownieEnvName(name)
-              ? `${name} is set by the factory.`
+              ? `${name} is set by Brownie.`
               : `${name} can't be set in a configuration.`,
       });
     }
@@ -119,7 +119,7 @@ export const AGENT_REFUSED_ENV = {
     "BASH_ENV",
     "PATH",
   ],
-  // Claude Code, Codex and the credential paths (`ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` would send the credential to any host), and the factory's own.
+  // Claude Code, Codex and the credential paths (`ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` would send the credential to any host), and Brownie's own.
   prefixes: ["ANTHROPIC_", "CLAUDE_CODE_", "BROWNIE_", "CODEX_", "OPENAI_"],
   suffixes: ["_HELPER"],
 } as const satisfies {

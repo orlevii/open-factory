@@ -181,7 +181,7 @@ describe("leftover helpers", () => {
     expect(helperCalls()[0]?.Labels).toEqual({ [LABEL_HELPER]: home });
   });
 
-  test("removeLeftovers removes this factory's helpers and leaves another factory's and other containers", async () => {
+  test("removeLeftovers removes this server's helpers and leaves another server's and other containers", async () => {
     const { home, docker, data } = setup();
     const helper = await docker.create({ Image: IMAGE, Labels: { [LABEL_HELPER]: home } });
     const other = await docker.create({ Image: IMAGE, Labels: { [LABEL_HELPER]: "/srv/other" } });

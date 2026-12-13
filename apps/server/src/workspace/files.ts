@@ -71,7 +71,7 @@ export async function writeTargets(
 ): Promise<void> {
   const safe = new SafeFs(workdir);
   for (const t of targets) {
-    // The source is factory-owned or the human's profile dir (trusted); only the workdir side is guarded.
+    // The source is Brownie-owned or the human's profile dir (trusted); only the workdir side is guarded.
     const st = await lstat(t.from);
     if (st.isSymbolicLink()) await safe.link(t.to, await readlink(t.from));
     else await safe.writeFile(t.to, await readFile(t.from), st.mode & 0o777);

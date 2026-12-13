@@ -256,7 +256,7 @@ export class LibraryIndex {
   }
 
   /**
-   * Where a factory link to a Library skill can point (spec §6.4): the host skills folder and the real folder of each
+   * Where a Brownie link to a Library skill can point (spec §6.4): the host skills folder and the real folder of each
    * host skill (a host entry may itself be a link), every folder source (as configured and as resolved), and the GitHub
    * cache root. The drop-unlisted pass of the link sync removes only links that point at or under one of these.
    */

@@ -67,7 +67,7 @@ export const createAgentToolSchema = z.strictObject({
   credential: ref
     .optional()
     .describe(
-      "A credential's name. Optional when the factory has exactly one credential; otherwise required.",
+      "A credential's name. Optional when the team has exactly one credential; otherwise required.",
     ),
   projects: z.array(ref).optional().describe("Project names (default: the profile's)"),
   kits: z

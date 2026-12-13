@@ -10,7 +10,7 @@ function split(ref: string): { repo: string; tag: string | undefined } {
 }
 
 /**
- * T-12: the new tag when `to` is the same image as `from` at another tag (the factory's default moving, such as
+ * T-12: the new tag when `to` is the same image as `from` at another tag (Brownie's default moving, such as
  * `base:0.0.4` to `base:0.0.5`), else undefined: a different repository is a different image, and the same reference
  * is no move.
  */

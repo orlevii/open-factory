@@ -63,7 +63,7 @@ export const noopTokens = {
 /**
  * An effective config for a fake start (I2 §6.2): a local agent with nothing in it; `config` overrides fields. The run
  * settings a real resolve always fills (image, warm window, credential) are left out unless given, so a runtime reads
- * the factory settings live.
+ * the team settings live.
  */
 export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective => ({
   doc: { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
@@ -78,7 +78,7 @@ export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective =
     ...config,
   } as AgentRunConfig,
   sources: {
-    // A window in `config` is the agent's own; without one the runtime reads the factory default live.
+    // A window in `config` is the agent's own; without one the runtime reads the team default live.
     warmWindowMinutes: config.warmWindowMinutes === undefined ? "default" : "agent",
     image: config.image === undefined ? "default" : "agent",
   },
@@ -180,11 +180,11 @@ export class RuntimeHarness {
       sessionId?: string;
       status?: string;
       slots?: SlotPort;
-      /** Pins the warm window in the started config (the default spec's); omitted (the factory default) by default. */
+      /** Pins the warm window in the started config (the default spec's); omitted (the team default) by default. */
       warmWindowMinutes?: number;
       cleanup?: RuntimeDeps["cleanup"];
       journal?: RuntimeDeps["journal"];
-      /** The factory default warm window, read live (the runtime's 70 when absent). */
+      /** The team default warm window, read live (the runtime's 70 when absent). */
       defaultWarmWindowMinutes?: () => number;
       /** The Docker launcher; pair it with `spec` returning a Docker spec. */
       docker?: RuntimeDeps["docker"];

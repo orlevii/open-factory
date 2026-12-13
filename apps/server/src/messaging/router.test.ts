@@ -623,7 +623,7 @@ test("R4 (owner): a restart that cuts short a human retry inside a reported epis
   expect((await h.sql`select errored_reported from agents where id = ${lead.id}`)[0]).toEqual({
     errored_reported: true,
   });
-  // A human retry was under way when the factory stopped: boot finds it cut short.
+  // A human retry was under way when Brownie stopped: boot finds it cut short.
   await h.sql`update agents set attempting = true where id = ${lead.id}`;
   const items = (await h.sql`select 1 from inbox_items`).length;
   await h.app.close();

@@ -6,7 +6,7 @@ export const UPLOAD_SWEEP_INTERVAL_MS = 3_600_000;
 
 /**
  * U3 §13.5 (Q42): deletes uploads never attached to a sent message once they are 24 hours old, every hour plus once
- * at the end of boot. The spec names a pg-boss schedule; the factory has no pg-boss dependency (and U3 adds none), so
+ * at the end of boot. The spec names a pg-boss schedule; Brownie has no pg-boss dependency (and U3 adds none), so
  * this is an in-process timer like the spawned-agent `Reaper`. The age comes from the row, so downtime counts and a
  * missed run is caught up by the next. One run at a time; a failure is logged and retried by the next run.
  */

@@ -50,7 +50,7 @@ const woken = { runtime: "local", tasks: [], crons: [], takenAt: expect.any(Stri
 /** The agents whose agent.yaml names `harness: claude\nruntime: docker` (the runtime of record); every other is local. */
 const dockerIds = new Set<string>();
 
-/** One boot of the factory: real runtimes and Supervisor over the fake driver, and a fake Docker daemon. */
+/** One boot of Brownie: real runtimes and Supervisor over the fake driver, and a fake Docker daemon. */
 class Boot {
   readonly driver = new FakeDriver();
   readonly docker = new FakeDockerClient();
@@ -150,7 +150,7 @@ afterEach(async () => {
   await boot?.runtimes.close();
   boot = undefined;
   for (const c of children.splice(0)) c.kill("SIGKILL");
-  // Each boot reconciles the whole database: start every test from an empty factory.
+  // Each boot reconciles the whole database: start every test from an empty database.
   await t.sql`truncate messages, session_events, turns, agents, credentials cascade`;
 });
 
@@ -256,7 +256,7 @@ test("running labelled containers of our agents are stopped; others' are left al
   expect(await events(idle)).toEqual([]);
   expect(boot.logs).toContainEqual({
     level: "info",
-    msg: "containers of another factory or a deleted agent were left alone",
+    msg: "containers of another Brownie server or a deleted agent were left alone",
   });
 });
 
@@ -308,7 +308,7 @@ test("dangling turns closed with server_restarted; reconciled + background_work_
     { notice: "turn_cut_off", body: TURN_CUT_OFF, state: "pending" },
     {
       notice: "server_restarted",
-      body: "The factory restarted while you were working. These background tasks were stopped: `pnpm test`.",
+      body: "Brownie restarted while you were working. These background tasks were stopped: `pnpm test`.",
       state: "pending",
     },
   ]);
@@ -417,7 +417,7 @@ test("boot reconcile stops leftover containers before the first start", async ()
 test("Task 15b: a journaled cut turn (its row already closed by the interrupt) gets one turn_cut_off at boot, with the tasks-stopped line", async () => {
   const id = await agent();
   await setJournal(id, { tasks: [], crons: [], turnWasOpen: true, ambient: true });
-  // The exit was being recorded when the factory died: its nudge is already pending, so boot refreshes it.
+  // The exit was being recorded when Brownie died: its nudge is already pending, so boot refreshes it.
   await store.createNotice({ toAgentId: id, notice: "turn_cut_off", body: TURN_CUT_OFF });
   boot = new Boot();
   await boot.run();
@@ -890,7 +890,7 @@ test("boot closes an unpaired viewport_takeover with server_restart and wakes th
   });
   const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const body = [
-    "Or's turn at your browser ended: the factory restarted.",
+    "Or's turn at your browser ended: Brownie restarted.",
     `You were paused from ${hhmm(since)} to TO; anything that arrived meanwhile follows.`,
     `Skipped while you were paused: a self-started turn at ${hhmm(stopPathAt)}, every 5 minutes at ${hhmm(cronAt)}, a self-started turn at ${hhmm(unknownAt)}. Catch up on anything you need.`,
     "These background tasks were stopped: `pnpm test`. Or stopped them to take over your browser.",

@@ -114,7 +114,7 @@ test("send_message to an unknown ref is refused with the fix-it error", async ()
   const r = await callTool(url, tok, "send_message", { to: ["<@zzzzzzzz>"], body: "hi" });
   expect(r.isError).toBe(true);
   expect(text(r)).toBe(
-    "<@zzzzzzzz> isn't anyone in this factory; list_peers shows each agent and human with their mention.",
+    "<@zzzzzzzz> isn't anyone in this team; list_peers shows each agent and human with their mention.",
   );
   expect(await h.sql`select id from messages where kind = 'message'`).toEqual([]);
 });
@@ -123,7 +123,7 @@ test("send_message with an unknown mention is refused and nothing is sent", asyn
   const r = await callTool(url, tok, "send_message", { to: ["bob"], body: "ask <@zzzzzzzz> too" });
   expect(r.isError).toBe(true);
   expect(text(r)).toBe(
-    "<@zzzzzzzz> isn't anyone in this factory; list_peers shows each agent and human with their mention.",
+    "<@zzzzzzzz> isn't anyone in this team; list_peers shows each agent and human with their mention.",
   );
   expect(await h.sql`select id from messages where kind = 'message'`).toEqual([]);
 });

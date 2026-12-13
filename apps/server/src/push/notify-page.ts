@@ -63,7 +63,7 @@ export async function notifyPage(
   // A Chief of Staff the user can't see has no handle here; it reads as its owner label, mentioned or as the sender
   // (vis §5.1, §7).
   const refs = mentionRefs(texts);
-  // A form request's notice is the factory's, about its requester (spec §9.3): the requester titles its push.
+  // A form request's notice is Brownie's, about its requester (spec §9.3): the requester titles its push.
   const senders = page.items.flatMap((i) =>
     i.from.kind === "agent"
       ? [i.from.ref]

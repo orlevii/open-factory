@@ -24,7 +24,7 @@ test("parses a 2xx body with the schema and sends bearer + json body", async () 
   expect(init.body).toBe('{"a":1}');
 });
 
-test("turns factory error bodies into ApiError", async () => {
+test("turns Brownie error bodies into ApiError", async () => {
   const fetchImpl = vi.fn(async () =>
     json(404, { error: { code: "not_found", message: "Not found" } }),
   );

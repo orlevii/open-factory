@@ -16,7 +16,7 @@ export type VerifyResult =
   | { ok: true }
   | { ok: false; kind: "rejected" | "unreachable"; message: string };
 
-/** A credential as the factory stores it: its kind (per harness) and its decrypted value. */
+/** A credential as Brownie stores it: its kind (per harness) and its decrypted value. */
 /** `value` is absent for a ChatGPT sign-in: its tokens live in the account's auth.json, not the database. */
 /** `accountKey` names a ChatGPT account (`state/credentials/codex/<key>/auth.json`); such a credential has no `value`. */
 export type ResolvedCredential = { kind: string; value?: string; accountKey?: string };
@@ -97,7 +97,7 @@ export type InstructionLines = {
   notes?: readonly string[];
 };
 
-/** One harness (spec §6.2): everything the factory does differently per harness lives behind this. */
+/** One harness (spec §6.2): everything Brownie does differently per harness lives behind this. */
 export interface HarnessAdapter {
   id: HarnessId;
   /** "Claude Code": plain muted text in the UI. */

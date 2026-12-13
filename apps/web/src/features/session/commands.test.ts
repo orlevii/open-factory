@@ -139,7 +139,7 @@ test("a denied first token is refused with the denylist's reason once it is comp
     refusal("/Model isn't available: the model and effort are set in Configure."),
   );
   expect(src.textNote?.("/resume\nmore")).toEqual(
-    refusal("/resume isn't available: the factory runs this agent's process."),
+    refusal("/resume isn't available: Brownie runs this agent's process."),
   );
   // Still being typed: nothing, until Enter.
   expect(src.textNote?.("/clear")).toBeUndefined();

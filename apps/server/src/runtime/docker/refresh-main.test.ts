@@ -5,7 +5,7 @@ const BASE = "ghcr.io/orlevii/brownie/base:main";
 const BROWSER = "ghcr.io/orlevii/brownie/browser:main";
 const log = () => ({ info: vi.fn(), warn: vi.fn() });
 
-test("each of the factory's own :main images is pulled; a release tag or another registry's image is not", async () => {
+test("each of Brownie's own :main images is pulled; a release tag or another registry's image is not", async () => {
   const pulled: string[] = [];
   await refreshMainImages(
     { pullLatest: async (ref) => void pulled.push(ref) },

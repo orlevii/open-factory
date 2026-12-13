@@ -117,7 +117,7 @@ export const CHIEF_TO_HUMAN_REFUSAL =
   "You can message your owner and agents; reach other people through a task or their agents.";
 
 const SHUTTING_DOWN =
-  "The factory is shutting down; the message will be delivered after it restarts.";
+  "Brownie is shutting down; the message will be delivered after it restarts.";
 
 const refusal = (to: string, code: RefusalCode, reason: string): RecipientResult => ({
   to,
@@ -894,7 +894,7 @@ export class Router {
    * transaction (S7 §5.7).
    */
   async snapshot(tx: Exec, agentId: string): Promise<NeighborhoodSnapshot> {
-    // The factory's own bookkeeping of who to notify: the system's view.
+    // Brownie's own bookkeeping of who to notify: the system's view.
     const n = await this.d.neighborhood.of(agentId, SYSTEM, tx);
     return { managerId: n.manager?.id ?? null, peerIds: n.peers.map((p) => p.id) };
   }

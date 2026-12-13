@@ -38,7 +38,7 @@ describe("forbiddenSet", () => {
     const named = (name: string) => set.filter((f) => f.name === name).map((f) => f.path);
     expect(named("the host home directory")).toContain(home);
     expect(named("BROWNIE_HOME")).toContain(brownieHome);
-    expect(named("the factory state directory")).toContain(path.join(brownieHome, "state"));
+    expect(named("Brownie's state directory")).toContain(path.join(brownieHome, "state"));
     expect(named("a Docker socket")).toContain(sock);
   });
 
@@ -52,7 +52,7 @@ describe("forbiddenSet", () => {
 });
 
 describe("checkSkillFolder", () => {
-  test("allows a folder under the home that isn't the factory's", async () => {
+  test("allows a folder under the home that isn't Brownie's", async () => {
     await expect(checkSkillFolder(path.join(home, "code/skills"), ctx)).resolves.toBeUndefined();
   });
 
@@ -61,7 +61,7 @@ describe("checkSkillFolder", () => {
     expect(await refusal(path.dirname(home))).toBe(MSG.folderHome);
   });
 
-  test("refuses BROWNIE_HOME, anything under it and its ancestors with the factory message", async () => {
+  test("refuses BROWNIE_HOME, anything under it and its ancestors with the Brownie message", async () => {
     const elsewhere = tmp("bwn-fh-");
     const c = { ...ctx, brownieHome: path.join(elsewhere, "deep/fh") };
     mkdirSync(path.join(c.brownieHome, "x"), { recursive: true });
@@ -71,7 +71,7 @@ describe("checkSkillFolder", () => {
     expect(await refusal(elsewhere, c)).toBe(MSG.folderFactory);
   });
 
-  test("refuses a path under BROWNIE_HOME even when the factory sits inside the home", async () => {
+  test("refuses a path under BROWNIE_HOME even when Brownie sits inside the home", async () => {
     mkdirSync(path.join(brownieHome, "agents/bob"), { recursive: true });
     expect(await refusal(path.join(brownieHome, "agents/bob"))).toBe(MSG.folderFactory);
     expect(await refusal(path.join(brownieHome, "state"))).toBe(MSG.folderFactory);

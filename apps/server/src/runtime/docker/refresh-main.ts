@@ -2,12 +2,12 @@ import type { ContainerManager } from "./containers.ts";
 
 /** A pull of a moving tag gives up after this long. */
 const PULL_BUDGET_MS = 15 * 60_000;
-/** Only the factory's own images are refreshed; an image an operator set is theirs. */
+/** Only Brownie's own images are refreshed; an image an operator set is theirs. */
 const BROWNIE_IMAGES = "ghcr.io/orlevii/brownie/";
 
 /**
- * T-12: a factory running from `main` (no release tag) tracks the images CI publishes at `:main`, which move. At boot, in
- * the background, each of the factory's own `:main` images is pulled so the next start has the latest. Failures are
+ * T-12: a server running from `main` (no release tag) tracks the images CI publishes at `:main`, which move. At boot, in
+ * the background, each of Brownie's own `:main` images is pulled so the next start has the latest. Failures are
  * logged and never block or fail anything: an agent starts on whatever image is local.
  */
 export async function refreshMainImages(

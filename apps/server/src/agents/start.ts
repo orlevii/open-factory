@@ -298,7 +298,7 @@ export function createPrepareStart(d: {
         : Promise.resolve(undefined);
       if (docker) {
         if (!d.containers)
-          throw new AgentStartError("The Docker runtime isn't configured on this factory.");
+          throw new AgentStartError("The Docker runtime isn't configured on this server.");
         await assertCliBundle(d.config.cliBundle);
       }
 

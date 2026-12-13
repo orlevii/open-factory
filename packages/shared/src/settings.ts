@@ -127,7 +127,7 @@ export type TeamSettingsValues = z.infer<typeof teamSettingsValuesSchema>;
 
 /**
  * Reads the stored object key by key: a missing, hand-edited or out-of-range key reads as its default, so one bad
- * key never stops the factory from booting. Unknown keys are ignored. (PATCH stays strict.)
+ * key never stops Brownie from booting. Unknown keys are ignored. (PATCH stays strict.)
  */
 export function readTeamSettingsValues(raw: unknown): TeamSettingsValues {
   const stored: Record<string, unknown> =

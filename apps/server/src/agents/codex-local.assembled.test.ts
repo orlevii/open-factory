@@ -287,7 +287,7 @@ describe("the acknowledgement (spec §13.1)", () => {
     ).toContain(HUMAN_ONLY);
   });
 
-  test("local turned off by the factory is refused as today", async () => {
+  test("local turned off on the server is refused as today", async () => {
     const off = await makeTestApp({
       env: { BROWNIE_CODEX_BIN: fake.bin, BROWNIE_ALLOW_LOCAL_RUNTIME: "false" },
     });
@@ -310,7 +310,7 @@ describe("the acknowledgement (spec §13.1)", () => {
         },
       });
       expect(res.statusCode).toBe(400);
-      expect(res.body).toContain("Local is off on this factory.");
+      expect(res.body).toContain("Local is off on this server.");
     } finally {
       await off.close();
     }
@@ -320,7 +320,7 @@ describe("the acknowledgement (spec §13.1)", () => {
 describe("a runtime change keeps the Codex thread", () => {
   test("Docker to Local and back, by a human, resumes the same thread id", async () => {
     const docker = new FakeDockerClient();
-    // The Docker start mounts the factory CLI bundle: any file will do for the fake.
+    // The Docker start mounts the Brownie CLI bundle: any file will do for the fake.
     const cli = path.join(mkdtempSync(path.join(tmpdir(), "cli-")), "bwn.js");
     writeFileSync(cli, "//");
     const d = await makeTestApp({

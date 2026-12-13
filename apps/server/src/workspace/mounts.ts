@@ -9,7 +9,7 @@ import { WorkspaceError } from "./safe-fs.ts";
 /** The CLI bundle's fixed in-container path: the one mount whose target isn't its source (spec §11.6). */
 export const CLI_BUNDLE_TARGET = "/opt/brownie/bin/bwn";
 
-/** Spec §11.4: every mount comes from factory-owned inputs. Nothing in the agent's workdir or
+/** Spec §11.4: every mount comes from Brownie-owned inputs. Nothing in the agent's workdir or
  *  config dir becomes a mount; targets equal sources except the CLI bundle. */
 export function buildMounts(i: {
   workdir: string;
@@ -328,7 +328,7 @@ export async function checkMounts(mounts: Mount[], ctx: MountCheckContext): Prom
       if (isUnder(f.path, real)) throw refuse(`it contains ${f.name}`);
     }
     if (!isGithub && stateRoots.some((r) => isUnder(real, r)))
-      throw refuse("it is inside the factory state directory");
+      throw refuse("it is inside Brownie's state directory");
     if (profileRoots.some((r) => real === r || isUnder(real, r)))
       throw refuse("it is inside BROWNIE_HOME/profiles");
     const bundled = m.readOnly && bundledSkills.includes(real);

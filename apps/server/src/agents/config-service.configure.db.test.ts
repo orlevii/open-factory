@@ -470,7 +470,7 @@ test.each(
   }
 });
 
-test("a Chief of Staff's switch to local is refused while the factory turns local off, as a human's is", async () => {
+test("a Chief of Staff's switch to local is refused while the server turns local off, as a human's is", async () => {
   for (const [who, actorFor] of [
     ["human", async () => human],
     ["cos", async () => actorOf("cos")],
@@ -495,7 +495,7 @@ test("a Chief of Staff's switch to local is refused while the factory turns loca
         ),
       );
       expect(err, who).toMatchObject({ status: 400, code: "config_invalid" });
-      expect(JSON.stringify(err.extra), who).toContain("Local is off on this factory.");
+      expect(JSON.stringify(err.extra), who).toContain("Local is off on this server.");
       expect(await yamlOf(target), who).toBe(before);
     } finally {
       localAllowed = true;
@@ -520,7 +520,7 @@ test("a Chief of Staff repairing an agent.yaml that doesn't parse sets its runti
   try {
     const err = await refusal(repair(good.replace("runtime: docker", "runtime: local")));
     expect(err).toMatchObject({ status: 400, code: "config_invalid" });
-    expect(JSON.stringify(err.extra)).toContain("Local is off on this factory.");
+    expect(JSON.stringify(err.extra)).toContain("Local is off on this server.");
     expect(readFileSync(file, "utf8")).toBe("runtime: [docker\n");
   } finally {
     localAllowed = true;

@@ -61,7 +61,7 @@ test("the first GET /api/agents after boot carries runtimeDisabled for a local a
   config.allowLocalRuntime = false;
   try {
     expect(await t.app.runtimes.get(String(row?.id))).toBeUndefined();
-    expect((await list())?.runtimeDisabled).toBe("The local runtime is disabled on this factory.");
+    expect((await list())?.runtimeDisabled).toBe("The local runtime is disabled on this server.");
   } finally {
     config.allowLocalRuntime = true;
   }

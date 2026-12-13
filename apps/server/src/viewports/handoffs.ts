@@ -56,7 +56,7 @@ type HandoffDeps = {
   db: Db;
   store: Pick<EventStore, "clock">;
   inbox: Pick<InboxStore, "createHumanMessage" | "resolveMessage" | "reopen" | "changed">;
-  /** Whether the agent's Browser setting is on (agent.yaml's `browser.enabled`); false for an agent the factory doesn't know. */
+  /** Whether the agent's Browser setting is on (agent.yaml's `browser.enabled`); false for an agent Brownie doesn't know. */
   browserOn: (agentId: string) => Promise<boolean>;
   tasks: Pick<TaskStore, "firstHumanUp">;
   /** Read lazily: the runtimes are built with this service as their port. */
@@ -78,7 +78,7 @@ export class HandoffService {
   constructor(private readonly d: HandoffDeps) {}
 
   /**
-   * `request_handoff`, for local and Docker agents alike: refused with the Browser setting off (an agent the factory
+   * `request_handoff`, for local and Docker agents alike: refused with the Browser setting off (an agent Brownie
    * doesn't know has it off), for a `to` that isn't an enabled human, or with no human up the line. In one transaction, inside the agent's job:
    * - an open request to the same person is updated in place (browser spec §11): its reason and `updated_at` (which
    *   restarts the expiry), its Inbox item unread again and moved to the top, and its push burst marked seen, so no
@@ -199,7 +199,7 @@ export class HandoffService {
 
   /**
    * Browser spec §11 (P6): the sweep, on the scheduler's tick. Each open request whose 24 h ran out by `now` resolves
-   * as `expired` (by the factory), its item read; the person's Inbox is told, the runtime drops it (the busy pin and
+   * as `expired` (by Brownie), its item read; the person's Inbox is told, the runtime drops it (the busy pin and
    * the browser hold go with it), and the agent gets a passive notice for its next wake. A takeover in progress is
    * left alone: its hand-back then finds no open request. Returns how many expired.
    */

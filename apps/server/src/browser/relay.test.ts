@@ -571,7 +571,7 @@ test("a real 4 s bound: the agent's start is cut off at 4 s and answers 504", as
 }, 10_000);
 
 test("a failed start, an unsupported setup and a proxy secret with a bad value answer 502", async () => {
-  // Unsupported, for real: the factory running as root.
+  // Unsupported, for real: Brownie running as root.
   const root = await setup(manager({ uid: 0 }));
   const { token } = tokens.mint(AGENT);
   expect((await open(root.port, { token })).status).toBe(502);

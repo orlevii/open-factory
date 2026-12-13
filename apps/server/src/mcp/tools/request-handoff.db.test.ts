@@ -203,7 +203,7 @@ test("a Docker agent with a browser asks like a local one", async () => {
   ).toEqual([{ user_id: sam.user.id, reason: "Log in to X" }]);
 });
 
-test("an agent the factory doesn't know is told to turn the setting on, and nothing is written", async () => {
+test("an agent Brownie doesn't know is told to turn the setting on, and nothing is written", async () => {
   const svc = new HandoffService({
     db: h.db,
     store: h.app.store,
@@ -327,7 +327,7 @@ test("hand back resolves the open request; cancel doesn't", async () => {
   expect(takeover?.payload.requestId).toBe(req?.id);
 });
 
-test("an automatic hand-back resolves the request by the factory", async () => {
+test("an automatic hand-back resolves the request by Brownie", async () => {
   await ask({ to: "@sam", reason: "Log in to X" });
   const rt = await runtimeOf(h.app, "a");
   await rt?.beginTakeover({ by: `<@${sam.user.ref}>`, name: "Sam" });

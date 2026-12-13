@@ -23,11 +23,11 @@ export interface SpecInputs {
   mounts: Mount[];
   uid: number;
   gid: number;
-  /** The factory-owned tools folder, bound read-write at `TOOLS_TARGET` in every mode. */
+  /** The Brownie-owned tools folder, bound read-write at `TOOLS_TARGET` in every mode. */
   toolsDir: string;
   /** Absent is `off`. */
   dockerInside?: DockerInsideMode;
-  /** The factory-owned data folder; required by `on` and bound read-write at `DOCKER_DATA_TARGET`. */
+  /** The Brownie-owned data folder; required by `on` and bound read-write at `DOCKER_DATA_TARGET`. */
   dockerDataDir?: string;
 }
 

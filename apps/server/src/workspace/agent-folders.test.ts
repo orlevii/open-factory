@@ -134,7 +134,7 @@ describe("checkAgentFrontmatter", () => {
     );
   });
 
-  test("a factory link to a Library skill with hooks passes; an agent link to the same folder fails", async () => {
+  test("a Brownie link to a Library skill with hooks passes; an agent link to the same folder fails", async () => {
     const lib = outside();
     writeFileSync(path.join(lib, "SKILL.md"), hooksFm);
     mkdirSync(path.join(wd, ".claude/skills"), { recursive: true });

@@ -254,7 +254,7 @@ export async function validateKit(i: KitValidation): Promise<{
     if (!found.ok) at("kit.yaml", "kit", ["skills", n], skillProblem(s, found));
   }
 
-  // 6. An agent actor: the I7 policy (rule 1 over the kit keys, env tier 2, the factory server) and the local rule.
+  // 6. An agent actor: the I7 policy (rule 1 over the kit keys, env tier 2, the Brownie server) and the local rule.
   if (i.actor && !actsAsHuman(i.actor)) {
     const doc = (d: KitDoc | null): ConfigDoc => ({
       yaml: d?.yaml ?? {},

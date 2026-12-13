@@ -17,7 +17,7 @@ export const claudeConfigDirOf = (workdir: string, ref: string, owner: boolean) 
 export const codexHomeOf = (workdir: string, ref: string, owner: boolean) =>
   path.join(workdir, owner ? ".codex-home" : `.codex-home-${ref}`);
 
-/** Factory-owned per-agent state. Outside the workdir: the agent can't write it, and it is never mounted whole. */
+/** Brownie-owned per-agent state. Outside the workdir: the agent can't write it, and it is never mounted whole. */
 export const agentStateDir = (brownieHome: string, ref: string) =>
   path.join(brownieHome, "state", "agents", ref);
 

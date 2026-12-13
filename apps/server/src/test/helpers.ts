@@ -248,7 +248,7 @@ export async function seedTestAgent(
 }
 
 /**
- * An invite token for the next sign-up when the factory already has users (S10 §9.3), inserted directly
+ * An invite token for the next sign-up when Brownie already has users (S10 §9.3), inserted directly
  * (hashed, created by any user, far-future expiry so fake clocks don't expire it); undefined with zero users.
  */
 export async function testInvite(app: FastifyInstance): Promise<string | undefined> {

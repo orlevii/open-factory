@@ -38,7 +38,7 @@ export const LISTENER_ROUTES: readonly { method: string; url: string; auth: stri
   // Answers 405 and runs nothing: the MCP transport is POST only.
   { method: "GET", url: "/mcp", auth: "source only" },
   { method: "DELETE", url: "/mcp", auth: "source only" },
-  // The factory's version for the agent's health check: no database read, nothing about any agent.
+  // Brownie's version for the agent's health check: no database read, nothing about any agent.
   { method: "GET", url: "/api/status", auth: "source only" },
 ];
 /** The WebSocket upgrades the listener hands to the relay (not Fastify routes): the relay checks the agent's token. */

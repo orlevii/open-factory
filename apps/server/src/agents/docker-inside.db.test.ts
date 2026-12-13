@@ -243,7 +243,7 @@ async function setup(o: {
     ...loaded,
     agent: { ...agent, handle, ref: testRef(agent.id) },
     ref,
-    // A factory restart: the old runtimes close and new ones load the agent from the database.
+    // A server restart: the old runtimes close and new ones load the agent from the database.
     reboot: async () => {
       w.runtimes.supervisor.close();
       await w.rt.settled();
@@ -299,7 +299,7 @@ test("a second start in the same state sends no second notice", async () => {
   expect(await dockerNotices(w)).toHaveLength(1);
 });
 
-test("a factory restart in the same state sends no second notice", async () => {
+test("a server restart in the same state sends no second notice", async () => {
   const w = await setup({ yaml: DOCKER_ON, sysbox: "absent" });
   await runTurn(w);
   expect(await w.rt.hibernate("warm_window")).toBe(true);

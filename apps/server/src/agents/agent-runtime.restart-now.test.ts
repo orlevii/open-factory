@@ -129,7 +129,7 @@ test("row 6: a stop_failed target retries its stop instead of being refused as s
   expect(h.driver.starts).toHaveLength(2);
 });
 
-test("row 6: an errored local target is refused when the factory disables the local runtime", async () => {
+test("row 6: an errored local target is refused when the server disables the local runtime", async () => {
   rt = await h.makeRuntime({ errorKind: "resume", status: "errored" });
   expect((await refusal(call({ runtimeAllowed: false }))).code).toBe("runtime_disabled");
   expect(h.driver.starts).toHaveLength(0);
@@ -175,7 +175,7 @@ test.each([
     { force: true },
   ],
 ])(
-  "%s: a local target is refused when the factory disables the local runtime",
+  "%s: a local target is refused when the server disables the local runtime",
   async (_n, setup, o) => {
     await idle();
     setup(pick());

@@ -355,7 +355,7 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   expect(env.HOME).toBe("/home/agent");
   for (const k of ["PATH", "DATABASE_URL", "BROWNIE_SECRET_KEY"]) expect(env).not.toHaveProperty(k);
 
-  // Only checkMounts' mounts, and the factory-owned tools folder, reach the container.
+  // Only checkMounts' mounts, and the Brownie-owned tools folder, reach the container.
   const mounts = (container(w)?.opts.HostConfig?.Mounts ?? []).map((m) => m.Source);
   expect(mounts).toContain(w.workdir);
   expect(mounts).toContain(w.cliBundle);
@@ -513,7 +513,7 @@ test("the closing latch aborts an in-flight pull; nothing starts", async () => {
   expect(w.docker.ops()).not.toContain("prepare");
 });
 
-/** What `docker pull` and an upgrade leave: a container created from an older tag of the factory's default image. */
+/** What `docker pull` and an upgrade leave: a container created from an older tag of Brownie's default image. */
 async function leaveContainerFrom(w: World, image: string) {
   await w.docker.create({
     name: containerName(w.ref),
@@ -564,7 +564,7 @@ test("an image removed after it was seen fails that start, and the next wake pul
   await idleAgent(w);
   expect(await w.rt.hibernate("warm_window")).toBe(true);
   await until(() => expect(w.rt.live().status).toBe("hibernated"));
-  w.docker.images.clear(); // `docker rmi` while the factory runs
+  w.docker.images.clear(); // `docker rmi` while Brownie runs
   const pull = vi.spyOn(w.docker, "pull").mockResolvedValue(undefined); // "succeeds", but no image
   await expect(send(w, "after rmi")).rejects.toThrow(`The image ${IMAGE} isn't available locally.`);
   await until(() => expect(w.rt.live().status).toBe("errored"));

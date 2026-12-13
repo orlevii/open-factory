@@ -32,7 +32,7 @@ import { BrowserViews } from "./view.ts";
  * local Docker, the real relay on an agent listener, and stock agent-browser (on PATH, or AGENT_BROWSER_BIN) driving
  * it through AGENT_BROWSER_CDP and AGENT_BROWSER_CDP_HEADERS as an agent does. Each test has its own agent, so its
  * own container (`brownie-browser-browser-t-*`), profile and workspace. No boot reconcile runs here: the
- * Docker host may carry another factory's containers, and every lookup and removal is scoped to this file's agents.
+ * Docker host may carry another server's containers, and every lookup and removal is scoped to this file's agents.
  * Gated: `BROWNIE_BROWSER_TESTS=1`, with `BROWNIE_BROWSER_IMAGE` naming a built browser image.
  */
 
@@ -68,7 +68,7 @@ let relay: BrowserRelay;
 let listener: { port: number; close(): Promise<void> };
 let networkCreated = false;
 const agents = new Map<string, Agent>();
-/** The factory secrets the manager reads (the proxy password), by key. */
+/** The secrets the manager reads (the proxy password), by key. */
 const secretValues = new Map<string, string>();
 
 /**
@@ -477,7 +477,7 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
       await ok(a, "open", `${pages.base}/page/hello`);
       expect(await ok(a, "get", "title")).toBe("hello");
       expect(pages.seen.some((s) => s.path === "/page/hello")).toBe(true);
-      // The relay's connection started the browser: awake, with the factory's controller attached.
+      // The relay's connection started the browser: awake, with Brownie's controller attached.
       expect(manager.state(a.id)).toBe("awake");
       expect(await running(a)).toBe(true);
     },

@@ -16,7 +16,7 @@ const { agents } = schema;
 
 /**
  * Termination (S7 §8): the one path for `terminate_agent` (`by` = the spawner), the UI route (`by` = the human)
- * and the reaper (`by` = null, the factory). Latch first, then one transaction, so nothing can write to or start the agent
+ * and the reaper (`by` = null, Brownie). Latch first, then one transaction, so nothing can write to or start the agent
  * between the commit and the latch.
  */
 export class TerminateService implements TerminatePort {

@@ -115,7 +115,7 @@ export const envelopeSchema = z.object({
 });
 export type Envelope = z.infer<typeof envelopeSchema>;
 
-/** `notice` is a factory notice (an agent errored, ...); `credential` is a factory fact about a credential; a chat message is the Chat's, never an item (I1 §6.7). */
+/** `notice` is a Brownie notice (an agent errored, ...); `credential` is a Brownie fact about a credential; a chat message is the Chat's, never an item (I1 §6.7). */
 export const INBOX_KINDS = ["notice", "mention", "task_event", "credential"] as const;
 export const loopHoldSchema = z.object({
   id: z.string(),
@@ -146,7 +146,7 @@ export const handoffInfoSchema = z.object({
   id: z.string(),
   reason: z.string(),
   state: z.enum(["open", "handed_back", "replaced", "ended", "expired"]),
-  /** Who resolved it; absent while open and for the factory's own resolutions (a restart, an idle hand-back). */
+  /** Who resolved it; absent while open and for Brownie's own resolutions (a restart, an idle hand-back). */
   resolvedBy: z.object({ ref: z.string(), handle: z.string() }).optional(),
   /** When it was resolved; the request time while open. */
   at: z.string(),
@@ -180,7 +180,7 @@ export const inboxItemSchema = z.object({
   messageId: z.string(),
   kind: z.enum(INBOX_KINDS),
   read: z.boolean(),
-  /** An agent or a human by principal; `factory` for the factory's own items. */
+  /** An agent or a human by principal; `system` for Brownie's own items. */
   from: z.union([
     z.object({
       kind: z.enum(["agent", "human"]),
@@ -209,7 +209,7 @@ export const inboxItemSchema = z.object({
   urgent: z.boolean(),
   createdAt: z.string(),
   /**
-   * B4 Q117, Q132: the item's agent (its sender, or the subject of a factory notice; `about` is then its stored name)
+   * B4 Q117, Q132: the item's agent (its sender, or the subject of a Brownie notice; `about` is then its stored name)
    * is a deleted branch. A session link then opens `parentRef`'s Chat; with no `parentRef` (a parent the viewer can't
    * see) the row has no link. Never a 404.
    */

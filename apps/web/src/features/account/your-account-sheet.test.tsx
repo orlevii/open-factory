@@ -97,11 +97,11 @@ test("a taken handle shows 'Handle taken.' on blur, and sends nothing", async ()
   expect(patchesMe(api)).toEqual([]);
 });
 
-test("a reserved handle shows 'Reserved for the factory' on blur", async () => {
+test("a reserved handle shows 'Reserved for Brownie' on blur", async () => {
   await open();
-  await type("Handle", "factory");
+  await type("Handle", "brownie");
   await userEvent.click(field("Name"));
-  expect(await screen.findByText("Reserved for the factory")).toBeInTheDocument();
+  expect(await screen.findByText("Reserved for Brownie")).toBeInTheDocument();
 });
 
 test("Undo on the rename toast restores the old handle", async () => {

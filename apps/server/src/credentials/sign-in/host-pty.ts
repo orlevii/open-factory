@@ -26,7 +26,7 @@ export function bridgeSpawnArgs(bin: string): string[] {
   return ["-I", "-S", "-c", PTY_BRIDGE, bin, "setup-token"];
 }
 
-/** An allow-list, never the server env: no factory secret or Claude credential reaches the CLI. */
+/** An allow-list, never the server env: no server secret or Claude credential reaches the CLI. */
 export function bridgeEnv(serverEnv: NodeJS.ProcessEnv, dir: string): Record<string, string> {
   const env: Record<string, string> = {};
   if (serverEnv.PATH) env.PATH = serverEnv.PATH;

@@ -101,7 +101,7 @@ const attempting = async () =>
   (await t.sql<{ attempting: boolean }[]>`select attempting from agents where id = ${id}`)[0]
     ?.attempting;
 const send = (body: string) => sendAs(store, rt, { fromUserId: "u1", body, urgent: false });
-/** A report's fact about itself, written as the Router writes it: a `system` row from the factory, about the report. */
+/** A report's fact about itself, written as the Router writes it: a `system` row from Brownie, about the report. */
 const factOf = (notice: string, report: string) =>
   store.createOrgRow({
     kind: "system",

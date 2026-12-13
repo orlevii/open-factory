@@ -189,7 +189,7 @@ test("turning it on with no open request writes nothing", async () => {
   );
 });
 
-test("an on-switch by the factory (no actor) resolves the request with no resolved_by", async () => {
+test("an on-switch by Brownie (no actor) resolves the request with no resolved_by", async () => {
   const id = await askAccess();
   await h.app.forms.resolveAlreadyOn(ids.dev as string, "browser", null);
   expect(await rowOf(id)).toMatchObject({
@@ -258,7 +258,7 @@ const viewOf = async (id: string) =>
   ).json().request;
 
 // Spec §5.6: who turned the setting on, named on the resolved entry; a Chief of Staff's write names its owner.
-test("an already_on request names who turned it on: the human, the factory as null, a Chief of Staff as its owner", async () => {
+test("an already_on request names who turned it on: the human, Brownie as null, a Chief of Staff as its owner", async () => {
   const byHuman = await askAccess("dev");
   expect((await configureOn("dev", "browser")).statusCode).toBe(200);
   expect((await viewOf(byHuman)).resolvedBy).toEqual({ ref: samRef, handle: "sam", name: "Sam" });

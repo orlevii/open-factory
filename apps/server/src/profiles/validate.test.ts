@@ -132,12 +132,12 @@ test.each([
     /^settings\.json can't hold "env": set environment in profile\.yaml\.$/,
   ],
   [
-    "factory env in secrets",
+    "Brownie env in secrets",
     {
       "profile.yaml":
         "harness: claude\ndescription: Leads.\ndisplay_name: X\nsecrets:\n  BROWNIE_X: github-token\n",
     },
-    /^Reserved by the factory\.$/,
+    /^Reserved by Brownie\.$/,
   ],
   [
     "a missing secret key, at write",
@@ -266,7 +266,7 @@ test("gate off: validator warns on runtime: local", async () => {
     {
       severity: "warning",
       file: "profile.yaml",
-      message: "The local runtime is disabled on this factory.",
+      message: "The local runtime is disabled on this server.",
       line: 4,
       path: "profile.runtime",
     },
@@ -443,10 +443,10 @@ test("validateEffective never echoes an env name that fails the name rule", asyn
   expect(JSON.stringify(issues)).not.toContain("sk-ant");
 });
 
-// Claude Code's update switches are the factory's. No profile can set them (a project's own settings `env` is refused
+// Claude Code's update switches are Brownie's. No profile can set them (a project's own settings `env` is refused
 // at the start: workspace/agent-folders.test.ts runs every name in BROWNIE_ENV_NAMES).
 test.each(["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"])(
-  "%s is a factory env name no profile can set",
+  "%s is a Brownie env name no profile can set",
   async (name) => {
     expect(BROWNIE_ENV_NAMES).toContain(name);
     const issues = await validateEffective(
@@ -454,7 +454,7 @@ test.each(["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"])(
       ctx,
     );
     expect(issues).toEqual([
-      expect.objectContaining({ severity: "error", message: `${name} is set by the factory.` }),
+      expect.objectContaining({ severity: "error", message: `${name} is set by Brownie.` }),
     ]);
   },
 );
@@ -474,7 +474,7 @@ test("tier 1 covers process-critical names in env and MCP server env", async () 
     ["profile.env.PATH", "PATH can't be set in a configuration."],
     ["profile.env.LD_PRELOAD", "LD_PRELOAD can't be set in a configuration."],
     ["mcp.mcpServers.gh.env.HOME", "HOME can't be set in a configuration."],
-    ["mcp.mcpServers.gh.env.CODEX_HOME", "CODEX_HOME is set by the factory."],
+    ["mcp.mcpServers.gh.env.CODEX_HOME", "CODEX_HOME is set by Brownie."],
   ]);
 });
 
@@ -483,7 +483,7 @@ test("a malformed secrets: name is the schema's issue alone, not also a tier-1 o
     { ...baseDoc(), yaml: { ...baseDoc().yaml, secrets: { "my-key": "github-token" } } },
     ctx,
   );
-  expect(issues.map((i) => i.message)).not.toContain("Reserved by the factory.");
+  expect(issues.map((i) => i.message)).not.toContain("Reserved by Brownie.");
 });
 
 test("schema issues are rooted like the semantic ones; a name key is an unknown field", async () => {
@@ -512,7 +512,7 @@ describe("secrets: ENV: key assignments on profile.yaml", () => {
     });
 
   test.each(["CLAUDE_CONFIG_DIR", "PATH", "HOME", "LD_PRELOAD"])(
-    "%s is Reserved by the factory. at its path, in both modes",
+    "%s is Reserved by Brownie. at its path, in both modes",
     async (name) => {
       for (const mode of ["write", "scan"] as const) {
         const r = await validateProfile(withSecrets(`  ${name}: github-token\n`), "tech-lead", {
@@ -524,7 +524,7 @@ describe("secrets: ENV: key assignments on profile.yaml", () => {
             severity: "error",
             file: "profile.yaml",
             path: `profile.secrets.${name}`,
-            message: "Reserved by the factory.",
+            message: "Reserved by Brownie.",
           }),
         ]);
       }

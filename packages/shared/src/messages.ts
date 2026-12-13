@@ -8,7 +8,7 @@ export const MSG = {
   inLayerEnv: "Already set here: pick one.",
   secretKeySyntax: "Use lowercase letters, digits, -.",
   /** Env tier 1 under `secrets:` (spec §7.4): a constant, never the name. */
-  reservedEnv: "Reserved by the factory.",
+  reservedEnv: "Reserved by Brownie.",
   /** Env tier 2 under `secrets:`, for an agent actor: a constant, never the name. */
   envHumanOnly: "Only a human can set this.",
   /** A `secrets:` value that names no secret (spec §6): a constant, never the key. */
@@ -20,7 +20,7 @@ export const MSG = {
   managerUnknown: "Choose an active agent or person.",
   managerRequired: "Choose who this agent reports to.",
   handleLength: "Use 2 to 40 characters",
-  handleReserved: "Reserved for the factory",
+  handleReserved: "Reserved for Brownie",
   /** 42 characters: the spec §4.5 copy, the one message over the usual 40. */
   handleChars: "Use lowercase letters, numbers and hyphens",
   handleEnds: "Start and end with a letter or number",
@@ -62,7 +62,7 @@ export const MSG = {
   signInOAuthOnly: "Only OAuth tokens can sign in again.",
   credentialDeleted: "That credential was deleted.",
   folderHome: "Can't share your home folder.",
-  folderFactory: "Can't share the factory's folder.",
+  folderFactory: "Can't share Brownie's folder.",
   folderShare: "Can't share this folder.",
   repoFormat: "Use owner/repo or a github.com URL.",
   repoUnreachable: "Couldn't reach this repo.",

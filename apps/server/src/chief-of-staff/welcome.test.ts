@@ -8,7 +8,7 @@ test.each([
   [
     "nobody else is here",
     [],
-    `Hi, I'm your Chief of Staff. I set up and run the rest of your factory, so you don't have to fill in forms.\n\nTell me about your work and I'll propose the agents and profiles to start with. Or hand me one thing and I'll get it moving.\n\n${PICK}`,
+    `Hi, I'm your Chief of Staff. I set up and run the rest of your team, so you don't have to fill in forms.\n\nTell me about your work and I'll propose the agents and profiles to start with. Or hand me one thing and I'll get it moving.\n\n${PICK}`,
   ],
   [
     "one other agent",

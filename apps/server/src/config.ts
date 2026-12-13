@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { teamZoneDefault, type HarnessId, zoneSchema } from "@brownie/shared";
+import { type HarnessId, teamZoneDefault, zoneSchema } from "@brownie/shared";
 import { z } from "zod";
 import { expandHome } from "./host-path.ts";
 import { BROWNIE_IMAGE_TAG } from "./version.ts";
@@ -25,7 +25,7 @@ export interface Config {
   githubUrl: string;
   allowLocalRuntime: boolean;
   /**
-   * The tag of the factory's own images in effect: `BROWNIE_IMAGE_TAG` when set, else the build's (`version.ts`). It
+   * The tag of Brownie's own images in effect: `BROWNIE_IMAGE_TAG` when set, else the build's (`version.ts`). It
    * makes both default images, and `main` turns on the startup refresh of the moving `:main` images.
    */
   imageTag: string;
@@ -44,7 +44,7 @@ export interface Config {
 }
 
 /** Shown wherever the gate is off (validator warning, live status, Restart's 409). */
-export const LOCAL_RUNTIME_DISABLED = "The local runtime is disabled on this factory.";
+export const LOCAL_RUNTIME_DISABLED = "The local runtime is disabled on this server.";
 /** The start failure: the same gate, with the fix. */
 export const LOCAL_RUNTIME_START_MESSAGE = `${LOCAL_RUNTIME_DISABLED} Set BROWNIE_ALLOW_LOCAL_RUNTIME=true to run agents unsandboxed.`;
 
@@ -91,7 +91,7 @@ const envSchema = z.object({
     .string()
     .regex(/^[\w][\w.-]{0,127}$/, "must be a Docker image tag (for example main or 0.0.3)")
     .optional(),
-  // Both default to the factory's own image at the tag in effect (BROWNIE_IMAGE_TAG, else the build's).
+  // Both default to Brownie's own image at the tag in effect (BROWNIE_IMAGE_TAG, else the build's).
   BROWNIE_DEFAULT_IMAGE: z.string().min(1).optional(),
   BROWNIE_BROWSER_IMAGE: z.string().min(1).optional(),
   BROWNIE_DOCKER_CLAUDE_BIN: z.string().min(1).default("claude"),

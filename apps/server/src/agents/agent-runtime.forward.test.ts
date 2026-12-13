@@ -41,7 +41,7 @@ test("a report's text is not forwarded; its denial is", async () => {
   expect(facts()).toEqual(["denied"]);
 });
 
-test("errors and denials are factory facts about the report", async () => {
+test("errors and denials are Brownie facts about the report", async () => {
   await idle();
   h.driver.last.emit(
     ev.turn(),

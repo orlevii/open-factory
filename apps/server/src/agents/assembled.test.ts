@@ -97,7 +97,7 @@ test("message API → envelope on stdin → persisted events with seq → WS fra
     "process_started",
     "message_in",
     "session_started",
-    "mcp_unavailable", // the fake Claude lists no factory MCP server
+    "mcp_unavailable", // the fake Claude lists no Brownie MCP server
     "turn_started",
     "assistant_text",
     "usage",

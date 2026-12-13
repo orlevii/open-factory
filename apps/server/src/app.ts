@@ -232,7 +232,7 @@ declare module "fastify" {
   }
 }
 
-/** The harness whose sign-in flow (the `setup-token` bridge) the factory runs; the flow itself is the adapter's. */
+/** The harness whose sign-in flow (the `setup-token` bridge) Brownie runs; the flow itself is the adapter's. */
 const SIGN_IN_HARNESS: HarnessId = "claude";
 
 export interface AppDeps {
@@ -362,7 +362,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // B1 (ADR 0049): the live processes of each workspace, one handle for the starts, the runtimes and the exec transport.
   // In memory only: boot's reconcile stops every leftover container before any start, so the counts start empty.
   const hosts = new WorkspaceHosts();
-  // T-11 spec §6.6: an agent's Docker data folder is measured and emptied by a helper container, never by the factory.
+  // T-11 spec §6.6: an agent's Docker data folder is measured and emptied by a helper container, never by Brownie.
   const dockerData = new DockerData({
     docker,
     containers,
@@ -457,7 +457,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     dockerSetting: async (ref) => (await configStore.dockerOf(ref)).enabled,
     sysbox: (o) => sysboxSupport({ docker }, o),
   });
-  // Browser spec §9: an agent's Browser setting as written in its agent.yaml (false for an agent the factory doesn't know).
+  // Browser spec §9: an agent's Browser setting as written in its agent.yaml (false for an agent Brownie doesn't know).
   const browserOn = async (id: string) => {
     const a = await store.agentByIdSystem(id);
     return a ? (await configStore.browserOf(a.ref)).enabled : false;
@@ -999,7 +999,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     // Every process has exited: no token may outlive it (spec §5.2). Then the agent listener (§5.3).
     tokens.revokeAll();
     await agentListener?.close();
-    // A sweep that was under way finishes against a closing factory (nothing starts); the DB closes after this hook.
+    // A sweep that was under way finishes against a closing server (nothing starts); the DB closes after this hook.
     await reaper.idle();
     await uploadSweep.idle();
     await expiryCheck.idle();
@@ -1150,7 +1150,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
 }
 
 /**
- * Binds the agent listener (spec §5.1, §5.3) with the factory MCP behind it. With `BROWNIE_AGENT_PORT=0` the port
+ * Binds the agent listener (spec §5.1, §5.3) with the Brownie MCP behind it. With `BROWNIE_AGENT_PORT=0` the port
  * the OS chose becomes `config.agentPort` (and a derived `agentUrl`'s port) before any agent can start.
  */
 async function listenForAgents(

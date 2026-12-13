@@ -12,7 +12,7 @@ import { createHarnessRegistry } from "./registry.ts";
 import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./types.ts";
 
 /**
- * The registry of every harness the factory knows, built once in `app.ts`. `overrides` are a test's fakes, merged over
+ * The registry of every harness Brownie knows, built once in `app.ts`. `overrides` are a test's fakes, merged over
  * the real adapters. A replaced driver also runs the credential check.
  */
 export function buildHarnessRegistry(o: {

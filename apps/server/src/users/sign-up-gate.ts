@@ -20,13 +20,13 @@ import type { InviteService } from "./invites.ts";
  */
 export const signUpContext = new AsyncLocalStorage<{ allowed: boolean; userId: string }>();
 
-/** Correct only because the factory is one server process (ADR 0013); a multi-instance deployment must replace this with
+/** Correct only because Brownie is one server process (ADR 0013); a multi-instance deployment must replace this with
  *  a Postgres advisory lock. */
 export const signUpMutex = new KeyedMutex();
 
-const INVITE_REQUIRED_MESSAGE = "Sign-up needs an invite link from a member of this factory.";
+const INVITE_REQUIRED_MESSAGE = "Sign-up needs an invite link from a member of this team.";
 const INVITE_INVALID_MESSAGE =
-  "This invite link isn't valid anymore. Ask a member of this factory for a new one.";
+  "This invite link isn't valid anymore. Ask a member of this team for a new one.";
 
 const forbidden = (code: string, message: string) =>
   Response.json({ error: { code, message } }, { status: 403 });
@@ -47,7 +47,7 @@ export interface SignUpDeps {
 }
 
 /**
- * The only way to create a user (S10 §9.3): serialized, invite-checked unless the factory has no users yet,
+ * The only way to create a user (S10 §9.3): serialized, invite-checked unless the team has no users yet,
  * given a principal (handle validated and claimed; it is the new user's id), forwarded to better-auth without the
  * `invite` and `handle` fields inside `signUpContext`, the invite marked used on success (a failure removes the
  * principal again), and `users_changed` published (S10 §11).

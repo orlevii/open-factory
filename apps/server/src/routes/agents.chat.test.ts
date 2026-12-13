@@ -467,7 +467,7 @@ describe("I1 §6.3: the chat thread", () => {
       await say(
         mine.id,
         or.id,
-        "Hi, I'm your Chief of Staff. I set up and run the rest of your factory.",
+        "Hi, I'm your Chief of Staff. I set up and run the rest of your team.",
         0,
       );
       await madeAt(1);

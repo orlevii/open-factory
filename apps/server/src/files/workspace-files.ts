@@ -77,7 +77,7 @@ export class WorkspaceFiles {
   constructor(private readonly brownieHome: string) {}
 
   /**
-   * Refuses a path whose real location is under `<factory home>/state`, where the factory keeps credentials (a local
+   * Refuses a path whose real location is under `<Brownie home>/state`, where Brownie keeps credentials (a local
    * Codex agent's `.codex-home/auth.json` links there). Links are followed on purpose, so this is checked on the
    * resolved path.
    */

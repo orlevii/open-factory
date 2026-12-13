@@ -77,7 +77,7 @@ export type ChiefOfStaffDeps = {
   harnesses: Pick<HarnessRegistry, "installed" | "get">;
   /** Whether the Docker daemon answers right now. */
   dockerAvailable(): Promise<boolean>;
-  /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live. */
+  /** The server's local-runtime gate (`config.allowLocalRuntime`), read live. */
   localRuntimeAllowed(): boolean;
 };
 
@@ -187,7 +187,7 @@ export class ChiefOfStaffService {
     );
   }
 
-  /** Docker when it answers, else Local when the factory allows it, else none. */
+  /** Docker when it answers, else Local when the server allows it, else none. */
   private async runtime(): Promise<"docker" | "local" | undefined> {
     if (await this.d.dockerAvailable()) return "docker";
     return this.d.localRuntimeAllowed() ? "local" : undefined;

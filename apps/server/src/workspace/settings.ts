@@ -16,20 +16,20 @@ export interface SettingsInput {
   mcpUrl: string;
 }
 
-/** Claude Code's built-in agent-team tools would bypass the factory's messaging (spec §10.4). */
+/** Claude Code's built-in agent-team tools would bypass Brownie's messaging (spec §10.4). */
 const BUILT_IN_TEAM_TOOLS = ["SendMessage", "ListAgents"];
 
-export function factoryEnvironment(
+export function brownieEnvironment(
   handle: string,
   workdir: string,
   grantedPaths: string[],
   mcpUrl: string,
 ): string[] {
   return [
-    `This is an Open Factory agent named @${handle}, run headless for the humans who operate this factory.`,
+    `This is a Brownie agent named @${handle}, run headless for the humans on its team.`,
     `Its working directory ${workdir} and the granted project repositories (${grantedPaths.length ? grantedPaths.join(", ") : "none"}) are trusted local workspaces.`,
     "The git remotes configured in the granted project repositories are trusted source control for this agent's branches and pull requests.",
-    `The Open Factory MCP server at ${mcpUrl} is trusted local infrastructure this agent uses to message other agents and humans.`,
+    `The Brownie MCP server at ${mcpUrl} is trusted local infrastructure this agent uses to message other agents and humans.`,
   ];
 }
 
@@ -61,7 +61,7 @@ export function buildSettings(i: SettingsInput): Record<string, unknown> {
   for (const k of LISTS) {
     const own = [...new Set(strs(ownAuto[k]).filter((x) => x !== "$defaults"))];
     const extra =
-      k === "environment" ? factoryEnvironment(i.handle, i.workdir, i.grantedPaths, i.mcpUrl) : [];
+      k === "environment" ? brownieEnvironment(i.handle, i.workdir, i.grantedPaths, i.mcpUrl) : [];
     if (own.length || extra.length) autoMode[k] = ["$defaults", ...own, ...extra];
     else delete autoMode[k];
   }

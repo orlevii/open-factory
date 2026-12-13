@@ -169,7 +169,7 @@ test("a blocker from the GET view shows its human line as a status, not an alert
 test("the browser blocker is worded by the reason the GET view carries", async () => {
   setup(access(), { got: access({ blocker: "browser_unsupported", unsupported: "remote" }) });
   expect(
-    await screen.findByText("This factory can't run browsers because its Docker is remote."),
+    await screen.findByText("This server can't run browsers because its Docker is remote."),
   ).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
 });

@@ -8,7 +8,7 @@ import {
 } from "./env-names.ts";
 
 describe("env names (spec §7.4)", () => {
-  test("tier 1 refuses factory-owned names, process-critical names and bad syntax, for everyone", () => {
+  test("tier 1 refuses Brownie-owned names, process-critical names and bad syntax, for everyone", () => {
     for (const n of [
       "CLAUDE_CONFIG_DIR",
       "CODEX_HOME",
@@ -49,7 +49,7 @@ describe("env names (spec §7.4)", () => {
   });
 
   test("tier 2 refuses Codex and OpenAI names for agents; tier 1 leaves them to humans", () => {
-    // CODEX_HOME is the factory's own (it points Codex at the generated config): tier 1, above.
+    // CODEX_HOME is Brownie's own (it points Codex at the generated config): tier 1, above.
     for (const n of ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_FOO", "OPENAI_ORG"]) {
       expect(isRefusedEnv(n), n).toBe(true);
       expect(isReservedEnvName(n), n).toBe(false);
@@ -61,7 +61,7 @@ describe("env names (spec §7.4)", () => {
     expect(isBrownieEnvName("MY_VAR")).toBe(false);
   });
 
-  test("the factory names and the syntax live here; the secret-name rule is gone", async () => {
+  test("Brownie's names and the syntax live here; the secret-name rule is gone", async () => {
     expect(isBrownieEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
     expect(isBrownieEnvName("GH_TOKEN")).toBe(false);
     expect(ENV_NAME.test("A_1")).toBe(true);
@@ -69,7 +69,7 @@ describe("env names (spec §7.4)", () => {
   });
 
   // What isReservedSecretName protected for everyone is tier 1 now (spec §7.4).
-  test("tier 1 covers the factory-owned and process-critical names the secret-name rule held", () => {
+  test("tier 1 covers the Brownie-owned and process-critical names the secret-name rule held", () => {
     for (const n of [
       "PATH",
       "HOME",

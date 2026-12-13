@@ -5,7 +5,7 @@ import type { BrowserEndpoint } from "./manager.ts";
 export const HANDSHAKE_TIMEOUT_MS = 5000;
 
 /**
- * Never sent by the factory (spec §5.1): they make the page observable to detection scripts. `send` throws on these,
+ * Never sent by Brownie (spec §5.1): they make the page observable to detection scripts. `send` throws on these,
  * and on any other `Console.*` or `Debugger.*` method.
  */
 export const FORBIDDEN_METHODS: readonly string[] = [
@@ -105,7 +105,7 @@ export class CdpClient {
 
   /** Sends one command; resolves with its result, rejects on a CDP error or when the connection closes first. */
   send<T = unknown>(method: string, params?: object, sessionId?: string): Promise<T> {
-    if (forbidden(method)) throw new Error(`${method} is never sent by the factory`);
+    if (forbidden(method)) throw new Error(`${method} is never sent by Brownie`);
     if (this.closed || this.ws.readyState !== WebSocket.OPEN)
       return Promise.reject(new CdpError(method, undefined, "connection closed"));
     const id = this.nextId++;

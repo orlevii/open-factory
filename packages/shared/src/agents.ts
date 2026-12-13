@@ -177,7 +177,7 @@ export const agentSummarySchema = z.object({
   /**
    * A branch only: its name (null = unnamed), the brief's first line, its parent's ref, when it started and whether its
    * parent is archived (B3 §8.2: Restore is disabled then). An archived branch also says how it ended (spec §10):
-   * `handed_back` (itself), `parent`, `human` (with `endedByName`), `idle` (the factory) or `with_parent` (the cascade).
+   * `handed_back` (itself), `parent`, `human` (with `endedByName`), `idle` (Brownie) or `with_parent` (the cascade).
    */
   branch: z
     .object({
@@ -205,7 +205,7 @@ export const agentSummarySchema = z.object({
   depth: z.number().int().nonnegative(),
   archivedAt: z.string().nullable(),
   terminatedAt: z.string().optional(),
-  /** Who ended it; null when the factory did (the idle TTL). Absent while the agent isn't terminated. */
+  /** Who ended it; null when Brownie did (the idle TTL). Absent while the agent isn't terminated. */
   terminatedBy: z.object({ ref: z.string(), handle: z.string() }).nullable().optional(),
   workspacePinned: z.boolean().optional(),
   workspaceGraceEndsAt: z.string().optional(),
@@ -479,7 +479,7 @@ export const agentConfigResponseSchema = z.object({
       }),
     })
     .nullable(),
-  /** The factory host's facts (Sysbox, for the Docker inside setting). */
+  /** The server host's facts (Sysbox, for the Docker inside setting). */
   host: hostFactsSchema,
   status: z.enum(["restarting", "next_start"]).nullable(),
   /** The secret-safe change lines behind the status ("What changed"); empty when there is no status. */

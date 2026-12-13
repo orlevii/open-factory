@@ -209,7 +209,7 @@ export class Workspace {
    * S7 §10.3 step 3: a terminated agent's workspace after the grace. The one Workspace method that takes the lock
    * itself: under `lock.run(ref)` it re-reads the pin (`stillUnpinned`; the pin route takes the same lock, so a pin
    * that returned success always keeps the workspace), then removes the workdir (`.claude-config` and its session
-   * JSONL included) and the factory's state for it, each through `SafeFs.removeAll` (a link is removed as a link,
+   * JSONL included) and Brownie's state for it, each through `SafeFs.removeAll` (a link is removed as a link,
    * never followed), then records the deletion (`markDeleted`) before the lock is released. False when pinned. An agent
    * with a Docker data folder has its folders emptied by the helper container first (T-11 spec §6.6: inner root's
    * subfolders); a failed helper throws, and nothing is marked deleted. A removal that fails with EACCES/EPERM (root-owned leftovers
@@ -347,7 +347,7 @@ export class Workspace {
         { label: adapter.label, caps: adapter.harnessCapabilities, ...adapter.instructions },
       ),
     );
-    // Spec §11.4, §10.3: mounts come only from factory-owned inputs (the agent's config/, its carried kits' skill
+    // Spec §11.4, §10.3: mounts come only from Brownie-owned inputs (the agent's config/, its carried kits' skill
     // folders and the Library), and only workspace/ is writable: config/ and kits/ themselves are never mounted.
     const mountInputs = {
       workdir,

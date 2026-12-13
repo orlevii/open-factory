@@ -7,7 +7,7 @@ import { testRef, UNKNOWN_REF } from "../test/principals.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
-/** The signed-in human's mention: the factory-written texts and control events name it that way. */
+/** The signed-in human's mention: Brownie-written texts and control events name it that way. */
 let orMention = "";
 let orAgentMention = "";
 const driver = new FakeDriver();
@@ -126,7 +126,7 @@ test("restart with the local runtime gate off: 409 runtime_disabled", async () =
   expect(rt.live().runtimeDisabled).toBeUndefined();
   config.allowLocalRuntime = false;
   try {
-    expect(rt.live().runtimeDisabled).toBe("The local runtime is disabled on this factory.");
+    expect(rt.live().runtimeDisabled).toBe("The local runtime is disabled on this server.");
     const r = await post(`/api/agents/${await t.refOf(handle)}/restart`);
     expect(r.statusCode).toBe(409);
     expect(r.json().error.code).toBe("runtime_disabled");

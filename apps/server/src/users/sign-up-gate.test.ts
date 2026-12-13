@@ -81,13 +81,13 @@ const tokenOf = (link: string) => new URL(link).searchParams.get("invite") ?? ""
 const REQUIRED = {
   error: {
     code: "invite_required",
-    message: "Sign-up needs an invite link from a member of this factory.",
+    message: "Sign-up needs an invite link from a member of this team.",
   },
 };
 const INVALID = {
   error: {
     code: "invite_invalid",
-    message: "This invite link isn't valid anymore. Ask a member of this factory for a new one.",
+    message: "This invite link isn't valid anymore. Ask a member of this team for a new one.",
   },
 };
 

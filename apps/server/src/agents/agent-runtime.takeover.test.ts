@@ -1723,7 +1723,7 @@ test("cancel during a Stop and take over's stop clears its timer and names what 
   }
 });
 
-test("a factory schedule firing during the takeover is held and delivered after the notice, not skipped", async () => {
+test("a @scheduler firing during the takeover is held and delivered after the notice, not skipped", async () => {
   await h.makeRuntime();
   await idle();
   await take();

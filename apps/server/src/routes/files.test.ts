@@ -486,7 +486,7 @@ describe("the route boundary", () => {
   });
 });
 
-describe("credentials under the factory's state folder", () => {
+describe("credentials under Brownie's state folder", () => {
   const FAKE = "sk-test-FAKE-credential-do-not-leak";
   const plant = () => {
     const ref = t.seededRef("ada");

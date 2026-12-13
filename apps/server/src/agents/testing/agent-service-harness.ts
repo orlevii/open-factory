@@ -25,7 +25,7 @@ const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
 /**
  * An `AgentService` over a fresh test database and `BROWNIE_HOME`, with the real profile index, workspace and config
- * store, and recording stand-ins for the runtimes, the router and the bus (no process ever starts). The factory's
+ * store, and recording stand-ins for the runtimes, the router and the bus (no process ever starts). Brownie's
  * local-runtime gate is the mutable `defaults.allowLocal`.
  */
 export async function makeAgentServiceHarness() {
@@ -53,7 +53,7 @@ export async function makeAgentServiceHarness() {
     lock,
   });
   const defaults = {
-    /** The factory's local-runtime gate. */
+    /** Brownie's local-runtime gate. */
     allowLocal: true,
     /** Whether the boot probe found Claude Code. */
     claudeInstalled: true,

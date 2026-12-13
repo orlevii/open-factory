@@ -630,7 +630,7 @@ test.skipIf(process.getuid?.() === 0)(
   async () => {
     const { ws, docker, agent } = deletionSetup();
     const { wd, state } = agent("leftover", false);
-    // What inner root left in the workdir: a subfolder the factory user can't empty.
+    // What inner root left in the workdir: a subfolder the server user can't empty.
     const stuck = path.join(wd, "root-owned");
     mkdirSync(stuck);
     writeFileSync(path.join(stuck, "f"), "x");
@@ -672,7 +672,7 @@ test.skipIf(process.getuid?.() === 0)(
     const installs = path.join(tools, "installs", "node");
     mkdirSync(installs, { recursive: true });
     writeFileSync(path.join(installs, "node"), "x");
-    // What a Sysbox-mapped install leaves: a subfolder the factory user can't empty.
+    // What a Sysbox-mapped install leaves: a subfolder the server user can't empty.
     chmodSync(installs, 0o500);
     docker.helperRun = (opts) => {
       for (const bind of opts.HostConfig?.Binds ?? []) {

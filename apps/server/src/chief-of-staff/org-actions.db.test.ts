@@ -55,7 +55,7 @@ const createArgs = (handle: string) => ({ harness: "claude", handle, credential:
 const folder = () => realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-actions-")));
 const md = (name: string, extra = "") =>
   `---\nname: ${name}\ndescription: about ${name}\n${extra}---\n# ${name}\n`;
-/** A folder of skill folders outside the factory's own. */
+/** A folder of skill folders outside Brownie's own. */
 const skillsFolder = (...names: string[]) => {
   const root = folder();
   for (const n of names) {
@@ -832,7 +832,7 @@ test("a refused task create never stores a mention's typed ref in its reason", a
   expect(text).toContain(secret);
   expect(rows).toHaveLength(1);
   const reason = (rows[0]?.action as ChatAction | undefined)?.reason;
-  expect(reason).toBe("A mention in the text isn't anyone in this factory.");
+  expect(reason).toBe("A mention in the text isn't anyone in this team.");
   expect(JSON.stringify(rows)).not.toContain(secret);
 });
 

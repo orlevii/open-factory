@@ -39,7 +39,7 @@ const registry = () => {
     id: "codex",
     driver,
   };
-  // Claude Code is registered too, as in the factory: its adapter has no release hook.
+  // Claude Code is registered too, as in Brownie: its adapter has no release hook.
   return createHarnessRegistry([claude, codex]);
 };
 

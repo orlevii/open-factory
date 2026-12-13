@@ -323,7 +323,7 @@ test("refusals spend nothing: profile not allowed, bad suffix, inheritance, shut
   const n = { folders: folders(t), agents: await agentCount(t) };
   expect(await closing.spawn(lead.id, args({ suffix: "late" }), null)).toEqual({
     ok: false,
-    message: "The factory is shutting down; spawn again after it restarts.",
+    message: "Brownie is shutting down; spawn again after it restarts.",
   });
   expect(folders(t)).toEqual(n.folders);
   expect(await agentCount(t)).toBe(n.agents);
@@ -594,7 +594,7 @@ test("a failed seed removes the child's config/ too: nothing is left behind", as
   vi.spyOn(t.app.workspace, "seedWorkspace").mockRejectedValue(new Error("disk full"));
   expect(await fixed(t).spawn(lead.id, args({ suffix: "f" }), null)).toEqual({
     ok: false,
-    message: "Setting up @tech-lead-f-abcde failed; ask your manager to check the factory log.",
+    message: "Setting up @tech-lead-f-abcde failed; ask your manager to check the server log.",
   });
   expect(folders(t)).toEqual(before.folders);
   expect(await agentCount(t)).toBe(before.agents);

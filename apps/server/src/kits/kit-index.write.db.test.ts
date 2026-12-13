@@ -236,8 +236,8 @@ test("env tier 1 for everyone (constant message for a name that isn't plain), ti
     ),
   );
   expect(t1.map((i) => i.message).sort()).toEqual([
-    "CLAUDE_CONFIG_DIR is set by the factory.",
-    "Reserved by the factory.",
+    "CLAUDE_CONFIG_DIR is set by Brownie.",
+    "Reserved by Brownie.",
   ]);
   expect(JSON.stringify(t1)).not.toContain("BROWNIE_lower");
   const mcp = await issuesOf(

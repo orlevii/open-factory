@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 declare const __AGENT_BROWSER_VERSION__: string | undefined;
 
-/** The version the factory expects on a local agent's host: `images/base/agent-browser-version`, bundled by build.mjs. */
+/** The version Brownie expects on a local agent's host: `images/base/agent-browser-version`, bundled by build.mjs. */
 export const AGENT_BROWSER_VERSION: string =
   typeof __AGENT_BROWSER_VERSION__ === "string"
     ? __AGENT_BROWSER_VERSION__
@@ -41,4 +41,4 @@ export async function checkAgentBrowser(
 }
 
 export const agentBrowserNotice = (r: { found?: string }, pin: string) =>
-  `agent-browser ${r.found ? `${r.found} is installed` : "isn't installed"}; the factory expects ${pin}. Install it with \`npm i -g agent-browser@${pin}\`.`;
+  `agent-browser ${r.found ? `${r.found} is installed` : "isn't installed"}; Brownie expects ${pin}. Install it with \`npm i -g agent-browser@${pin}\`.`;

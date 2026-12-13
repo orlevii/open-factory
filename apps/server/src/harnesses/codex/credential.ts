@@ -154,7 +154,7 @@ function realDirs(base: string, parts: string[]): boolean {
  * Stop empties this process's key file in place (a container may still hold the mount); terminate and archive remove
  * it. The other files in the owner's `keys/` (the workspace's other processes) are never touched. Either way a regular
  * file at this process's `CODEX_HOME/auth.json` is emptied too: real Codex may replace the link there by a file that
- * holds the key (the workspace sits next to `state/`, under the factory home).
+ * holds the key (the workspace sits next to `state/`, under the Brownie home).
  */
 export async function releaseCodexKey(
   stateDir: string,

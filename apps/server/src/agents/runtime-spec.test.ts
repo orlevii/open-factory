@@ -58,7 +58,7 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
 
 test.each([
   ["PATH", "/usr/bin"],
-  ["CLAUDE_CODE_OAUTH_TOKEN", "factory-token"],
+  ["CLAUDE_CODE_OAUTH_TOKEN", "brownie-token"],
   ["CLAUDE_CONFIG_DIR", "/c"],
   ["GIT_AUTHOR_NAME", "a1"],
   ["BROWNIE_AGENT_TOKEN", "t"],
@@ -66,7 +66,7 @@ test.each([
   // a secret named like the other credential var is not a way to set two credentials
   ["ANTHROPIC_API_KEY", undefined],
   ["DISABLE_UPDATES", undefined],
-] as const)("a secret named %s can't override the factory's value", (name, expected) => {
+] as const)("a secret named %s can't override Brownie's value", (name, expected) => {
   for (const runtime of ["local", "docker"] as const) {
     const env = buildAgentEnv(
       serverEnv,
@@ -74,7 +74,7 @@ test.each([
         harnessEnv: { CLAUDE_CONFIG_DIR: "/c", DISABLE_AUTOUPDATER: "1" },
         handle: "a1",
         ref: "p3dh8vcn",
-        credential: cred("oauth_token", "factory-token"),
+        credential: cred("oauth_token", "brownie-token"),
         agentToken: "t",
         secrets: { [name]: "evil" },
         env: {},
@@ -88,7 +88,7 @@ test.each([
   }
 });
 
-test("a secret with a name the factory doesn't own is passed through", () => {
+test("a secret with a name Brownie doesn't own is passed through", () => {
   const env = buildAgentEnv(serverEnv, { ...extra, env: {}, secrets: { GH_TOKEN: "gh" } }, "local");
   expect(env.GH_TOKEN).toBe("gh");
 });
@@ -227,7 +227,7 @@ test("docker: no host PATH/HOME/USER/SHELL; BROWNIE_URL set", () => {
 });
 
 test.each(["local", "docker"] as const)(
-  "%s: factory-owned and process-critical names in the yaml env are deleted, not passed on",
+  "%s: Brownie-owned and process-critical names in the yaml env are deleted, not passed on",
   (rt) => {
     const env = buildAgentEnv(
       serverEnv,
@@ -252,7 +252,7 @@ test.each(["local", "docker"] as const)(
 );
 
 test.each(["local", "docker"] as const)(
-  "%s: factory-owned and process-critical names among the secrets are deleted too (defence in depth)",
+  "%s: Brownie-owned and process-critical names among the secrets are deleted too (defence in depth)",
   (rt) => {
     const env = buildAgentEnv(
       serverEnv,
@@ -331,7 +331,7 @@ test("model and effort are omitted when the snapshot sets none", () => {
 test.each([
   ["oauth_token", "local"],
   ["api_key", "docker"],
-] as const)("every name the factory sets is a factory-owned name (%s, %s)", (kind, runtime) => {
+] as const)("every name Brownie sets is a Brownie-owned name (%s, %s)", (kind, runtime) => {
   const env = buildAgentEnv(
     serverEnv,
     {

@@ -18,7 +18,7 @@ export const commandSchema = z.object({
   argumentHint: z.string().max(500),
   builtin: z.boolean().optional(),
   aliases: z.array(commandName).max(20).optional(),
-  /** Why the factory won't run it (the denylist's reason); the menu shows it instead of offering the command. */
+  /** Why Brownie won't run it (the denylist's reason); the menu shows it instead of offering the command. */
   denied: z.string().max(MAX_COMMAND_DESCRIPTION).optional(),
 });
 export type Command = z.infer<typeof commandSchema>;
@@ -68,7 +68,7 @@ export const agentCommandsResponseSchema = z.object({
 });
 export type AgentCommandsResponse = z.infer<typeof agentCommandsResponseSchema>;
 
-/** Commands the factory never forwards to Claude, by the group their reason belongs to. Keys are lowercase. */
+/** Commands Brownie never forwards to Claude, by the group their reason belongs to. Keys are lowercase. */
 export const DENIED_COMMANDS: Readonly<
   Record<string, "session" | "model" | "credentials" | "process">
 > = {
@@ -89,7 +89,7 @@ const DENIED_WHY = {
   session: "each agent keeps one session.",
   model: "the model and effort are set in Configure.",
   credentials: "credentials are managed in Settings \u2192 Credentials.",
-  process: "the factory runs this agent's process.",
+  process: "Brownie runs this agent's process.",
 } as const;
 
 /** Why `/typed` is refused, naming it as typed, or undefined when it isn't on the denylist. */

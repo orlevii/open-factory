@@ -66,7 +66,7 @@ export function planFiring(row: ScheduleRow, now: Date): Firing {
 type Outcome = { progress: boolean; handoff?: string; guard?: GuardResult };
 
 /**
- * Factory schedules on a durable `next_run_at` and one in-process timer (S9 spec §7.3, §8). Each firing is one
+ * Brownie schedules on a durable `next_run_at` and one in-process timer (S9 spec §7.3, §8). Each firing is one
  * transaction (agent row FOR SHARE, then the schedule `SKIP LOCKED`, then the message write); the hand-off to the
  * runtime happens after the commit and is never awaited inside it.
  */
@@ -91,7 +91,7 @@ export class Scheduler {
     this.clearTimer = d.clearTimer ?? ((t) => clearTimeout(t));
   }
 
-  /** Armed once at start (after boot reconciliation): the first tick finds whatever came due while the factory was down. */
+  /** Armed once at start (after boot reconciliation): the first tick finds whatever came due while Brownie was down. */
   start(): void {
     if (this.started || this.stopped) return;
     this.started = true;

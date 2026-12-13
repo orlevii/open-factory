@@ -138,7 +138,7 @@ export async function formViews(
       outcome: accessOutcomeSchema.safeParse(r.answers?.outcome).data ?? null,
       // The blocker is what approving would hit now (spec §5.6): `FormService.forAddressee` computes it for the open card.
       blocker: null,
-      // Spec §5.6: an access request's resolver; null when the factory resolved it (or it is not resolved yet).
+      // Spec §5.6: an access request's resolver; null when Brownie resolved it (or it is not resolved yet).
       resolvedBy: (r.kind === "access" && r.resolvedBy && by.get(r.resolvedBy)) || null,
     };
   });

@@ -200,7 +200,7 @@ export async function validateEffective(
   const s = (message: string, at: (string | number)[], severity: ProfileIssue["severity"]) =>
     add(severity, "settings", at, message);
   if (isObj(doc.settings.permissions) && doc.settings.permissions.defaultMode !== undefined)
-    s("permissions.defaultMode is set by the factory.", ["permissions", "defaultMode"], "error");
+    s("permissions.defaultMode is set by Brownie.", ["permissions", "defaultMode"], "error");
   // Env has one home, profile.yaml's `env:` (spec §7.3).
   if (settingsEnvRefused(doc.settings))
     s('settings.json can\'t hold "env": set environment in profile.yaml.', ["env"], "error");
@@ -348,7 +348,7 @@ export async function validateProfile(
 
   for (const entry of await readdir(path.join(dir, "files")).catch(() => [] as string[]))
     if (RESERVED_FILES.includes(entry.toLowerCase()))
-      err("files", `files/${entry} would overwrite a file the factory manages.`, {
+      err("files", `files/${entry} would overwrite a file Brownie manages.`, {
         path: `files/${entry}`,
       });
 

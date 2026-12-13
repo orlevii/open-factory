@@ -88,7 +88,7 @@ test.each([
   ["/", "root", "it is the filesystem root"],
   [os.homedir(), "home", "it is the host home directory"],
   ["<home>", "BROWNIE_HOME", "it is BROWNIE_HOME"],
-  ["<home>/state", "state", "it is the factory state directory"],
+  ["<home>/state", "state", "it is Brownie's state directory"],
   ["<parent>", "ancestor of BROWNIE_HOME", "it contains BROWNIE_HOME"],
   ["<sock>", "docker socket", "it is a Docker socket"],
   [
@@ -103,7 +103,7 @@ test.each([
     "it is inside this agent's configuration",
   ],
   ["<home>/profiles/t/skills/x", "a profile's skill", "it is inside BROWNIE_HOME/profiles"],
-  ["<home>/state/agents/lead", "the agent's state", "it is inside the factory state directory"],
+  ["<home>/state/agents/lead", "the agent's state", "it is inside Brownie's state directory"],
 ])("refuses %s (%s)", async (raw, _kind, reason) => {
   const sock = path.join(tmp("sock-"), "docker.sock");
   writeFileSync(sock, "");
@@ -327,14 +327,14 @@ describe("bundled skills", () => {
       "a skill entry symlinked to state/agents/bob",
       "entry",
       () => path.join(bctx.brownieHome, "state/agents/bob"),
-      "it is inside the factory state directory",
+      "it is inside Brownie's state directory",
     ],
     ["skills/ symlinked to ~/.ssh", "dir", () => path.join(hostHome, ".ssh"), OUTSIDE],
     [
       "skills/ symlinked to state/agents/bob",
       "dir",
       () => path.join(bctx.brownieHome, "state/agents/bob"),
-      "it is inside the factory state directory",
+      "it is inside Brownie's state directory",
     ],
     // A linked config/ makes its target count as the configuration: refused either way.
     ["config/ symlinked to ~/.ssh", "config", () => path.join(hostHome, ".ssh"), IN_CONFIG],
@@ -382,7 +382,7 @@ describe("bundled skills", () => {
     for (const [p, reason] of [
       [hostHome, "it is the host home directory"],
       [bctx.brownieHome, "it is BROWNIE_HOME"],
-      [stateDir, "it is the factory state directory"],
+      [stateDir, "it is Brownie's state directory"],
       // Allowed only as the writable workdir: declaring it a bundled skill never makes it a read-only mount.
       [bctx.workdir, "it must be writable"],
     ] as const) {
@@ -581,8 +581,8 @@ describe("GitHub skills", () => {
     for (const [p, why] of [
       [path.join(gh, "acme-skills"), IN_FACTORY],
       [gh, IN_FACTORY],
-      [path.join(factory, "state/library"), "it is inside the factory state directory"],
-      [path.join(factory, "state"), "it is the factory state directory"],
+      [path.join(factory, "state/library"), "it is inside Brownie's state directory"],
+      [path.join(factory, "state"), "it is Brownie's state directory"],
       [path.join(gh, "acme-skills/abc123/grilling/deeper"), IN_FACTORY],
     ] as const) {
       mkdirSync(p, { recursive: true });

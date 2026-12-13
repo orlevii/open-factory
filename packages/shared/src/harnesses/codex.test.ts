@@ -5,7 +5,7 @@ import { HARNESSES } from "./index.ts";
 const messages = (r: { error?: { issues: { message: string }[] } }) =>
   r.error?.issues.map((i) => i.message);
 
-test("codex.toml refuses the settings the factory owns", () => {
+test("codex.toml refuses the settings Brownie owns", () => {
   for (const k of ["sandbox_mode", "approval_policy", "mcp_servers", "hooks", "model", "features"])
     expect(messages(codexTomlSchema.safeParse({ [k]: "x" })), k).toEqual(["Unknown field."]);
 });

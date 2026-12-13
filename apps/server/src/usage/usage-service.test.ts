@@ -401,7 +401,7 @@ test("a spawner's total is own plus spawned and excludes its persistent reports"
   expect(r.agents.find((a) => a.handle === "gone")?.archived).toBe(true);
 });
 
-test("the top-level rows' totals add up to the factory total, an agent spawned by a branch included (I2)", async () => {
+test("the top-level rows' totals add up to the team total, an agent spawned by a branch included (I2)", async () => {
   for (const days of [7, 30, 90] as const) {
     const r = await usage.agents({ kind: "calendar", days }, SYSTEM);
     const tops = r.agents.filter((a) => a.kind === "persistent" || !a.spawner);

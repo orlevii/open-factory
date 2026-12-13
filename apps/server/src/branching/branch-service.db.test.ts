@@ -588,7 +588,7 @@ test("a fork failure is not retried, and a message doesn't start a blank session
 });
 
 test("a branch with no session and no fork to take refuses to start: errored fork_failed, never a blank session", async () => {
-  // A branch whose pending fork was lost (it lives in memory only: a factory restart before its first start).
+  // A branch whose pending fork was lost (it lives in memory only: a server restart before its first start).
   const lost = await t.seedAgent({ handle: "cpo-lost", reportsTo: cpo.id });
   await t.sql`update agents set kind = 'branch' where id = ${lost.id}`;
   const branch = (await agentRowOf(t.app, "cpo-lost")) as AgentRecord;

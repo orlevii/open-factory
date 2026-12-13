@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vi
 import { ev } from "./testing/fake-driver.ts";
 import { RuntimeHarness } from "./testing/runtime-harness.ts";
 
-// S10 §8.2, AC4, Q8: the factory default warm window is read live, and a settings change re-arms an armed warm timer
+// S10 §8.2, AC4, Q8: the team default warm window is read live, and a settings change re-arms an armed warm timer
 // (only for a snapshot that omits the window).
 const h = new RuntimeHarness();
 beforeAll(async () => {
@@ -49,7 +49,7 @@ const change = async (patch: Partial<typeof settings>) => {
   await h.rt.settled();
 };
 
-test("a snapshot without a warm window hibernates after the factory default", async () => {
+test("a snapshot without a warm window hibernates after the team default", async () => {
   settings.warm = 5;
   await h.makeRuntime({ ...getters });
   await idle();

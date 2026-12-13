@@ -343,7 +343,7 @@ test("a rootless setup at approve: 409 cannot_approve with the human line; GET s
   expect(r.statusCode).toBe(409);
   expect(r.json().error).toMatchObject({
     code: "cannot_approve",
-    message: "This factory can't run browsers because its Docker runs rootless.",
+    message: "This server can't run browsers because its Docker runs rootless.",
   });
   expect((await rowOf(id))?.state).toBe("open");
   expect(await changedEvents("dev")).toEqual([]);

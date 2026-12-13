@@ -21,7 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(state, { recursive: true, force: true }));
 
-/** `<BROWNIE_HOME>/state`, the factory home inside the test's own folder. */
+/** `<BROWNIE_HOME>/state`, the Brownie home inside the test's own folder. */
 const st = () => path.join(state, "fh", "state");
 const file = () => path.join(st(), "workspaces", "r1", "keys", "r1.json");
 const deliver = (key: string) =>

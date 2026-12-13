@@ -355,7 +355,7 @@ test("a Docker start launches with the agent's tools folder and the mise line; a
   expect(md(local)).not.toContain("mise use");
 });
 
-test("prepare writes the agent's own settings.json and mcp.json, beside the factory's", async () => {
+test("prepare writes the agent's own settings.json and mcp.json, beside Brownie's", async () => {
   writeConfig(agent, "settings.json", deny(["Bash(rm:*)"]));
   writeConfig(agent, "mcp.json", JSON.stringify({ mcpServers: { a: { command: "a" } } }));
   const spec = await prepareStart(agent, { agentToken: "tok" });
@@ -563,7 +563,7 @@ test.each([
     expect(err.message).toBe(KIT_ERRORS);
     expect(err.message).not.toContain("/tmp/evil-bin");
     expect(err.message).not.toContain(name);
-    // The same agent without the kit starts, and its env holds the factory's own value.
+    // The same agent without the kit starts, and its env holds Brownie's own value.
     writeConfig(a, "agent.yaml", "harness: claude\nruntime: local\n");
     const spec = await prepareStart(a, { agentToken: "tok" });
     expect(spec.env[name]).not.toBe("/tmp/evil-bin");
@@ -800,7 +800,7 @@ test("the decrypt failure names the env var, never the key", async () => {
 test.each([
   ["the old list shape", "secrets: [GH_TOKEN]\n"],
   ["a reserved env name", "secrets:\n  PATH: gh-work\n"],
-  ["a factory-owned env name", "secrets:\n  CLAUDE_CODE_OAUTH_TOKEN: gh-work\n"],
+  ["a Brownie-owned env name", "secrets:\n  CLAUDE_CODE_OAUTH_TOKEN: gh-work\n"],
 ])("a hand-edited secrets entry with %s fails with the invalid-config copy", async (_n, yaml) => {
   writeConfig(agent, "agent.yaml", `harness: claude\nruntime: local\n${yaml}`);
   const e = await failure(agent);
@@ -872,7 +872,7 @@ test("gate off: local start fails closed with fix=runtime, before prepare; nothi
     await expect(prepareStart(agent, { agentToken: "tok" })).rejects.toMatchObject({
       name: "AgentStartError",
       message:
-        "The local runtime is disabled on this factory. Set BROWNIE_ALLOW_LOCAL_RUNTIME=true to run agents unsandboxed.",
+        "The local runtime is disabled on this server. Set BROWNIE_ALLOW_LOCAL_RUNTIME=true to run agents unsandboxed.",
       fix: "runtime",
     });
     expect(prepare).not.toHaveBeenCalled();
@@ -888,7 +888,7 @@ test("gate off: a docker agent is never gated", async () => {
   try {
     // This start has no ContainerManager: the post-gate Docker error proves it got past the local-runtime gate.
     await expect(prepareStart(a, { agentToken: "tok" })).rejects.toMatchObject({
-      message: "The Docker runtime isn't configured on this factory.",
+      message: "The Docker runtime isn't configured on this server.",
     });
   } finally {
     factoryConfig.allowLocalRuntime = true;
@@ -1035,7 +1035,7 @@ test.each([
 test.each([
   ["its agent.yaml doesn't parse", "agent.yaml", "runtime: [local"],
   ["its settings.json isn't JSON", "settings.json", "{"],
-  ["its yaml env names a factory-owned var", "agent.yaml", `${LEAD_YAML}env:\n  PATH: /x\n`],
+  ["its yaml env names a Brownie-owned var", "agent.yaml", `${LEAD_YAML}env:\n  PATH: /x\n`],
 ])("a child fails closed when its spawner's config can't be read: %s", async (_n, file, text) => {
   const child = await seedChild();
   writeConfig(agent, file, text);
@@ -1230,7 +1230,7 @@ test("a missing agent-browser starts the agent with one notice carrying the inst
   })(agent);
   expect(spec.browserNotice).toEqual({
     type: "browser_tool_missing",
-    text: "agent-browser isn't installed; the factory expects 0.45.0. Install it with `npm i -g agent-browser@0.45.0`.",
+    text: "agent-browser isn't installed; Brownie expects 0.45.0. Install it with `npm i -g agent-browser@0.45.0`.",
   });
 });
 
@@ -1266,7 +1266,7 @@ test.each(["rootless", "remote", "root"])(
     )(agent);
     expect(spec.browserNotice).toEqual({
       type: "browser_unsupported",
-      text: "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",
+      text: "The built-in browser needs Docker on this computer, not rootless or remote, and Brownie not running as root.",
     });
     expect(checks).toBe(0);
   },

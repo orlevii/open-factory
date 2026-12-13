@@ -7,7 +7,7 @@ const ANY_CIDRS = ["0.0.0.0/0", "::/0"];
 export const ALL_INTERFACES_WARNING =
   "agent listener is reachable on all interfaces; the token is the only protection";
 export const BRIDGE_WARNING =
-  "Docker agents can't reach the factory: set BROWNIE_AGENT_HOST to the address host.docker.internal resolves to in your containers.";
+  "Docker agents can't reach Brownie: set BROWNIE_AGENT_HOST to the address host.docker.internal resolves to in your containers.";
 
 /** An IP as a bit string source: IPv4 -> 32-bit bigint, IPv6 -> 128-bit; IPv4-mapped IPv6 is unwrapped. */
 function parseIp(raw: string): { v: 4 | 6; n: bigint } | undefined {
@@ -139,7 +139,7 @@ export function resolveAgentBindHosts(i: BindInput): {
     // A wildcard covers it (Node's `::` is dual-stack).
     if (i.localAllowed && !hosts.some((h) => h === "127.0.0.1" || isWildcard(h))) {
       throw new Error(
-        "BROWNIE_AGENT_HOST must contain 127.0.0.1 while the local runtime is allowed (local agents reach the factory there)",
+        "BROWNIE_AGENT_HOST must contain 127.0.0.1 while the local runtime is allowed (local agents reach Brownie there)",
       );
     }
     if (hosts.some(isWildcard)) {

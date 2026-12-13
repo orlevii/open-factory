@@ -26,7 +26,7 @@ const UNSUPPORTED_WHY = {
 
 /** The Browser setting's config issue on a setup that can't run it (a warning: saving it on stays allowed, §8.7). */
 export const browserUnsupportedMessage = (reason: keyof typeof UNSUPPORTED_WHY): string =>
-  `This factory can't run browsers: ${UNSUPPORTED_WHY[reason]}`;
+  `This server can't run browsers: ${UNSUPPORTED_WHY[reason]}`;
 
 export const PROXY_PASSWORD_REFUSED = "The proxy password can't contain @, quotes or spaces";
 

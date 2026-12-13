@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { OPS, searchResultSchema, toolArgsSchema, toolDetailSchema } from "./tool-ops.ts";
 
 describe("tool operations", () => {
-  test("the ops are the nine the factory shows", () => {
+  test("the ops are the nine Brownie shows", () => {
     expect(OPS).toEqual([
       "shell",
       "read",

@@ -366,7 +366,7 @@ test.each([
     () => codexArgs(`off-${++n}`, { profile: "cx-loc", acknowledged_risk: "codex-local" }),
   ],
 ])(
-  "a Chief of Staff's local create_agent (%s) is refused while the factory turns local off",
+  "a Chief of Staff's local create_agent (%s) is refused while the server turns local off",
   async (_n, args) => {
     localProfile("loc", "claude");
     localProfile("cx-loc", "codex");
@@ -376,7 +376,7 @@ test.each([
     try {
       const a = args();
       const r = await call("chief-ok", "create_agent", a);
-      expect(r).toMatchObject({ err: true, text: "runtime: Local is off on this factory." });
+      expect(r).toMatchObject({ err: true, text: "runtime: Local is off on this server." });
       expect(await exists(a.handle.slice(1))).toBe(false);
     } finally {
       config.allowLocalRuntime = true;
@@ -384,7 +384,7 @@ test.each([
   },
 );
 
-test("a human's create from a profile that names local stays exempt while the factory turns local off", async () => {
+test("a human's create from a profile that names local stays exempt while the server turns local off", async () => {
   localProfile("loc", "claude");
   await t.app.profiles.scan();
   const config = t.app.config as { allowLocalRuntime: boolean };
@@ -1158,7 +1158,7 @@ test("create_agent refuses an unknown ref as the manager with the fix-it sentenc
   );
   expect(r.err).toBe(true);
   expect(r.text).toBe(
-    "<@zzzzzzzz> isn't anyone in this factory; list_peers shows each agent and human with their mention.",
+    "<@zzzzzzzz> isn't anyone in this team; list_peers shows each agent and human with their mention.",
   );
   expect(
     await t.sql`select 1 from agents where id = (select id from principals where handle = 'ghosted')`,

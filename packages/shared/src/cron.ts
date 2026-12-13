@@ -2,7 +2,7 @@ import { Cron } from "croner";
 import { MSG } from "./messages.ts";
 
 // The only module that imports croner. The server and the web both go through here, so the
-// factory has one validator and one version of the occurrence math.
+// codebase has one validator and one version of the occurrence math.
 
 const FIVE_FIELDS = MSG.cronFields;
 const TOKENS = MSG.cronTokens;

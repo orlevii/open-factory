@@ -317,7 +317,7 @@ test("a confirmed archive whose retry finds a branch the confirm didn't cover as
   expect((await archivedOf(pricing.id))?.archived_at).toEqual(expect.any(Number));
 });
 
-test("the factory's idle archive skips a branch whose spawned agent works, and ends nothing", async () => {
+test("Brownie's idle archive skips a branch whose spawned agent works, and ends nothing", async () => {
   const { branch } = await startBranch("pricing");
   const kid = await spawnedOf(branch.id, "cpo-pricing-kid");
   working(kid);

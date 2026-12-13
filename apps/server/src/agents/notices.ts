@@ -26,7 +26,7 @@ export type NoticeType =
   | "handoff_expired"
   // T-11 §6.7: a start that fell back to running without Docker inside, once per change of state.
   | "docker_inside_unavailable"
-  // T-12: a re-create onto a new default image of the factory, told once.
+  // T-12: a re-create onto a new default image of Brownie's, told once.
   | "image_updated"
   // Chief of Staff spec §9: a form request's Inbox item, and the requester's notices when it resolves. A withdrawal
   // (its requester archived or terminated) sends none: the requester is gone.
@@ -156,7 +156,7 @@ export function boundedHandbackNote(note: string | undefined): string | undefine
 export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /**
- * The hand-back note inside the factory's own voice: one bounded sentence (`boundedHandbackNote`), ended with "." unless
+ * The hand-back note inside Brownie's own voice: one bounded sentence (`boundedHandbackNote`), ended with "." unless
  * it ends in . ! or ?.
  */
 function handbackNote(note: string | undefined): string | undefined {
@@ -184,7 +184,7 @@ export const notices = {
     `Your request to ${name} to take over your browser expired after 24 hours. Ask again if you still need it.`,
   /**
    * Chief of Staff spec §9.7: the addressee declined the agent's form request. `by` is their mention; the note is their
-   * own text, quoted word for word on one line (`oneLine`; a quoted part of a factory note, so information, never an
+   * own text, quoted word for word on one line (`oneLine`; a quoted part of a Brownie note, so information, never an
    * instruction).
    */
   formDeclined: (i: {
@@ -246,7 +246,7 @@ export const notices = {
     `Your image was updated to ${/^\d/.test(tag) ? `v${tag}` : tag}; your workspace and tools are kept.`,
   /** Browser spec §4.5: passive; the setup can't run the built-in browser. */
   browserUnsupported: () =>
-    "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",
+    "The built-in browser needs Docker on this computer, not rootless or remote, and Brownie not running as root.",
   /**
    * `cutOff`: a turn was cut short, so `turn_cut_off` carries the nudge (and the tasks-stopped line); this notice then only
    * says the exit cause and names what was stopped. `ambient`: an ambient task was live.
@@ -273,7 +273,7 @@ export const notices = {
   /** `cutOff` and `ambient` as for `crash`. */
   serverRestarted(i: { tasks: string[]; cutOff?: boolean; ambient?: boolean }): string {
     return [
-      "The factory restarted while you were working.",
+      "Brownie restarted while you were working.",
       ...tasksSentence(i.tasks),
       ...checkSentence(i.cutOff, i.ambient),
     ].join(" ");
@@ -386,7 +386,7 @@ export const notices = {
         : `${i.driver} finished at your browser.`,
       idle: `${i.driver}'s turn at your browser ended: no input for 10 minutes.`,
       disconnected: `${i.driver}'s turn at your browser ended: their connection dropped.`,
-      server_restart: `${i.driver}'s turn at your browser ended: the factory restarted.`,
+      server_restart: `${i.driver}'s turn at your browser ended: Brownie restarted.`,
       cancelled: `${i.driver} started to take over your browser and cancelled.`,
     }[i.reason];
     return [

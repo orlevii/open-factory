@@ -36,7 +36,7 @@ import { harnessPidFile } from "./exec-transport.ts";
  * production wiring: buildApp (or the real server entry), the dockerode adapter, ContainerManager, the exec transport,
  * the Claude driver, AgentRuntimes and the Supervisor. The fake claude reaches the container through the real paths
  * only: it is copied into the agent's workdir (a checked mount at path parity), `BROWNIE_DOCKER_CLAUDE_BIN` points at
- * it, and its settings are factory secrets listed in the profile. Gated: `BROWNIE_DOCKER_TESTS=1`.
+ * it, and its settings are secrets listed in the profile. Gated: `BROWNIE_DOCKER_TESTS=1`.
  */
 
 const enabled = process.env.BROWNIE_DOCKER_TESTS === "1";
@@ -162,7 +162,7 @@ function gitRepo(): string {
 }
 
 /**
- * A factory (buildApp, the real Claude driver) with one Docker agent `dock` made from a profile through the agent
+ * A Brownie server (buildApp, the real Claude driver) with one Docker agent `dock` made from a profile through the agent
  * service. `local` adds the host fake for local agents.
  */
 async function setup(o: {
@@ -234,7 +234,7 @@ async function setup(o: {
   const ref = await refOfAgent(t.db, agentId);
   const workdir = agentWorkdir(home, ref);
   const settings = fakeClaudeIn(workdir);
-  // The fake's settings are ordinary factory secrets: they reach the exec env through buildAgentEnv.
+  // The fake's settings are ordinary secrets: they reach the exec env through buildAgentEnv.
   await t.app.secrets.replaceValue("fake-claude-scenario", settings.scenario, SYSTEM);
   await t.app.secrets.replaceValue("fake-claude-dir", settings.dir, SYSTEM);
   const fake = installFakeClaude({ workdir, scenario: o.scenario });
@@ -246,7 +246,7 @@ async function setup(o: {
 }
 
 /**
- * A factory with a Docker spawner `lead` (may spawn `kid`, granted project `app`) and its spawned Docker agent
+ * A Brownie server with a Docker spawner `lead` (may spawn `kid`, granted project `app`) and its spawned Docker agent
  * `kid-<suffix>`, started by its brief and idle. A spawned agent's workdir is created by the spawn and the brief starts
  * it at once, so the fake can't be copied there first: it lives in the project's repo instead, which the child inherits
  * as a checked read-write mount at path parity. Its settings are secrets both profiles list (a child holds nothing its
@@ -480,7 +480,7 @@ docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, (
     const w = await setup({ scenario: "reply" });
     await idle(w, "hello");
 
-    // The end-of-loop reminder (a factory system note) also reaches stdin as a user turn; only the human envelope counts here.
+    // The end-of-loop reminder (a Brownie system note) also reaches stdin as a user turn; only the human envelope counts here.
     const humanEnvelope =
       /^<brownie-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/brownie-message>$/;
     const reminder =
@@ -503,7 +503,7 @@ docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, (
       "process_started",
       "message_in",
       "session_started",
-      // The fake replays a recorded init that lists no MCP servers (it never connects to the factory MCP), so the
+      // The fake replays a recorded init that lists no MCP servers (it never connects to the Brownie MCP), so the
       // runtime reports it unavailable, as assembled.test.ts expects too.
       "mcp_unavailable",
       "turn_started",

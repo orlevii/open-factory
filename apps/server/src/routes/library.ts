@@ -30,7 +30,7 @@ const idParams = z.object({ id: z.string().min(1) });
 
 /**
  * The Library (spec §9): skills and their sources. Humans only: the auth scope takes a session, never an agent
- * token, and the factory MCP server registers no Library tool (spec §11.1). The sources service publishes `library_changed` after every write.
+ * token, and the Brownie MCP server registers no Library tool (spec §11.1). The sources service publishes `library_changed` after every write.
  */
 export const libraryRoutes: FastifyPluginAsyncZod = async (app) => {
   const by = (req: FastifyRequest) => {

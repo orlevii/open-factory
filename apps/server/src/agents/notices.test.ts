@@ -34,7 +34,7 @@ test("notice texts are literal and omit empty lists", () => {
 
 test("the other notices", () => {
   expect(notices.serverRestarted({ tasks: [] })).toBe(
-    "The factory restarted while you were working. Check the state of that work and continue where you left off.",
+    "Brownie restarted while you were working. Check the state of that work and continue where you left off.",
   );
   expect(notices.serverRestarted({ tasks: ["a", "b"] })).toContain("`a`, `b`.");
   expect(notices.restart({ by: "@or", tasks: [], crons: [] })).toBe(
@@ -112,10 +112,10 @@ test("turn_cut_off is fixed text; the tasks-stopped line is fixed too and joins 
 
 test("the restart notices carry the tasks-stopped line, and drop their cut-off part when turn_cut_off says it", () => {
   expect(notices.serverRestarted({ tasks: [], ambient: true })).toBe(
-    `The factory restarted while you were working. ${TASKS_STOPPED} Check the state of that work and continue where you left off.`,
+    `Brownie restarted while you were working. ${TASKS_STOPPED} Check the state of that work and continue where you left off.`,
   );
   expect(notices.serverRestarted({ tasks: ["x"], cutOff: true })).toBe(
-    "The factory restarted while you were working. These background tasks were stopped: `x`.",
+    "Brownie restarted while you were working. These background tasks were stopped: `x`.",
   );
   expect(
     notices.crash({ exit: { code: 1, signal: null }, tasks: ["x"], crons: [], cutOff: true }),
@@ -154,7 +154,7 @@ describe("viewport_handback (viewport spec §5.4, D33)", () => {
     ["handed_back", "Or finished at your browser."],
     ["idle", "Or's turn at your browser ended: no input for 10 minutes."],
     ["disconnected", "Or's turn at your browser ended: their connection dropped."],
-    ["server_restart", "Or's turn at your browser ended: the factory restarted."],
+    ["server_restart", "Or's turn at your browser ended: Brownie restarted."],
     ["cancelled", "Or started to take over your browser and cancelled."],
   ] as const)("%s", (reason, lead) => {
     expect(notices.viewportHandback({ ...base, reason })).toBe(`${lead} ${PAUSED}`);

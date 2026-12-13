@@ -148,7 +148,7 @@ test("createHumanMessage: a task_update to a user is a task_event inbox item", a
   expect(items.map((i) => [i.kind, i.user_id])).toEqual([["task_event", creatorId]]);
 });
 
-test("createHumanMessage: `all` is for factory facts only; a comment can't address every human", async () => {
+test("createHumanMessage: `all` is for Brownie facts only; a comment can't address every human", async () => {
   await signUp(h.app, { handle: "sam" });
   const commentId = randomUUID();
   await h.sql`insert into task_comments (id, task_id, author_id, body) values (${commentId}, ${taskId}, ${creatorId}, 'hi')`;
@@ -163,7 +163,7 @@ test("createHumanMessage: `all` is for factory facts only; a comment can't addre
       body: "hi",
       urgent: false,
     }),
-  ).rejects.toThrow("only a factory fact goes to every human");
+  ).rejects.toThrow("only a Brownie fact goes to every human");
   expect(await h.sql`select id from messages where comment_id = ${commentId}`).toEqual([]);
 });
 

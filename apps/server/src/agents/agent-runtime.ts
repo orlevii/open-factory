@@ -29,7 +29,6 @@ import {
   type ErrorKind,
   errorKindSchema,
   type FactCode,
-  teamZoneDefault,
   formatOffsetIso,
   type HandbackReason,
   type HandoffLive,
@@ -46,6 +45,7 @@ import {
   statusOf,
   type TakeoverLive,
   taskKey,
+  teamZoneDefault,
 } from "@brownie/shared";
 import { type MentionPrincipal, mentionOf, renderMentions } from "@brownie/shared/mentions";
 import {
@@ -176,7 +176,7 @@ export interface RuntimeDeps {
   /** The Docker launcher (spec §10 step 4, §11): the one ContainerManager and the in-container Claude path. */
   docker?: DockerDeps;
   /**
-   * S10 §8.2: the factory default warm window in minutes, read live, for a started config that inherits `warmWindowMinutes`
+   * S10 §8.2: the team default warm window in minutes, read live, for a started config that inherits `warmWindowMinutes`
    * (70 when absent); `settingsChanged()` re-arms an armed warm timer on a change.
    */
   defaultWarmWindowMinutes?: () => number;
@@ -280,7 +280,7 @@ export type AfterExit =
   | { kind: "internal" }; // S3's onJobFailure stop
 
 /**
- * A pending message row (S6 §8): `from` is the envelope sender (`@brownie`, `@scheduler`, else the sender's mention); `about` the subject of a factory row; `subject` what
+ * A pending message row (S6 §8): `from` is the envelope sender (`@brownie`, `@scheduler`, else the sender's mention); `about` the subject of a Brownie row; `subject` what
  * the UI needs for a peer event.
  */
 type MessageEntry = {
@@ -288,7 +288,7 @@ type MessageEntry = {
   row: MessageRow;
   from: string;
   fromKind: "human" | "agent" | "system";
-  /** The sender's `<@ref>` mention (absent for the factory and the scheduler). */
+  /** The sender's `<@ref>` mention (absent for Brownie and the scheduler). */
   fromMention?: string;
   /** A `message` row's recipients as `<@ref>` mentions (the envelope's `to`, rendered when it is written). */
   recipientMentions?: string[];
@@ -304,7 +304,7 @@ type MessageEntry = {
  */
 type WrittenBatch = {
   ids: string[];
-  /** Each row's human sender (`null` for an agent, a schedule, the factory). */
+  /** Each row's human sender (`null` for an agent, a schedule, Brownie). */
   senders: Map<string, string | null>;
   writtenAt: string;
   /** The id of each human's first `message` row in the batch. */
@@ -496,7 +496,7 @@ const queueScheduleOf = (row: MessageRow & { scheduleKey?: string | null }) =>
 const toBatchRow = (e: MessageEntry): BatchRow => ({
   id: e.row.id,
   kind: kindOf(e.row),
-  // A principal is its mention here (rendered when the batch is written); the factory and the scheduler stay words.
+  // A principal is its mention here (rendered when the batch is written); Brownie and the scheduler stay words.
   from: e.fromMention ?? e.from,
   fromKind: e.fromKind,
   ...(e.recipientMentions ? { to: e.recipientMentions } : {}),
@@ -515,7 +515,7 @@ const toBatchRow = (e: MessageEntry): BatchRow => ({
   ...taskFieldsOf(e.row),
   ...scheduleFieldsOf(e.row),
   ...(e.row.kind === "task_update" && e.row.notice ? { fact: e.row.notice } : {}),
-  // The end-of-loop reminder is a system notice the UI shows as a factory line, not speech; never part of the text the model reads.
+  // The end-of-loop reminder is a system notice the UI shows as a Brownie line, not speech; never part of the text the model reads.
   ...(e.row.kind === "system" && e.row.notice === "reminder" ? { notice: "reminder" } : {}),
   // U3 §13.2: a UI field on the envelope; never part of the text the model reads.
   ...(e.row.clientMessageId ? { clientMessageId: e.row.clientMessageId } : {}),
@@ -572,7 +572,7 @@ async function toEnvelopes(
   mentionLookup: (
     texts: readonly string[],
   ) => Promise<(ref: string) => MentionPrincipal | undefined>,
-  /** A Chief of Staff's first batch: its greeting to the owner, as a leading `system` envelope from the factory. */
+  /** A Chief of Staff's first batch: its greeting to the owner, as a leading `system` envelope from Brownie. */
   welcome?: { id: string; ownerName: string; body: string },
 ): Promise<BrownieMessage[]> {
   const rows = batch.map(toBatchRow);
@@ -868,7 +868,7 @@ export class AgentRuntime {
   private owedNotifications = 0;
   /**
    * Viewport spec §5.2: Take over ended the barrier of a written command whose turn hadn't opened. Its late turn is the
-   * factory's, not self-started: interrupted but not recorded. Consumed by the next turn (or an origin-less turn end).
+   * Brownie's, not self-started: interrupted but not recorded. Consumed by the next turn (or an origin-less turn end).
    */
   private rawAbandoned = false;
   private owedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -884,11 +884,11 @@ export class AgentRuntime {
   // Pids a pre-start reap signalled (spec §12): kept in the journal until a later reap, in case one survived.
   private carriedPids: ProcessPart["descendants"] = [];
   private journalJson = "null"; // what was last written, without takenAt
-  // Task 15b: a live ambient task, journaled so a boot after a factory crash can say it stopped.
+  // Task 15b: a live ambient task, journaled so a boot after a server crash can say it stopped.
   private journalAmbient = false;
   /**
    * Task 15b: the stop under way cut (or is cutting) a turn short. Set before the stop and journaled (`turnWasOpen`);
-   * the exit (or, after a factory crash, the boot) turns it into the one `turn_cut_off` notice and clears it.
+   * the exit (or, after a server crash, the boot) turns it into the one `turn_cut_off` notice and clears it.
    */
   private turnCut = false;
   private snapshotTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2296,7 +2296,7 @@ export class AgentRuntime {
    * errored rows (1, 5, 6) come before the starting and stopping rows (2-4) because a `stop_failed` agent keeps
    * `deadProc` set and `stopping` true. Never call a public runtime method in here: each is its own job, and jobs are
    * serial, so it would wait on itself. `by` is the requester's mention. `changes` are the caller's `describeChanges` lines, `null`
-   * when its resolver failed. `runtimeAllowed` is only "the local runtime is disabled in this factory".
+   * when its resolver failed. `runtimeAllowed` is only "the local runtime is disabled on this server".
    */
   restartNow(r: {
     by: string;
@@ -2896,7 +2896,7 @@ export class AgentRuntime {
   /**
    * The closing latch dropped this agent's queued wake (spec §5.6). An attempt waiting on it never started a process,
    * so it ends here (memory and DB) rather than read as cut short at the next boot (§5.7 step 4). Its durable cause
-   * stays: a `boot_resume` keeps its pending factory-restarted notice, a crash recovery its errored state.
+   * stays: a `boot_resume` keeps its pending server-restarted notice, a crash recovery its errored state.
    */
   wakeDropped(): Promise<void> {
     return this.run(async () => {
@@ -2937,7 +2937,7 @@ export class AgentRuntime {
   }
 
   /**
-   * Boot's wake (spec §5.7 steps 5–6), never inline: `boot`, or `boot_resume` for interrupted work (a factory-restarted
+   * Boot's wake (spec §5.7 steps 5–6), never inline: `boot`, or `boot_resume` for interrupted work (a server-restarted
    * notice is pending), which is its single automatic attempt, persisted as it is woken (§9.2).
    */
   bootWake(reason: "boot" | "boot_resume"): Promise<void> {
@@ -3349,7 +3349,7 @@ export class AgentRuntime {
         this.pendingWake = false;
         // Viewport spec §5.6: an archive ends a takeover first; a shutdown leaves it for boot to close (§5.7).
         if (this.archived) await this.endTakeoverForEnd(this.archivedBy ?? "@brownie");
-        // Task 15b: journaled before the stop, so a factory killed before the exit is recorded still nudges.
+        // Task 15b: journaled before the stop, so a server killed before the exit is recorded still nudges.
         if (this.proc && this.openTurnId && !this.archived) await this.markTurnCut();
         // After the stop begins, so no write slips in between: `stopping` holds them from here.
         this.beginHibernate(this.archived ? "archived" : "shutdown", opts);
@@ -3526,7 +3526,7 @@ export class AgentRuntime {
     // A new loop started in the gap (the fallback path): it is not the one that ended, so no hint.
     if (this.statusWithoutLoopEnding() !== "idle") return;
     const { told, owed } = await this.d.store.loopOutcome(this.agent.id, loop.startedAt);
-    // Silent work is reminded, except in a loop the agent's own cron started; factory schedules (@scheduler) keep it.
+    // Silent work is reminded, except in a loop the agent's own cron started; Brownie schedules (@scheduler) keep it.
     const untold = loop.didWork && !told && !loop.byOwnCron;
     if (!untold && !owed.length) return;
     const mentions = await Promise.all(owed.map((id) => this.d.store.principalMention(id)));
@@ -4169,7 +4169,7 @@ export class AgentRuntime {
       await this.addNotice(browserNotice.type, browserNotice.text).catch((err) =>
         this.d.log.error({ err, agent: this.agent.handle }, "queuing the browser notice failed"),
       );
-    // T-11 §6.7 (Q7): a fallback is told once, when its state first appears: the last one told is stored, so a factory
+    // T-11 §6.7 (Q7): a fallback is told once, when its state first appears: the last one told is stored, so a server
     // restart doesn't tell it again. `addNotice` appends after the pending notices, so a pending access_approved
     // (written by the Approve that turned the setting on) stays ahead of it. A start that isn't a fallback drops a
     // pending one an earlier start queued but never launched: it is no longer true.
@@ -4199,7 +4199,7 @@ export class AgentRuntime {
         "queuing the Docker inside notice failed",
       );
     });
-    // T-12: a re-create onto another tag of the factory's default image is told once; a custom image never is.
+    // T-12: a re-create onto another tag of Brownie's default image is told once; a custom image never is.
     const movedTo =
       container?.previousImage && effective.sources.image === "default"
         ? movedDefaultTag(container.previousImage, container.image)
@@ -4720,7 +4720,7 @@ export class AgentRuntime {
         break;
       }
       case "turn_started": {
-        // Viewport spec §5.3: a turn the factory wrote nothing for (no batch, not a command's late turn) is
+        // Viewport spec §5.3: a turn Brownie wrote nothing for (no batch, not a command's late turn) is
         // self-started. Read before the state below is reset.
         const selfStarted = this.awaiting.length === 0 && !this.rawAbandoned;
         const taskOwed = this.owedNotifications > 0;
@@ -5217,7 +5217,7 @@ export class AgentRuntime {
       await this.append(null, e);
       // Task 15b: exactly one nudge per cut-off turn, ahead of this exit's other notices (a batch is in creation order).
       // `createNotice` keeps one pending row per kind: a Restart now's (queued before its stop) or a boot's after a
-      // factory crash is refreshed, never doubled. Not for an archive or a termination.
+      // server crash is refreshed, never doubled. Not for an archive or a termination.
       if (cut && !terminating && !(intent?.kind === "hibernate" && intent.reason === "archived"))
         await this.addNotice("turn_cut_off", notices.turnCutOff({ ambient }));
       if (terminating) await this.reportLostWork("terminated", lost);
@@ -5290,7 +5290,7 @@ export class AgentRuntime {
 
   /**
    * The lost-work part of a hibernate's `exited` job (spec §6.4): `background_work_lost`, then the notice the next
-   * start delivers (factory-restarted for a shutdown that cut work short, restart-crons for an apply-restart).
+   * start delivers (server-restarted for a shutdown that cut work short, restart-crons for an apply-restart).
    */
   private async recordLostWork(
     intent: Extract<AfterExit, { kind: "hibernate" }>,
@@ -5712,7 +5712,7 @@ export class AgentRuntime {
     this.updateCronExpiry();
   }
 
-  /** The running process's own warm window (I2 §6.2); an inherited one, or none, reads the factory default live (S10 §8.2, Q8). */
+  /** The running process's own warm window (I2 §6.2); an inherited one, or none, reads the team default live (S10 §8.2, Q8). */
   private warmWindowMs(): number {
     const minutes =
       (this.ownWarmWindow() ? this.started?.config.warmWindowMinutes : undefined) ??
@@ -5721,7 +5721,7 @@ export class AgentRuntime {
     return minutes * 60_000;
   }
 
-  /** The started config sets its own warm window (the resolver fills an inherited one in, marked `factory`). */
+  /** The started config sets its own warm window (the resolver fills an inherited one in, marked `default`). */
   private ownWarmWindow(): boolean {
     return this.started?.sources.warmWindowMinutes === "agent";
   }
@@ -5839,7 +5839,7 @@ export class AgentRuntime {
 
   /**
    * Task 15b, inside a job, before a stop that cuts the open turn short: the flag first (the exit reads it), then the
-   * journal, so a boot after a factory crash still sends the nudge. A failed journal write is logged: the exit, which
+   * journal, so a boot after a server crash still sends the nudge. A failed journal write is logged: the exit, which
    * usually follows, needs only the flag.
    */
   private async markTurnCut() {

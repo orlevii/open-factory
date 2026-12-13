@@ -184,7 +184,7 @@ describe("formFieldSchema", () => {
     ["for on a text field", { ...text, for: "dev-x1" }],
     ["for on a choice field", { ...choice, for: "dev-x1" }],
     ["a reserved secret name", { ...secret, name: "PATH" }],
-    ["a factory secret name", { ...secret, name: "ANTHROPIC_API_KEY" }],
+    ["a server secret name", { ...secret, name: "ANTHROPIC_API_KEY" }],
     ["a bad env name", { ...secret, name: "gh token" }],
     ["an empty label", { ...text, label: "" }],
   ])("refuses %s", (_n, v) => {

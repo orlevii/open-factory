@@ -133,7 +133,7 @@ test("prepare fails closed when .claude-config is a symlink to a host dir", asyn
   await symlink(hostDir, `${workdir}/.claude-config`);
   await expect(prepareAgent()).rejects.toBeInstanceOf(UnsafePathError);
   await expect(prepareAgent()).rejects.toThrow(
-    `${workdir}/.claude-config is a symlink; the factory won't write through it.`,
+    `${workdir}/.claude-config is a symlink; Brownie won't write through it.`,
   );
   expect(readdirSync(hostDir)).toEqual([]);
 });
@@ -202,7 +202,7 @@ test("create's rollback never follows a link inside the workdir", async () => {
   expect(readdirSync(hostDir)).toEqual(["keep"]);
 });
 
-// Spec §11.4 part 2: mounts come from factory-owned inputs only.
+// Spec §11.4 part 2: mounts come from Brownie-owned inputs only.
 const asDocker = () => {
   prep = {
     ...prep,

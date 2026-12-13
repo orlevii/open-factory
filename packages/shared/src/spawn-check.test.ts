@@ -28,8 +28,8 @@ describe("spawnCheck", () => {
         localRuntimeAllowed: false,
       },
       { kind: "local_disallowed", profile: "designer" },
-      "Profile designer needs the local runtime, which this factory doesn't allow.",
-      "Profile designer needs the local runtime, which this factory doesn't allow.",
+      "Profile designer needs the local runtime, which this server doesn't allow.",
+      "Profile designer needs the local runtime, which this server doesn't allow.",
     ],
     [
       "cross harness, no credential",

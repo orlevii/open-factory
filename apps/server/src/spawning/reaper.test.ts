@@ -121,7 +121,7 @@ async function setup() {
     return c;
   }
   const row = async (id: string) => (await app.app.store.agentByIdSystem(id)) as AgentRecord;
-  /** null while it lives, `@brownie` once the TTL sweep ended it (a null `terminated_by` is the factory). */
+  /** null while it lives, `@brownie` once the TTL sweep ended it (a null `terminated_by` is Brownie). */
   const terminatedBy = async (id: string) => {
     const r = await row(id);
     return r.terminatedAt ? (r.terminatedBy ?? "@brownie") : null;
@@ -387,7 +387,7 @@ test("workspace deleted after the grace, not when pinned; unpin after grace dele
   const outside = mkdtempSync(path.join(tmpdir(), "bwn-outside-"));
   writeFileSync(path.join(outside, "keep.txt"), "not the agent's");
   symlinkSync(outside, path.join(ws.workdir(a.ref), "planted"));
-  // The factory-owned state folder (persona backups live there once a reset happened).
+  // The Brownie-owned state folder (persona backups live there once a reset happened).
   const stateA = agentStateDir(s.t.brownieHome, a.ref);
   mkdirSync(path.join(stateA, "persona"), { recursive: true });
   await s.t.app.store.setWorkspacePinned(b.id, true);
@@ -654,7 +654,7 @@ const idleNotices = (s: S) =>
   s.t.sql<{ body: string; state: string }[]>`
     select body, state from messages where kind = 'system' and notice = 'branch_idle_archived' and to_id = ${s.lead.id}`;
 
-test("a branch idle for 24 hours is archived by the factory and its parent told with its last message", async () => {
+test("a branch idle for 24 hours is archived by Brownie and its parent told with its last message", async () => {
   const s = await setup();
   const id = await idleBranch(s, "pricing", day + 1000);
   await s.t.sql`insert into messages (id, kind, from_id, to_id, body, state, recipient_ids)
@@ -664,7 +664,7 @@ test("a branch idle for 24 hours is archived by the factory and its parent told 
   await s.reaper.run();
   const a = await archivedBy(s, id);
   expect(a?.archived_at).not.toBeNull();
-  expect(a?.archived_by).toBeNull(); // the factory
+  expect(a?.archived_by).toBeNull(); // Brownie
   const [n, ...rest] = await idleNotices(s);
   expect(rest).toEqual([]);
   expect(n?.body).toBe(

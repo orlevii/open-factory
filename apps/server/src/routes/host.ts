@@ -2,7 +2,7 @@ import os from "node:os";
 import { hostInfoSchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 
-/** Facts about the factory's machine for path help (I6). Authenticated: hostname and home aren't public. */
+/** Facts about the server's machine for path help (I6). Authenticated: hostname and home aren't public. */
 export const hostRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get("/api/host", { schema: { response: { 200: hostInfoSchema } } }, async () => ({
     platform: process.platform,

@@ -30,7 +30,7 @@
   - `Key already in use.` / `Use lowercase letters, digits, -.` (create; key = `nameSchema`)
   - Start (CTO, closes the leak): messages name the **env var**, never the key.
     - `Secret for <ENV> isn't set. Add it in Settings → Secrets.`
-    - `Can't decrypt the secret for <ENV>. Was FACTORY_SECRET_KEY changed?`
+    - `Can't decrypt the secret for <ENV>. Was BROWNIE_SECRET_KEY changed?`
     - `<ENV>` is echoed only if it passes the PR 1 env-name module's strict display check: `^[A-Z_][A-Z0-9_]{0,63}$`, uppercase only, so mixed- or lowercase tokens like `ghp_…` fail it. Otherwise the message is the constant `A secret entry in this agent's config is invalid.`
     - The key is never interpolated into any message, event, notice or log.
   - Consent note: `Spawned agents get <profile>'s secrets: <ENV, ENV>.` (env names only; omitted when the profile has none)

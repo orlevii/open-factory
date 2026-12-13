@@ -20,7 +20,7 @@
   2. Evidence passes and full-suite runs never overlap: the full suite also takes the lock. Locally Vitest runs with `--maxWorkers=50%`.
   3. Every evidence pass kills its browser, server, Vite and throwaway DB when it ends (`trap … EXIT`/`finally`) and leaves no headless browser of its own behind: it kills only its own process group (never a global `pkill`, which would kill other teams' passes), and its leak check looks at that group (`pgrep -g $PGID` prints nothing).
   4. Tasks run targeted tests (`pnpm vitest run --maxWorkers=50% <paths>`); the full suite (`pnpm test -- --maxWorkers=50%`) runs only at PR end.
-- **Evidence passes** use a throwaway database and `FACTORY_HOME`, the fake Claude from the U3 harness (`FACTORY_CLAUDE_BIN` → `fake.mjs`), **never real Claude credentials** and never `~/.brownie-spike`. Each is budgeted (stated per PR) with **one** fix round; anything left goes to the PR body as a finding or a follow-up issue.
+- **Evidence passes** use a throwaway database and `BROWNIE_HOME`, the fake Claude from the U3 harness (`BROWNIE_CLAUDE_BIN` → `fake.mjs`), **never real Claude credentials** and never `~/.brownie-spike`. Each is budgeted (stated per PR) with **one** fix round; anything left goes to the PR body as a finding or a follow-up issue.
 - TDD where logic is pure or hook-shaped: write the failing test, run it, implement, run it, commit. Tests check behaviour, not DESIGN.md prose or token values.
 - Copy is exact as the spec quotes it (sentence case, no exclamation marks).
 - Sheets are never URLs. No task adds a `?sheet=` param (Q1).

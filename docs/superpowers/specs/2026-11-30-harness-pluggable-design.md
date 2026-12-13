@@ -122,7 +122,7 @@ interface Capabilities {
 interface HarnessAdapter {
   id: HarnessId;
   label: string;                         // "Claude Code", "Codex"
-  binary: { name: string; envVar: string; imageLabel: string };   // claude / FACTORY_CLAUDE_BIN
+  binary: { name: string; envVar: string; imageLabel: string };   // claude / BROWNIE_CLAUDE_BIN
   capabilities: Capabilities;
   runtimes: readonly ("docker" | "local")[];                      // both: ["docker", "local"]
   credentialKinds: readonly CredentialKindSpec[];                 // §8
@@ -159,7 +159,7 @@ The web reads the same flags from `AgentSummary.capabilities`.
 ## 7. Dropping factory defaults (decision 8)
 
 - **Deleted:**
-  - From `factory_settings.settings`: `defaultModel`, `defaultEffort`, `defaultRuntime`, `defaultImage` and `defaultCredential`, and the "Defaults for agents" group in Settings → Factory (`defaults-group.tsx`, the arrivals and `?default=` links).
+  - From `team_settings.settings`: `defaultModel`, `defaultEffort`, `defaultRuntime`, `defaultImage` and `defaultCredential`, and the "Defaults for agents" group in Settings → Factory (`defaults-group.tsx`, the arrivals and `?default=` links).
   - `run-settings.ts`, `resolveRunSettings`, the `RunSettingKey` sources, `INHERITED_DEFAULTS`/`DefaultInheritor`, `inheritors()`, `config-changes.defaultsChanged` and `RESTARTING_DEFAULTS`, and `PolicyInputs.defaultRuntime`.
   - Every "Settings → Factory" pointer in messages and tool descriptions (`config-resolver.ts:109`, `agent-service.ts:109`, `org-tools.ts:38`).
 - **Model and effort:** unset means the harness's own default. The factory passes no `--model`/`--effort` (Claude) and no `model`/`effort` (Codex). Configure shows the placeholder "Claude Code default", or "Codex default (gpt-6.2-sol)" when `model/list` reports a default (§13.6).
@@ -169,7 +169,7 @@ The web reads the same flags from `AgentSummary.capabilities`.
   - **A human or a manage_org agent may switch it** (Configure, `write_agent_file`) to another credential of the same harness (Or decided 2026-11-30, §21.4 and §21.10). Like any other restart-requiring config change, it applies when the agent restarts: the one restart rule (restart when idle, never mid-turn, resume the same session) and the footer "Restarts @dev when idle.". Same-harness children that follow it pick it up at their next start. Other agents can't (they can't edit configs at all, ADR 0025).
   - Rotating a credential's value in place (same name) restarts every agent using it when idle, as today.
 - **Runtime:** required in `agent.yaml`. Create offers Docker unless chosen otherwise, and an API/org-tool create without `runtime` writes `docker`. Codex offers Local only with the explicit risk acknowledgement of §17.1.
-- **Image:** unset means the server's `FACTORY_DEFAULT_IMAGE` (deployment config, not a setting).
+- **Image:** unset means the server's `BROWNIE_DEFAULT_IMAGE` (deployment config, not a setting).
 - **Warm window:** stays in Settings → Factory with the debounce and the loop guard. An agent's own `warm_window_minutes` overrides it. This is a single field fallback, not a chain. If the Factory page loses its only "Defaults" group, no empty heading remains.
 - Every place that showed "Factory default" for these fields shows the harness default or the concrete value instead. "Used by N agents" on defaults goes away with them.
 
@@ -434,7 +434,7 @@ Docker or local (`runtimes: ["docker", "local"]`), **Or decided 2026-11-30**, re
   - only humans touch a local-runtime agent or profile, add a local profile to `may_spawn`, or write a kit a local agent carries (profiles-and-kits §10.1, §10.3a).
 - Choosing Local for a Codex agent or profile **requires an explicit acknowledgement** (§17.1). The write carries `acknowledged_risk: "codex-local"`, and the validator refuses a Codex `runtime: local` write without it: "Running Codex locally needs your explicit acknowledgement." The acknowledgement isn't stored in the yaml. It's required on the write that **creates** a Codex agent or profile with `local`, or **changes** a Codex agent's or profile's runtime to `local`; later edits that keep `local` don't ask again. Org tools can't set local anyway.
 - Forbidden commands still apply (F11). There's nothing else.
-- **The host user's own Codex files:** a local agent's `HOME` is the host user's, as for local Claude Code agents. So Codex also reads that user's `~/.agents/skills` and `/etc/codex/skills`. The factory never touches the user's home, so local Codex agents may see those skills. This is a documented local-runtime limitation, like the existing "a local agent could edit any file under FACTORY_HOME" (profiles-and-kits §10.3). PR 4 checks whether a `config.toml` key can exclude those roots and uses it if one exists.
+- **The host user's own Codex files:** a local agent's `HOME` is the host user's, as for local Claude Code agents. So Codex also reads that user's `~/.agents/skills` and `/etc/codex/skills`. The factory never touches the user's home, so local Codex agents may see those skills. This is a documented local-runtime limitation, like the existing "a local agent could edit any file under BROWNIE_HOME" (profiles-and-kits §10.3). PR 4 checks whether a `config.toml` key can exclude those roots and uses it if one exists.
 
 ### 13.2 Workspace (`prepareWorkspace`, every start)
 
@@ -608,7 +608,7 @@ Choosing Local for Codex widens what an agent can touch past anything else in th
   - Creating from a local Codex profile preselects Local with the block open and unchecked: creating is a separate act.
 - **Who:**
   - Agent actors never see the option. Org tools refuse with "Only a human can run Codex locally."
-  - When the factory doesn't allow local, reuse the existing pattern on Create and Configure alike: Local stays visible, `aria-disabled`, focusable and described with today's note "Disabled on this factory: set `FACTORY_ALLOW_LOCAL_RUNTIME` on the server". It is not a read-only line.
+  - When the factory doesn't allow local, reuse the existing pattern on Create and Configure alike: Local stays visible, `aria-disabled`, focusable and described with today's note "Disabled on this factory: set `BROWNIE_ALLOW_LOCAL_RUNTIME` on the server". It is not a read-only line.
 - **Afterwards:** a persistent warning badge, "⚠ Local · full access". It's plain Geist (not mono, not crimson, since it's a standing fact, not an error), and the icon's accessible name is "Warning". It appears:
   - in the agent header subtitle ("Codex · Local ⚠ full access") and the Agent details;
   - in Configure's Runtime row;
@@ -772,7 +772,7 @@ PR 2 (before any event change) adds a test that renders every recorded Claude fi
 ### 18.4 Real verification (paid; the CTO approves each run)
 
 - With Or's factory secret `OPENAI_API_KEY`, on `gpt-6-luna` at effort `low`, short runs only. Or sets a hard usage limit on the OpenAI project.
-- **PR 4 run:** create a Codex agent in a real factory (test Postgres on port 5445, never :5432; never ports 3000/3001; a throwaway `FACTORY_HOME`). Then: a message in and out, a shell command, a file edit (diff row), the factory MCP `send_message` reaching its manager, a restart and resume, and an interrupt. Screenshot the Session view.
+- **PR 4 run:** create a Codex agent in a real factory (test Postgres on port 5445, never :5432; never ports 3000/3001; a throwaway `BROWNIE_HOME`). Then: a message in and out, a shell command, a file edit (diff row), the factory MCP `send_message` reaching its manager, a restart and resume, and an interrupt. Screenshot the Session view.
 - **PR 5 run:** a Claude Code agent spawns a Codex profile, and a Codex agent spawns a Claude Code profile. Plus one refused case: a profile with no credential for the other harness.
 - **Not paid-tested:** ChatGPT sign-in (no subscription).
 
@@ -806,7 +806,7 @@ Each PR branches off the previous one (the first off `files/2-web`), leaves the 
 
 | PR | Scope | Done when |
 |---|---|---|
-| **1. Drop factory defaults** | §7: delete the defaults fields, group, chain and restarts; credential required at create (preselect one); model/effort unset = harness default; runtime docker unless chosen; image → `FACTORY_DEFAULT_IMAGE`; the warm window stays; messages and tool descriptions rewritten | Settings has no defaults group; an agent created with no model runs with no `--model` flag; a create with two credentials and none picked is refused with the list; clearing a credential that agents use is refused. Reset: drop DB |
+| **1. Drop factory defaults** | §7: delete the defaults fields, group, chain and restarts; credential required at create (preselect one); model/effort unset = harness default; runtime docker unless chosen; image → `BROWNIE_DEFAULT_IMAGE`; the warm window stays; messages and tool descriptions rewritten | Settings has no defaults group; an agent created with no model runs with no `--model` flag; a create with two credentials and none picked is refused with the list; clearing a credential that agents use is refused. Reset: drop DB |
 | **2. Harness seam (Claude only)** | §6, §8.1–8.2 data, §9.1–9.2 through the adapter, **§9.3: the spawn-time permission inheritance removed** (with README, the profiles-and-kits spec table, the CPO note), §16 `harness` key (only `claude` exists), §12.7 Docker plumbing, renames (`harnessVersion`, `proc` journal, labels), the instruction builder with capability gates (§15), `HarnessRegistry` and per-harness test fakes; **the Claude parity goldens recorded** (§18.2) | The full suite passes with the Claude adapter behind the registry; an `if (harness ===)` grep outside adapters finds nothing; a capability turned off in a test fake hides the crons popover and the cron instructions; an auto lead spawns a bypass profile and the child has only its profile's rules. Reset: drop DB, add `harness: claude` to existing profile/agent yaml (or recreate) |
 | **3. Neutral event model** | §10, §11, §10.5 columns; the Claude adapter maps to ops, hunks and clean results; the web renders by op; the browser parsers deleted; the `IGNORED` list + `notice`; `retrying`; `input_accepted` moved into the Claude adapter; `tool-meta.ts` and the Claude-shaped schema deleted | The Claude parity goldens pass; an unknown Claude stream line renders as a notice; mid-turn delivery tests pass unchanged through `input_accepted`. Reset: drop DB |
 | **4. Codex adapter (API key)** | §13 (driver, workspace, MCP translation, `codex.toml`, image, models), §8 Codex api_key (delivery, verify, rate and spend errors), §12.1–12.6 Codex paths, fake Codex + committed fixtures, Create harness choice and Codex Configure form, the Codex instructions | The §18.4 PR 4 run passes with screenshots; fake-Codex tests cover every §10.2 Codex row; the denial-signal open item (§21.6) is resolved one way or the other in the PR. Reset: rebuild the base image |
@@ -815,9 +815,9 @@ Each PR branches off the previous one (the first off `files/2-web`), leaves the 
 
 ### 20.3 Rollout note (one breaking deploy)
 
-All of T-8 lands with profiles and kits, which already reset the factory. The deploy step is the kits stack's: drop the database and delete `FACTORY_HOME/agents` and `profiles`. Then:
+All of T-8 lands with profiles and kits, which already reset the factory. The deploy step is the kits stack's: drop the database and delete `BROWNIE_HOME/agents` and `profiles`. Then:
 - rebuild or pull the base image (both binaries);
-- install `codex` on the host (`FACTORY_CODEX_BIN`, default `codex`);
+- install `codex` on the host (`BROWNIE_CODEX_BIN`, default `codex`);
 - re-add credentials, now per harness;
 - recreate agents and profiles: every one needs `harness:` and every persistent agent a `credential:`. No yaml is converted.
 
@@ -837,7 +837,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 8. **Deviation: the cheapest model.** gpt-5-nano is cheapest on OpenAI's page but not in Codex's catalog (fallback metadata warning). The runs use `gpt-6-luna`, the cheapest catalog model (F19). **Or decided 2026-11-30: keep gpt-6-luna.**
 9. **A harness with no credential in Create (designer B1).** **Or decided 2026-11-30: the designer's version.** Create shows every installed harness, selecting one with no credential opens the inline Add credential step, and Create is disabled until it exists (§17.1). This overrides decision 1's "isn't offered". The proxy had kept decision 1 (4/5).
 10. **A manage_org agent may switch an agent's credential.** **Or decided 2026-11-30:** yes, to another credential of the same harness, applied with the same restart as a human's change. That's today's behaviour (`credential` is in `AGENT_EDITABLE.agentYaml`), so PR 1 adds no refusal.
-11. **Codex on the host.** Settled by the local-Codex decision: local Codex agents need `codex` on the host, so the availability probe, `model/list` and the device login use the host binary (`FACTORY_CODEX_BIN`). README says Codex needs `codex` on the host. The proxy's container alternative is dropped.
+11. **Codex on the host.** Settled by the local-Codex decision: local Codex agents need `codex` on the host, so the availability probe, `model/list` and the device login use the host binary (`BROWNIE_CODEX_BIN`). README says Codex needs `codex` on the host. The proxy's container alternative is dropped.
 
 ## 22. Decision log (owner-proxy, 2026-11-30; certainty 1–5)
 
@@ -848,7 +848,7 @@ All of T-8 lands with profiles and kits, which already reset the factory. The de
 | Q2 | Local Codex? | (a) Docker-only now; (b) local | proxy (a). Or first agreed, then **reversed 2026-11-30: (b), local at the user's own risk with an explicit acknowledgement; full access (no sandbox modes in T-8)** | 5 |
 | Q3 | Subscription login mechanism | app-server device-code call; PTY scraping | the app-server call; the rest of Paperclip's model kept. **Or decided 2026-11-30: direct call** | 5 |
 | Q4 | Codex cost | tokens only; a price table | tokens only; mixed rollups never show a complete-looking dollar total | 4 |
-| Q5 | Image and warm window after dropping defaults | drop both; keep both as server or operating settings | image = `FACTORY_DEFAULT_IMAGE`; the warm window stays with a per-agent override | 4 |
+| Q5 | Image and warm window after dropping defaults | drop both; keep both as server or operating settings | image = `BROWNIE_DEFAULT_IMAGE`; the warm window stays with a per-agent override | 4 |
 | Q6 | Noise versus "never dropped" | show everything; explicit ignore list + notice | ignore list with reasons + notice for the rest; Claude's drops on the same list | 4 |
 | Q6b | Retries | a neutral `retrying` for both; ignore on both | `retrying` for both. **Or decided 2026-11-30** | 5 |
 | Q7 | Codex's own extras | defaults; turn off | plugins, apps, memories and goals off; built-in subagents and web search on | 4 |

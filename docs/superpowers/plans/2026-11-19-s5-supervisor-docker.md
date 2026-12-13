@@ -12,11 +12,11 @@
   - `AgentRuntime` job primitives (`startNow`, `beginHibernate`, `beginForceStop`) driven by `afterExit` intents;
   - the busy model, cron pin and warm timer;
   - the crash policy with one `attempting` flag;
-  - `@factory` system notices;
-  - factory-owned state (`FACTORY_HOME/state/agents/<slug>/`), `SafeFs`, `checkMounts` and factory-owned plugin installs;
+  - `@brownie` system notices;
+  - factory-owned state (`BROWNIE_HOME/state/agents/<slug>/`), `SafeFs`, `checkMounts` and factory-owned plugin installs;
   - the local `ProcessJournal`;
   - the Docker `ContainerManager` and `DockerExecTransport` (dockerode);
-  - the `FACTORY_ALLOW_LOCAL_RUNTIME` gate.
+  - the `BROWNIE_ALLOW_LOCAL_RUNTIME` gate.
 - The web gains the new statuses, the strip's waiting-on and runtime segments, Restart, Start a new session, Factory notices and lifecycle lines.
 
 **Tech Stack:** Node 24, TypeScript 7, Fastify 5, Drizzle + postgres.js, Zod 4, React 19 + TanStack Router/Query, Tailwind 4 + shadcn/ui, Vitest + Testing Library, Biome. New runtime dependency: `dockerode` (server) with `@types/dockerode` (dev).
@@ -32,14 +32,14 @@
   - dockerode's optional native deps (`ssh2`, `cpu-features`) must **not** be added to `allowBuilds` in `pnpm-workspace.yaml`. A blocked build of them is expected and fine.
 - **Package layout:** ESM, Node >= 24, `@brownie/*`; `packages/*` export `.ts` source; Biome only (`pnpm lint`, `pnpm lint:fix`, `pnpm lint:ci`).
 - **Error shape:** `{ error: { code, message, fields? } }`. Codes added in S5: `409 not_errored`, `409 attempt_in_progress`, `409 resume_unrecoverable`, `409 runtime_disabled`, `409 reset_not_allowed`. S3's `503 agent_start_failed` is reused for immediate start failures.
-- **Config (env, one module `apps/server/src/config.ts`):** `FACTORY_MAX_RUNNING_AGENTS` (default 8, min 1), `FACTORY_ALLOW_LOCAL_RUNTIME` (default false), `FACTORY_DEFAULT_IMAGE` (default `ghcr.io/orlevii/brownie/base:latest`), `FACTORY_DOCKER_CLAUDE_BIN` (default `claude`), `FACTORY_CLI_BUNDLE` (default `apps/cli/dist/bwn.js` resolved from the repo root), `FACTORY_AGENT_URL` (default `http://host.docker.internal:<PORT>`). `FACTORY_HOME` is canonicalized with `realpath` after it is created.
-- **Child env:** local = S4's allowlist plus the factory vars (unchanged). Docker = only `CLAUDE_CONFIG_DIR`, the one credential var, the secrets, the git identity and `BROWNIE_URL`. Plugin CLI env = exactly `PATH`, the host `HOME`, `CLAUDE_CONFIG_DIR=<factory-owned plugins-config>`, cwd an empty factory temp dir. Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`, the server's `ANTHROPIC_*`/`CLAUDE_*`.
+- **Config (env, one module `apps/server/src/config.ts`):** `BROWNIE_MAX_RUNNING_AGENTS` (default 8, min 1), `BROWNIE_ALLOW_LOCAL_RUNTIME` (default false), `BROWNIE_DEFAULT_IMAGE` (default `ghcr.io/orlevii/brownie/base:latest`), `BROWNIE_DOCKER_CLAUDE_BIN` (default `claude`), `BROWNIE_CLI_BUNDLE` (default `apps/cli/dist/bwn.js` resolved from the repo root), `BROWNIE_AGENT_URL` (default `http://host.docker.internal:<PORT>`). `BROWNIE_HOME` is canonicalized with `realpath` after it is created.
+- **Child env:** local = S4's allowlist plus the factory vars (unchanged). Docker = only `CLAUDE_CONFIG_DIR`, the one credential var, the secrets, the git identity and `BROWNIE_URL`. Plugin CLI env = exactly `PATH`, the host `HOME`, `CLAUDE_CONFIG_DIR=<factory-owned plugins-config>`, cwd an empty factory temp dir. Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `BROWNIE_SECRET_KEY`, the server's `ANTHROPIC_*`/`CLAUDE_*`.
 - **Timings:** stop = close stdin, `graceMs` 3000, SIGTERM, `termWaitMs` 10000; owed-notification bound 30 s; journal snapshot 10 s; reap SIGTERM → 3 s → SIGKILL; container stop `t: 5`; ready-marker poll 200 ms, timeout 30 s; rate-limit fallback 30 min; warm window from the snapshot (default 70 min). S3's 20 s shutdown force-exit is unchanged.
 - **Docker create options (asserted by a test):** `HostConfig.SecurityOpt: ["no-new-privileges:true"]`, `Tmpfs {"/run/brownie": ""}`, `ExtraHosts ["host.docker.internal:host-gateway"]`, never `Privileged`, no `CapAdd`, never host network or host pid, `Env` only `HOST_UID`/`HOST_GID`, mounts only from `checkMounts`.
 - **Claude in a container:** `exec -u agent -w <workdir>`, `Cmd = ["sh","-c","echo $$ > /tmp/brownie-claude.pid && exec \"$0\" \"$@\"", <claude path>, ...args]`. terminate: `cat` the pid file, parse `/^[1-9][0-9]{0,9}$/`, `cat /proc/<pid>/comm` must equal `claude`, `["kill","-TERM",pid]` as `agent`. Argv arrays only.
 - **Statuses:** `hibernated | queued | working | idle | rate_limited | errored`; only `errored` stored; precedence only in `statusOf` (spec §8.1).
 - **No automated test calls a live model or the network.** Live checks (`pnpm smoke:docker`, the Task 1 gate) read `~/.brownie-spike/oauth-token` into the env at run time, use `--model haiku`, and never print or commit it.
-- **Docker tests** run only with `FACTORY_DOCKER_TESTS=1` and the local image `brownie-base:dev`. Default CI never needs Docker.
+- **Docker tests** run only with `BROWNIE_DOCKER_TESTS=1` and the local image `brownie-base:dev`. Default CI never needs Docker.
 - **UI rules (DESIGN.md + UI doc):** status = shape + label (the tooth only for `working`, never a dot); orange only for live/focused/selected; never `transition-all`; type in rem; no toasts; confirmation dialogs only for Delete template, Delete credential, Delete secret and Start a new session; inline outcomes; "crons" is the only term for in-session crons; credential names in mono; "retrying at HH:MM" whenever `rateLimitExact` is false; UI copy never mentions roadmap IDs.
 - `docs/product/` is gitignored and read-only: never edit it.
 - **Commits:** one per task, conventional message, ending with the `Co-Authored-By` attribution line from your own session's system reminder (not a fixed model name; the examples below show the shape).
@@ -70,7 +70,7 @@ packages/db/
   migrations/0003_*.sql             generated, CHECK added by hand
 
 apps/server/src/
-  config.ts                  (modify) new vars, canonical FACTORY_HOME, localRuntimeAllowed()
+  config.ts                  (modify) new vars, canonical BROWNIE_HOME, localRuntimeAllowed()
   workspace/paths.ts         (modify) stateDir, templateCopyDir, resyncRoot, resyncPendingDir, pluginsConfigDir
   workspace/state-migration.ts (new) one-time move of <workdir>/.factory
   workspace/safe-fs.ts       (new) SafeFs
@@ -78,7 +78,7 @@ apps/server/src/
   workspace/plugins.ts       (modify) factory-owned install env/cwd
   workspace/settings.ts      (modify) plugin keys from plugins-config
   workspace/workspace.ts, files.ts, links.ts (modify) SafeFs, staged re-sync, plugins link
-  workspace/claude-md.ts     (modify) @factory sentence
+  workspace/claude-md.ts     (modify) @brownie sentence
   agents/runtime-spec.ts     (modify) buildAgentEnv runtime parameter
   agents/notices.ts          (new) notice texts
   agents/resume-failure.ts   (new) classifyResumeFailure
@@ -176,7 +176,7 @@ git commit -m "chore(harness): record the S5 plugin symlink gate with a git mark
 
 ---
 
-### Task 2: Shared statuses, events, frames and the reserved `@factory`
+### Task 2: Shared statuses, events, frames and the reserved `@brownie`
 
 **Files:**
 - Create: `packages/shared/src/status.ts`, `packages/shared/src/status.test.ts`
@@ -228,7 +228,7 @@ test.each<[string, Partial<StatusInputs>, string]>([
 ```ts
 // packages/shared/src/events.test.ts (add)
 test("message_in accepts system notices and the new factory events parse", () => {
-  expect(() => anyEventSchema.parse({ type: "message_in", messages: [{ id: "n1", from: "@factory", kind: "system", urgent: false, body: "x" }] })).not.toThrow();
+  expect(() => anyEventSchema.parse({ type: "message_in", messages: [{ id: "n1", from: "@brownie", kind: "system", urgent: false, body: "x" }] })).not.toThrow();
   for (const e of [
     { type: "hibernated", reason: "warm_window", idleMinutes: 70 },
     { type: "container", action: "created", image: "brownie-base:dev", imageId: "sha256:x" },
@@ -320,7 +320,7 @@ ALTER TABLE "messages" ADD CONSTRAINT "messages_sender_kind_check" CHECK (
 
 ---
 
-### Task 4: Config: new variables, canonical `FACTORY_HOME`, the local gate rule
+### Task 4: Config: new variables, canonical `BROWNIE_HOME`, the local gate rule
 
 **Files:**
 - Modify: `apps/server/src/config.ts`, `apps/server/src/app.ts` (realpath after mkdir), `.env.example`
@@ -341,19 +341,19 @@ test("S5 defaults", () => {
   expect(c.dockerClaudeBin).toBe("claude");
   expect(c.agentUrl).toBe("http://host.docker.internal:3000");
 });
-test("FACTORY_ALLOW_LOCAL_RUNTIME only accepts true/false", () => {
-  expect(loadConfig({ ...baseEnv, FACTORY_ALLOW_LOCAL_RUNTIME: "true" }).allowLocalRuntime).toBe(true);
-  expect(() => loadConfig({ ...baseEnv, FACTORY_ALLOW_LOCAL_RUNTIME: "yes" })).toThrow(ConfigError);
-  expect(() => loadConfig({ ...baseEnv, FACTORY_MAX_RUNNING_AGENTS: "0" })).toThrow(ConfigError);
+test("BROWNIE_ALLOW_LOCAL_RUNTIME only accepts true/false", () => {
+  expect(loadConfig({ ...baseEnv, BROWNIE_ALLOW_LOCAL_RUNTIME: "true" }).allowLocalRuntime).toBe(true);
+  expect(() => loadConfig({ ...baseEnv, BROWNIE_ALLOW_LOCAL_RUNTIME: "yes" })).toThrow(ConfigError);
+  expect(() => loadConfig({ ...baseEnv, BROWNIE_MAX_RUNNING_AGENTS: "0" })).toThrow(ConfigError);
 });
 ```
 
-Plus an app test: with `FACTORY_HOME` under a symlinked temp prefix (create `tmp/real` and `tmp/link -> real`), `app.config.factoryHome` equals `realpath(tmp/link)`.
+Plus an app test: with `BROWNIE_HOME` under a symlinked temp prefix (create `tmp/real` and `tmp/link -> real`), `app.config.factoryHome` equals `realpath(tmp/link)`.
 
 - [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement** with Zod: `FACTORY_MAX_RUNNING_AGENTS: z.coerce.number().int().min(1).default(8)`, `FACTORY_ALLOW_LOCAL_RUNTIME: z.enum(["true","false"]).default("false")`, `FACTORY_DEFAULT_IMAGE`, `FACTORY_DOCKER_CLAUDE_BIN`, `FACTORY_CLI_BUNDLE` (default `fileURLToPath(new URL("../../../apps/cli/dist/bwn.js", import.meta.url))` resolved from `config.ts`), `FACTORY_AGENT_URL` (default from `PORT`). `.env.example` documents each, with `FACTORY_ALLOW_LOCAL_RUNTIME=true` and `FACTORY_DEFAULT_IMAGE=brownie-base:dev` shown as the development settings.
-- [ ] **Step 4: Run** → PASS. Add `FACTORY_ALLOW_LOCAL_RUNTIME=true` to `makeTestApp`'s env so existing local-agent tests keep running.
-- [ ] **Step 5: Commit** `feat(server): S5 configuration and canonical FACTORY_HOME`.
+- [ ] **Step 3: Implement** with Zod: `BROWNIE_MAX_RUNNING_AGENTS: z.coerce.number().int().min(1).default(8)`, `BROWNIE_ALLOW_LOCAL_RUNTIME: z.enum(["true","false"]).default("false")`, `BROWNIE_DEFAULT_IMAGE`, `BROWNIE_DOCKER_CLAUDE_BIN`, `BROWNIE_CLI_BUNDLE` (default `fileURLToPath(new URL("../../../apps/cli/dist/bwn.js", import.meta.url))` resolved from `config.ts`), `BROWNIE_AGENT_URL` (default from `PORT`). `.env.example` documents each, with `BROWNIE_ALLOW_LOCAL_RUNTIME=true` and `BROWNIE_DEFAULT_IMAGE=brownie-base:dev` shown as the development settings.
+- [ ] **Step 4: Run** → PASS. Add `BROWNIE_ALLOW_LOCAL_RUNTIME=true` to `makeTestApp`'s env so existing local-agent tests keep running.
+- [ ] **Step 5: Commit** `feat(server): S5 configuration and canonical BROWNIE_HOME`.
 
 ---
 
@@ -464,7 +464,7 @@ test("the rejected rate-limit fixture maps to rate_limited", () => {
   expect(evs.find((e) => e.type === "rate_limited")).toMatchObject({ status: "rejected", rateLimitType: "five_hour" });
 });
 test("envelope carries kind=system", () => {
-  expect(renderEnvelopes([{ id: "n1", from: "@factory", kind: "system", urgent: false, body: "x" }])).toContain('kind="system"');
+  expect(renderEnvelopes([{ id: "n1", from: "@brownie", kind: "system", urgent: false, body: "x" }])).toContain('kind="system"');
 });
 ```
 
@@ -508,8 +508,8 @@ The signatures change from `(workdir)` to `(factoryHome, slug)`; fix every calle
 - [ ] **Step 1: Failing tests**
 
 ```ts
-test("moves .factory/template and resync/* into state; removes .factory", async () => {
-  // <home>/agents/a/.factory/template/{settings.json,mcp.json}, .factory/resync/2026-11-19T10-00-00Z/AGENTS.md
+test("moves .brownie/template and resync/* into state; removes .factory", async () => {
+  // <home>/agents/a/.brownie/template/{settings.json,mcp.json}, .brownie/resync/2026-11-19T10-00-00Z/AGENTS.md
   await migrateWorkdirState(home, ["a"], log);
   expect(await readFile(`${home}/state/agents/a/template/settings.json`, "utf8")).toBe("{}");
   expect(existsSync(`${home}/state/agents/a/resync/2026-11-19T10-00-00Z/AGENTS.md`)).toBe(true);
@@ -619,7 +619,7 @@ test("the install never sees the agent's config dir, cwd or settings (GIT_TRACE 
   for (const r of runs) {
     // r.env is the sorted key list the fake saw (its wrapper adds FAKE_CLAUDE_*): the planted keys must be absent
     expect(r.env).toEqual(expect.arrayContaining(["CLAUDE_CONFIG_DIR", "HOME", "PATH"]));
-    for (const k of ["GIT_TRACE", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "DATABASE_URL", "FACTORY_SECRET_KEY"]) expect(r.env).not.toContain(k);
+    for (const k of ["GIT_TRACE", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "DATABASE_URL", "BROWNIE_SECRET_KEY"]) expect(r.env).not.toContain(k);
     expect(r.cwd.startsWith(workdir)).toBe(false);
     expect(r.configDir).toBe(pluginsConfigDir(home, slug));
   }
@@ -675,8 +675,8 @@ export async function checkMounts(mounts: Mount[], ctx: {
 
 ```ts
 test.each([
-  ["/", "root"], [os.homedir(), "home"], [home, "FACTORY_HOME"], [`${home}/state`, "state"],
-  [path.dirname(home), "ancestor of FACTORY_HOME"], ["/var/run/docker.sock", "docker socket"],
+  ["/", "root"], [os.homedir(), "home"], [home, "BROWNIE_HOME"], [`${home}/state`, "state"],
+  [path.dirname(home), "ancestor of BROWNIE_HOME"], ["/var/run/docker.sock", "docker socket"],
   [`${home}/agents/other`, "another agent's workdir"], [`${home}/state/agents/other/plugins-config/plugins`, "another agent's plugins"],
 ])("refuses %s (%s)", async (src) => {
   await expect(checkMounts([{ source: src, target: src, readOnly: true }], ctx)).rejects.toThrow(MountRefusedError);
@@ -691,7 +691,7 @@ test("a marketplace path planted in the agent's config-dir settings never become
   const { mounts } = await prepareAgent();
   expect(mounts.map((m) => m.source)).not.toContain(os.homedir());
 });
-test("a granted project inside FACTORY_HOME fails the Docker start", async () => { /* project at <home>/agents/other */ });
+test("a granted project inside BROWNIE_HOME fails the Docker start", async () => { /* project at <home>/agents/other */ });
 test("checkMounts resolves symlinks before checking", async () => { /* link -> home dir is refused */ });
 ```
 
@@ -749,8 +749,8 @@ test("a second staged re-sync replaces the pending dir", async () => { /* latest
 
 ```ts
 test.each(["local", "docker"] as const)("%s: server-only vars never leak", (rt) => {
-  const env = buildAgentEnv({ ...serverEnv, DATABASE_URL: "x", FACTORY_SECRET_KEY: "y", ANTHROPIC_API_KEY: "z", CLAUDE_FOO: "w", RANDOM_VAR: "v" }, extra, rt);
-  for (const k of ["DATABASE_URL", "FACTORY_SECRET_KEY", "CLAUDE_FOO", "RANDOM_VAR", "SSH_AUTH_SOCK"]) expect(env).not.toHaveProperty(k);
+  const env = buildAgentEnv({ ...serverEnv, DATABASE_URL: "x", BROWNIE_SECRET_KEY: "y", ANTHROPIC_API_KEY: "z", CLAUDE_FOO: "w", RANDOM_VAR: "v" }, extra, rt);
+  for (const k of ["DATABASE_URL", "BROWNIE_SECRET_KEY", "CLAUDE_FOO", "RANDOM_VAR", "SSH_AUTH_SOCK"]) expect(env).not.toHaveProperty(k);
 });
 test("docker: no host PATH/HOME/USER/SHELL; BROWNIE_URL set", () => {
   const env = buildAgentEnv(serverEnv, { ...extra, agentUrl: "http://host.docker.internal:3000" }, "docker");
@@ -765,7 +765,7 @@ test("docker: no host PATH/HOME/USER/SHELL; BROWNIE_URL set", () => {
 
 ---
 
-### Task 13: `@factory` system notices: store, texts, ordering
+### Task 13: `@brownie` system notices: store, texts, ordering
 
 **Files:**
 - Create: `apps/server/src/agents/notices.ts`, `notices.test.ts`
@@ -776,7 +776,7 @@ test("docker: no host PATH/HOME/USER/SHELL; BROWNIE_URL set", () => {
 - Produces:
 
 ```ts
-export type NoticeType = "crash" | "factory_restarted" | "restart" | "restart_crons" | "rate_limit_reset";
+export type NoticeType = "crash" | "server_restarted" | "restart" | "restart_crons" | "rate_limit_reset";
 export const notices: {
   crash(i: { exit: { code: number | null; signal: string | null }; duringTurn: boolean; tasks: string[]; crons: string[] }): string;
   factoryRestarted(i: { tasks: string[] }): string;
@@ -790,7 +790,7 @@ deletePendingNotices(agentId: string): Promise<void>;
 pendingQueue(agentId): Promise<(MessageRow & { fromHandle: string | null })[]>; // system first, then createdAt; LEFT JOIN users
 ```
 
-- `AgentRuntime.addNotice(type, body)` (internal, inside a job): calls `createNotice`; if the returned row is new, inserts it into `queue` **before** the first non-notice entry; otherwise updates the existing entry's body. Queue items for notices: `{kind: "notice", from: "@factory", body}`. `toFactory` uses `row.kind` and `from: row.kind === "system" ? "@factory" : "@" + handle`.
+- `AgentRuntime.addNotice(type, body)` (internal, inside a job): calls `createNotice`; if the returned row is new, inserts it into `queue` **before** the first non-notice entry; otherwise updates the existing entry's body. Queue items for notices: `{kind: "notice", from: "@brownie", body}`. `toFactory` uses `row.kind` and `from: row.kind === "system" ? "@brownie" : "@" + handle`.
 
 - [ ] **Step 1: Failing tests**
 
@@ -807,7 +807,7 @@ test("pendingQueue returns system notices first, including sender-less rows", as
   await store.createNotice({ toAgentId: a, notice: "crash", body: "n" });
   expect((await store.pendingQueue(a)).map((m) => m.body)).toEqual(["n", "older"]);
 });
-test("the first batch after a notice begins with it, envelope from=@factory kind=system", async () => {
+test("the first batch after a notice begins with it, envelope from=@brownie kind=system", async () => {
   // runtime harness: queue has an old pending message; addNotice; start; first send = [notice, old]
 });
 test("a second notice of the same type replaces a pending one; an in-flight one is untouched", async () => {});
@@ -815,9 +815,9 @@ test("history pages with a notice still parse (message_in kind=system)", async (
 ```
 
 - [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement.** Texts per spec §9.5 (crons wording "These crons were stopped: …"). `buildClaudeMd` gains, in "How messages reach you": "Messages from `@factory` are notices from the factory itself (restarts, recoveries, rate limits)." (update the snapshot).
+- [ ] **Step 3: Implement.** Texts per spec §9.5 (crons wording "These crons were stopped: …"). `buildClaudeMd` gains, in "How messages reach you": "Messages from `@brownie` are notices from the factory itself (restarts, recoveries, rate limits)." (update the snapshot).
 - [ ] **Step 4: Run** → PASS.
-- [ ] **Step 5: Commit** `feat(server): @factory system notices`.
+- [ ] **Step 5: Commit** `feat(server): @brownie system notices`.
 
 ---
 
@@ -957,7 +957,7 @@ test("waitingOn reports tasks with startedAt and the cron count", async () => {}
 - Test: `apps/server/src/agents/agent-runtime.restart.test.ts` (S4's file, extended), `agent-runtime.warm.test.ts`
 
 **Interfaces:**
-- Produces: `beginHibernate(reason)` per spec §6.4 (re-check for `warm_window`/`freed_slot`, `apply_changes` checks only busy, snapshot of live tasks/crons); the `exited` handling for `{kind:"hibernate"}`: `background_work_lost` if non-empty, the `factory_restarted` notice for `shutdown` when a turn was open or anything was live, `hibernated{reason, idleMinutes?}`, `slots.release`, then `slots.requestWake(id, "queued_items", false)` when items are queued and the reason is not `shutdown`/`archived`; `requestRestart` = S4's waiting rules minus crons, then `beginHibernate("apply_changes")`; lost crons → `restart_crons` notice and `requestWake(id, "apply_changes", false)`.
+- Produces: `beginHibernate(reason)` per spec §6.4 (re-check for `warm_window`/`freed_slot`, `apply_changes` checks only busy, snapshot of live tasks/crons); the `exited` handling for `{kind:"hibernate"}`: `background_work_lost` if non-empty, the `server_restarted` notice for `shutdown` when a turn was open or anything was live, `hibernated{reason, idleMinutes?}`, `slots.release`, then `slots.requestWake(id, "queued_items", false)` when items are queued and the reason is not `shutdown`/`archived`; `requestRestart` = S4's waiting rules minus crons, then `beginHibernate("apply_changes")`; lost crons → `restart_crons` notice and `requestWake(id, "apply_changes", false)`.
 - S4's `restarting` flag and `maybeRestart` are folded into this path; `restartPending`/`restartWaitingOn` keep their meaning.
 
 - [ ] **Step 1: Failing tests**
@@ -972,10 +972,10 @@ test("apply-restart doesn't wait for crons; the agent is told which stopped", as
   expect(h.driver.last.sent[0][0]).toMatchObject({ kind: "system", body: expect.stringContaining("every 5 minutes") });
 });
 test("a message sent during the stop grace wakes the agent after the exit (no delivery_failed)", async () => {});
-test("shutdown mid-turn leaves a factory_restarted notice and no wake", async () => {
+test("shutdown mid-turn leaves a server_restarted notice and no wake", async () => {
   await idle(); h.driver.last.emit(ev.turn()); await h.rt.settled();
   await h.rt.hibernate("shutdown"); await h.rt.settled();
-  expect((await h.store.pendingQueue(h.agentId))[0]).toMatchObject({ kind: "system", notice: "factory_restarted" });
+  expect((await h.store.pendingQueue(h.agentId))[0]).toMatchObject({ kind: "system", notice: "server_restarted" });
   expect(h.driver.starts).toHaveLength(1);
 });
 test("a freed_slot victim that received a message meanwhile refuses", async () => {});
@@ -1223,7 +1223,7 @@ test("runtime: a mid-turn crash reaps the journal before the recovery start", as
 - Test: `apps/server/src/agents/start.test.ts`, `templates/validate.test.ts`
 
 **Interfaces:**
-- Produces: the start failure `AgentStartError("The local runtime is disabled on this factory. Set FACTORY_ALLOW_LOCAL_RUNTIME=true to run agents unsandboxed.", "runtime")` before anything else; the validator warning `{severity:"warning", file:"template.yaml", message:"The local runtime is disabled on this factory.", path:"runtime"}` from the same `localRuntimeAllowed(config)`; `live().runtimeDisabled = "The local runtime is disabled on this factory."` for local agents while off.
+- Produces: the start failure `AgentStartError("The local runtime is disabled on this factory. Set BROWNIE_ALLOW_LOCAL_RUNTIME=true to run agents unsandboxed.", "runtime")` before anything else; the validator warning `{severity:"warning", file:"template.yaml", message:"The local runtime is disabled on this factory.", path:"runtime"}` from the same `localRuntimeAllowed(config)`; `live().runtimeDisabled = "The local runtime is disabled on this factory."` for local agents while off.
 
 - [ ] **Step 1: Failing tests**
 
@@ -1235,7 +1235,7 @@ test("gate on: local starts as before", async () => {});
 ```
 
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
-- [ ] **Step 5: Commit** `feat(server): gate the local runtime behind FACTORY_ALLOW_LOCAL_RUNTIME`.
+- [ ] **Step 5: Commit** `feat(server): gate the local runtime behind BROWNIE_ALLOW_LOCAL_RUNTIME`.
 
 ---
 
@@ -1404,15 +1404,15 @@ test("missing CLI bundle: 'Build the CLI first (pnpm build).'", async () => {});
 test("a journaled live pid with a matching start is reaped; a mismatched one isn't", async () => {});
 test("running labelled containers of our agents are stopped; others' are left alone", async () => {});
 test("Docker unreachable: warn and continue", async () => {});
-test("dangling turns closed with factory_restarted; reconciled + background_work_lost appended", async () => {});
+test("dangling turns closed with server_restarted; reconciled + background_work_lost appended", async () => {});
 test("an agent whose attempt was cut short is errored and not woken", async () => {});
-test("an agent mid-turn at crash gets factory_restarted and one boot_resume wake (attempting set)", async () => {});
+test("an agent mid-turn at crash gets server_restarted and one boot_resume wake (attempting set)", async () => {});
 test("agents with pending messages wake FIFO by oldest pending; errored ones don't", async () => {});
 test("reset timers re-armed for future pauses; past ones cleared and owed notices created", async () => {});
 test("assembled: app.close() with a live agent, reopen(): exactly one claude process per agent", async () => {
   // fake claude records pids; after reopen + a message, the old pid is gone and one new pid exists
 });
-test("assembled: graceful shutdown mid-turn → next boot delivers the factory_restarted notice once", async () => {});
+test("assembled: graceful shutdown mid-turn → next boot delivers the server_restarted notice once", async () => {});
 ```
 
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** `pnpm test` → PASS.
@@ -1499,17 +1499,17 @@ test("re-sync outcome says the changes apply on restart when applied=on_restart"
 ### Task 29: Gated Docker integration tests
 
 **Files:**
-- Create: `apps/server/src/runtime/docker/docker.int.test.ts` (skipped unless `FACTORY_DOCKER_TESTS=1`)
+- Create: `apps/server/src/runtime/docker/docker.int.test.ts` (skipped unless `BROWNIE_DOCKER_TESTS=1`)
 - Modify: `packages/harness/testing/index.ts` (a helper that copies the fake claude and the fixtures it replays into a test agent's workdir and returns the in-container path and the `FAKE_CLAUDE_*` values)
 
 **Interfaces:**
 - Consumes: the production `ContainerManager` and `dockerTransport` (no seams), the fake claude (Node in the image; `process.title = "claude"`).
-- **How the fake gets in through the real paths:** the helper copies `fake-claude.mjs` and its fixtures into the test agent's **workdir** (already a checked read-write mount at path parity) and `FACTORY_DOCKER_CLAUDE_BIN` points at that path; the `FAKE_CLAUDE_*` values (scenario, log path inside the workdir) are defined as factory **secrets** and listed in the test template's `secrets`, so they reach the exec env through `buildAgentEnv` like any secret (the names pass the secret-name rules). If any of this turns out impossible, stop and ask the owner before adding a seam; any seam must go through `checkMounts`/`buildAgentEnv`, never after them.
+- **How the fake gets in through the real paths:** the helper copies `fake-claude.mjs` and its fixtures into the test agent's **workdir** (already a checked read-write mount at path parity) and `BROWNIE_DOCKER_CLAUDE_BIN` points at that path; the `FAKE_CLAUDE_*` values (scenario, log path inside the workdir) are defined as factory **secrets** and listed in the test template's `secrets`, so they reach the exec env through `buildAgentEnv` like any secret (the names pass the secret-name rules). If any of this turns out impossible, stop and ask the owner before adding a seam; any seam must go through `checkMounts`/`buildAgentEnv`, never after them.
 
 - [ ] **Step 1: Write the tests** (they're the deliverable; each must fail before Tasks 23–26 are wired, which you can confirm by reverting one wiring line)
 
 ```ts
-const docker = process.env.FACTORY_DOCKER_TESTS === "1" ? describe : describe.skip;
+const docker = process.env.BROWNIE_DOCKER_TESTS === "1" ? describe : describe.skip;
 docker("Docker runtime (brownie-base:dev, fake claude)", () => {
   test("hardened container: ready marker, -u agent, sudo fails", async () => {});
   test("exec round trip: envelope in, events out, half-close exits", async () => {});
@@ -1523,7 +1523,7 @@ docker("Docker runtime (brownie-base:dev, fake claude)", () => {
 });
 ```
 
-- [ ] **Step 2: Run** `FACTORY_DOCKER_TESTS=1 pnpm vitest run apps/server/src/runtime/docker/docker.int.test.ts` → PASS (Docker Desktop or a Linux engine; image `brownie-base:dev` built from `images/base`). Default `pnpm test` → the suite is skipped.
+- [ ] **Step 2: Run** `BROWNIE_DOCKER_TESTS=1 pnpm vitest run apps/server/src/runtime/docker/docker.int.test.ts` → PASS (Docker Desktop or a Linux engine; image `brownie-base:dev` built from `images/base`). Default `pnpm test` → the suite is skipped.
 - [ ] **Step 3: Commit** `test(server): gated Docker integration tests`.
 
 ---
@@ -1534,7 +1534,7 @@ docker("Docker runtime (brownie-base:dev, fake claude)", () => {
 - Create: `apps/server/scripts/smoke-docker.ts`
 - Modify: root `package.json` (`"smoke:docker": "node --env-file-if-exists=.env --import tsx apps/server/scripts/smoke-docker.ts"`)
 
-- [ ] **Step 1: Write the script** following `smoke-workspace.ts`: a throwaway DB and `FACTORY_HOME`, the token read from `~/.brownie-spike/oauth-token` into a credential at run time (never printed), a `runtime: docker` template with `model: haiku`, `warm_window_minutes: 1`, one directory-marketplace plugin, one granted temp git repo (created under a canonical path). Steps, each asserted and printed (spec §18.5): remember a word and list the plugin skill → hibernate, container stopped → wake, recall the word (AC1) → write a file and create a worktree; host `stat` owner = `id -u`; `git worktree list` equal on both sides (AC5) → background `sleep 600` keeps it awake past the window (AC2) → `curl -s $BROWNIE_URL/api/status` from the container answers (on Linux, set `HOST` per the README) → `sudo -n true` fails in the container → `docker exec … pkill -KILL -x claude` → container stopped, the sleep gone, one notice-led resume (AC4).
+- [ ] **Step 1: Write the script** following `smoke-workspace.ts`: a throwaway DB and `BROWNIE_HOME`, the token read from `~/.brownie-spike/oauth-token` into a credential at run time (never printed), a `runtime: docker` template with `model: haiku`, `warm_window_minutes: 1`, one directory-marketplace plugin, one granted temp git repo (created under a canonical path). Steps, each asserted and printed (spec §18.5): remember a word and list the plugin skill → hibernate, container stopped → wake, recall the word (AC1) → write a file and create a worktree; host `stat` owner = `id -u`; `git worktree list` equal on both sides (AC5) → background `sleep 600` keeps it awake past the window (AC2) → `curl -s $BROWNIE_URL/api/status` from the container answers (on Linux, set `HOST` per the README) → `sudo -n true` fails in the container → `docker exec … pkill -KILL -x claude` → container stopped, the sleep gone, one notice-led resume (AC4).
 - [ ] **Step 2: Run** `pnpm smoke:docker` → all steps PASS; keep the output for the PR.
 - [ ] **Step 3: Commit** `chore(server): live Docker smoke check`.
 
@@ -1543,12 +1543,12 @@ docker("Docker runtime (brownie-base:dev, fake claude)", () => {
 ### Task 31: Docs, final checks and the PR
 
 **Files:**
-- Modify: `README.md` (Docker runtime: image, `FACTORY_DEFAULT_IMAGE`, pulls are explicit; no sudo in containers, use a user image; Linux reachability: bind to the Docker bridge address or a compose network, `0.0.0.0` as the less safe fallback; `FACTORY_ALLOW_LOCAL_RUNTIME`; the cap; container re-creation wipes `/home/agent`; Restart and Start a new session), `.env.example`
+- Modify: `README.md` (Docker runtime: image, `BROWNIE_DEFAULT_IMAGE`, pulls are explicit; no sudo in containers, use a user image; Linux reachability: bind to the Docker bridge address or a compose network, `0.0.0.0` as the less safe fallback; `BROWNIE_ALLOW_LOCAL_RUNTIME`; the cap; container re-creation wipes `/home/agent`; Restart and Start a new session), `.env.example`
 
 - [ ] **Step 1:** Update the docs.
-- [ ] **Step 2:** `pnpm lint:ci && pnpm typecheck && pnpm test && pnpm build` → green. `FACTORY_DOCKER_TESTS=1` suite and `pnpm smoke:docker` → green (record output). `pnpm smoke:harness` and `pnpm smoke:workspace` still pass (with `FACTORY_ALLOW_LOCAL_RUNTIME=true`).
+- [ ] **Step 2:** `pnpm lint:ci && pnpm typecheck && pnpm test && pnpm build` → green. `BROWNIE_DOCKER_TESTS=1` suite and `pnpm smoke:docker` → green (record output). `pnpm smoke:harness` and `pnpm smoke:workspace` still pass (with `BROWNIE_ALLOW_LOCAL_RUNTIME=true`).
 - [ ] **Step 3:** Manual pass in a real browser through ACs 1–8 (spec §2), including both themes for the status badges and 390 px for the session header.
-- [ ] **Step 4:** Open the PR per `.github/pull_request_template.md`, stacked on `spec/s4-templates-workspace`. Changes must list the S4 behaviour changes (owed-notification bound, idempotent stop, escalation, flush held during stops, apply-restart no longer waits for crons, plugins in `state/`, `.factory` moved). Rollout notes: `FACTORY_ALLOW_LOCAL_RUNTIME=true` for existing local agents; agents can no longer sudo in containers; the one-time `.factory` move; S4 agents with plugins need one re-sync before they start again (no install at start); container re-creation wipes `/home/agent`; `pnpm agent:reset-session` is gone. `Closes #38`, and mention #10, #18, #19, #20, #31.
+- [ ] **Step 4:** Open the PR per `.github/pull_request_template.md`, stacked on `spec/s4-templates-workspace`. Changes must list the S4 behaviour changes (owed-notification bound, idempotent stop, escalation, flush held during stops, apply-restart no longer waits for crons, plugins in `state/`, `.factory` moved). Rollout notes: `BROWNIE_ALLOW_LOCAL_RUNTIME=true` for existing local agents; agents can no longer sudo in containers; the one-time `.factory` move; S4 agents with plugins need one re-sync before they start again (no install at start); container re-creation wipes `/home/agent`; `pnpm agent:reset-session` is gone. `Closes #38`, and mention #10, #18, #19, #20, #31.
 - [ ] **Step 5: Commit** `docs: S5 Docker runtime, local gate and recovery`.
 
 ---
@@ -1561,6 +1561,6 @@ docker("Docker runtime (brownie-base:dev, fake claude)", () => {
 4. **Error codes `409 reset_not_allowed` and `409 attempt_in_progress`** (Task 20): the spec names the conditions; these names keep the S1 error shape.
 5. **A real `.claude-config/plugins/` dir found during the migration re-sync is moved to `state/agents/<slug>/plugins-legacy-<ts>/`, not deleted** (Task 9): nothing is lost if the reinstall misbehaves. (Owner's required change: no install at start; S4 agents with plugins fail closed with a "Re-sync" fix until a human re-syncs.)
 6. **The rejected rate-limit fixture's `resetsAt` is a fixed epoch (1795000000)** and tests use fake timers relative to it (Task 6): deterministic.
-7. **`FACTORY_CLI_BUNDLE` defaults to `apps/cli/dist/bwn.js` resolved from `config.ts`'s location** (Task 4): works from source and from the built server without extra config.
+7. **`BROWNIE_CLI_BUNDLE` defaults to `apps/cli/dist/bwn.js` resolved from `config.ts`'s location** (Task 4): works from source and from the built server without extra config.
 8. **The owed-notification bound and journal snapshots use the runtime's existing timer style (setTimeout + a job), not a new scheduler** (Tasks 15, 21): one pattern, testable with fake timers.
 9. **Task 1 is a manual gate with a README note, not a committed fixture**: it guards a design assumption; a trace would add nothing the note doesn't.

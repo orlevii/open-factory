@@ -40,7 +40,7 @@ No new colour token. `document.title` = "Terminated · Tech Lead · ab12 · Brow
 
 ### 4.1 Spawn block
 
-A `tool_call` named `mcp__factory__spawn_agent` with string `template`, `description` and `prompt` (paired with its result by `toolUseId`) renders as a **spawn block**, on S6's outgoing-block shell (1px `rule` edge, 6px radius, no indent; any other shape falls back to S3's tool row; a call inside a subagent stays nested as S3 does):
+A `tool_call` named `mcp__brownie__spawn_agent` with string `template`, `description` and `prompt` (paired with its result by `toolUseId`) renders as a **spawn block**, on S6's outgoing-block shell (1px `rule` edge, 6px radius, no indent; any other shape falls back to S3's tool row; a call inside a subagent stays nested as S3 does):
 - **Sender line:** a `GitFork` icon (`aria-hidden`, muted) instead of S6's arrow, so a spawn never reads as a message; then the session's own agent in mono (plain), "spawned" (muted 13px), and the child: from the result's `slug`, `@tech-lead-ab12` through `AgentLink` with its display name (§4.4); before a result or on failure, "spawn from template `tech-lead`". Then the time.
 - **Description:** the `description` argument as one muted 13px line, plain text (never Markdown: it is metadata).
 - **Body:** the `prompt` (the brief) through `Markdown`, clamped like S6 (~8 lines, "Show all").
@@ -53,16 +53,16 @@ A `tool_call` named `mcp__factory__spawn_agent` with string `template`, `descrip
 
 ### 4.2 Terminate line
 
-A `tool_call` named `mcp__factory__terminate_agent` with a string `slug` renders as one S3 `QuietLine` with a `CircleX` icon (decision R7; the same icon as the Terminate button and every "Terminated" line): "Terminated `@tech-lead-ab12`" (an `AgentLink`) on success; "Couldn't terminate `@x`: <the tool's sentence>" on failure (crimson icon, muted text); "Terminating `@x`…" with no result while the turn is open; "No result: the turn ended before the terminate finished." otherwise.
+A `tool_call` named `mcp__brownie__terminate_agent` with a string `slug` renders as one S3 `QuietLine` with a `CircleX` icon (decision R7; the same icon as the Terminate button and every "Terminated" line): "Terminated `@tech-lead-ab12`" (an `AgentLink`) on success; "Couldn't terminate `@x`: <the tool's sentence>" on failure (crimson icon, muted text); "Terminating `@x`…" with no result while the turn is open; "No result: the turn ended before the terminate finished." otherwise.
 
 ### 4.3 Updates and peer events
 
-Children's text and facts arrive as S6 update groups, unchanged. Peer events for terminations the spawner didn't do itself use S6's §2.4 line built from `subject.left` and the `by` mapping of §4.4: "`@tech-lead-ab12` · Tech Lead · ab12 left: terminated by `@or`" · "…left: terminated after 3 days without activity" (`by = @factory`).
+Children's text and facts arrive as S6 update groups, unchanged. Peer events for terminations the spawner didn't do itself use S6's §2.4 line built from `subject.left` and the `by` mapping of §4.4: "`@tech-lead-ab12` · Tech Lead · ab12 left: terminated by `@or`" · "…left: terminated after 3 days without activity" (`by = @brownie`).
 
 ### 4.4 Links and the `by` mapping
 
 - **`AgentLink`** (S6 §2.1) resolves slugs from the active list **and** the ended list (`agentsListQueryOptions("only")`, fetched lazily when a slug isn't in the active list), so a terminated agent keeps its link and display name: its read-only session is worth opening. A terminated agent older than the newest 200 ended ones still gets the link (the session route resolves any slug), shown as the mono slug without a display name. An archived agent keeps S6's plain mono slug, no link (unchanged).
-- **`by`** (the `terminated` event, `subject.left.by`, `terminatedBy`): a bare slug → `AgentLink` ("terminated by `@lead`"); a human `@handle` → plain mono; `@factory` → "after 3 days without activity" (never shown as "@factory").
+- **`by`** (the `terminated` event, `subject.left.by`, `terminatedBy`): a bare slug → `AgentLink` ("terminated by `@lead`"); a human `@handle` → plain mono; `@brownie` → "after 3 days without activity" (never shown as "@brownie").
 
 ## 5. A spawned agent's session
 

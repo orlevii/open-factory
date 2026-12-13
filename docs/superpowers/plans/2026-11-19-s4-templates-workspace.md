@@ -46,7 +46,7 @@
 - **Child env is an allowlist. This is a blocking requirement.**
   - Copied from the server env if set: `PATH HOME USER SHELL LANG LC_ALL LC_CTYPE TERM TMPDIR`.
   - Set by the factory: `CLAUDE_CONFIG_DIR`, exactly one of `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY`, each snapshot secret, and `GIT_AUTHOR_NAME`, `GIT_COMMITTER_NAME` = slug, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL` = `<slug>@brownie.local`.
-  - Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`, or the server's own `ANTHROPIC_*` / `CLAUDE_*`.
+  - Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `BROWNIE_SECRET_KEY`, or the server's own `ANTHROPIC_*` / `CLAUDE_*`.
   - Plugin CLI env: exactly `PATH HOME CLAUDE_CONFIG_DIR`.
   - Verification env: exactly `PATH HOME CLAUDE_CONFIG_DIR` plus the credential var.
 - **Timings:**
@@ -117,7 +117,7 @@ apps/server/src/
   templates/validate.ts     (new) validateTemplate (the one validator)
   templates/template-index.ts (new) TemplateIndex
   workspace/paths.ts        (new) agentWorkdir, agentConfigDir, templateCopyDir, resyncDir
-  workspace/settings.ts     (new) buildSettings, claudeMdExcludes, FACTORY_ENV entries
+  workspace/settings.ts     (new) buildSettings, claudeMdExcludes, BROWNIE_ENV entries
   workspace/mcp.ts          (new) buildMcpJson
   workspace/claude-md.ts    (new) buildClaudeMd
   workspace/mounts.ts       (new) buildMounts
@@ -934,7 +934,7 @@ Open the new `packages/db/migrations/0002_*.sql` and put this at the very top, b
 
 ```sql
 -- S4 clean cutover: pre-S4 agents (the S3 dev seed) have no template or credential, and v0.0.1 is unreleased.
--- Their session_events, turns and messages cascade. FACTORY_HOME/agents/<slug>/ folders stay on disk.
+-- Their session_events, turns and messages cascade. BROWNIE_HOME/agents/<slug>/ folders stay on disk.
 DELETE FROM "agents";--> statement-breakpoint
 ```
 
@@ -972,7 +972,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
   - `class ApiError extends Error { constructor(status: number, code: string, message: string, extra?: Record<string, unknown>) }`;
   - `class FieldError extends ApiError { constructor(field: string, message: string, code = "validation_error") }` (status 400, `fields: {[field]: message}`). The error handler renders `extra` keys next to `code`/`message`.
 
-> Removing `claudeToken` breaks `runtime-spec.ts`, `agent-runtime.ts`, `seed-dev.ts` and their tests until Task 12. Keep them compiling in this task with a local stand-in: in `runtime-spec.ts`, change `resolveClaudeToken(config)` to `return process.env.CLAUDE_CODE_OAUTH_TOKEN`, with the comment `// removed in Task 12`. In `smoke-harness.ts`, stop passing `FACTORY_DEV_MODEL`; the runtime's `config.devModel` read becomes `undefined`. Task 12 deletes all of it.
+> Removing `claudeToken` breaks `runtime-spec.ts`, `agent-runtime.ts`, `seed-dev.ts` and their tests until Task 12. Keep them compiling in this task with a local stand-in: in `runtime-spec.ts`, change `resolveClaudeToken(config)` to `return process.env.CLAUDE_CODE_OAUTH_TOKEN`, with the comment `// removed in Task 12`. In `smoke-harness.ts`, stop passing `BROWNIE_DEV_MODEL`; the runtime's `config.devModel` read becomes `undefined`. Task 12 deletes all of it.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1006,9 +1006,9 @@ Append to `apps/server/src/config.test.ts`:
 
 ```ts
 test("host skills dir defaults to ~/.claude/skills and expands ~", () => {
-  const c = loadConfig({ DATABASE_URL: "x", FACTORY_SECRET_KEY: "k".repeat(40) });
+  const c = loadConfig({ DATABASE_URL: "x", BROWNIE_SECRET_KEY: "k".repeat(40) });
   expect(c.hostSkillsDir).toBe(path.join(os.homedir(), ".claude", "skills"));
-  expect(loadConfig({ DATABASE_URL: "x", FACTORY_SECRET_KEY: "k".repeat(40), FACTORY_HOST_SKILLS_DIR: "~/s" }).hostSkillsDir)
+  expect(loadConfig({ DATABASE_URL: "x", BROWNIE_SECRET_KEY: "k".repeat(40), BROWNIE_HOST_SKILLS_DIR: "~/s" }).hostSkillsDir)
     .toBe(path.join(os.homedir(), "s"));
   expect("claudeToken" in c).toBe(false);
 });
@@ -1061,7 +1061,7 @@ import { deriveKey } from "./keys.ts";
 
 const VERSION = 1;
 export class VaultError extends Error {
-  constructor(message = "Can't decrypt this value. Was FACTORY_SECRET_KEY changed?") {
+  constructor(message = "Can't decrypt this value. Was BROWNIE_SECRET_KEY changed?") {
     super(message);
     this.name = "VaultError";
   }
@@ -1096,12 +1096,12 @@ export class Vault {
 
 `config.ts`:
 - remove `claudeToken`, `devModel` and their env keys;
-- add `FACTORY_HOST_SKILLS_DIR: z.string().min(1).default("~/.claude/skills")`;
-- add `hostSkillsDir: expandHome(e.FACTORY_HOST_SKILLS_DIR)`.
+- add `BROWNIE_HOST_SKILLS_DIR: z.string().min(1).default("~/.claude/skills")`;
+- add `hostSkillsDir: expandHome(e.BROWNIE_HOST_SKILLS_DIR)`.
 
 `.env.example`:
-- remove the `CLAUDE_CODE_OAUTH_TOKEN` and `FACTORY_DEV_MODEL` lines;
-- add `# Where host skills named in templates live\n# FACTORY_HOST_SKILLS_DIR=~/.claude/skills`.
+- remove the `CLAUDE_CODE_OAUTH_TOKEN` and `BROWNIE_DEV_MODEL` lines;
+- add `# Where host skills named in templates live\n# BROWNIE_HOST_SKILLS_DIR=~/.claude/skills`.
 
 `errors.ts`:
 
@@ -1369,7 +1369,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ```ts
 export class TemplateIndex {
   constructor(d: { db: Db; config: Config });
-  readonly dir: string;                                   // FACTORY_HOME/templates
+  readonly dir: string;                                   // BROWNIE_HOME/templates
   scan(): Promise<TemplateRow[]>;                          // all folders; upserts and prunes rows
   scanOne(name: string): Promise<TemplateRow | undefined>; // one folder (undefined when gone; row deleted)
   context(): Promise<ValidationContext>;
@@ -1384,7 +1384,7 @@ export class TemplateIndex {
 export const fileHash = (buf: Buffer) => createHash("sha256").update(buf).digest("hex");
 ```
 
-- [ ] **Step 1: Write the failing tests** (real Postgres through `createTestDb`, temp `FACTORY_HOME`)
+- [ ] **Step 1: Write the failing tests** (real Postgres through `createTestDb`, temp `BROWNIE_HOME`)
 
 ```ts
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
@@ -1402,7 +1402,7 @@ let home: string;
 beforeAll(async () => {
   t = await createTestDb();
   home = mkdtempSync(path.join(tmpdir(), "bwn-"));
-  const config = loadConfig({ DATABASE_URL: t.url, FACTORY_SECRET_KEY: "k".repeat(40), FACTORY_HOME: home, FACTORY_HOST_SKILLS_DIR: mkdtempSync(path.join(tmpdir(), "hs-")) });
+  const config = loadConfig({ DATABASE_URL: t.url, BROWNIE_SECRET_KEY: "k".repeat(40), BROWNIE_HOME: home, BROWNIE_HOST_SKILLS_DIR: mkdtempSync(path.join(tmpdir(), "hs-")) });
   idx = new TemplateIndex({ db: t.db, config });
 });
 afterAll(() => t.close());
@@ -1905,7 +1905,7 @@ test("targets: AGENTS.md, skills (when localSkills), files/ contents at the root
   expect((await templateTargets(t, { localSkills: false })).map((x) => x.to)).not.toContain(".claude/skills/s1/SKILL.md");
   const wd = mkdtempSync(path.join(tmpdir(), "wd-"));
   await copyTargets(t, wd, await templateTargets(t, { localSkills: true }), { a: 1 }, { mcpServers: {} });
-  expect(readFileSync(path.join(wd, ".factory/template/settings.json"), "utf8")).toContain('"a": 1');
+  expect(readFileSync(path.join(wd, ".brownie/template/settings.json"), "utf8")).toContain('"a": 1');
   expect(existsSync(path.join(wd, "docs/x.md"))).toBe(true);
 });
 test("backup only differing files; none when nothing differs; stamp has no colons", async () => {
@@ -1915,7 +1915,7 @@ test("backup only differing files; none when nothing differs; stamp has no colon
   const stamp = resyncStamp(new Date("2026-11-19T10:22:31.123Z"));
   expect(stamp).toBe("2026-11-19T10-22-31Z");
   const dir = await backupDiffering(wd, [{ to: "AGENTS.md", data: Buffer.from("template") }, { to: "same.md", data: Buffer.from("same") }, { to: "new.md", data: Buffer.from("n") }], stamp);
-  expect(dir).toBe(".factory/resync/2026-11-19T10-22-31Z");
+  expect(dir).toBe(".brownie/resync/2026-11-19T10-22-31Z");
   expect(readFileSync(path.join(wd, dir as string, "AGENTS.md"), "utf8")).toBe("edited");
   expect(existsSync(path.join(wd, dir as string, "same.md"))).toBe(false);
   expect(await backupDiffering(wd, [{ to: "same.md", data: Buffer.from("same") }], "s2")).toBeUndefined();
@@ -1970,8 +1970,8 @@ Expected: FAIL (the modules are missing).
   - `redactOutput` replaces `/(https?:\/\/)[^\s/@]+@/g` with `$1[redacted]@` and `/sk-ant-[A-Za-z0-9_-]+/g` with `[redacted]`.
 - **`files.ts`**
   - `templateTargets` walks `AGENTS.md`, `skills/**` → `.claude/skills/**` (only when `localSkills`) and `files/**` → `**`. Symlinks inside the template are reported with `from` and copied as symlinks.
-  - `copyTargets` copies each target (`mkdir -p` the parent, `copyFile` keeping the mode via `chmod` from `stat`, and `symlink` for links). It writes `.factory/template/settings.json` (`JSON.stringify(tplSettings, null, 2)`) and `.factory/template/mcp.json` via `writeAtomic`.
-  - `backupDiffering`, for each incoming target that exists in the workdir with different bytes, copies the existing file to `.factory/resync/<stamp>/<to>`. It returns the relative backup dir, or `undefined` when nothing was copied.
+  - `copyTargets` copies each target (`mkdir -p` the parent, `copyFile` keeping the mode via `chmod` from `stat`, and `symlink` for links). It writes `.brownie/template/settings.json` (`JSON.stringify(tplSettings, null, 2)`) and `.brownie/template/mcp.json` via `writeAtomic`.
+  - `backupDiffering`, for each incoming target that exists in the workdir with different bytes, copies the existing file to `.brownie/resync/<stamp>/<to>`. It returns the relative backup dir, or `undefined` when nothing was copied.
   - `writeAtomic` writes `file + ".tmp-" + randomUUID()`, then `rename`s it.
 - **`lock.ts`:** a `Map<string, Promise<unknown>>` chain. `run` awaits the previous promise (ignoring its error), runs `fn`, and deletes the key when it is the last.
 
@@ -2124,9 +2124,9 @@ Expected: FAIL (the module is missing).
   4. `resolveHostSkills` plus `linkHostSkills(…, { checkOnly: true })`;
   5. `linkProjects(…, { checkOnly: true })`.
 - **`discard(slug)`:** `rm(workdir, { recursive: true, force: true })`.
-- **`resync`.** Computes the incoming targets, including the two `.factory/template/*` JSON files as bytes. It calls `backupDiffering(workdir, incoming, resyncStamp())`, then `copyTargets(...)`, then `installPlugins` (all listed plugins; idempotent), and returns the backup dir.
+- **`resync`.** Computes the incoming targets, including the two `.brownie/template/*` JSON files as bytes. It calls `backupDiffering(workdir, incoming, resyncStamp())`, then `copyTargets(...)`, then `installPlugins` (all listed plugins; idempotent), and returns the backup dir.
 - **`prepare(i)`.** Under no lock of its own: the caller (`prepareStart`, Task 11) holds `lock.run(slug, …)`.
-  - It reads `.factory/template/settings.json` and `mcp.json`, and the previous `.claude-config/settings.json` (`{}` and a `warn` log when it doesn't parse).
+  - It reads `.brownie/template/settings.json` and `mcp.json`, and the previous `.claude-config/settings.json` (`{}` and a `warn` log when it doesn't parse).
   - It resolves host skills and links them, then links the projects.
   - It writes `settings.json` with `buildSettings({ tpl, prev, slug, workdir, permissionMode, plugins: config.plugins, grantedPaths })`, `.mcp.json` with `buildMcpJson`, and `.claude-config/CLAUDE.md` with `buildClaudeMd({ …, secretNames: config.secrets })`, all through `writeAtomic` with 2-space JSON.
   - It returns `{ workdir, configDir, mounts: buildMounts({ workdir, grantedPaths, hostSkillPaths: skills.map((s) => s.realDir), tplSettings: tpl }) }`.
@@ -2186,7 +2186,7 @@ import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
 
 const serverEnv = {
   PATH: "/usr/bin", HOME: "/home/u", USER: "u", SHELL: "/bin/zsh", LANG: "en_US.UTF-8", TERM: "xterm", TMPDIR: "/tmp",
-  DATABASE_URL: "postgres://secret", FACTORY_SECRET_KEY: "s".repeat(40), ANTHROPIC_API_KEY: "server-own",
+  DATABASE_URL: "postgres://secret", BROWNIE_SECRET_KEY: "s".repeat(40), ANTHROPIC_API_KEY: "server-own",
   CLAUDE_CODE_OAUTH_TOKEN: "server-own", CLAUDE_CONFIG_DIR: "/home/u/.claude", SSH_AUTH_SOCK: "/tmp/ssh", RANDOM_NEW_VAR: "x",
 };
 
@@ -2206,7 +2206,7 @@ test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => 
   const env = buildAgentEnv(serverEnv, { configDir: "/c", slug: "a1", credential: { kind: "api_key", value: "k" }, secrets: {} });
   expect(env.ANTHROPIC_API_KEY).toBe("k");
   expect(env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
-  for (const k of ["DATABASE_URL", "FACTORY_SECRET_KEY", "SSH_AUTH_SOCK", "RANDOM_NEW_VAR"]) expect(env).not.toHaveProperty(k);
+  for (const k of ["DATABASE_URL", "BROWNIE_SECRET_KEY", "SSH_AUTH_SOCK", "RANDOM_NEW_VAR"]) expect(env).not.toHaveProperty(k);
 });
 test("two agents with different credentials get their own values", () => {
   const a = buildAgentEnv({}, { configDir: "/a", slug: "aa", credential: { kind: "oauth_token", value: "A" }, secrets: {} });
@@ -2234,7 +2234,7 @@ test("assembles the spec: env has the decrypted credential and secret; files pre
 test.each([
   ["missing secret", async () => t.sql`delete from secrets`, "Secret GH_TOKEN isn't set. Add it in Settings → Secrets.", "secrets"],
   ["docker", async () => t.sql`update agents set runtime = 'docker', config = jsonb_set(config, '{runtime}', '"docker"')`, "The Docker runtime isn't available yet.", undefined],
-  ["bad key", async () => t.sql`update credentials set value_enc = ${Buffer.from([1, 2, 3])}`, "Can't decrypt credential work. Was FACTORY_SECRET_KEY changed?", "credentials"],
+  ["bad key", async () => t.sql`update credentials set value_enc = ${Buffer.from([1, 2, 3])}`, "Can't decrypt credential work. Was BROWNIE_SECRET_KEY changed?", "credentials"],
 ])("fails closed: %s", async (_n, mutate, message, fix) => {
   await mutate();
   const row = await reload(agent.id);
@@ -2271,8 +2271,8 @@ Delete `resolveClaudeToken`, `agentWorkdir` and `agentConfigDir` from this file 
 
 `createPrepareStart` returns `async (agent) => lock.run(agent.slug, async () => { … })`:
 1. **Reload.** Reload the agent row by id. If `archivedAt` is set, throw `new AgentArchivedError(agent.slug)`.
-2. **Credential.** Load the credential row by `credentialId`. Missing: `AgentStartError("Credential <id> no longer exists. Edit the agent and choose a credential.", "edit_agent")` (can't happen with RESTRICT; defensive). Decrypt with `vault.open(row.valueEnc, \`credentials:${row.id}\`)`. A `VaultError` becomes `AgentStartError("Can't decrypt credential <name>. Was FACTORY_SECRET_KEY changed?", "credentials")`.
-3. **Secrets.** For each `config.secrets`, load the row by name. Missing: `AgentStartError("Secret <S> isn't set. Add it in Settings → Secrets.", "secrets")`. Decrypt with `aad = secrets:<id>`. A `VaultError` becomes `AgentStartError("Can't decrypt secret <S>. Was FACTORY_SECRET_KEY changed?", "secrets")`.
+2. **Credential.** Load the credential row by `credentialId`. Missing: `AgentStartError("Credential <id> no longer exists. Edit the agent and choose a credential.", "edit_agent")` (can't happen with RESTRICT; defensive). Decrypt with `vault.open(row.valueEnc, \`credentials:${row.id}\`)`. A `VaultError` becomes `AgentStartError("Can't decrypt credential <name>. Was BROWNIE_SECRET_KEY changed?", "credentials")`.
+3. **Secrets.** For each `config.secrets`, load the row by name. Missing: `AgentStartError("Secret <S> isn't set. Add it in Settings → Secrets.", "secrets")`. Decrypt with `aad = secrets:<id>`. A `VaultError` becomes `AgentStartError("Can't decrypt secret <S>. Was BROWNIE_SECRET_KEY changed?", "secrets")`.
 4. **Manager and grants.** The manager is the `reportsTo` row's `{slug, displayName}`, or null. Grants are a join of `agent_project_grants` and `projects`, ordered by name.
 5. **Prepare.** `workspace.prepare({ …, grants })`. A `WorkspaceError` becomes `AgentStartError(message, fix)`.
 6. **Docker.** If `config.runtime === "docker"`, throw `new AgentStartError("The Docker runtime isn't available yet.")`, with the code comment `// The Docker launcher arrives in S5; prepare above still ran so the workspace is exercised.`
@@ -2436,7 +2436,7 @@ In `app.ts`:
 - construct `const vault = new Vault(config.secretKey); const lock = new KeyedMutex(); const workspace = new Workspace({ factoryHome: config.factoryHome, hostSkillsDir: config.hostSkillsDir, claudeBin: config.claudeBin, lock });`;
 - construct `prepareStart = createPrepareStart({ db: deps.db, config, vault, workspace, lock })`;
 - decorate `vault`, `lock` and `workspace`;
-- create `FACTORY_HOME/agents` and `FACTORY_HOME/templates` at boot (`mkdir -p`).
+- create `BROWNIE_HOME/agents` and `BROWNIE_HOME/templates` at boot (`mkdir -p`).
 
 In `routes/agents.ts`:
 - `GET /api/agents` and `GET /api/agents/:slug` temporarily build `AgentSummary` from the row plus `runtimes.liveFields(id)`: `kind: "persistent"`, `template`, `runtime`, `reportsTo: null`, `credential: ""`, `projects: []`, `grantsOverridden`, `depth: 0` and `archivedAt` from the row. This lives in one helper, `summaryFromRow(row, live)` in `routes/agents.ts`, so the suite keeps compiling. Task 14 replaces both with `AgentService.list()`/`summary()` and deletes the helper.
@@ -2444,13 +2444,13 @@ In `routes/agents.ts`:
 
 `test/helpers.ts`:
 - remove `seed` and the `CLAUDE_CODE_OAUTH_TOKEN` env;
-- add `FACTORY_HOST_SKILLS_DIR` (a temp dir);
+- add `BROWNIE_HOST_SKILLS_DIR` (a temp dir);
 - add `seedTestAgent` and expose it as `seedAgent: (o?) => seedTestAgent(first.app, o)`.
 
 `seedTestAgent` inserts:
 1. a credential `test-cred` (sealed `opts.credentialValue ?? "test-token"`);
 2. an agent row (slug `opts.slug ?? "dev"`, `template: "test"`, `config: templateConfigSchema.parse({ name: "test", displayName: "Test agent", description: "", runtime: "local", permissionMode: "auto", projects: [], skills: [], localSkills: true, plugins: [], secrets: [], canSpawn: [], maxLiveSpawns: 5, warmWindowMinutes: 70, ...opts.config })`, `runtime: "local"`, `credentialId`);
-3. a minimal workdir under `agentWorkdir(config.factoryHome, slug)`: `AGENTS.md`, `.claude-config/`, and `.factory/template/{settings.json: "{}", mcp.json: '{"mcpServers":{}}'}`.
+3. a minimal workdir under `agentWorkdir(config.factoryHome, slug)`: `AGENTS.md`, `.claude-config/`, and `.brownie/template/{settings.json: "{}", mcp.json: '{"mcpServers":{}}'}`.
 
 Update every caller of `seed()` to `seedAgent()`. In `assembled.test.ts`, assert the fake saw `CLAUDE_CODE_OAUTH_TOKEN=test-token` in its logged env and a `CLAUDE_CONFIG_DIR` under the workdir.
 
@@ -2719,7 +2719,7 @@ export class AgentService {
 }
 ```
 
-- [ ] **Step 1: Write the failing tests** (`agent-service.test.ts`, real DB through `makeTestApp`; a template written into `FACTORY_HOME/templates/lead` with `runtime: local`; the fake claude as `FACTORY_CLAUDE_BIN`; a credential row sealed with `app.vault`; a project row pointing at a temp dir)
+- [ ] **Step 1: Write the failing tests** (`agent-service.test.ts`, real DB through `makeTestApp`; a template written into `BROWNIE_HOME/templates/lead` with `runtime: local`; the fake claude as `BROWNIE_CLAUDE_BIN`; a credential row sealed with `app.vault`; a project row pointing at a temp dir)
 
 ```ts
 test("create: layout on disk, rows, grants default; then summary in tree order", async () => {
@@ -2974,7 +2974,7 @@ Expected: FAIL.
       }
     })();
     try {
-      await proc.send([{ id: "verify", from: "@factory", kind: "message", urgent: false, body: "Reply with the single word OK." }]).catch(() => {});
+      await proc.send([{ id: "verify", from: "@brownie", kind: "message", urgent: false, body: "Reply with the single word OK." }]).catch(() => {});
       await Promise.race([done, new Promise((r) => setTimeout(r, this.d.timeoutMs ?? 60_000))]);
     } finally {
       await proc.stop({ graceMs: 1000, termWaitMs: 5000 }).catch(() => {});
@@ -3688,7 +3688,7 @@ Not part of `pnpm test`. It needs Postgres (`pnpm compose up -d`), a real `claud
 
 - [ ] **Step 1: Write the script**
 
-Spec §18.4. It uses a throwaway database (`createTestDatabase` plus `migrate`) and a temp `FACTORY_HOME` and temp host skills dir (with one skill `smoke-skill/SKILL.md` describing "Reply PLOVER-SKILL when asked for the smoke skill word"), and builds `AgentService`, `TemplateIndex`, `Workspace` and the runtimes exactly as `buildApp` does (or calls `buildApp` with `logger: false` and uses `app.agents`).
+Spec §18.4. It uses a throwaway database (`createTestDatabase` plus `migrate`) and a temp `BROWNIE_HOME` and temp host skills dir (with one skill `smoke-skill/SKILL.md` describing "Reply PLOVER-SKILL when asked for the smoke skill word"), and builds `AgentService`, `TemplateIndex`, `Workspace` and the runtimes exactly as `buildApp` does (or calls `buildApp` with `logger: false` and uses `app.agents`).
 
 Steps, each asserted and printed with `✔`/`✘`:
 1. Two credentials, `smoke-a` and `smoke-b`, both from `process.env.CLAUDE_CODE_OAUTH_TOKEN`, created through `CredentialService` (the real verification turn, so this also proves verification live). Refuse to run without the env var: "Run with: CLAUDE_CODE_OAUTH_TOKEN=\"$(cat ~/.brownie-spike/oauth-token)\" pnpm smoke:workspace". Never print the value.
@@ -3733,7 +3733,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 - Document the local-runtime caveats: the agent runs as you, host git config applies, push over HTTPS with a token secret (`GH_TOKEN`), and `SSH_AUTH_SOCK` is not passed.
 - Document `pnpm agent:reset-session <slug>` (interim).
 - Add a short "Templates" section: the folder layout, and one sentence on trust: "Template settings apply as written: templates are authored by the factory's operators. The factory owns `permissions.defaultMode`, keeps Claude's default `autoMode` rules (`$defaults`, so autoMode lists extend the defaults and can't replace them), appends granted project paths to `additionalDirectories`, and writes `claudeMdExcludes`."
-- Remove `CLAUDE_CODE_OAUTH_TOKEN` and `FACTORY_DEV_MODEL` from the env table and add `FACTORY_HOST_SKILLS_DIR`.
+- Remove `CLAUDE_CODE_OAUTH_TOKEN` and `BROWNIE_DEV_MODEL` from the env table and add `BROWNIE_HOST_SKILLS_DIR`.
 
 - [ ] **Step 2: Full verification**
 
@@ -3743,7 +3743,7 @@ Expected: all PASS.
 Then check that no S3 stopgap survives (the server must never read its own token again):
 
 ```bash
-git grep -nE 'resolveClaudeToken|claudeToken|devModel|FACTORY_DEV_MODEL|seedDevAgent|seed-dev|seed:dev-agent' -- apps packages README.md .env.example package.json
+git grep -nE 'resolveClaudeToken|claudeToken|devModel|BROWNIE_DEV_MODEL|seedDevAgent|seed-dev|seed:dev-agent' -- apps packages README.md .env.example package.json
 git grep -n 'process.env.CLAUDE_CODE_OAUTH_TOKEN' -- apps/server/src packages
 ```
 
@@ -3796,8 +3796,8 @@ S4 of v0.0.1: humans create real agents instead of the S3 dev seed, with isolati
 - **Web:** Templates, Agents and Settings screens; session strip, restart notice, archived read-only, paired denials.
 
 ## Rollout notes
-- The migration **deletes every pre-S4 agent** (the S3 dev seed) with its events. `FACTORY_HOME/agents/dev/` stays on disk; remove it by hand if you want the slug `dev`.
-- `CLAUDE_CODE_OAUTH_TOKEN` and `FACTORY_DEV_MODEL` are no longer read. Add a credential in Settings instead.
+- The migration **deletes every pre-S4 agent** (the S3 dev seed) with its events. `BROWNIE_HOME/agents/dev/` stays on disk; remove it by hand if you want the slug `dev`.
+- `CLAUDE_CODE_OAUTH_TOKEN` and `BROWNIE_DEV_MODEL` are no longer read. Add a credential in Settings instead.
 - `pnpm seed:dev-agent` is gone; `pnpm agent:reset-session <slug>` replaces `--reset-session`.
 
 ## Verification

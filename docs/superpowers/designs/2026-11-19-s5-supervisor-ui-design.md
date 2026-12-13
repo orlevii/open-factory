@@ -49,7 +49,7 @@ S3's actions slot. While **Errored**, the recovery actions **replace** Compact a
 
 S4's strip (slug · template · manager · credential · runtime) gains, after the runtime and only when relevant:
 
-- **Runtime:** "Docker (brownie-base:dev)" (image from the status frame's `image`, mono), plain "Docker" before any start. Local stays "Unsandboxed: runs directly on this machine". With the local runtime disabled: a `ShieldOff` icon in `--muted-foreground` and "Local runtime disabled on this factory", plus a "Why?" ghost button (`aria-label` "Why is the local runtime disabled?") opening a popover: "An operator has to allow unsandboxed agents by setting `FACTORY_ALLOW_LOCAL_RUNTIME=true`. Until then this agent can't start."
+- **Runtime:** "Docker (brownie-base:dev)" (image from the status frame's `image`, mono), plain "Docker" before any start. Local stays "Unsandboxed: runs directly on this machine". With the local runtime disabled: a `ShieldOff` icon in `--muted-foreground` and "Local runtime disabled on this factory", plus a "Why?" ghost button (`aria-label` "Why is the local runtime disabled?") opening a popover: "An operator has to allow unsandboxed agents by setting `BROWNIE_ALLOW_LOCAL_RUNTIME=true`. Until then this agent can't start."
 - **Waiting on:** "Waiting on: pnpm test (background, 3m) · 2 crons". Descriptions are plain text (never markdown), truncated to 40 characters with an ellipsis; the visible truncated text is `aria-hidden` and the full text is visually hidden next to it (no `title` duplication). More than two tasks: "pnpm test (background, 3m) and 2 more". "3m" is computed client-side from `startedAt` and refreshed each minute. "1 cron" / "2 crons" (real plurals). Shown only while non-empty.
 - **Paused / queued detail:** "Paused: credential `work` is rate-limited until 14:30. Messages wait until then." · fallback: "Paused: credential `work` is rate-limited, retrying at 14:30. Messages wait until then." · "Queued: all 8 slots are in use." · while the status frame's `pulling` is set (slots may be free): "Pulling the image…"
 - S4's "Restarts when idle to apply changes" segment stays; its "Why?" button gets `aria-label` "Why does it restart?" and the popover copy becomes: "The agent finishes its current turn and background tasks, then restarts with the new settings. Its session is kept. Its crons from this session stop, and it's told which, so it can recreate them."
@@ -88,7 +88,7 @@ Irreversible from the UI: the old session file stays on disk (spec §9.7), but t
 
 ### 3.5 Factory messages
 
-`message_in` envelopes from `@factory` (`kind="system"`) render as S3's message block with this sender line: a `Factory` icon (`aria-hidden`) and the visible text "Factory" (Geist 13px ink) as the sender. No Urgent label, never orange. Notices are not announced by the live region (they aren't replies). Queued ones use S3's dashed "Not delivered yet" block.
+`message_in` envelopes from `@brownie` (`kind="system"`) render as S3's message block with this sender line: a `Factory` icon (`aria-hidden`) and the visible text "Factory" (Geist 13px ink) as the sender. No Urgent label, never orange. Notices are not announced by the live region (they aren't replies). Queued ones use S3's dashed "Not delivered yet" block.
 
 ### 3.6 Composer and queue copy
 

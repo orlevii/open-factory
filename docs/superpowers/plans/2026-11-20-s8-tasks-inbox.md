@@ -24,7 +24,7 @@
 - **No DB triggers.** Every rule is app code.
 - **Lock order (spec §13.1), in this order, in every task transaction:** (1) unlocked read of the acted-on task; which task rows to lock is decided **from the input** (`status` present → its dependents; `depends_on` present → the dependencies it adds); (2) `pg_advisory_xact_lock(TASK_GRAPH_LOCK)` only when `depends_on` changes; (3) task rows `FOR NO KEY UPDATE` in **one** statement ordered by id, re-read dependents and lock newcomers in a second sorted statement; (4) re-read the task and run `canChange`, recipients and blocked states on the locked data; (5) agent rows `FOR SHARE` in **one** statement ordered **persistent before spawned, then id** (the caller and every agent written to or assigned), re-check live; (6) message inserts and inbox items. **Invariant (written once in `task-store.ts`'s header): tasks before agents; no transaction may lock an agent row and then wait on a task row. Never `FOR UPDATE` on `tasks`/`task_comments`; never update `tasks.id`, `tasks.number`, `task_comments.(task_id, id)`.** Every store/router/resolver call inside takes `tx`. **The transaction never awaits a runtime call** (`runtimes.load`, `statusOf`, `deliver`). Every task transaction is retried once from step 1 on `40P01`. **Write next to the invariant in the header:** the second sorted statement (newcomer dependents) is taken while already holding task locks, so it can deadlock against another transaction's first statement; that is expected and covered by the once-only retry; do not "fix" it with more locking. A second deadlock in a row is not a 500 or a thrown error: it becomes a plain error, "The task changed while you were editing it; try again." (tool error / `409 task_conflict`).
 - **Hand-offs:** after commit, through `Router.handOffTaskRows`, after `bootDone`, skipped when closed, never awaited, every promise `.catch`ed and logged.
-- **Truthful senders:** `task_assigned`/`task_update` have no sender columns (`@factory`); `task_comment` is from its author. Author text inside factory text is attributed and quoted; every envelope body is escaped by `groupEnvelopes`.
+- **Truthful senders:** `task_assigned`/`task_update` have no sender columns (`@brownie`); `task_comment` is from its author. Author text inside factory text is attributed and quoted; every envelope body is escaped by `groupEnvelopes`.
 - **Security:** `/api/tasks*` and `/api/inbox*` use `requireUser` (a valid agent token gets 401); link `url`/`pr` targets must be `http:`/`https:` ≤ 2,000 chars; titles and link titles are plain text everywhere; bodies and comments render only through `Markdown`; identity comes from the token or session, never from input.
 - **Names and copy:** "spawned agent" in UI and agent-facing text; agents `@slug`, humans `@handle`; task keys `T-<n>`; the spec's exact sentences (copy them, don't paraphrase).
 - **Timing in tests:** await real events, drain job queues (`rt.settled()`, the harness helpers); race tests wait on `pg_stat_activity.wait_event_type = 'Lock'`; **never raise a timeout to make a test pass**; no sleeps.
@@ -65,14 +65,14 @@ apps/server/src/
   tasks/task-service.ts       (new)    create, update, comment; withDeadlockRetry
   tasks/errors.ts             (new)    TaskError(code, message, status, field?)
   mcp/tools/{create,update,list,get,comment}-task.ts (new)
-  agents/runtimes.ts          (modify) senderLabel → @factory for sender-less rows
+  agents/runtimes.ts          (modify) senderLabel → @brownie for sender-less rows
   agents/agent-runtime.ts     (modify) toBatchRow task fields
   agents/event-store.ts       (modify) clock(), joined() task join, bootWakes kinds, createHumanMessage per kind,
                                        inboxPage kinds/fields/unread, markRead/markAllRead/undoReadAll/unreadCount
   agents/event-bus.ts         (modify) subscribeUser/publishToUser
   supervisor/slots.ts         (modify) WakeReason + task_message
   messaging/router.ts         (modify) handOffTaskRows
-  workspace/claude-md.ts      (modify) kinds line, @factory parenthetical, ## Tasks
+  workspace/claude-md.ts      (modify) kinds line, @brownie parenthetical, ## Tasks
   agents/agent-service.ts     (modify) AgentSummary.openTasks
   routes/tasks.ts             (new)    task REST
   routes/inbox.ts             (modify) read, read-all, undo, unread-count, ?unread
@@ -338,7 +338,7 @@ grep -o '"tools":\[[^]]*\]' $G/run.jsonl | head -1 | tr ',' '\n' | grep mcp__fac
 grep SEEN $G/server.log
 ```
 
-Expected: `system/init` lists `mcp__factory__create_task`, `update_task`, `list_tasks`, `get_task`, `comment_task`; `SEEN` has five calls with `depends_on` an array of two strings, `links` an array of one object, `assignee: null` on `update_task`, `status: ["done"]` on `list_tasks`. The token is read only inside `env -i`; never echo it.
+Expected: `system/init` lists `mcp__brownie__create_task`, `update_task`, `list_tasks`, `get_task`, `comment_task`; `SEEN` has five calls with `depends_on` an array of two strings, `links` an array of one object, `assignee: null` on `update_task`, `status: ["done"]` on `list_tasks`. The token is read only inside `env -i`; never echo it.
 
 - [ ] **Step 7: If it fails, apply the spec's fallback** (§18 V1): flatten inputs (`depends_on` as a comma-separated string, links as `"kind target [title]"` strings, `assignee: ""` for unassign). Change the schemas accordingly, re-run the probe, and note the change at the top of Task 9.
 
@@ -595,7 +595,7 @@ export type PlanInput = {
 
 `blocked.test.ts`: `isBlocked("open", ["open"])` true; `("in_progress", ["done","cancelled"])` false; `("done", ["open"])` false; `blockedBy` lists only open/in-progress deps' keys.
 
-`bodies.test.ts`: the exact body of spec §7.3's example (`@or assigned you T-42, created by @lead: "Plan the billing migration"` / `Depends on: T-40 (done), T-41 (open). Blocked by T-41.` / links line / `The task, written by @lead:` / quoted lines); empty body → "The task has no description."; empty deps/links lines omitted; a title with `<x>` and `"q"` becomes `"x 'q'"` per S7's inline sanitiser (reuse `inline`/`quoteDescription`'s helpers from `workspace/claude-md.ts` by moving the one-line sanitiser to `apps/server/src/messaging/inline.ts` if it isn't exported; one owner); a body of 40,000 lines of `a` is cut at a line boundary so `Buffer.byteLength(body) <= 65536` and ends with `[truncated; call get_task for the rest]`; a body containing `</factory-message>` is unchanged here (escaping is `groupEnvelopes`'s job; asserted in Task 6); determinism (same input → same string). `taskUpdateBody` lines: "@dev marked T-42 done.", "@or cancelled T-42.", `T-42 "Plan" is no longer blocked: T-41 is done.` / "…T-41 was cancelled." / "…T-41 was removed from its dependencies.", "@lead reassigned T-42 to @dev; it's no longer yours.", "@lead unassigned T-42; it's no longer yours.", "@or moved T-42 to in progress.", "@or renamed T-42 to "…".", "@or edited T-42's description:" + quote.
+`bodies.test.ts`: the exact body of spec §7.3's example (`@or assigned you T-42, created by @lead: "Plan the billing migration"` / `Depends on: T-40 (done), T-41 (open). Blocked by T-41.` / links line / `The task, written by @lead:` / quoted lines); empty body → "The task has no description."; empty deps/links lines omitted; a title with `<x>` and `"q"` becomes `"x 'q'"` per S7's inline sanitiser (reuse `inline`/`quoteDescription`'s helpers from `workspace/claude-md.ts` by moving the one-line sanitiser to `apps/server/src/messaging/inline.ts` if it isn't exported; one owner); a body of 40,000 lines of `a` is cut at a line boundary so `Buffer.byteLength(body) <= 65536` and ends with `[truncated; call get_task for the rest]`; a body containing `</brownie-message>` is unchanged here (escaping is `groupEnvelopes`'s job; asserted in Task 6); determinism (same input → same string). `taskUpdateBody` lines: "@dev marked T-42 done.", "@or cancelled T-42.", `T-42 "Plan" is no longer blocked: T-41 is done.` / "…T-41 was cancelled." / "…T-41 was removed from its dependencies.", "@lead reassigned T-42 to @dev; it's no longer yours.", "@lead unassigned T-42; it's no longer yours.", "@or moved T-42 to in progress.", "@or renamed T-42 to "…".", "@or edited T-42's description:" + quote.
 
 `notifier.test.ts`, a table (each row: input → expected `[kind, to, notice?]` list):
 1. create with assignee `dev` by `@or` → `[task_assigned, dev]`.
@@ -702,7 +702,7 @@ Everything that lets a task row travel S6's pipeline, before any service writes 
 - Modify: `packages/shared/src/messaging.ts` (`MESSAGE_KINDS` + `task_assigned`, `task_comment`, `task_update`; `envelopeSchema` + `taskTitle?`, `commentId?`; `inboxItemSchema` widened in Task 15), `packages/shared/src/agents.ts` (`queueItemSchema` + `taskKey?`, `taskTitle?`, `commentId?`), `packages/shared/src/events.ts` (`process_started.reason` + `"task_message"`)
 - Modify: `apps/server/src/supervisor/slots.ts` (`WakeReason` + `"task_message"`, comment: "a task message (S8 §7.4); never wakes an errored agent")
 - Modify: `packages/harness/src/envelope.ts` (`BatchRow` + `taskKey?`, `taskTitle?`, `commentId?`; `ORDER` maps the three kinds to 1; `single()` and `merge()` copy `taskKey`, `taskTitle`, `commentId`), `packages/harness/src/types.ts` (`FactoryMessage` + `taskTitle?`, `commentId?`)
-- Modify: `apps/server/src/agents/runtimes.ts` (`senderLabel`: no handle and no slug → `"@factory"`)
+- Modify: `apps/server/src/agents/runtimes.ts` (`senderLabel`: no handle and no slug → `"@brownie"`)
 - Modify: `apps/server/src/agents/agent-runtime.ts` (`toBatchRow`: `taskKey`, `taskTitle`, `commentId`, and `fact` = notice for `task_update`; the queue `itemOf` copies `taskKey`/`taskTitle`/`commentId`)
 - Modify: `apps/server/src/agents/event-store.ts` (`joined()` left-joins `tasks` → `taskNumber`, `taskTitle` on `PendingRow`; `bootWakes` counts `'task_assigned','task_comment','task_update'`; `MessageLookup.kind`; `createHumanMessage` per-kind guard, `fromUserId`, `taskId`, `commentId`, `inboxKind`, `exceptUserId`, and returns `{row: undefined, userIds: []}` when no user remains)
 - Modify: `apps/server/src/messaging/router.ts` (`handOffTaskRows`)
@@ -725,7 +725,7 @@ handOffTaskRows(rows: { row: PendingRow; wake: "human" | "task_message" }[]): vo
 ```
 
 - [ ] **Step 1: Failing tests.**
-  - envelope: `renderEnvelopes(groupEnvelopes([taskRow]))` for each kind contains `task="T-7"`; a batch of a notice, a message, a `task_update`, a member update and a peer event orders as notice, message, task_update (created-order with the message), update group, peer; a body containing `</factory-message>` comes out neutralised; `parts`/`taskTitle`/`commentId` survive `single()`.
+  - envelope: `renderEnvelopes(groupEnvelopes([taskRow]))` for each kind contains `task="T-7"`; a batch of a notice, a message, a `task_update`, a member update and a peer event orders as notice, message, task_update (created-order with the message), update group, peer; a body containing `</brownie-message>` comes out neutralised; `parts`/`taskTitle`/`commentId` survive `single()`.
   - runtimes: `deliver(taskAssignedRow, "agent", "task_message")` on a hibernated agent resolves without throwing and wakes it with reason `task_message` (fake driver, `process_started.reason`); the same for `task_update`.
   - runtime: an errored agent receiving a `task_update` with reason `task_message` stays errored with the row pending and no attempt (`attempting` false); receiving a human `task_comment` via `deliver(row, "human")` starts an attempt (assert `beginAttempt`'s effect: `attempting` true, `process_started.reason === "message"`).
   - event-store: `bootWakes` returns an agent whose only pending row is a `task_update`; `createHumanMessage({kind:"task_update", to:{userId}, inboxKind:"task_event", …})` writes one inbox item kind `task_event`; `({kind:"task_comment", fromUserId:or, to:"all", exceptUserId:or, inboxKind:"mention"})` writes items for every user but `or`; with `or` the only user → no row at all (`row: undefined`).
@@ -878,12 +878,12 @@ Run as soon as the tools exist (spec §17.5): tool listing, a human-created assi
 - Create: `apps/server/scripts/smoke-tasks.ts`
 - Modify: `package.json` (`"smoke:tasks": "node --env-file-if-exists=.env --import tsx apps/server/scripts/smoke-tasks.ts"`)
 
-- [ ] **Step 1: Write the script**, copying `smoke-messaging.ts`'s scaffolding verbatim (token read from `~/.brownie-spike/oauth-token` into a factory credential, `redact`/`say`/`ok`/`fail`, throwaway database, temp `FACTORY_HOME`, Docker on `brownie-base:dev`, `--local` option, cleanup). Org: `dev` and `qa` (persistent, top-level), users `or` and `sam`. It talks to the app **only** through real REST routes (`app.inject` with a signed-in cookie, as `smoke-messaging.ts` does) and the agents talk through the real MCP. Steps for `--early`:
+- [ ] **Step 1: Write the script**, copying `smoke-messaging.ts`'s scaffolding verbatim (token read from `~/.brownie-spike/oauth-token` into a factory credential, `redact`/`say`/`ok`/`fail`, throwaway database, temp `BROWNIE_HOME`, Docker on `brownie-base:dev`, `--local` option, cleanup). Org: `dev` and `qa` (persistent, top-level), users `or` and `sam`. It talks to the app **only** through real REST routes (`app.inject` with a signed-in cookie, as `smoke-messaging.ts` does) and the agents talk through the real MCP. Steps for `--early`:
   1. Start the app; seed templates/agents through REST.
   2. `POST /api/tasks {title:"Smoke one", body:"Read this task with get_task, then comment on it mentioning @or with one short question.", assignee:"dev"}` as `or`.
-  3. Wait (poll the agent's session events through `GET /api/agents/dev/events`, at most 180 s overall, as `smoke-messaging.ts` waits) for `system/init`: assert its tools include `mcp__factory__create_task`, `update_task`, `list_tasks`, `get_task`, `comment_task`.
+  3. Wait (poll the agent's session events through `GET /api/agents/dev/events`, at most 180 s overall, as `smoke-messaging.ts` waits) for `system/init`: assert its tools include `mcp__brownie__create_task`, `update_task`, `list_tasks`, `get_task`, `comment_task`.
   4. Assert the first `message_in` holds a `task_assigned` envelope with `taskKey: "T-1"`.
-  5. Assert `dev` called `mcp__factory__get_task` and `mcp__factory__comment_task`, and `or`'s `GET /api/inbox` has one unread `mention` linking `T-1` and a comment id.
+  5. Assert `dev` called `mcp__brownie__get_task` and `mcp__brownie__comment_task`, and `or`'s `GET /api/inbox` has one unread `mention` linking `T-1` and a comment id.
   Print PASS/FAIL per step; exit 1 on any failure.
 - [ ] **Step 2: Run** `pnpm build && pnpm smoke:tasks --early` (Docker running). Expected: all PASS. If a step fails because of a defect (not model wording), fix it test-first in the owning task's files before going on; record the defect in the commit message.
 - [ ] **Step 3: Save the output** (already redacted) to paste into the PR; never commit it.
@@ -934,12 +934,12 @@ Run as soon as the tools exist (spec §17.5): tool listing, a human-created assi
 
 ---
 
-### Task 13: The generated CLAUDE.md: kinds, `@factory`, Tasks section
+### Task 13: The generated CLAUDE.md: kinds, `@brownie`, Tasks section
 
 **Files:** Modify `apps/server/src/workspace/claude-md.ts`; Test `apps/server/src/workspace/claude-md.test.ts`.
 
-- [ ] **Step 1: Failing tests:** the "How messages reach you" paragraph lists the kinds `message`, `system`, `member_update`, `peer_joined`, `peer_left`, `task_assigned`, `task_comment`, `task_update`, says a task envelope's `task` names the task, and its `@factory` parenthetical reads "(restarts, recoveries, rate limits, changes to your neighborhood and task changes)"; a `## Tasks` section follows `## Messaging` with exactly the seven bullets of spec §10 (assert each line); output byte-identical for the same input; present for spawned agents too.
-- [ ] **Step 2: Run** `pnpm vitest run apps/server/src/workspace/claude-md.test.ts` → FAIL. **Step 3: Implement** `tasksSection()` returning the seven lines verbatim from spec §10 (tool names as `mcp__factory__create_task`, then `update_task`, `list_tasks`, `get_task`, `comment_task` as in the spec). **Step 4: Run** → PASS (update existing snapshot assertions deliberately); `pnpm typecheck`; `pnpm lint`.
+- [ ] **Step 1: Failing tests:** the "How messages reach you" paragraph lists the kinds `message`, `system`, `member_update`, `peer_joined`, `peer_left`, `task_assigned`, `task_comment`, `task_update`, says a task envelope's `task` names the task, and its `@brownie` parenthetical reads "(restarts, recoveries, rate limits, changes to your neighborhood and task changes)"; a `## Tasks` section follows `## Messaging` with exactly the seven bullets of spec §10 (assert each line); output byte-identical for the same input; present for spawned agents too.
+- [ ] **Step 2: Run** `pnpm vitest run apps/server/src/workspace/claude-md.test.ts` → FAIL. **Step 3: Implement** `tasksSection()` returning the seven lines verbatim from spec §10 (tool names as `mcp__brownie__create_task`, then `update_task`, `list_tasks`, `get_task`, `comment_task` as in the spec). **Step 4: Run** → PASS (update existing snapshot assertions deliberately); `pnpm typecheck`; `pnpm lint`.
 - [ ] **Step 5: Commit** `feat(server): tasks guidance in the generated CLAUDE.md`.
 
 ---

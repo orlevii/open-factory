@@ -110,11 +110,11 @@ Live = the spawner's non-terminated children (hibernated, errored and queued one
 
 ### 5.5 Spawn rate (decision Q16)
 
-At most `FACTORY_MAX_SPAWNS_PER_HOUR` (default 20, min 1) children per spawner whose `created_at` is in the last 60 minutes, terminated ones included, counted under the same lock. Over it: "You've spawned 20 agents in the last hour; ask @humans if you need more." This bounds spawn → terminate → spawn churn, which `max_live_spawns` does not. It is derived from rows, so it survives restarts. #47 (messaging ping-pong) stays open with a note that spawning is now rate-capped.
+At most `BROWNIE_MAX_SPAWNS_PER_HOUR` (default 20, min 1) children per spawner whose `created_at` is in the last 60 minutes, terminated ones included, counted under the same lock. Over it: "You've spawned 20 agents in the last hour; ask @humans if you need more." This bounds spawn → terminate → spawn churn, which `max_live_spawns` does not. It is derived from rows, so it survives restarts. #47 (messaging ping-pong) stays open with a note that spawning is now rate-capped.
 
 ### 5.6 The brief and the first start
 
-The brief is an ordinary `message` from the spawner: the child's first batch is `<factory-message from="lead" kind="message" …>`. `spawned` is a new `WakeReason` (and `process_started.reason`), not in `ERRORED_WAKES`; it goes through the cap, FIFO, the image pull and the credential pause like any wake. The child's CLAUDE.md says its first message is its brief (§11.2).
+The brief is an ordinary `message` from the spawner: the child's first batch is `<brownie-message from="lead" kind="message" …>`. `spawned` is a new `WakeReason` (and `process_started.reason`), not in `ERRORED_WAKES`; it goes through the cap, FIFO, the image pull and the credential pause like any wake. The child's CLAUDE.md says its first message is its brief (§11.2).
 
 ### 5.7 Lock order (no triggers; app-code rules)
 
@@ -155,7 +155,7 @@ inheritFrom(spawner: {config, runtime, credentialId, grants: ProjectRef[], denyR
 ### 6.2 Refusals (tool errors, each says what to do)
 
 - The child template's `runtime` is `local` and the spawner's is `docker`: "Template x runs locally, outside the sandbox you run in, so you can't spawn it."
-- The child template's `runtime` is `local` and `FACTORY_ALLOW_LOCAL_RUNTIME` is off: "Template x needs the local runtime, which this factory doesn't allow."
+- The child template's `runtime` is `local` and `BROWNIE_ALLOW_LOCAL_RUNTIME` is off: "Template x needs the local runtime, which this factory doesn't allow."
 - The child template's `permission_mode` is `bypass` and the spawner's is `auto`: "Template x runs without permission checks, which you don't have, so you can't spawn it."
 
 ### 6.3 When it runs
@@ -196,7 +196,7 @@ Accepts `slug` with or without `@`. Allowed only for the caller's own children: 
 
 ## 8. Termination (decisions Q12, R3, R4, R5)
 
-`TerminateService.terminate(agentId, by)` is the one path for the tool (`by` = the spawner's slug), the UI route (`by` = `@handle`) and the reaper (`by` = `@factory`, §10: a reserved handle, so it can't be mistaken for an agent's slug). Persistent agents can't be terminated (`409 not_ephemeral` on the route).
+`TerminateService.terminate(agentId, by)` is the one path for the tool (`by` = the spawner's slug), the UI route (`by` = `@handle`) and the reaper (`by` = `@brownie`, §10: a reserved handle, so it can't be mistaken for an agent's slug). Persistent agents can't be terminated (`409 not_ephemeral` on the route).
 
 Every path (tool, route, reaper) **latches first, then commits**, so nothing can write to or start the agent between the commit and the latch:
 
@@ -232,7 +232,7 @@ S6's `Router.peerEvents` is split into `persistPeerEvents(tx, subjectId, change,
 - "@tech-lead-ab12 (Tech Lead · ab12) joined as your peer."
 - "@tech-lead-ab12 (Tech Lead · ab12) left: terminated by @or." / "…left: terminated by @lead." / "…left: terminated after 3 days without activity."
 
-`message_in.subject.left` widens with `{reason: "terminated", by: string}` (`by` = a human `@handle`, the spawner as `@slug`, or `@factory` for the TTL). It is read back from the row's body, which names the spawner as `@slug` like any handle; the web ignores `by`.
+`message_in.subject.left` widens with `{reason: "terminated", by: string}` (`by` = a human `@handle`, the spawner as `@slug`, or `@brownie` for the TTL). It is read back from the row's body, which names the spawner as `@slug` like any handle; the web ignores `by`.
 
 ### 9.2 Neighborhood, list_peers, recipients
 
@@ -259,7 +259,7 @@ S6's `Router.peerEvents` is split into `persistPeerEvents(tx, subjectId, change,
 
 One `Reaper` in the server: an interval of `SWEEP_INTERVAL_MS`, plus one run at the end of boot reconciliation (after `bootDone`); cleared by the closing latch. Each run, in order:
 
-1. **TTL:** ephemeral agents with `terminated_at IS NULL` and `last_activity_at < now − TTL` (wall-clock time, decision R9), skipping agents with `rate_limit_notice_owed` and agents whose credential has `rate_limited_until > now` (a rate-limit pause, which can outlast the TTL, is waiting, not idleness). For each candidate, a job on the agent's runtime re-checks, inside the job (serialized with wakes and starts): **no process** (not starting, not running, not stopping), **no queued or granted wake**, the activity time still old, not terminated; if all hold it calls `markTerminated({committed: false})` synchronously in that job (§8 step 1), so no wake can start a process after the check. The job returns; then, outside any of the agent's jobs, the reaper calls `TerminateService.terminate(id, "@factory", {latched: true})`, which runs §8 from step 2. If the transaction fails, §8's failure path unlatches and delivers what arrived meanwhile, and the next run tries again. So a warm, busy or cron-pinned agent is never reaped, nor one waiting for a slot or a rate-limit reset; a hibernated or errored one is.
+1. **TTL:** ephemeral agents with `terminated_at IS NULL` and `last_activity_at < now − TTL` (wall-clock time, decision R9), skipping agents with `rate_limit_notice_owed` and agents whose credential has `rate_limited_until > now` (a rate-limit pause, which can outlast the TTL, is waiting, not idleness). For each candidate, a job on the agent's runtime re-checks, inside the job (serialized with wakes and starts): **no process** (not starting, not running, not stopping), **no queued or granted wake**, the activity time still old, not terminated; if all hold it calls `markTerminated({committed: false})` synchronously in that job (§8 step 1), so no wake can start a process after the check. The job returns; then, outside any of the agent's jobs, the reaper calls `TerminateService.terminate(id, "@brownie", {latched: true})`, which runs §8 from step 2. If the transaction fails, §8's failure path unlatches and delivers what arrived meanwhile, and the next run tries again. So a warm, busy or cron-pinned agent is never reaped, nor one waiting for a slot or a rate-limit reset; a hibernated or errored one is.
 2. **Stuck terminations** (§8 step 5: `stop_failed`, a kept journal, or a still-listed container). The candidates query is bounded, never all terminated agents: `terminated_at IS NOT NULL AND (error_kind = 'stop_failed' OR runtime_journal IS NOT NULL OR terminated_at > now − 2 × SWEEP_INTERVAL_MS)`; any failed container removal (exit job, boot, sweep) sets `error_kind = 'stop_failed'`, so a leftover is always found. For each: one more escalation, the journal reap and the container removal; on success the slot is released (unless an exit already released it) and `stuck` clears. The same step appends a missing `terminated` event (§8).
 3. **Workspace deletion:** agents that aren't stuck, with `terminated_at < now − grace`, `workspace_pinned = false` and `workspace_deleted_at IS NULL`. Under the workspace lock: remove `agents/<slug>/` (the workdir, including `.claude-config` and its session JSONL) and `state/agents/<slug>/` through `SafeFs.removeAll` (never follows a link), then set `workspace_deleted_at`. A failure is logged and retried by the next run. The read-only session view reads `session_events` from the database, so it is unaffected.
 
@@ -336,7 +336,7 @@ Listed explicitly because the S5/S6 reviews found most bugs here.
 
 ```
 agents  + terminated_at        timestamptz null
-        + terminated_by        text null            ('@handle' | spawner slug | '@factory' for the TTL)
+        + terminated_by        text null            ('@handle' | spawner slug | '@brownie' for the TTL)
         + workspace_pinned     boolean not null default false
         + workspace_deleted_at timestamptz null
         + last_activity_at     timestamptz not null default now()
@@ -373,7 +373,7 @@ No `spawned_by` column (decision Q1): for an ephemeral agent the spawner is its 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FACTORY_MAX_SPAWNS_PER_HOUR` | `20` | §5.5; min 1. The error tells the agent to ask the humans, who need a way to raise it. |
+| `BROWNIE_MAX_SPAWNS_PER_HOUR` | `20` | §5.5; min 1. The error tells the agent to ask the humans, who need a way to raise it. |
 
 The TTL, grace and sweep interval are constants (§10.1). `.env.example` and the README document the variable.
 
@@ -410,11 +410,11 @@ No automated test calls a live model.
 ### 17.3 End-to-end scenario (default CI)
 The roadmap's scenario with the fake driver, every agent's tool calls going through the **real MCP over HTTP** with its real token: test templates `lead` (`can_spawn: [tech-lead, proxy-reviewer, developer]`), `tech-lead`, `proxy-reviewer`, `developer`, and one granted temp git repo. Scripted: the lead spawns `tech-lead` and `proxy-reviewer` (each brief names the other); they exchange `send_message`s; the tech lead writes a plan file into the repo; the lead terminates both and spawns `developer` with the plan's path; the developer creates a worktree branch and commits. The fake driver runs no tools, so the test performs the file write, the worktree and the commit at the scripted points; the live smoke (§17.5) does them for real. Asserted: the lead's timeline holds update groups from each child, the peer events, the terminations, and the commit exists on the branch (AC 1, 2).
 
-### 17.4 Docker (gated, `FACTORY_DOCKER_TESTS=1`)
+### 17.4 Docker (gated, `BROWNIE_DOCKER_TESTS=1`)
 Terminate removes the child's container; boot removes a terminated agent's leftover container. Nothing in S7 is Linux-specific beyond S6's bind, so no new CI job.
 
 ### 17.5 Live check (`pnpm smoke:spawning`, not part of `pnpm test`)
-Real `claude`, haiku, the token file read into the environment at run time (never printed), a throwaway DB and `FACTORY_HOME`, Docker agents on `brownie-base:dev`. Steps, each asserted and printed: the lead's `system/init` lists `spawn_agent` with the enum and the child's lists neither tool (AC 3); the lead spawns a child, the call returns promptly, the child's container starts, it gets its brief and its text reaches the lead as an update; the lead terminates it and the container is gone; then the §17.3 scenario with real models (AC 1). The PR records the output. The plan runs the first part as its first task, before tool code (§18).
+Real `claude`, haiku, the token file read into the environment at run time (never printed), a throwaway DB and `BROWNIE_HOME`, Docker agents on `brownie-base:dev`. Steps, each asserted and printed: the lead's `system/init` lists `spawn_agent` with the enum and the child's lists neither tool (AC 3); the lead spawns a child, the call returns promptly, the child's container starts, it gets its brief and its text reaches the lead as an update; the lead terminates it and the container is gone; then the §17.3 scenario with real models (AC 1). The PR records the output. The plan runs the first part as its first task, before tool code (§18).
 
 ### 17.6 Web
 The UI doc's states.
@@ -431,11 +431,11 @@ The UI doc's states.
 ## 19. Product doc wording (for the lead; not edited here)
 
 - `architecture/data-model.md`: no `spawned_by` (an ephemeral agent's spawner is its `reports_to`); `credential_id` is nullable for terminated agents (`ON DELETE SET NULL` + CHECK); `last_activity_at` persisted.
-- `concepts/spawning.md`, `concepts/agent.md`: the inheritance rule ("a child never holds something its spawner lacks": secrets intersected, deny rules unioned, no local child from a docker spawner, no bypass child from an auto spawner, no local child while the gate is off); live inheritance of credential and grants; ephemeral agents can't be edited or be managers; a spawn rate cap (`FACTORY_MAX_SPAWNS_PER_HOUR`); `spawn_agent` may return a `note`.
+- `concepts/spawning.md`, `concepts/agent.md`: the inheritance rule ("a child never holds something its spawner lacks": secrets intersected, deny rules unioned, no local child from a docker spawner, no bypass child from an auto spawner, no local child while the gate is off); live inheritance of credential and grants; ephemeral agents can't be edited or be managers; a spawn rate cap (`BROWNIE_MAX_SPAWNS_PER_HOUR`); `spawn_agent` may return a `note`.
 - `concepts/agent.md` → Ephemeral lifecycle: "no activity" means no turn ended, no process started and nothing delivered; only an agent with no process and no queued wake is reaped; termination rejects its pending messages; worktrees it made in projects are never deleted; terminated agents don't block credential or project deletes.
 - `concepts/reporting-line.md`, `message.md`: the spawner gets no peer event about its own spawn or terminate; nothing about a terminated agent is forwarded.
 - `PRODUCT.md` (repo, the lead's): "In UI and agent-facing copy, an ephemeral agent is called a 'spawned agent'." (decision R8); concept docs keep "ephemeral".
-- `concepts/agent.md` → Ephemeral lifecycle: the TTL counts wall-clock time (downtime included) but skips agents waiting on a rate limit; a TTL termination is recorded as by `@factory`.
+- `concepts/agent.md` → Ephemeral lifecycle: the TTL counts wall-clock time (downtime included) but skips agents waiting on a rate limit; a TTL termination is recorded as by `@brownie`.
 - `architecture/agent-runtime.md` → Ephemeral agents: the sweep is an in-memory interval reading durable columns until S9; the TTL and grace are fixed constants.
 - `roadmap/v0.0.1/s07-spawning.md`: "TTL job" is the sweep (§10).
 

@@ -4,7 +4,7 @@
 
 **Goal:** A human adds a Codex credential by signing in with a ChatGPT account through Codex's device-code login. The factory keeps one host-owned `auth.json` per account and mounts it into every Codex agent that uses it. **It ships untested against a real account** (Or has no Codex subscription), and the PR title, body and UI say so.
 
-**Architecture:** A `CodexDeviceLogin` service runs `codex app-server` on the host in a throwaway home under `FACTORY_HOME/state/codex-login/<attemptId>/` and calls `account/login/start {type:"chatgptDeviceCode"}`. It shows the URL and code, waits for `account/login/completed`, reads `auth.json` back with the hardened reader, and stores it per account. The Codex adapter bind-mounts that one file. The runtime restarts an agent once on an auth failure before showing "Sign in again". Everything is tested with the fake Codex (PR 4) and fake files; nothing here makes a network call in tests.
+**Architecture:** A `CodexDeviceLogin` service runs `codex app-server` on the host in a throwaway home under `BROWNIE_HOME/state/codex-login/<attemptId>/` and calls `account/login/start {type:"chatgptDeviceCode"}`. It shows the URL and code, waits for `account/login/completed`, reads `auth.json` back with the hardened reader, and stores it per account. The Codex adapter bind-mounts that one file. The runtime restarts an agent once on an auth failure before showing "Sign in again". Everything is tested with the fake Codex (PR 4) and fake files; nothing here makes a network call in tests.
 
 **Tech Stack:** TypeScript, Node `fs` (`O_NOFOLLOW`), Fastify, Zod, Drizzle/Postgres, React 19 + TanStack Query, shadcn/Radix, Vitest + Testing Library.
 
@@ -15,7 +15,7 @@
 - the fake Codex scenario format (`packages/harness/testing/fake-codex.mjs`);
 - the adapter's `deliverCredential(c): CredentialDelivery` with `mounts`;
 - `credentials.harness` and `kind` with the CHECK on the pair (PR 2);
-- `config.codexBin` (`FACTORY_CODEX_BIN`).
+- `config.codexBin` (`BROWNIE_CODEX_BIN`).
 
 ## Global Constraints
 
@@ -294,6 +294,6 @@ Run: `pnpm test:related apps/web/src/features/settings/codex-sign-in/chatgpt-sig
 
 - [ ] **Step 1: Update the README.** Verify by reading it; no test.
 
-- [ ] **Step 2: Manual smoke without an account** (free, no paid call): with a throwaway `FACTORY_HOME`, start a sign-in from the UI and check that a real URL and code appear (as in F4), then Cancel and confirm the throwaway home is gone. Do **not** complete the login.
+- [ ] **Step 2: Manual smoke without an account** (free, no paid call): with a throwaway `BROWNIE_HOME`, start a sign-in from the UI and check that a real URL and code appear (as in F4), then Cancel and confirm the throwaway home is gone. Do **not** complete the login.
 
 - [ ] **Step 3: Commit** `docs: ChatGPT sign-in for Codex (untested)`

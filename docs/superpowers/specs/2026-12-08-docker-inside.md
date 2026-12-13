@@ -91,7 +91,7 @@ Each Stack B PR adds to this list whatever it couldn't verify. Every row is open
 - V3 (ownership) depends on the kernel's ID-mapped mount behaviour, so it is re-run on our kernel too.
 - V13 and V14 need the factory itself on a Sysbox host.
 
-**Live evidence (2026-12-08, the factory host itself):** Or installed Sysbox CE 0.7.2 on the factory host (Ubuntu 24.04, arm64, kernel 7.0.0-1014-aws, 2 vCPU). The tech lead ran the kit's `single` check against the PR 2 image (`ebc37c17`, one local arm64 build). The PR 3 dev ran the factory checks against a test factory built from PR 4's head (`a4118a1a`), with its own Postgres, port and `FACTORY_HOME`. Nothing on the host was changed: no daemon or Sysbox config change and no restarts.
+**Live evidence (2026-12-08, the factory host itself):** Or installed Sysbox CE 0.7.2 on the factory host (Ubuntu 24.04, arm64, kernel 7.0.0-1014-aws, 2 vCPU). The tech lead ran the kit's `single` check against the PR 2 image (`ebc37c17`, one local arm64 build). The PR 3 dev ran the factory checks against a test factory built from PR 4's head (`a4118a1a`), with its own Postgres, port and `BROWNIE_HOME`. Nothing on the host was changed: no daemon or Sysbox config change and no restarts.
 - Every row passed.
 - **The weaker rows:**
   - V11 ran reduced (N=2, about 330 s), not N=6 for 60 minutes.
@@ -302,7 +302,7 @@ An **access request** is a variant of the Form request (DESIGN.md amendment A). 
 ### 6.5 The container spec (PR 3)
 `containerSpec` (`apps/server/src/runtime/docker/spec-hash.ts:22–41`) takes `dockerInside: boolean`. When true:
 - `HostConfig.Runtime = "sysbox-runc"`;
-- one more bind mount: `<FACTORY_HOME>/state/agents/<ref>/docker` → `/var/lib/docker`, read-write (T2: under `state/`, like the browser profile, `apps/server/src/workspace/paths.ts:19`; the agent's workdir never contains it);
+- one more bind mount: `<BROWNIE_HOME>/state/agents/<ref>/docker` → `/var/lib/docker`, read-write (T2: under `state/`, like the browser profile, `apps/server/src/workspace/paths.ts:19`; the agent's workdir never contains it);
 - `Env` gains `DOCKER_INSIDE=1`.
 
 The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the setting on or off re-creates the container at the config restart (`containers.ts:159–166`).
@@ -417,7 +417,7 @@ The spec hash covers all three (`specHash`, `spec-hash.ts:61`), so turning the s
 
 ## 10. Tech-lead rulings
 - **T1.** An access request's outcome is `answered` with `answers.outcome`, not a new state (Q3's shape).
-- **T2.** The Docker data folder is `<FACTORY_HOME>/state/agents/<ref>/docker`, the browser-profile precedent.
+- **T2.** The Docker data folder is `<BROWNIE_HOME>/state/agents/<ref>/docker`, the browser-profile precedent.
 - **T3.** Sysbox is detected from `docker info` Runtimes; there is no env flag.
 - **T4.** dockerd starts in the entrypoint as namespaced root, before the privilege drop, and `no-new-privileges` stays.
 - **T5.** PR 1's tool enum has `browser` only; `docker` arrives with its server support in PR 3.

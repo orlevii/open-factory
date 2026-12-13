@@ -22,8 +22,8 @@
 - **Supply chain.** Keep exact pins and the pnpm minimum release age. Add no dependency; the lockfile doesn't change.
 - **Never run real `claude`, and never fetch from the network in tests or evidence.**
   - Tests use fake Claude (`packages/harness/testing/fake-claude.mjs`, extended in B2) and a fake `git` where the test says so.
-  - GitHub fetches go to a local fixture repo through `FACTORY_GITHUB_URL=file://…`.
-  - Never read `~/.brownie-spike` or the real `~/.claude`. Tests point `FACTORY_HOST_CLAUDE_DIR` at a temp dir.
+  - GitHub fetches go to a local fixture repo through `BROWNIE_GITHUB_URL=file://…`.
+  - Never read `~/.brownie-spike` or the real `~/.claude`. Tests point `BROWNIE_HOST_CLAUDE_DIR` at a temp dir.
   - The one real run is Or's Gate G1 (Task B1), inside containers from the agent image. Nothing is installed on Or's machine for any test or evidence.
 - **No tokens in URLs or logs.**
   - Every `git` output passes through `redactOutput` (`apps/server/src/redact.ts`). The factory never runs `claude plugin`.
@@ -120,7 +120,7 @@ Before each push, and before `pnpm db:generate` (A2, B3), merge the latest lower
 | `templates.ts` (modify) | `PLUGIN_REF` deleted (A1, replaced by `PLUGIN_REF_PATTERN`); `plugins`, `PLUGIN_REF_MSG` and `pluginRef` removed (B6) | A, B |
 | `library.ts` (modify, B6) | `pinOf`, `checkPinRef`, `OFFICIAL_MARKETPLACES` pin kinds, `ROW_STATE_ORDER` for plugins | B |
 | `events.ts` (modify, B7) | `plugin_not_loaded` session event | B |
-| `config.ts` (modify, from I2/I6) | host-skills schema and `HOST_SKILL_DESCRIPTION_MAX` deleted (A8); `FACTORY_ENV_NAMES` gains the plugin env names (B7); `overlayTemplateSchema.plugins` removed (B6) | A, B |
+| `config.ts` (modify, from I2/I6) | host-skills schema and `HOST_SKILL_DESCRIPTION_MAX` deleted (A8); `BROWNIE_ENV_NAMES` gains the plugin env names (B7); `overlayTemplateSchema.plugins` removed (B6) | A, B |
 | `ws.ts` (modify) | `{ type: "library_changed" }` | A |
 | `messages.ts` (modify) | I4 `MSG` constants from spec §10.4 that the server returns | A |
 | `index.ts` | exports | A, B |
@@ -136,7 +136,7 @@ Before each push, and before `pnpm db:generate` (A2, B3), merge the latest lower
 | File | Purpose | Part |
 |---|---|---|
 | `redact.ts` (new; moved from `workspace/plugins.ts`) | `redactOutput`, `capOutput`, `OUTPUT_MAX_LINES`, `OUTPUT_MAX_BYTES` | A |
-| `config.ts` | `hostClaudeDir` replaces `hostSkillsDir`; `githubUrl`; `FACTORY_HOST_SKILLS_DIR` joins the `REMOVED_ENV` boot warning | A |
+| `config.ts` | `hostClaudeDir` replaces `hostSkillsDir`; `githubUrl`; `BROWNIE_HOST_SKILLS_DIR` joins the `REMOVED_ENV` boot warning | A |
 | `library/git.ts` (new) | `runGit`, `GIT_FLAGS`, `gitEnv` | A |
 | `library/git-fetch.ts` (new) | `resolveRef`, `fetchCommit`, `checkoutSize`, `treeShas`, `installCheckout` | A |
 | `library/skill-md.ts` (new) | `readSkillMd(dir)` → `{ name?, description?, hooks[] }` (O_NOFOLLOW, 64 KB) | A |
@@ -207,7 +207,7 @@ Implements spec §2 AC 1–7, §5, §6, §7.3 step 3, §7.10, §8 (skills), §9.
 
 **Reset step** (stated in the PR body):
 - drop the database and recreate agents;
-- rename `FACTORY_HOST_SKILLS_DIR` to `FACTORY_HOST_CLAUDE_DIR` in `.env`, pointing at the Claude dir, not at `skills/`.
+- rename `BROWNIE_HOST_SKILLS_DIR` to `BROWNIE_HOST_CLAUDE_DIR` in `.env`, pointing at the Claude dir, not at `skills/`.
 
 ### Task A1: Shared Library module, reserved keys, WS frame
 
@@ -247,7 +247,7 @@ export function reservedKeysIn(settings: unknown): string[];  // the dotted keys
 
   In `settings-keys.test.ts`:
   - `test.each` over the spec §7.10 keys: a settings object setting that key is reported by `reservedKeysIn`, and a harmless sibling key (`permissions.allow`) is not;
-  - `reservedKeysIn({ hooks: {}, permissions: { defaultMode: "x" }, env: { BROWNIE_URL: "/x", FOO: "1" } })` returns `["env.BROWNIE_URL", "hooks", "permissions.defaultMode"]` (sorted), and an `env` name from `FACTORY_ENV_NAMES` is reported too. (The plugin env names join `FACTORY_ENV_NAMES` in B7.)
+  - `reservedKeysIn({ hooks: {}, permissions: { defaultMode: "x" }, env: { BROWNIE_URL: "/x", FOO: "1" } })` returns `["env.BROWNIE_URL", "hooks", "permissions.defaultMode"]` (sorted), and an `env` name from `BROWNIE_ENV_NAMES` is reported too. (The plugin env names join `BROWNIE_ENV_NAMES` in B7.)
 
   In `ws.test.ts`: `serverMessageSchema` accepts `{ type: "library_changed" }` and refuses an unknown frame type.
 - [ ] **Step 2: Run** `pnpm vitest run packages/shared/src/library.test.ts packages/shared/src/settings-keys.test.ts packages/shared/src/ws.test.ts`. Expected: FAIL (modules missing).
@@ -268,21 +268,21 @@ export function reservedKeysIn(settings: unknown): string[];  // the dotted keys
 - Test: `apps/server/src/config.test.ts`, `packages/db/src/schema/library.test.ts`
 
 **Interfaces (produces):**
-- `config.hostClaudeDir: string` (`FACTORY_HOST_CLAUDE_DIR`, default `~/.claude`, resolved with I6's `expandHome`);
-- `config.githubUrl: string` (`FACTORY_GITHUB_URL`, default `https://github.com`);
+- `config.hostClaudeDir: string` (`BROWNIE_HOST_CLAUDE_DIR`, default `~/.claude`, resolved with I6's `expandHome`);
+- `config.githubUrl: string` (`BROWNIE_GITHUB_URL`, default `https://github.com`);
 - the `skillSources` Drizzle table with exactly the spec §5.1 columns, plus `state: "ready" | "adding"` and `startedAt`, so a GitHub add that must re-fetch can show a pending header (spec §10.4).
 
 - [ ] **Step 1: Write failing tests.**
-  - `config.test.ts`: `FACTORY_HOST_CLAUDE_DIR: "~/c"` gives `hostClaudeDir === join(home, "c")`, and `removedEnvWarnings` returns "FACTORY_HOST_SKILLS_DIR is no longer read; set FACTORY_HOST_CLAUDE_DIR to the Claude folder." for it.
+  - `config.test.ts`: `BROWNIE_HOST_CLAUDE_DIR: "~/c"` gives `hostClaudeDir === join(home, "c")`, and `removedEnvWarnings` returns "BROWNIE_HOST_SKILLS_DIR is no longer read; set BROWNIE_HOST_CLAUDE_DIR to the Claude folder." for it.
   - `library.test.ts` (schema, CI only): insert, then read back, a GitHub row with `skills: ["a"]` and `trees`.
 - [ ] **Step 2: Run** `pnpm vitest run apps/server/src/config.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
-  - Rename the config field and fix every user: grep `hostSkillsDir|FACTORY_HOST_SKILLS_DIR` and update the smoke scripts, the test helpers, the tests listed above, `.env.example` and the README row.
-  - `makeTestApp` sets `FACTORY_HOST_CLAUDE_DIR` to a temp dir and creates `<dir>/skills/`. Every test and smoke script that wrote `<hostSkillsDir>/<name>` now writes `<hostClaudeDir>/skills/<name>`. For tests, `makeTestApp` returns `hostSkillsDir: path.join(config.hostClaudeDir, "skills")`; `Config` itself has no `hostSkillsDir`.
-  - Use the S10 precedent for the old name: `REMOVED_ENV` in `config.ts` becomes a record of name → message, and `FACTORY_HOST_SKILLS_DIR` maps to "FACTORY_HOST_SKILLS_DIR is no longer read; set FACTORY_HOST_CLAUDE_DIR to the Claude folder." It is a boot warning only; nothing reads the old variable (ADR 0028: no shim). The variable changes meaning (the skills folder becomes its parent), so the warning is worth its one line.
+  - Rename the config field and fix every user: grep `hostSkillsDir|BROWNIE_HOST_SKILLS_DIR` and update the smoke scripts, the test helpers, the tests listed above, `.env.example` and the README row.
+  - `makeTestApp` sets `BROWNIE_HOST_CLAUDE_DIR` to a temp dir and creates `<dir>/skills/`. Every test and smoke script that wrote `<hostSkillsDir>/<name>` now writes `<hostClaudeDir>/skills/<name>`. For tests, `makeTestApp` returns `hostSkillsDir: path.join(config.hostClaudeDir, "skills")`; `Config` itself has no `hostSkillsDir`.
+  - Use the S10 precedent for the old name: `REMOVED_ENV` in `config.ts` becomes a record of name → message, and `BROWNIE_HOST_SKILLS_DIR` maps to "BROWNIE_HOST_SKILLS_DIR is no longer read; set BROWNIE_HOST_CLAUDE_DIR to the Claude folder." It is a boot warning only; nothing reads the old variable (ADR 0028: no shim). The variable changes meaning (the skills folder becomes its parent), so the warning is worth its one line.
   - Add the table, merge the latest lower branch, then run `pnpm db:generate`.
 - [ ] **Step 4: Run** `pnpm vitest run apps/server/src/config.test.ts` and `pnpm typecheck` (a rename; finds the callers). Expected: PASS. The schema test runs in CI.
-- [ ] **Step 5: Commit** `feat: skill_sources table; FACTORY_HOST_CLAUDE_DIR replaces FACTORY_HOST_SKILLS_DIR`.
+- [ ] **Step 5: Commit** `feat: skill_sources table; BROWNIE_HOST_CLAUDE_DIR replaces BROWNIE_HOST_SKILLS_DIR`.
 
 ### Task A3: `redact.ts` and the hardened `runGit`
 
@@ -371,7 +371,7 @@ export class LibraryIndex {
 }
 ```
 
-- [ ] **Step 1: Write failing tests** (a temp host dir and temp `FACTORY_HOME`):
+- [ ] **Step 1: Write failing tests** (a temp host dir and temp `BROWNIE_HOME`):
   - host discovery skips `x.zip`, folders without `SKILL.md`, and names failing `HOST_SKILL_PATTERN`;
   - a frontmatter `name: bar` in folder `foo` is `unusable` ("SKILL.md names it bar");
   - a folder holding `.claude-plugin/` is `unusable` ("It's a plugin; add it through a marketplace");
@@ -401,8 +401,8 @@ Implements spec §6.1 (folder check) and §6.5 (only the GitHub-skill class in P
 - `buildMounts({ …, skillPaths: string[] })`, replacing `hostSkillPaths` (in both `buildMounts` and `MountCheckContext`)
 - `MountCheckContext.factoryHome` (already there) used for the class `join(realpath(<FH>/state/library/github), id, sha[, name])`, with an lstat walk from `<FH>/state`
 
-- [ ] **Step 1: Write failing tests** (default layout with `FACTORY_HOME` under a temp `HOME`):
-  - `checkSkillFolder` refuses `~`, an ancestor of `~`, `FACTORY_HOME/x` and an ancestor of `FACTORY_HOME`, and allows `~/code/skills`;
+- [ ] **Step 1: Write failing tests** (default layout with `BROWNIE_HOME` under a temp `HOME`):
+  - `checkSkillFolder` refuses `~`, an ancestor of `~`, `BROWNIE_HOME/x` and an ancestor of `BROWNIE_HOME`, and allows `~/code/skills`;
   - mounts: a GitHub skill dir mounts read-only;
   - `state/library/github` swapped for a link to `~/.ssh` is refused;
   - a `<sha>` dir swapped for a link to `state/agents/bob` is refused;
@@ -552,7 +552,7 @@ Every current caller of `describeChanges(ConfigDoc, ConfigDoc)` moves: `agents/a
   - `agent-folders.test.ts`:
     - `settings.local.json` with `{ "hooks": {} }` fails with "….claude/settings.local.json sets hooks, which agents can't set; remove it.";
     - the test iterates **every** key in `RESERVED_SETTINGS_KEYS` for both files;
-    - `env.BROWNIE_URL` and a `FACTORY_ENV_NAMES` entry fail, and `env.FOO` passes;
+    - `env.BROWNIE_URL` and a `BROWNIE_ENV_NAMES` entry fail, and `env.FOO` passes;
     - a link at `.claude/settings.json` fails;
     - an agent-written skill folder whose `SKILL.md` declares `hooks` fails, while a factory link to a Library skill with hooks passes;
     - `.claude/agents/a.md` with `hooks` fails, and so does one with `mcpServers`;
@@ -776,11 +776,11 @@ Implements spec §10.5 (skills). The plan is already React-compliant; follow it 
   Apply fixes as their own commits (apps/web fixes follow `vercel-react-best-practices`).
 - [ ] **Full verification, once for the Part** (the only full run in Part A):
   - `pnpm install --frozen-lockfile` (no lockfile change), `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`; if the local full suite is flaky, CI is the authority;
-  - the dev loop from a clean clone: `git clone` the branch into a temp dir, `pnpm install --frozen-lockfile`, `pnpm build`, then `pnpm dev` with a throwaway DB, fake Claude, a temp `FACTORY_HOST_CLAUDE_DIR` holding one skill and `FACTORY_GITHUB_URL=file://<fixture>`;
+  - the dev loop from a clean clone: `git clone` the branch into a temp dir, `pnpm install --frozen-lockfile`, `pnpm build`, then `pnpm dev` with a throwaway DB, fake Claude, a temp `BROWNIE_HOST_CLAUDE_DIR` holding one skill and `BROWNIE_GITHUB_URL=file://<fixture>`;
   - load `/skills`, then shut down and remove the clone.
 
   DB tests: confirm them in CI.
-- [ ] **Real-browser evidence.** Use the harness at `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness` through its own `run.sh` lock. Fake Claude only, and the fixture repo through `FACTORY_GITHUB_URL=file://…` (built with `makeFixtureRepo`), never the network. Chromium and WebKit headless.
+- [ ] **Real-browser evidence.** Use the harness at `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness` through its own `run.sh` lock. Fake Claude only, and the fixture repo through `BROWNIE_GITHUB_URL=file://…` (built with `makeFixtureRepo`), never the network. Chromium and WebKit headless.
   - Add `i5a_*.py` checks for AC 1–7.
   - Widths: 1440, 1024, 390 and 375px, plus 390px at 200% text, in light and dark.
   - Look and layout that jsdom tests don't assert: the disabled checkbox shapes (no opacity), icon-only header actions below `sm`, and a single scroller in Add skills on phones.
@@ -854,7 +854,7 @@ Implements the fake side of spec §7.3 steps 4–8 and §14 "Starting with plugi
 - **At session start**, before it emits `init`, the fake reads `--settings` and, for each `enabledPlugins` key set to `true` whose marketplace is declared in `extraKnownMarketplaces` with a `directory` or `git` (`file://`) source, "installs" it into `$CLAUDE_CODE_PLUGIN_CACHE_DIR`: it copies the plugin from the fixture at `ref` (the git source is cloned at `ref`; no `ref` means HEAD) into `cache/<mkt>/<plugin>/<version>/`, and writes `installed_plugins.json` and `known_marketplaces.json` in the v2 shape of spec §4. A key already installed at the same commit is skipped. Each install appends `install <key> <commit> <dir>` to `$FAKE_CLAUDE_DIR/plugin.log`.
 - `init.plugins` lists every key that is `true` and installed, each with its `path`; a `false` key never appears, installed or not.
 - `FAKE_CLAUDE_PLUGIN_SCENARIO=install-fail` installs nothing (as if the network were down) and still emits `init`; `slow` sleeps `FAKE_CLAUDE_PLUGIN_SLEEP_MS` before installing. Set through `createFakeClaude({ env })`.
-- A `{ "source": "github", "repo": "o/r" }` declaration is cloned from `${FAKE_CLAUDE_GITHUB_URL}/o/r.git`; tests set it to the same `file://` root as `FACTORY_GITHUB_URL`, so a marketplace the factory registered (and pins) installs end to end. The fake honours `ref` (a commit or a tag) and logs the commit it installed.
+- A `{ "source": "github", "repo": "o/r" }` declaration is cloned from `${FAKE_CLAUDE_GITHUB_URL}/o/r.git`; tests set it to the same `file://` root as `BROWNIE_GITHUB_URL`, so a marketplace the factory registered (and pins) installs end to end. The fake honours `ref` (a commit or a tag) and logs the commit it installed.
 - `--version` prints `${FAKE_CLAUDE_VERSION ?? "2.1.331"} (Claude Code)`, and the `initialize` response's `claude_code_version` uses the same default (today it hard-codes 2.1.327).
 - `claude plugin …` subcommands are no longer faked: the factory never runs them, so a call fails loudly ("fake claude: plugin subcommands aren't used by Brownie").
 
@@ -912,7 +912,7 @@ export class MarketplacesService {
 export async function readPluginSource(src: ExternalSource, sha: string): Promise<string>;  // state/library/plugin-sources/<hash>/<sha>/, read-only, runGit
 ```
 
-- [x] **Step 1: Write failing tests** (fixture repo through `FACTORY_GITHUB_URL=file://…`):
+- [x] **Step 1: Write failing tests** (fixture repo through `BROWNIE_GITHUB_URL=file://…`):
   - the preview reads the catalog at the resolved commit; `claude-plugins-official` with a non-Anthropic source is refused; a taken name (ready, adding, or soft-deleted in its window) is refused;
   - add leaves a read-only checkout at `<name>/<sha>/` and a `ready` row; an expired preview re-fetches and returns 202; boot removes a row left `adding`;
   - check stores `update*`; the update view lists plugins whose catalog entry changed and relative plugins whose tree changed, `runsCodeChanged` first; update moves `commit` and changes no template file;
@@ -999,7 +999,7 @@ Implements spec §7.2, §7.3 steps 1–2 and 4–8, §6.5 (the plugins-dir class
   - `apps/server/src/workspace/mounts.ts`: `pluginsDir` mounts **read-write** and must equal `realpath(<FH>/state/agents/<slug>/plugins)` for this agent; `declaredMarketplaceDirs` becomes the registered directory marketplaces of the closure; the refusal becomes "… isn't this agent's workdir, a registered skill or this agent's plugins dir" (spec §6.5);
   - `apps/server/src/agents/runtimes.ts` (and `agent-runtime.ts` where the start is prepared): local starts call `assertPluginFloor(claudeBin, versionCheckEnv(...))`, replacing today's advisory version check; Docker starts call `checkImageClaudeVersion(image, digest)` before the container is created;
   - `apps/server/src/agents/runtime-spec.ts`: `buildAgentEnv` adds `CLAUDE_CODE_PLUGIN_CACHE_DIR`, `DISABLE_AUTOUPDATER=1`, `FORCE_AUTOUPDATE_PLUGINS=1` when a declaration is Latest, and `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1` whenever a declared marketplace is remote (not a directory); `buildRuntimeSpec` takes `settingsJson`;
-  - `packages/shared/src/config.ts`: `FACTORY_ENV_NAMES` gains spec §7.3 step 4's names;
+  - `packages/shared/src/config.ts`: `BROWNIE_ENV_NAMES` gains spec §7.3 step 4's names;
   - `packages/harness/src/types.ts` (`AgentRuntimeSpec.settingsJson?: string`), `packages/harness/src/claude/args.ts` (`--settings <json>` when set);
   - `packages/harness/src/claude/mapper.ts` and `packages/shared/src/events.ts` (`harnessEventSchema`): `session_started` gains `plugins` from the first `init`, in the shape G1 item 1 measured (`{ name, path, source: "name@mkt", version? }`);
   - `apps/server/src/agents/agent-runtime.ts`: on `session_started`, match `plugins` to the closure by path (spec §7.3 step 8); for each missing key append `plugin_not_loaded { key, pin }` and send the Inbox notice (below); keep `loadedPlugins: Record<key, version>` on the runtime, **outside** `started.library`;
@@ -1166,6 +1166,6 @@ For any apps/web fix: the plan is already React-compliant; follow it as written 
 1. **Gate G1** (Task B1): build or pull the agent image with Claude Code 2.1.331, run `scripts/g1/run.sh` (containers only; nothing is installed on the host), passing `CLAUDE_CODE_OAUTH_TOKEN` from your shell for the session items, and post `report.md` on #153. A throwaway GitHub repo is needed only if item 0 shows Claude Code won't take a `file://` git marketplace. Part B's implementation (B2 onward) starts only after that.
 2. **Review the certainty-3-or-lower decisions** listed on #153: Q3, Q7, Q12, Q15, Q18, R5, R12, and the plugin-design ones P1 (one pin per marketplace per template), P3 (an agent can edit its installed plugins), P4 (not-loaded: keep running, notice to everyone) and P6 (the fallback if a headless start doesn't install).
 3. **Confirm the re-validation calls** (2026-11-24; the plan and spec already follow them):
-   - the old `FACTORY_HOST_SKILLS_DIR` gets S10's `REMOVED_ENV` boot warning (shipped in PR 1);
+   - the old `BROWNIE_HOST_SKILLS_DIR` gets S10's `REMOVED_ENV` boot warning (shipped in PR 1);
    - one Claude Code floor, the harness's `MIN_CLAUDE_VERSION`, equal to the pin until G1 item 21 says otherwise;
    - `describeDocChanges` stays for the web's pre-save summary (shipped in PR 1).

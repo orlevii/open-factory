@@ -17,7 +17,7 @@ The design was settled with Or in the scoping session (2026-11-27, Q8–Q21). Th
 
 ## 2. Acceptance criteria (the whole initiative)
 
-1. `FACTORY_HOME` holds `profiles/<name>/`, `kits/<name>/` and `agents/<ref>/{config,workspace}/`. There is no `templates/` folder, no `agents.config` overlay column, no `agents.template` column and no `agent_project_grants` table.
+1. `BROWNIE_HOME` holds `profiles/<name>/`, `kits/<name>/` and `agents/<ref>/{config,workspace}/`. There is no `templates/` folder, no `agents.config` overlay column, no `agents.template` column and no `agent_project_grants` table.
 2. A human creates a persistent agent from just a handle and a manager. It starts, using the factory defaults, and answers a message.
 3. Two GitHub tokens are held as two secrets and assigned to one agent as `GH_TOKEN` and `GH_TOKEN_PERSONAL`. A secret's key, a kit's name and a profile's name are permanent; their display names can change, which changes no env var and restarts nobody. A reserved env name is refused as a target.
 4. Adding a secret to a kit reaches every live agent carrying the kit: they restart when idle, and the new env var is present.
@@ -57,7 +57,7 @@ Out (from the initiative): teams, groups or any org meaning for kits; kits setti
 ### 5.1 On disk
 
 ```
-${FACTORY_HOME}/
+${BROWNIE_HOME}/
   profiles/<name>/
     profile.yaml     description (required), run settings, permission_mode, kits, skills, env, secrets
     AGENTS.md        persona (optional)
@@ -134,10 +134,10 @@ A spawned agent's `agent.yaml` is written at spawn (§9) and is never edited (sp
 - **`manage_org` stays in the DB and is never a config key.** manage_org agents write other agents' config files, so a flag in `agent.yaml` could be minted by any of them (ADR 0025). A code comment on the column says so.
 - `templates` table → `profiles` (`name`, `config`, `issues`, `content_hash`, `valid`, `scanned_at`; `last_valid` is dropped, since nothing diffs against a previous template any more). A new `kits` table has the same shape. Both are indexes of the folders, rescanned the way templates are today. **The files are the truth.**
 - `agent_project_grants` is dropped.
-- `factory_settings.settings` gains `defaultModel`, `defaultEffort`, `defaultRuntime` (`docker`), `defaultImage` (initially `FACTORY_DEFAULT_IMAGE`) and `defaultCredential` (a credential name, or unset).
+- `team_settings.settings` gains `defaultModel`, `defaultEffort`, `defaultRuntime` (`docker`), `defaultImage` (initially `BROWNIE_DEFAULT_IMAGE`) and `defaultCredential` (a credential name, or unset).
 - **Config read model.** "Who uses secret x / credential y / project z / kit k / profile p" is answered by reading every non-terminated agent's `agent.yaml` (§14) and the kits' and profiles' indexes. The builder may add an in-memory cache invalidated on every config write and rescan, but no DB column duplicates a config fact.
 
-Reset step for the PR that lands this: drop the database and delete `FACTORY_HOME/agents` and `FACTORY_HOME/templates`. Or recreates agents, kits and profiles by hand.
+Reset step for the PR that lands this: drop the database and delete `BROWNIE_HOME/agents` and `BROWNIE_HOME/templates`. Or recreates agents, kits and profiles by hand.
 
 ## 6. Secrets
 
@@ -306,7 +306,7 @@ An issue refuses the whole write. Hand edits on the host aren't validated at wri
 
 ### 10.3 What's mounted
 
-A Docker agent gets `workspace/` (rw), its granted projects (rw), the Library skill folders and the effective bundled skill folders (ro: a kit's or the agent's `config/skills/<name>`, each checked by exact `realpath` as template skills are today), and the CLI bundle (ro). Never `config/`, `kits/`, `profiles/` or `state/`. `checkMounts` gains these as forbidden roots. **A local-runtime agent runs unsandboxed and could edit any file under `FACTORY_HOME`: true today and unchanged, documented as an accepted limitation.**
+A Docker agent gets `workspace/` (rw), its granted projects (rw), the Library skill folders and the effective bundled skill folders (ro: a kit's or the agent's `config/skills/<name>`, each checked by exact `realpath` as template skills are today), and the CLI bundle (ro). Never `config/`, `kits/`, `profiles/` or `state/`. `checkMounts` gains these as forbidden roots. **A local-runtime agent runs unsandboxed and could edit any file under `BROWNIE_HOME`: true today and unchanged, documented as an accepted limitation.**
 
 ### 10.3a Kits and the local runtime
 
@@ -603,7 +603,7 @@ In the PR that ships each piece. The concept and ADR notes flip to shipped in th
 
 ## 17. Stacked PR split
 
-Each PR branches off the previous one (the first off `main`), leaves the factory working, states its reset step (drop the DB, delete the named `FACTORY_HOME` folders) and updates the docs it touches. Nothing merges until Or says so. The order puts config on disk first, so the `ENV: key` map is written once, into its final files, and no PR builds something a later one deletes (proxy Q19).
+Each PR branches off the previous one (the first off `main`), leaves the factory working, states its reset step (drop the DB, delete the named `BROWNIE_HOME` folders) and updates the docs it touches. Nothing merges until Or says so. The order puts config on disk first, so the `ENV: key` map is written once, into its final files, and no PR builds something a later one deletes (proxy Q19).
 
 | PR | Scope | Done when |
 |---|---|---|

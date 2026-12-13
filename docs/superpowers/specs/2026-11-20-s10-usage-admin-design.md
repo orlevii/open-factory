@@ -4,7 +4,7 @@
 - **Status:** approved by owner-proxy (owner-s10), revised after the spec self-review and the impeccable UI review (F1–F6 and U1–U22 in the decision log); pending Or's review of the low-certainty items (§21)
 - **Roadmap spec:** `docs/product/roadmap/v0.0.1/s10-usage-admin.md`
 - **Product sources of truth:** `docs/product/architecture/usage-tracking.md`, `base-image.md`, `data-model.md`, `agent-runtime.md`; `docs/product/behavior/administration.md`; `docs/product/concepts/credential.md`, `user.md`, `agent-template.md`; ADRs 0013 (one server process), 0019 (usage, no budgets).
-- **Builds on:** S1 (better-auth, `requireUser`, sign-up), S3 (`turns`, mapper usage deltas), S4 (templates, credentials, Settings sections), S5 ([spec](2026-11-19-s5-supervisor-docker-design.md): supervisor slot pool, credential rate-limit pauses, image pull on start, container spec hash, the local-runtime gate), S6 (member-update debounce), S7 (spawned agents: `kind = 'ephemeral'`, `reports_to` = spawner, the spawner's credential), S8 ([spec](2026-11-20-s8-tasks-inbox-design.md) §6.7: `messages.task_id`, `delivered_turn_id`), S9 (`FACTORY_TIMEZONE`).
+- **Builds on:** S1 (better-auth, `requireUser`, sign-up), S3 (`turns`, mapper usage deltas), S4 (templates, credentials, Settings sections), S5 ([spec](2026-11-19-s5-supervisor-docker-design.md): supervisor slot pool, credential rate-limit pauses, image pull on start, container spec hash, the local-runtime gate), S6 (member-update debounce), S7 (spawned agents: `kind = 'ephemeral'`, `reports_to` = spawner, the spawner's credential), S8 ([spec](2026-11-20-s8-tasks-inbox-design.md) §6.7: `messages.task_id`, `delivered_turn_id`), S9 (`BROWNIE_TIMEZONE`).
 - **Decision log:** #68 ("S10 Usage and administration: design decisions"); question numbers below (Q1–Q20, R1–R10) refer to it.
 - **Stacked on:** `spec/s9-scheduling` (PR #67) → S8 → … → S3.
 
@@ -21,7 +21,7 @@ Visibility into cost and load, and complete administration:
 
 From the roadmap, made testable. All run in default CI (fake driver, real Postgres, fake Docker client) unless marked live.
 
-1. **Usage matches stored turns.** For a seeded set of turns across agents, spawned children, tasks, credentials, days and a DST boundary in `FACTORY_TIMEZONE`, every REST rollup (§7) equals a reference sum computed in the test directly from `turns` rows. The tree column, the per-agent page and Settings → Usage render those numbers.
+1. **Usage matches stored turns.** For a seeded set of turns across agents, spawned children, tasks, credentials, days and a DST boundary in `BROWNIE_TIMEZONE`, every REST rollup (§7) equals a reference sum computed in the test directly from `turns` rows. The tree column, the per-agent page and Settings → Usage render those numbers.
 2. **Per-task attribution (#62).** A turn that ends normally, has no `originKind`, and whose every delivered non-system message carries task T gets `turns.task_id = T`: a single task message that starts a turn attributes it (the starting batch is stamped before the close), and a mid-turn absorbed batch of the same task keeps it attributed. A turn with messages of two tasks, a task message plus any non-task message (human, agent, scheduled), no messages, an `originKind` (cron, task notification), a process exit, or a boot close gets `NULL` (§5.2).
 3. **Concurrency cap live.** With cap 1 and two agents wanting to run, `PATCH /api/settings/factory {maxRunningAgents: 2}` grants the queued wake without a restart, and the `supervisor` frame reports `max: 2`. Lowering it to 1 with both busy stops neither; a queued wake is granted only once running < 1 (idle holders may hibernate early under S5's `evict()`, §8.2).
 4. **Default warm window and debounce live.** An agent whose template omits `warm_window_minutes` hibernates after the factory default; changing the default re-arms an idle agent's armed timer to `armedAt + new window` (firing at once when past). A changed debounce re-arms held member updates at `createdAt + new debounce`.
@@ -38,7 +38,7 @@ From the roadmap, made testable. All run in default CI (fake driver, real Postgr
 - usage queries (plain SQL, no materialized views, Q2) and REST `/api/usage/*`, `/api/agents/:slug/usage`, the task detail's `usage` field;
 - the mapper's `rate_limit_status` event for every `rate_limit_event`; the latest status per credential on `credentials`;
 - UI: the tree's usage column, `/agents/:slug/usage`, Settings → Usage (daily chart, per-agent table grouped by spawner, credentials), the task detail usage line, a hand-rolled SVG bar chart;
-- `factory_settings` (single row) replacing `FACTORY_MAX_RUNNING_AGENTS` and `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS`; the default warm window; live reads; Settings → Factory;
+- `team_settings` (single row) replacing `BROWNIE_MAX_RUNNING_AGENTS` and `BROWNIE_MEMBER_UPDATE_DEBOUNCE_SECONDS`; the default warm window; live reads; Settings → Factory;
 - invites, `users.disabled_at`, the invite check in the `/api/auth/*` catch-all (§9.3), disable/enable; Settings → Users; sign-up page changes;
 - user images: name resolution, the build service, the context hash, start without pull, image status per template, the Templates page's Images section, the CLI `bwn images` and `bwn images build`;
 - a live check `pnpm smoke:images`.
@@ -101,7 +101,7 @@ The mapper emits `{type: "rate_limit_status", status, rateLimitType, utilization
 
 - **Headline: estimated cost in USD** (Q3, R4). The explanation is visible, never only a tooltip: a muted line where cost first appears on a page, "Estimated at API prices. A subscription is billed by plan, not per token." Column headers read "Cost (est.)", totals "Estimated cost", inline figures "$4.12 est.". Tokens appear in the detail views: input, output, cache write, and cache read listed separately.
 - **Formatting** (`features/usage/format.ts`, en grouping, tabular numerals): `$12.34` below $1,000, `$1,234` from $1,000 up (no cents); a non-zero amount under a cent is `<$0.01`; turns with zero cost show `$0.00`; no turns shows `—`. Tokens extend S3's `formatTokens` (lowercase `k`) with `M` ("1.2M"). Daily `date` strings are parsed as calendar dates, never through a local `Date` shift.
-- **Windows** (Q4, F4): the tree column is a rolling 7 days (`started_at >= now() - 7 days`). The usage page and Settings → Usage offer 7 / 30 / 90 days, default 30, as `?days=` in the URL, and **everything on those pages covers the same calendar days**: the last `days` days in `FACTORY_TIMEZONE` including today (`started_at >= ($today - (days-1))::date AT TIME ZONE $tz`), so totals equal the sum of the bars. The chart buckets by `date_trunc('day', started_at AT TIME ZONE $tz)`. Caption under the chart: "30 days to today, in Europe/Berlin."
+- **Windows** (Q4, F4): the tree column is a rolling 7 days (`started_at >= now() - 7 days`). The usage page and Settings → Usage offer 7 / 30 / 90 days, default 30, as `?days=` in the URL, and **everything on those pages covers the same calendar days**: the last `days` days in `BROWNIE_TIMEZONE` including today (`started_at >= ($today - (days-1))::date AT TIME ZONE $tz`), so totals equal the sum of the bars. The chart buckets by `date_trunc('day', started_at AT TIME ZONE $tz)`. Caption under the chart: "30 days to today, in Europe/Berlin."
 - **A turn counts** when it has `ended_at` (open turns are excluded) and is counted by `started_at`. Turns with `cost_usd IS NULL` (no usage event, e.g. a crash before `result`) count as turns with zero cost and tokens.
 - **Spawner total** (Q16): a persistent agent's own turns plus the turns of every agent with `kind = 'ephemeral' AND reports_to = it` (S7: spawned agents can't spawn, so one level), terminated ones included. It follows the spawn chain only, never the reporting line: a manager's total excludes its persistent reports. A spawned agent's figure is its own.
 - **Credential usage:** turns by `credential_id`, plus "Unattributed" for `NULL` (pre-S10 turns, deleted credentials).
@@ -127,7 +127,7 @@ All routes are session-only (§13). `days ∈ {7, 30, 90}` (`400 invalid_days` o
 
 ### 8.1 Storage
 
-A single-row table `factory_settings (id smallint PRIMARY KEY CHECK (id = 1), max_running_agents int NOT NULL DEFAULT 8, default_warm_window_minutes int NOT NULL DEFAULT 70, member_update_debounce_seconds int NOT NULL DEFAULT 30, updated_at, updated_by text REFERENCES users(id))`, inserted by the migration. **`FACTORY_MAX_RUNNING_AGENTS` and `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS` are removed** from `config.ts`, `.env.example`, compose files and docs, with no shim (Q6); the PR's release note says so, and boot logs a warning when either is still set ("… is no longer read; set it in Settings → Factory"). That warning is the only trace; nothing reads the value. `FACTORY_ALLOW_LOCAL_RUNTIME` stays env-only (Q7).
+A single-row table `team_settings (id smallint PRIMARY KEY CHECK (id = 1), max_running_agents int NOT NULL DEFAULT 8, default_warm_window_minutes int NOT NULL DEFAULT 70, member_update_debounce_seconds int NOT NULL DEFAULT 30, updated_at, updated_by text REFERENCES users(id))`, inserted by the migration. **`BROWNIE_MAX_RUNNING_AGENTS` and `BROWNIE_MEMBER_UPDATE_DEBOUNCE_SECONDS` are removed** from `config.ts`, `.env.example`, compose files and docs, with no shim (Q6); the PR's release note says so, and boot logs a warning when either is still set ("… is no longer read; set it in Settings → Factory"). That warning is the only trace; nothing reads the value. `BROWNIE_ALLOW_LOCAL_RUNTIME` stays env-only (Q7).
 
 ### 8.2 Live reads
 
@@ -181,8 +181,8 @@ A separate Fastify route for the sign-up path is **not** used: review showed ove
 
 ### 10.1 Names and resolution
 
-- Boot creates `<FACTORY_HOME>/images/` when missing, as it does `agents/` and `templates/`.
-- A template `image:` that is a **bare name** (`^[a-z0-9][a-z0-9_.-]{0,62}$`, so no `/`, `:` or `@`) names the user image in `<FACTORY_HOME>/images/<name>/`. Anything else stays a registry reference (S5 behaviour, pulled when missing). The resolution applies only to a template's `image:`, never to `FACTORY_DEFAULT_IMAGE`.
+- Boot creates `<BROWNIE_HOME>/images/` when missing, as it does `agents/` and `templates/`.
+- A template `image:` that is a **bare name** (`^[a-z0-9][a-z0-9_.-]{0,62}$`, so no `/`, `:` or `@`) names the user image in `<BROWNIE_HOME>/images/<name>/`. Anything else stays a registry reference (S5 behaviour, pulled when missing). The resolution applies only to a template's `image:`, never to `BROWNIE_DEFAULT_IMAGE`.
 - A bare name was a valid Docker Hub reference before S10 (`image: ubuntu`); the PR's release note gives the escape `docker.io/library/ubuntu` (F6).
 - A bare name whose folder has no `Dockerfile` is a template **validation error**, so the template can't be used: "No user image ‘ubuntu’ (images/ubuntu/Dockerfile). For a Docker Hub image, write docker.io/library/ubuntu." The template scan reads `images/` (directory listing only) when it validates.
 - **Start:** `resolveImage(ref)` returns `{kind: "user", tag: "brownie-user/<name>:latest"}` or `{kind: "registry", ref}`. A user image is never pulled: when the tag is missing locally the start fails with `AgentStartError("Image `playwright` isn't built. Build it in Templates → Images, or run `bwn images build playwright`.", "image")` (backticks render as `CodeText`). `"image"` joins the `StartFix` union and the shared `error.fix` enum; the UI links it to `/templates#images`. The container spec hash already includes the image id, so an agent picks up a rebuilt image at its next container start (no forced restart, Q13).
@@ -225,7 +225,7 @@ For registry references a template shows `present` (local image exists) or `pull
 - `POST /api/images/:name/build` → `202 {state: "building"}`; with `Accept: application/x-ndjson` the response streams `{line}` objects and ends with `{state, error?}` (the CLI's path). A client disconnect doesn't cancel the build.
 - The templates list and detail gain `imageStatus: {kind: "user" | "registry", name, status}`.
 - CLI (bearer token from `bwn login`): `bwn images` prints a table (name, status, built, used by); `bwn images build <name> [--no-pull]` streams the log and exits 0 on success, 1 on failure; `--all` builds every folder whose status isn't `built`, one after another. `POST /api/images/:name/build` takes `{pull?: boolean}` (default true).
-- `GET /api/images` also returns `{imagesDir, baseImage}` (the absolute folder and `FACTORY_DEFAULT_IMAGE`) so the empty state isn't hard-coded.
+- `GET /api/images` also returns `{imagesDir, baseImage}` (the absolute folder and `BROWNIE_DEFAULT_IMAGE`) so the empty state isn't hard-coded.
 
 ## 11. Freshness (Q19)
 
@@ -326,7 +326,7 @@ From §7's derived state: a live pause → "Rate-limited until 14:30" (through t
 | Enable | Enabled @alice. They can sign in again. |
 | Factory hints | Agents that can run at once (1–64). Lowering it never interrupts a turn; idle agents may hibernate sooner. · How long an idle agent stays running before it hibernates (1–1440 min). Templates can set their own with warm_window_minutes. · How long to collect status changes from an agent's reports before telling it (0–86400 s). 0 sends each change at once. |
 | Factory errors | Enter a whole number from 1 to 64. (per field bounds) |
-| Local runtime row | Local runtime: Not allowed / Allowed · Set FACTORY_ALLOW_LOCAL_RUNTIME on the server and restart to change it. |
+| Local runtime row | Local runtime: Not allowed / Allowed · Set BROWNIE_ALLOW_LOCAL_RUNTIME on the server and restart to change it. |
 | Factory outcome / conflict | Saved. · These settings were changed elsewhere. Reload |
 | Sign-up bootstrap | You're the first user of this factory. You'll invite everyone else from Settings → Users. |
 | Sign-up missing invite | Sign-up needs an invite link from a member of this factory. |
@@ -344,7 +344,7 @@ From §7's derived state: a live pause → "Rate-limited until 14:30" (through t
 
 - **Session-only routes** (R5): agent tokens authenticate only the separate MCP listener (S6), and every REST route plugin already guards itself with `app.addHook("onRequest", requireUser)`. Each new route plugin (`usage`, `settings`, `users` + `invites`, `images`) does the same, in that one place per plugin, never per handler; `/api/agents/:slug/usage` lives in the already-guarded agents plugin. A test per group sends a live agent token and gets `401`.
 - **Local runtime** stays an operator decision (Q7): the PATCH schema is strict, so it can't be set over HTTP.
-- **Builds run on the host's Docker daemon** (effectively root): only signed-in humans can start one; names are validated and confined to direct children of `images/`; symlinks are never followed out of the folder; no build args, secrets, registry auth or push (R8). `pull: true` on the mutable base tag is consistent with `FACTORY_DEFAULT_IMAGE`'s policy (#41) and logged with the resolved digest.
+- **Builds run on the host's Docker daemon** (effectively root): only signed-in humans can start one; names are validated and confined to direct children of `images/`; symlinks are never followed out of the folder; no build args, secrets, registry auth or push (R8). `pull: true` on the mutable base tag is consistent with `BROWNIE_DEFAULT_IMAGE`'s policy (#41) and logged with the resolved digest.
 - **Invites:** 256-bit random tokens, stored hashed, single use, 7-day expiry, revocable, indistinguishable failures; sign-up serialised by the one-process mutex with a DB uniqueness backstop; disabling revokes the user's pending invites.
 - **Disable** revokes every session (web and bearer/CLI) and is enforced on every authenticated request and WS upgrade, not only at sign-in.
 - **Cost data** is visible to every user (all are admins) and to no agent (Q18).
@@ -379,7 +379,7 @@ Usage formatting (`<$0.01`, `—`, token abbreviations); `attributeTask` SQL cas
 Tree column, the explanatory line and sr-only cell text; the strip segment; usage page states (loading, empty, data, range in URL); chart keyboard focus and the hidden table; Settings sections (usage tables, users: disable confirmation text with invite count, revoke + Undo, create invite shown once; factory form blur validation and server errors; the read-only local-runtime row); Images section (build, live log, failure, empty); sign-up states (bootstrap, valid, missing, invalid).
 
 ### 15.5 Live check (`pnpm smoke:images`, not part of `pnpm test`)
-Real Docker and real `claude` on haiku, a throwaway database and `FACTORY_HOME`, the token read from a file at run time (never printed), only real routes:
+Real Docker and real `claude` on haiku, a throwaway database and `BROWNIE_HOME`, the token read from a file at run time (never printed), only real routes:
 1. Create `images/smoke/Dockerfile` (`FROM ghcr.io/orlevii/brownie/base`, pullable, so the default `pull: true` path is exercised; one `RUN` line) and a template `image: smoke`. A second build `FROM brownie-base:dev` with `--no-pull` checks the local-base path.
 2. Start an agent: it fails with the "isn't built" message.
 3. `bwn images build smoke` (CLI, real bearer token): log streams, exit 0, the image has the context-hash label; `GET /api/images` says `built`.
@@ -410,9 +410,9 @@ The output goes in the PR.
 
 ## 18. Product doc wording (for the lead; not edited here)
 
-- `architecture/usage-tracking.md`: turns store `task_id` (attributed at a normal close when every delivered non-system message carries the same task; a lower bound) and `credential_id`; rollups are plain queries; cost labelled as an estimate; the latest rate-limit status per credential, including `allowed_warning`; rolling 7-day tree column; days in `FACTORY_TIMEZONE`.
-- `architecture/data-model.md`: `turns.task_id`, `turns.credential_id`; `credentials.rl_*`; `factory_settings`; `invites`; `users.disabled_at`.
-- `behavior/administration.md` → Settings: section order and anchors; Users (invites, disable/enable, pending invites with Undo); Factory config (three editable fields; local runtime read-only, set by `FACTORY_ALLOW_LOCAL_RUNTIME`; the debounce env var is gone); Usage (chart, per-agent grouped by spawner, credentials with rate-limit state). Templates: the Image column and the Images section.
+- `architecture/usage-tracking.md`: turns store `task_id` (attributed at a normal close when every delivered non-system message carries the same task; a lower bound) and `credential_id`; rollups are plain queries; cost labelled as an estimate; the latest rate-limit status per credential, including `allowed_warning`; rolling 7-day tree column; days in `BROWNIE_TIMEZONE`.
+- `architecture/data-model.md`: `turns.task_id`, `turns.credential_id`; `credentials.rl_*`; `team_settings`; `invites`; `users.disabled_at`.
+- `behavior/administration.md` → Settings: section order and anchors; Users (invites, disable/enable, pending invites with Undo); Factory config (three editable fields; local runtime read-only, set by `BROWNIE_ALLOW_LOCAL_RUNTIME`; the debounce env var is gone); Usage (chart, per-agent grouped by spawner, credentials with rate-limit state). Templates: the Image column and the Images section.
 - `architecture/base-image.md` → User images: a bare `image:` name means `images/<name>/`, tagged `brownie-user/<name>:latest`, never pulled, built manually (UI or CLI) with `pull: true`; status derived from Docker labels; agents use a rebuild from their next start.
 - `concepts/user.md`: invite-only after the first user; disable; no deletion.
 - `concepts/agent-template.md`: `warm_window_minutes` optional, default from Settings.
@@ -426,7 +426,7 @@ Follow-ups: user deletion (#69); an agent-facing usage tool (#70); persisted ima
 
 ## 20. Decision summary
 
-Q1 store `turns.task_id`; attributed only when every delivered non-system message carries the task, normal non-self-started turns only; lower bound (F1, round 2) (3) · Q2 plain SQL (5) · Q3 cost headline labelled est. (3) · Q4 FACTORY_TIMEZONE days, 7/30/90 default 30, page totals = the chart's calendar days (F4) (4); tree rolling 7d (3) · Q5 `turns.credential_id`, latest rate-limit status on credentials (4) · Q6 `factory_settings` only, env vars removed (3) · Q7 local runtime env-only (5) · Q8 optional template warm window, live factory default (3) · Q9 live semantics (4) · Q10 invites, bootstrap, no hatch; checked in the catch-all on the normalized path with an ALS-flag backstop (F2) (4); disable user in S10 (2) · Q11 bare names are user images, missing Dockerfile is an error naming the `docker.io/library/` escape (F6) (4) · Q12 manual builds (4) · Q13 server builds, `pull: true` with CLI-only `--no-pull` (F3), labels not a table (3) · Q14 status per template plus an Images section on Templates (4) · Q15 `/agents/:slug/usage` and Settings → Usage (4) · Q16 spawner total in the tree (3) · Q17 hand-rolled SVG chart, `--chart-2` bars, single tab stop (F5) (3) · Q18 REST/UI only (4) · Q19 reuse `agent_status` turnOpen edge (3) · Q20 users/invites UI, revoke with Undo, disable confirmed (4) · R1–R10 as in the log (4).
+Q1 store `turns.task_id`; attributed only when every delivered non-system message carries the task, normal non-self-started turns only; lower bound (F1, round 2) (3) · Q2 plain SQL (5) · Q3 cost headline labelled est. (3) · Q4 BROWNIE_TIMEZONE days, 7/30/90 default 30, page totals = the chart's calendar days (F4) (4); tree rolling 7d (3) · Q5 `turns.credential_id`, latest rate-limit status on credentials (4) · Q6 `team_settings` only, env vars removed (3) · Q7 local runtime env-only (5) · Q8 optional template warm window, live factory default (3) · Q9 live semantics (4) · Q10 invites, bootstrap, no hatch; checked in the catch-all on the normalized path with an ALS-flag backstop (F2) (4); disable user in S10 (2) · Q11 bare names are user images, missing Dockerfile is an error naming the `docker.io/library/` escape (F6) (4) · Q12 manual builds (4) · Q13 server builds, `pull: true` with CLI-only `--no-pull` (F3), labels not a table (3) · Q14 status per template plus an Images section on Templates (4) · Q15 `/agents/:slug/usage` and Settings → Usage (4) · Q16 spawner total in the tree (3) · Q17 hand-rolled SVG chart, `--chart-2` bars, single tab stop (F5) (3) · Q18 REST/UI only (4) · Q19 reuse `agent_status` turnOpen edge (3) · Q20 users/invites UI, revoke with Undo, disable confirmed (4) · R1–R10 as in the log (4).
 
 ## 21. Decisions needing Or's call (owner-proxy certainty ≤ 3/5)
 

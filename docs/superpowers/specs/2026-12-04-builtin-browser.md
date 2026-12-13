@@ -126,10 +126,10 @@ A separate image with its own Dockerfile (D-T3). It is **not** built `FROM` `bas
      - `--proxy-server=http://127.0.0.1:8118` when a proxy is set;
      - and nothing else. No launch URL: `--restore-last-session` opens the saved tabs, and a fresh profile opens one new tab.
   6. Chromium is the main process. When it exits (a graceful `Browser.close`) the container exits with 0.
-- **Environment from the factory:** `TZ` (the factory timezone, `FACTORY_TIMEZONE`), plus `LANG`.
+- **Environment from the factory:** `TZ` (the factory timezone, `BROWNIE_TIMEZONE`), plus `LANG`.
 - **Sandbox:** Chromium's own sandbox stays on. It needs user namespaces, so the container runs with a committed seccomp profile (§4.4); `--no-sandbox` is never used.
 - **Size:** about 1 GB uncompressed (T-6: chromium adds about 500 MB on top of about 400 MB for the base, Xvfb and fonts). The docs state it.
-- **Published** next to `base` by the same workflows (`base-image*.yml` become `images.yml` jobs per image, or a sibling workflow): `ghcr.io/orlevii/brownie/browser:{latest, sha-<short>, X.Y.Z}` on linux/amd64 and linux/arm64. The image version is pinned in the server (`FACTORY_BROWSER_IMAGE`, default the release's tag), like `FACTORY_DEFAULT_IMAGE`.
+- **Published** next to `base` by the same workflows (`base-image*.yml` become `images.yml` jobs per image, or a sibling workflow): `ghcr.io/orlevii/brownie/browser:{latest, sha-<short>, X.Y.Z}` on linux/amd64 and linux/arm64. The image version is pinned in the server (`BROWNIE_BROWSER_IMAGE`, default the release's tag), like `BROWNIE_DEFAULT_IMAGE`.
 - **CI smoke test** (`images/browser/test/`):
   - start the image as a non-root uid with the seccomp profile;
   - wait for the forwarder;
@@ -226,7 +226,7 @@ Env:          TZ, LANG
 Labels:       browser-of, spec-hash, image-id
 ```
 
-- **The profile folder** is `<FACTORY_HOME>/state/agents/<ref>/browser-profile` (T12). `deleteWorkspace` already removes `state/agents/<ref>` with the workspace (terminate after the grace, or archive), so the profile goes with the workspace, and a pinned workspace keeps it. It is never under the agent's workdir, so it's never mounted into an agent's container. A local agent runs as the same OS user and can read it: the stated limit (§12).
+- **The profile folder** is `<BROWNIE_HOME>/state/agents/<ref>/browser-profile` (T12). `deleteWorkspace` already removes `state/agents/<ref>` with the workspace (terminate after the grace, or archive), so the profile goes with the workspace, and a pinned workspace keeps it. It is never under the agent's workdir, so it's never mounted into an agent's container. A local agent runs as the same OS user and can read it: the stated limit (§12).
 - **The workspace mount** is the same path for local and Docker agents (Docker agents already mount `workdir → workdir`). It is read-only, so `upload <path>` works on any file the agent can name (D-T12). Granted projects are not mounted: only the workspace.
 - **`downloads/`:** the factory creates `<workdir>/downloads` (owned by the host user) before the first start. The controller sets `Browser.setDownloadBehavior{behavior: "allow", downloadPath: "<workdir>/downloads"}`. There's no cap and no cleanup (P9).
 - **`browser-run/`** holds the forwarder token (written fresh on every start, §6.3) and, with a proxy set, `proxy.conf` (§10). Neither is in the environment or on a command line.
@@ -972,7 +972,7 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
     - `liftY` follows the rule, and `mapPoint` subtracts it.
   - **The Browser setting form:** the checkbox and its notes; the proxy behind the left rule with one error per rule; the secret check at save; humans only.
   - **The Inbox:** "Updated · <time>", "Expires …" and "Expired · …".
-- **Real-browser smoke tests** (`apps/server/src/browser/*.int.test.ts`, like the Docker tests; gated by `FACTORY_BROWSER_TESTS=1` and run in CI by a `browser-int` job with Docker and the built image):
+- **Real-browser smoke tests** (`apps/server/src/browser/*.int.test.ts`, like the Docker tests; gated by `BROWNIE_BROWSER_TESTS=1` and run in CI by a `browser-int` job with Docker and the built image):
   1. a factory with one agent and the setting on: stock agent-browser connects through the relay, opens a local test page, `tab new <url>` and a click-opened popup both send the Chrome brand list in the **request header** and in JavaScript;
   2. a cut → agent-browser fails with 423 Locked; restore → its next command works;
   3. sleep → wake: a cookie set just before `Browser.close` survives, and the two open tabs are restored;
@@ -984,7 +984,7 @@ Each test is named for the behaviour, against a real Postgres (`browser-pg`, por
 ### Deviations from the task text
 
 - **The cut's "clear error"** (D-T7): agent-browser shows only the status code and its standard text, whatever the relay sends (F3), so the cut answers 423 Locked (its own code; 504 and 502 mean starting and couldn't start). The clear wording is in the agent's instructions and the hand-back notice (T7).
-- **The profile path** (D-T5's example `<FACTORY_HOME>/agents/<ref>/browser-profile`): it lives in `<FACTORY_HOME>/state/agents/<ref>/browser-profile`, which is also next to the workspace, deleted with it, and never visible to a Docker agent (T12).
+- **The profile path** (D-T5's example `<BROWNIE_HOME>/agents/<ref>/browser-profile`): it lives in `<BROWNIE_HOME>/state/agents/<ref>/browser-profile`, which is also next to the workspace, deleted with it, and never visible to a Docker agent (T12).
 - **"1280x800 for every browser"** (D-T9): read as the virtual screen and window. The page viewport is about 1280×715 under Chromium's toolbar.
 - **The proxy password** can't contain `@`, quotes or whitespace (tinyproxy, F10, T4b).
 - **"A new request updates the same Inbox item"** (D-T13) holds for a request to the same person. A request to a **different** person replaces the old one and gives the new person their own item and push: one person's item is never reassigned to another.

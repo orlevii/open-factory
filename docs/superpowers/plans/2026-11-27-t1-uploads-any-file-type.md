@@ -334,7 +334,7 @@ test("the chip shows the generic file icon until the server says text", () => {
 - [ ] **Step 1:** Run `pnpm install --frozen-lockfile && pnpm -w typecheck && pnpm -w lint && pnpm test:fast && pnpm -w build`. All must pass. Then run the full `pnpm test` (with `DATABASE_URL` set) before pushing.
 - [ ] **Step 2:** Check by hand in the running app (skill `run`), in a session with an agent:
   - Attach a zip, a PDF, an SVG and an HTML file, and send. The agent receives four `[attached: …]` lines.
-  - `sha256sum` of each stored file under the agent's `.factory/uploads/` equals the original.
+  - `sha256sum` of each stored file under the agent's `.brownie/uploads/` equals the original.
   - Each chip downloads; DevTools shows `application/octet-stream`, `attachment` and `nosniff`; nothing opens a tab.
   - A PNG under 1 MB still previews; a 5 MB PNG offers "Show preview"; a `.md` file downloads.
 - [ ] **Step 3:** Push, then open a ready-for-review PR titled `feat: accept any file type in chat uploads`, filling every section of `.github/pull_request_template.md`.

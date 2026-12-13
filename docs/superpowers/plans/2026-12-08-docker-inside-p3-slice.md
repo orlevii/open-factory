@@ -69,7 +69,7 @@ Refreshed by the tech lead on 2026-12-08 against `origin/feat/docker-inside` at 
 - Test: "approving docker writes config_changed with the docker line and requestedBy".
 
 ### 6. The smoke test on this host (Task 3.8, replaced)
-- Ports **5483** (Postgres) and **3183** (server); `FACTORY_HOME=/tmp/docker-inside-home-p3`; `FACTORY_DEFAULT_IMAGE=ghcr.io/orlevii/brownie/base:latest` (the old image, which has no Docker Engine and no stand-in). Never `--privileged`, and no build.
+- Ports **5483** (Postgres) and **3183** (server); `BROWNIE_HOME=/tmp/docker-inside-home-p3`; `BROWNIE_DEFAULT_IMAGE=ghcr.io/orlevii/brownie/base:latest` (the old image, which has no Docker Engine and no stand-in). Never `--privileged`, and no build.
 - Create a Docker-runtime agent with `docker.enabled: true`. Check:
   - `docker inspect` (piped through `tr -d '\000'`): no `Runtime` override, no `/var/lib/docker` bind, `DOCKER_INSIDE=unavailable:no_sysbox`;
   - the agent got exactly one `docker_inside_unavailable` notice, and a restart sends no second one;

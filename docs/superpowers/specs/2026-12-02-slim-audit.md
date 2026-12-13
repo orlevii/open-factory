@@ -33,18 +33,18 @@ The two big line counts are generated files: the drizzle migration history and t
 6. **T2–T4** Delete ~15 tombstone tests or assertions ("/api/templates is gone", "no reset-persona route", "old ?default= link", "Edit agent stays gone" and others).
 7. **L3** Make the web read Claude's models from the adapter like Codex does, and delete the static `MODEL_ALIASES`/`MODEL_IDS`/`EFFORTS` path in the web: ~60 lines, one UI decision.
 8. **T9** Remove the Claude-name → `args` re-implementation in `session-fixtures.ts`: ~50 lines, and session tests then build neutral events.
-9. **L1** Delete the S5 "FACTORY_AGENT_URL on the human port" upgrade warning, its README note and its test: ~30 lines.
+9. **L1** Delete the S5 "BROWNIE_AGENT_URL on the human port" upgrade warning, its README note and its test: ~30 lines.
 10. **B1–B3** Delete four dead profile hooks, the unused `SidebarGroupLabel` and the unused `isFactoryCall`: ~50 lines.
 
 ---
 
 ## 1. Legacy / Backward-Compat Code to Remove
 
-**L1. S5 upgrade warning for `FACTORY_AGENT_URL` on the human port.**
-- `apps/server/src/app.ts:177-180`: `AGENT_URL_ON_HUMAN_PORT_WARNING` and its comment ("Spec §5.3's upgrade note: an S5 setup may still point FACTORY_AGENT_URL at the human port").
+**L1. S5 upgrade warning for `BROWNIE_AGENT_URL` on the human port.**
+- `apps/server/src/app.ts:177-180`: `AGENT_URL_ON_HUMAN_PORT_WARNING` and its comment ("Spec §5.3's upgrade note: an S5 setup may still point BROWNIE_AGENT_URL at the human port").
 - `app.ts:705-707`: the boot check.
 - `README.md:85`: the "Upgrading from an earlier version" bullet.
-- Superseded by the separate agent listener (`FACTORY_AGENT_PORT`). Pre-release has no upgrade path (ADR 0028).
+- Superseded by the separate agent listener (`BROWNIE_AGENT_PORT`). Pre-release has no upgrade path (ADR 0028).
 - The `config.ts` check that `agentPort !== PORT` is a different, live check; it stays.
 - Test: T6.
 - ~8 source lines + 1 doc line.
@@ -138,7 +138,7 @@ Answer each by number: keep / simplify / drop. Certainty (1–5) is how sure the
 **E1. Squash the drizzle migrations into one baseline.**
 - `packages/db/migrations/`: 45 SQL files (0000–0044, 876 lines) and 46 meta JSON files (~140,000 lines of snapshots).
 - Early files create what later files drop: `agents.template/config/runtime/slug`, `templates`, `agent_project_grants`, `secrets.name` and others.
-- The only data statement is the `factory_settings` singleton seed (`0010:44`).
+- The only data statement is the `team_settings` singleton seed (`0010:44`).
 - What it protects: an existing database upgrades in place. That includes the live factory, which runs this code on Postgres.
 - Cost of squashing: the live factory needs either a DB reset (agents, tasks and messages lost, as every kits PR already required), or a manual re-baseline (write the new baseline's hash into `drizzle.__drizzle_migrations` and keep the data).
   - Tests adapt by themselves: the test template DB is keyed by the migrations-folder hash.
@@ -250,7 +250,7 @@ These are about the CLIs we run, not our own old versions. The pinned versions a
   - `uploads/store.ts` and `uploads/git-exclude.ts`.
 - `profiles/validate.ts:57-64` `RESERVED_FILES`: profile files can't shadow the generated `CLAUDE.md`, `.claude*`, `.mcp.json`, `.factory` or `projects`.
 - `packages/shared/src/harnesses/claude-settings-keys.ts`: an agent can't enable hooks, `apiKeyHelper`, plugins or `statusLine` through its own settings.
-- `packages/harness/src/envelope.ts` (`neutraliseEnvelopeTags`, `quoteReported`, attribute escaping): message bodies can't forge `<factory-message>` envelopes, senders or `urgent`. This is the prompt-injection boundary.
+- `packages/harness/src/envelope.ts` (`neutraliseEnvelopeTags`, `quoteReported`, attribute escaping): message bodies can't forge `<brownie-message>` envelopes, senders or `urgent`. This is the prompt-injection boundary.
 - Secret redaction:
   - `redactOutput` in `profiles/validate.ts` and `config-resolver.ts:119`;
   - `redactWsUrl` for Monitor URLs in `claude/mapper.ts`;

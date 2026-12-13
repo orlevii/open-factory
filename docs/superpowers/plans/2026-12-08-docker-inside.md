@@ -20,8 +20,8 @@
 - **Test Postgres:** create it if it's absent:
   `docker run -d --name docker-inside-pg -e POSTGRES_PASSWORD=postgres -p 5481:5432 postgres:18`
 - **Every test command** pins the database. **Never use :5432**: it is the live factory, and the main checkout's `.env` points at it.
-  `export DATABASE_URL=postgres://postgres:postgres@localhost:5481/postgres FACTORY_SECRET_KEY=ci-only-secret-key-that-is-long-enough-123`
-- **Smoke runs:** `PORT=3181` and `FACTORY_HOME=/tmp/docker-inside-home-pN`. Never 3000 or 3001. Stop the server by its own pid file or port, never `pkill -f`.
+  `export DATABASE_URL=postgres://postgres:postgres@localhost:5481/postgres BROWNIE_SECRET_KEY=ci-only-secret-key-that-is-long-enough-123`
+- **Smoke runs:** `PORT=3181` and `BROWNIE_HOME=/tmp/docker-inside-home-pN`. Never 3000 or 3001. Stop the server by its own pid file or port, never `pkill -f`.
 - **Commands:** never run the full suite (2 vCPUs), and no `vitest related` on shared modules. Per task, run:
   - the named test files: `pnpm vitest run <files>`;
   - a scoped typecheck: `pnpm --filter @brownie/<server|web|shared|db> exec tsc --noEmit`;
@@ -327,7 +327,7 @@ Apply `react-best-practices` and `composition-patterns`.
   - the Inbox row;
   - the Session line.
 
-  Use `PORT=3181` and `FACTORY_HOME=/tmp/docker-inside-home-p1`. Send every screenshot to the designer and copy the tech lead.
+  Use `PORT=3181` and `BROWNIE_HOME=/tmp/docker-inside-home-p1`. Send every screenshot to the designer and copy the tech lead.
 - [ ] Pre-push checklist (spec-pipeline `references/brownie.md`): fast-forwards on main; Or Levi only, no trailers; leak-shape grep clean; no stray files; the pinned tests; web and server `tsc` (shared schemas changed); biome on the changed files.
 - [ ] Push. PR #348 already exists as a draft: replace its body's "Changes" with the real changes.
 - [ ] Watch CI in the background and fix failures. Report to the tech lead with CI green, with per-task model, fix rounds and minutes.
@@ -577,7 +577,7 @@ Apply `react-best-practices` and `composition-patterns`.
 
 ### Task 3.8: Smoke on this host
 
-- [ ] Build the PR 2 image locally (`brownie-base:di-p3`). Start the server with `PORT=3181`, `FACTORY_HOME=/tmp/docker-inside-home-p3`, `FACTORY_DEFAULT_IMAGE=brownie-base:di-p3` and the test database. Create a Docker-runtime agent with `docker.enabled: true`.
+- [ ] Build the PR 2 image locally (`brownie-base:di-p3`). Start the server with `PORT=3181`, `BROWNIE_HOME=/tmp/docker-inside-home-p3`, `BROWNIE_DEFAULT_IMAGE=brownie-base:di-p3` and the test database. Create a Docker-runtime agent with `docker.enabled: true`.
 - [ ] Check:
   - the container has no `Runtime` override and no `/var/lib/docker` bind (`docker inspect … | tr -d '\000'`);
   - `DOCKER_INSIDE=unavailable`;
@@ -676,7 +676,7 @@ Apply `react-best-practices` and `composition-patterns`:
 
 ### Task 4.5: PR 4 wrap-up
 - [ ] Whole-branch review.
-- [ ] Screenshots, 390px and desktop, light and dark, with `PORT=3181` and `FACTORY_HOME=/tmp/docker-inside-home-p4`:
+- [ ] Screenshots, 390px and desktop, light and dark, with `PORT=3181` and `BROWNIE_HOME=/tmp/docker-inside-home-p4`:
   - every §8.1 state: present, absent-held, absent-on with warning, Local off read-only, Local on;
   - draft-off over saved-on;
   - the data line's states;

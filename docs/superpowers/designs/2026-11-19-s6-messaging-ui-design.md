@@ -29,7 +29,7 @@ A manager's timeline is conversation first; updates are context, and they will f
 - **Clamp:** a group of several parts shows only the **latest** part and a ghost button "Show all (5 updates)"; a single part longer than ~8 lines clamps with S3's "Show all". Expanded state is per group and not persisted.
 - 4px between the heading and the first part; 12px between groups (S3's row gap).
 
-### 2.3 Factory facts inside a group (`from="@factory" kind="member_update" about="dev"`)
+### 2.3 Factory facts inside a group (`from="@brownie" kind="member_update" about="dev"`)
 
 S3's `QuietLine` inside the group, aligned with its left padding, keyed by `fact` (never by prose). The line's **text is the envelope body's first line exactly as the manager saw it**; the quoted part ("reported by @dev") goes into the line's expandable detail as a plain code-styled block. Icons:
 - `turn_failed`, `errored`: `CircleAlert`, crimson icon, ink text (the facts that should stand out);
@@ -45,7 +45,7 @@ One `QuietLine` each, `Users` icon, built from `subject` (never from prose): "`@
 
 ### 2.5 Outgoing messages (the agent's own `send_message` call)
 
-A `tool_call` named `mcp__factory__send_message` with a string `body` and string `to` (paired with its `tool_result` by `toolUseId`, S3) renders as an **outgoing message block** instead of the collapsed tool row. Any other shape (malformed input) falls back to S3's tool row. A call inside a subagent (`parentToolUseId`) stays in the parent's disclosure as S3 nests it, rendered there with the same block.
+A `tool_call` named `mcp__brownie__send_message` with a string `body` and string `to` (paired with its `tool_result` by `toolUseId`, S3) renders as an **outgoing message block** instead of the collapsed tool row. Any other shape (malformed input) falls back to S3's tool row. A call inside a subagent (`parentToolUseId`) stays in the parent's disclosure as S3 nests it, rendered there with the same block.
 - Same block as §2.1 (rule edge, radius, **no indent**: indentation already means nesting in this timeline). Direction is in the sender line.
 - **Sender line:** the session's own agent in mono (plain, not a link: it's this page), `ArrowRight` (`aria-hidden`), the recipient: the result's resolved `to` when there is a result, otherwise the call's argument: a slug as a link (§2.1), `@or` or `@humans` (plain mono). Then Urgent if set, then the time.
 - **Body:** the `body` argument through `Markdown`, clamped like §2.1.
@@ -57,7 +57,7 @@ A `tool_call` named `mcp__factory__send_message` with a string `body` and string
   - failure (`isError`): S3's failed-tool treatment (small crimson icon, muted text), the tool's sentence as written. No link.
 - **Links in the footer** (agent recipients, success): "View in session" (`aria-label="View this message in dev's session"`), a real link to `/agents/dev?message=<id>`: Cmd-click works, nothing is fetched on render. The session route resolves `message` through `GET /api/messages/:id`: a delivered message opens S3's deep-link window on `recipientEvent.seq` with the highlight; a pending one opens the newest page, where S3's dashed "Not delivered yet" block shows it; a `rejected` one opens the newest page with a muted line "This message wasn't delivered: dev was archived."; a `404` opens the newest page with S3's muted line "Message not found. Showing the latest."
 - **"Show tool call":** a text toggle in the footer (`aria-expanded`) that expands S3's tool row beneath the block. No new hover menu.
-- `mcp__factory__list_peers` stays a normal collapsed tool row (summary: `scope` or "neighborhood").
+- `mcp__brownie__list_peers` stays a normal collapsed tool row (summary: `scope` or "neighborhood").
 
 ### 2.6 Held updates waiting
 

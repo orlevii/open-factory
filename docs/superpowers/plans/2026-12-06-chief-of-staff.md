@@ -25,8 +25,8 @@ Read all three before starting. Copy, states and layout come from the design unl
 - **Test Postgres:** your own container, created if absent:
   `docker run -d --name cos-pg -e POSTGRES_USER=factory -e POSTGRES_PASSWORD=factory -e POSTGRES_DB=factory -p 5478:5432 postgres:18`
 - **Every test command** pins the database. **Never use :5432**: it is the live factory, and the main checkout's `.env` points at it.
-  `export DATABASE_URL=postgres://factory:factory@localhost:5478/factory FACTORY_SECRET_KEY=ci-only-secret-key-that-is-long-enough-123`
-- **Smoke runs:** `PORT=3178` and your own `FACTORY_HOME` (e.g. `/tmp/cos-home`). Never 3000 or 3001.
+  `export DATABASE_URL=postgres://factory:factory@localhost:5478/factory BROWNIE_SECRET_KEY=ci-only-secret-key-that-is-long-enough-123`
+- **Smoke runs:** `PORT=3178` and your own `BROWNIE_HOME` (e.g. `/tmp/cos-home`). Never 3000 or 3001.
 - **Commands:** never run the full suite (2 vCPUs). Per task, run:
   - the named test files: `pnpm vitest run <files>`;
   - a scoped typecheck: `pnpm --filter @brownie/<server|web|shared|db> exec tsc --noEmit`;
@@ -64,7 +64,7 @@ Read all three before starting. Copy, states and layout come from the design unl
   - `reply` miss: "No message <id> to you."
   - `reply` to a non-CoS: "reply is only for a Chief of Staff's messages; use send_message."
   - Spawned secret receiver: "A spawned agent can't receive a secret; name a persistent agent with for."
-- **Instructions line for every agent** (exact): "A message from someone's Chief of Staff arrives as from=\"<name>'s Chief of Staff\". Answer it with `mcp__factory__reply` and its id; `send_message` can't reach it."
+- **Instructions line for every agent** (exact): "A message from someone's Chief of Staff arrives as from=\"<name>'s Chief of Staff\". Answer it with `mcp__brownie__reply` and its id; `send_message` can't reach it."
 - No secret value in any row, message, notice, toast, push, log, query cache or draft (spec §1 anti-goals). DESIGN 12.7: "Don't show a secret's value anywhere, or its name in a push."
 - Each PR applies its DESIGN.md amendments (spec §11). The PR body follows `.github/pull_request_template.md`: What, Why, Approach as "X, rather than Y, because Z", and Changes, linking both specs and decision issue #329.
 - Draft PR #330 is A1, and its body already says: **"Stack A (A1 of A6). Do not merge partially."** Every stack-A PR body repeats that line.
@@ -260,7 +260,7 @@ Read all three before starting. Copy, states and layout come from the design unl
 **Files:**
 - Create: `apps/server/src/chief-of-staff/welcome.ts`.
 - Modify: `ChiefOfStaffService.create`, which inserts the welcome row in its transaction.
-- Modify: `apps/server/src/agents/agent-runtime.ts` (`toEnvelopes`/flush, ~`:5600`): on the first delivered batch of a Chief of Staff, prepend a `system` envelope from `@factory` reading "You already greeted <owner name> with this message:" followed by the welcome body.
+- Modify: `apps/server/src/agents/agent-runtime.ts` (`toEnvelopes`/flush, ~`:5600`): on the first delivered batch of a Chief of Staff, prepend a `system` envelope from `@brownie` reading "You already greeted <owner name> with this message:" followed by the welcome body.
 - Test: `apps/server/src/chief-of-staff/welcome.test.ts`, `apps/server/src/agents/agent-runtime.delivery.test.ts`
 
 **Interfaces:**
@@ -520,7 +520,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
 **Files:**
 - Modify: `apps/server/src/mcp/tools/org-tools.ts`:
   - `create_project(name, host_path)`, `update_project(name, host_path)`, `delete_project(name)` → `ProjectService` (as `routes/projects.ts`);
-  - `get_factory_settings()`, `update_factory_settings(patch)` → the settings service with `patchFactorySettingsSchema`;
+  - `get_team_settings()`, `update_team_settings(patch)` → the settings service with `patchFactorySettingsSchema`;
   - `delete_credential(name)` → `CredentialService`.
   - Label `updatedBy` in `routes/settings.ts` (renders @handle) when the actor is a Chief of Staff the viewer can't see.
 - Modify: `packages/shared/src/org-tools.ts`: the args schemas.
@@ -806,7 +806,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - 12.2 with the P1 text (spec §11);
   - 12.7: the sign-in rows Don't and the matching Do ("and onboarding's sign-in rows").
 - [ ] **Step 1: Delete and update. Run the updated web tests, plus tsc for server, shared and web.**
-- [ ] **Step 2: Smoke:** `PORT=3178 FACTORY_HOME=/tmp/cos-home DATABASE_URL=<cos-pg> pnpm dev`. Sign up, pass both steps (API key path), land in the chat, and see the welcome.
+- [ ] **Step 2: Smoke:** `PORT=3178 BROWNIE_HOME=/tmp/cos-home DATABASE_URL=<cos-pg> pnpm dev`. Sign up, pass both steps (API key path), land in the chat, and see the welcome.
 - [ ] **Step 3: Commit, push, open the A5 PR.**
 
 ---

@@ -7,7 +7,7 @@
 **Architecture:**
 - **First run** is one derived endpoint (`GET /api/setup`) and one React block that renders in the Inbox's reading pane (≥1024px) or list (below), reusing the existing sheets.
 - **Notifications** stay a client-side module (`features/inbox/notifications.ts`) driven by the inbox query; bursts are keyed by their first unread item and embedded in the tag, so replacement and closing need no timers or cross-tab state.
-- **The loop guard** is one server module (`messaging/loop-guard.ts`) called inside every transaction that inserts an agent-to-agent row; counts and resets are derived from existing rows under sorted per-pair advisory locks; held rows get the state `loop_held`, one `loop_holds` row per open hold, one @factory notice, and a human-only Resume route.
+- **The loop guard** is one server module (`messaging/loop-guard.ts`) called inside every transaction that inserts an agent-to-agent row; counts and resets are derived from existing rows under sorted per-pair advisory locks; held rows get the state `loop_held`, one `loop_holds` row per open hold, one @brownie notice, and a human-only Resume route.
 - **The cleanup** is a hardened git runner (`spawning/git.ts`) plus a never-throwing `SpawnCleanup` (`spawning/cleanup.ts`) that `Workspace.deleteWorkspace` calls before removing a terminated spawned agent's workspace.
 
 **Tech Stack:** TypeScript pnpm monorepo, Fastify, Postgres with Drizzle, Zod in `packages/shared`, React + Vite + TanStack Router/Query, Vitest, Biome, `node:child_process.execFile` for git. **No new dependency.**
@@ -20,7 +20,7 @@
 
 1. **Base.** The I7 head is merged into the spec branch, so PRs 1 and 2 branch straight from `spec/i8-quality-of-life` and target `i7/3-restart`. The branch-picking script is gone.
 2. **Process (Or's v0.0.2 rules).** No heavy-job lock (the browser evidence still uses the U4 harness's `run.sh` lock); each implementer and reviewer runs only the test files it created or changed, the full suite/typecheck/lint/build once per PR; one reviewer per task plus a whole-PR review; PRs open **ready for review** (not draft) once the review is fixed and CI is green. Each task names its implementer model (Haiku for narrow, well-specified edits; Sonnet for judgement), per the Haiku trial.
-3. **DB tests run locally when Postgres is up** (`DATABASE_URL`, via `makeTestApp`/`createTestDb`), else read CI; new DB-only files are named `*.db.test.ts`. `makeTestApp` sets `FACTORY_CLAUDE_BIN` to the fake Claude wrapper, which passes I5's Claude Code floor check on the start path: don't override it.
+3. **DB tests run locally when Postgres is up** (`DATABASE_URL`, via `makeTestApp`/`createTestDb`), else read CI; new DB-only files are named `*.db.test.ts`. `makeTestApp` sets `BROWNIE_CLAUDE_BIN` to the fake Claude wrapper, which passes I5's Claude Code floor check on the start path: don't override it.
 4. **Task 1.2:** `createAgentBodySchema` is a non-strict `z.object` without `manageOrg`, so a human's `manageOrg` is silently stripped (test "create body strips manageOrg instead of accepting it", `packages/shared/src/agents.test.ts:89`). That test is replaced. `create_agent` uses its own `createAgentToolSchema` (`packages/shared/src/org-tools.ts`), already covered by "create_agent: has no way to set manage_org" (`org-tools.test.ts:17`): no change there. The insert is in `AgentService.createLocked`.
 5. **Task 1.3 shrinks.** `openSheetForResult(spec: ChildSpec, onDone)` (`sheet-store.ts:84`) already opens Add credential as a parent layer that serves itself, with the same `AddCredentialSheet` body (`setup-sheets.tsx`). No new sheet kind, no store or host change. The `["setup"]` invalidations go into the create paths that exist: `AddCredentialForm` (`features/settings/forms/add-credential-form.tsx`), `new-template-form.tsx` after `createTemplate`, `new-agent-sheet.tsx`'s `create`, and the `org_action` branch of `routes/_app.tsx`'s `onMessage`.
 6. **Task 1.4/1.5 line refs.** "Nothing in your inbox." is `inbox-list.tsx:233`; "No item selected." is in `InboxPane` (`inbox-pane.tsx:596`). New agent shares `useAgentFormState` (`agent-form-state.ts`), whose `body()` create branch must send `manageOrg`; I7's help is `MANAGE_ORG_HELP` in `edit-agent-sheet.tsx:68` and the test copy `MANAGE_HELP` in `edit-agent-sheet.test.tsx:857`.
@@ -286,7 +286,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it. **I
 
 Implements spec §5, AC 5–7. Cut from `spec/i8-quality-of-life` (not from PR 1).
 
-### Task 2.1: `firstUnreadId` on chat rows; `notice` on @factory items; the notify query
+### Task 2.1: `firstUnreadId` on chat rows; `notice` on @brownie items; the notify query
 
 **Implementer:** Sonnet (SQL in the inbox read).
 
@@ -298,7 +298,7 @@ The chats/items split is already on the base (`inboxPage` filters `ne(messages.k
 
 - [ ] **Step 1: Failing tests:** `GET /api/inbox?unread=true&notify=true` returns all chats and every unread `mention`, `agent_errored`, `credential` and `loop_held` item, and no `task_event` or `plugin_not_loaded` item, newest first, capped at 200 (seed 201); three unread messages from @ada → `chats[0].firstUnreadId` is the oldest; read the first → it becomes the second; an `agent_errored` notice's item has `notice: "agent_errored"`.
 - [ ] **Step 2–4:** run, implement, typecheck.
-- [ ] **Step 5: Commit** `feat(server): chat rows carry their first unread message; @factory items carry their notice`.
+- [ ] **Step 5: Commit** `feat(server): chat rows carry their first unread message; @brownie items carry their notice`.
 
 ### Task 2.2: Notification sources, copy and bursts (pure)
 
@@ -330,7 +330,7 @@ Rules (spec §5.1): chat → title display name (as the chat row shows it), body
 
 Formatters are created once at module level (js-cache-function-results, m5): `const PLURAL = new Intl.PluralRules("en")`, `const NUM = new Intl.NumberFormat()`, `const DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" })`; never per call.
 
-- [ ] **Step 1: Failing tests:** each source's title, body and open target; a 60-char handle is middle-truncated to 40 and a display name end-truncated; plurals at 1 and 2; **no test fixture's message preview or body text appears in any title or body** (assert with fixtures whose preview is a unique marker string); `task_event`, `factory_restarted`, `plugin_not_loaded`, `worktrees_kept` produce nothing; tags change after the first unread changes.
+- [ ] **Step 1: Failing tests:** each source's title, body and open target; a 60-char handle is middle-truncated to 40 and a display name end-truncated; plurals at 1 and 2; **no test fixture's message preview or body text appears in any title or body** (assert with fixtures whose preview is a unique marker string); `task_event`, `server_restarted`, `plugin_not_loaded`, `worktrees_kept` produce nothing; tags change after the first unread changes.
 - [ ] **Step 2: Run** `pnpm vitest run apps/web/src/features/inbox/notification-copy.test.ts` — FAIL. **Step 3: Implement.** **Step 4: Run** PASS.
 - [ ] **Step 5: Commit** `feat(web): notification copy and bursts without message text`.
 
@@ -431,7 +431,7 @@ export const loopHolds = pgTable("loop_holds", {
 - Test: `apps/server/src/messaging/loop-guard.db.test.ts` (DB) and `loop-guard.test.ts` (pure helpers)
 
 **Interfaces:**
-- Consumes: `FactorySettings.loopGuardMessages()`, `.loopGuardWindowMs()`, `EventStore.clock()`. This task adds the two values end to end on the server side first (the `factorySettingsSchema` fields with their bounds in `packages/shared/src/settings.ts`, `FACTORY_BOUNDS`, the `FactorySettings` values and getters beside `memberUpdateDebounceMs`); Task 3.8 then adds the PATCH route handling and the web fields.
+- Consumes: `FactorySettings.loopGuardMessages()`, `.loopGuardWindowMs()`, `EventStore.clock()`. This task adds the two values end to end on the server side first (the `factorySettingsSchema` fields with their bounds in `packages/shared/src/settings.ts`, `TEAM_BOUNDS`, the `FactorySettings` values and getters beside `memberUpdateDebounceMs`); Task 3.8 then adds the PATCH route handling and the web fields.
 - Produces:
 
 ```ts
@@ -589,7 +589,7 @@ const rows = await tx.update(messages).set({ state: "pending" })
 Implementer and reviewer invoke `vercel-react-best-practices` and follow it. **Implementer:** Haiku.
 
 **Files:**
-- Modify: `packages/shared/src/settings.ts` (`patchFactorySettingsSchema` gains both, `bounded(FACTORY_BOUNDS.…)`; the bounds and `factorySettingsSchema` fields came in Task 3.2), `apps/server/src/settings/factory-settings.ts` (the patch path writes them; the getters came in Task 3.2), `apps/server/src/routes/settings.ts`, `apps/web/src/features/settings/factory-section.tsx` (labels in the `Field` map at L55; two `numberField`s after `memberUpdateDebounceSeconds` at L210; labels, suffixes and hints verbatim from spec §6.8)
+- Modify: `packages/shared/src/settings.ts` (`patchFactorySettingsSchema` gains both, `bounded(TEAM_BOUNDS.…)`; the bounds and `factorySettingsSchema` fields came in Task 3.2), `apps/server/src/settings/factory-settings.ts` (the patch path writes them; the getters came in Task 3.2), `apps/server/src/routes/settings.ts`, `apps/web/src/features/settings/factory-section.tsx` (labels in the `Field` map at L55; two `numberField`s after `memberUpdateDebounceSeconds` at L210; labels, suffixes and hints verbatim from spec §6.8)
 - Test: `packages/shared/src/settings.test.ts`, `apps/server/src/routes/settings-routes.test.ts` (DB), `apps/web/src/test/settings-factory.test.tsx`
 
 - [ ] **Step 1: Failing tests:** bounds reject 1 and 1001 / 0 and 1441 with the shared sentence; PATCH updates and the guard reads the new value on the next check (no restart); the form shows "Loop guard limit" with suffix "messages" and its hint, "Loop guard window" with "min" and its hint.
@@ -787,7 +787,7 @@ Steps, exactly (spec §7.5; every refusal becomes `error` and stops that project
 **Interfaces:**
 - Produces: `class SpawnCleanup { constructor(d: { db: Db; store: EventStore; bus: EventBus; router: Router; log: RuntimeLog; cleanupProject?: typeof cleanupProject }); run(agent: AgentRow): Promise<void> /* never rejects */ }`; `noticeBody(slug, results, hostLine?): string | null` (pure).
 
-`run`: if the agent already has a `workspace_cleanup` event, return (a retried sweep); `projects = select name, host_path from projects order by name`; for each, `try { r = await cleanupProject(p, agent.slug) } catch (e) { if (e instanceof GitMissingError) { hostLine = true; break } r = { project: p.name, removed: false, deleted: [], kept: [], error: "couldn't clean up: " + short(e) } }`; collect non-null results. If any: `store.append(agent.id, null, { type: "workspace_cleanup", projects })` (the agent is terminated and its journal is empty — the reaper skips agents with a journal — so the single-writer rule holds). `body = noticeBody(...)`; when non-null (something kept or failed, or the host line): one `createHumanMessage({ kind: "system", fromAgentId: null, notice: "worktrees_kept", subjectAgentId: agent.id, to: "all", body, urgent: false })` (its inbox link is the plain session link `toEntries` already builds for a `system` row: no `seq`, and the event is the agent's last), then `publishAll(inbox_changed)`; and when the manager (`reportsTo`) is live, `store.createNotice({ toAgentId: manager, notice: "worktrees_kept", subjectAgentId: agent.id, body })`, handed over as other `@factory` notices are. Everything in one outer `try/catch` that logs and returns: `run` never rejects, so `deleteWorkspace` always proceeds. `store.append` publishes no session frame: the agent is terminated, so an open Session shows the line on its next load (accepted).
+`run`: if the agent already has a `workspace_cleanup` event, return (a retried sweep); `projects = select name, host_path from projects order by name`; for each, `try { r = await cleanupProject(p, agent.slug) } catch (e) { if (e instanceof GitMissingError) { hostLine = true; break } r = { project: p.name, removed: false, deleted: [], kept: [], error: "couldn't clean up: " + short(e) } }`; collect non-null results. If any: `store.append(agent.id, null, { type: "workspace_cleanup", projects })` (the agent is terminated and its journal is empty — the reaper skips agents with a journal — so the single-writer rule holds). `body = noticeBody(...)`; when non-null (something kept or failed, or the host line): one `createHumanMessage({ kind: "system", fromAgentId: null, notice: "worktrees_kept", subjectAgentId: agent.id, to: "all", body, urgent: false })` (its inbox link is the plain session link `toEntries` already builds for a `system` row: no `seq`, and the event is the agent's last), then `publishAll(inbox_changed)`; and when the manager (`reportsTo`) is live, `store.createNotice({ toAgentId: manager, notice: "worktrees_kept", subjectAgentId: agent.id, body })`, handed over as other `@brownie` notices are. Everything in one outer `try/catch` that logs and returns: `run` never rejects, so `deleteWorkspace` always proceeds. `store.append` publishes no session frame: the agent is terminated, so an open Session shows the line on its next load (accepted).
 
 `noticeBody` (spec §7.6 copy verbatim): first line "Cleaned up @dev-ab12's worktrees." when any `removed`, else (or when any `error`) "Couldn't fully clean up @dev-ab12's worktrees."; then per project with kept or error: "web: kept `feat/x` (3 commits not pushed or merged), `feat/y` (checked out elsewhere)" / "web: couldn't clean up: not a git repository"; the host line "Couldn't clean up worktrees: git isn't installed on the factory host."; at most 20 entries then "and N more in @dev-ab12's session"; `null` when nothing was kept and nothing failed.
 

@@ -4,7 +4,7 @@
 
 **Goal:** Create an `oauth_token` credential by driving `claude setup-token` in a host PTY (sign-in link, pasted code, one-year token, verify, store), track its expiry with a 14-day Inbox notice, and replace it in place with Sign in again; pasting stays as a fallback.
 
-**Architecture:** A fixed python3 PTY bridge (`String.raw` constant) runs the host `claude setup-token` with an env allow-list and a 0700 temp `HOME`/`CLAUDE_CONFIG_DIR`. Pure parsers and a small runner state machine sit behind a `PtyRun` interface. An in-memory `SignInAttempts` store (one attempt per user, `attemptId`, cap 3, 10-minute TTL while waiting for the code) owns the outcome promise and hands the token to the credential service's verified write halves. Routes live under `/api/claude-sign-in`. An hourly in-memory `ExpiryCheck` writes one `@factory` `system` message per credential (inbox kind `credential`). The web adds a Method choice with one primary at a time, a sign-in panel, a Sign in again sheet, row expiry lines and Inbox credential branches.
+**Architecture:** A fixed python3 PTY bridge (`String.raw` constant) runs the host `claude setup-token` with an env allow-list and a 0700 temp `HOME`/`CLAUDE_CONFIG_DIR`. Pure parsers and a small runner state machine sit behind a `PtyRun` interface. An in-memory `SignInAttempts` store (one attempt per user, `attemptId`, cap 3, 10-minute TTL while waiting for the code) owns the outcome promise and hands the token to the credential service's verified write halves. Routes live under `/api/claude-sign-in`. An hourly in-memory `ExpiryCheck` writes one `@brownie` `system` message per credential (inbox kind `credential`). The web adds a Method choice with one primary at a time, a sign-in panel, a Sign in again sheet, row expiry lines and Inbox credential branches.
 
 **Tech Stack:** TypeScript pnpm monorepo, Fastify, Postgres with Drizzle, Zod in `packages/shared`, React + Vite + TanStack Router/Query, Vitest, Biome, python3 standard library `pty` (no new npm dependency).
 
@@ -471,7 +471,7 @@ describe("PTY_BRIDGE", () => {
 it("spawns python3 with the exact argv, env allow-list, detached and four pipes", async () => {
   const calls: unknown[][] = [];
   const spawnFn = ((...a: unknown[]) => { calls.push(a); return fakeChild(); }) as never;
-  const run = await startHostPty({ claudeBin: "/opt/claude", serverEnv: { PATH: "/usr/bin", LANG: "en_US.UTF-8", DATABASE_URL: "postgres://x", FACTORY_SECRET_KEY: "k", GH_TOKEN: "g", CLAUDE_CODE_OAUTH_TOKEN: "t" }, spawnFn });
+  const run = await startHostPty({ claudeBin: "/opt/claude", serverEnv: { PATH: "/usr/bin", LANG: "en_US.UTF-8", DATABASE_URL: "postgres://x", BROWNIE_SECRET_KEY: "k", GH_TOKEN: "g", CLAUDE_CODE_OAUTH_TOKEN: "t" }, spawnFn });
   const [cmd, args, opts] = calls[0] as [string, string[], { env: Record<string, string>; detached: boolean; stdio: string[] }];
   expect(cmd).toBe("python3");
   expect(args).toEqual(["-I", "-S", "-c", PTY_BRIDGE, "/opt/claude", "setup-token"]);
@@ -788,7 +788,7 @@ Implements spec §5.5, AC5, AC6, AC10, D19, D20.
 - Consumes: Task 8 store, Task 1 schemas.
 - Produces: the five routes of spec §5.5; `app.signIn: SignInAttempts`; `app.signInAvailable(): Promise<boolean>`. The store throws `ApiError`/`FieldError` (Task 8), so the routes need no error mapping.
 
-- [ ] **Step 1: Write the helper and failing route tests** (CI only). `test/sign-in-helpers.ts`: `appWithFakeClaude(o?: { logLevel?: string; logStream?: { write(s: string): void } })` creates `const fake = createFakeClaude({ scenario: <an existing scenario> })`, records spawn calls with `signInSpawn: (...a) => { spawnCalls.push(a); return spawn(...a); }`, builds `makeTestApp({ env: { FACTORY_CLAUDE_BIN: fake.bin }, signInSpawn, ...o })`, signs up a user with the existing `signUp(t.app)` (returns `{ cookie, user, … }`), and returns `{ t, app: t.app, cookie, fake, spawnCalls }`. Tests that need a second user call `signUp(app)` again. The bridge-stderr guarantee is proven in `host-pty.test.ts` (Task 5), not here.
+- [ ] **Step 1: Write the helper and failing route tests** (CI only). `test/sign-in-helpers.ts`: `appWithFakeClaude(o?: { logLevel?: string; logStream?: { write(s: string): void } })` creates `const fake = createFakeClaude({ scenario: <an existing scenario> })`, records spawn calls with `signInSpawn: (...a) => { spawnCalls.push(a); return spawn(...a); }`, builds `makeTestApp({ env: { BROWNIE_CLAUDE_BIN: fake.bin }, signInSpawn, ...o })`, signs up a user with the existing `signUp(t.app)` (returns `{ cookie, user, … }`), and returns `{ t, app: t.app, cookie, fake, spawnCalls }`. Tests that need a second user call `signUp(app)` again. The bridge-stderr guarantee is proven in `host-pty.test.ts` (Task 5), not here.
 
 ```ts
 it("signs in and creates a credential (AC1)", async () => {
@@ -1295,12 +1295,12 @@ Implements spec §12 (DESIGN.md).
 
 Run once for the whole part (no shared lock):
 - [ ] `pnpm install --frozen-lockfile` (no lockfile change: no new dependency), `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`.
-- [ ] The dev loop from a clean clone: `git clone` the branch into a temp dir, `pnpm install --frozen-lockfile`, `pnpm build`, start `pnpm dev` with a throwaway DB and the fake CLI as `FACTORY_CLAUDE_BIN`, load the app, open Settings → Credentials, and confirm the server starts and `GET /api/claude-sign-in` answers. Shut it down and remove the clone.
+- [ ] The dev loop from a clean clone: `git clone` the branch into a temp dir, `pnpm install --frozen-lockfile`, `pnpm build`, start `pnpm dev` with a throwaway DB and the fake CLI as `BROWNIE_CLAUDE_BIN`, load the app, open Settings → Credentials, and confirm the server starts and `GET /api/claude-sign-in` answers. Shut it down and remove the clone.
 - [ ] DB tests: confirm in CI (they don't run locally). Any apps/web fix made here stays compliant with `vercel-react-best-practices`.
 
 ### Task 24: Real-browser evidence (Chromium and WebKit headless)
 
-- [ ] Use the harness at `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness` (main checkout, gitignored): `./run.sh <check.py> …` takes the harness's own lock (`/tmp/of-u4-evidence.lock`), runs `up.sh`, the checks, then tears down only what it started. There is no other lock. **Fake Claude only:** `FACTORY_CLAUDE_BIN` is the harness wrapper (`$WORK/claude`, written by `up.sh`, which execs the harness's own `fake.mjs`), never the real CLI.
+- [ ] Use the harness at `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness` (main checkout, gitignored): `./run.sh <check.py> …` takes the harness's own lock (`/tmp/of-u4-evidence.lock`), runs `up.sh`, the checks, then tears down only what it started. There is no other lock. **Fake Claude only:** `BROWNIE_CLAUDE_BIN` is the harness wrapper (`$WORK/claude`, written by `up.sh`, which execs the harness's own `fake.mjs`), never the real CLI.
 - [ ] The harness fake has no `setup-token` mode: add one routing line at the top of `harness/fake.mjs`, after `const args = …`: `if (args[0] === "setup-token") { await import("<repo>/packages/harness/testing/fake-claude.mjs"); }` (the repo fake reads the same `process.argv` and never returns from its `setup-token` branch), and export `FAKE_CLAUDE_DIR="$WORK"` in the wrapper `up.sh` writes, so `$WORK/setup-token.pid` exists for the liveness checks. The harness fake's verification path (a cwd containing `of-verify-`) must accept the synthetic token; check it does before AC1.
 - [ ] Add an `i3_*.py` check set covering spec §11.2: AC1 (sign in, then an agent starts on the credential), AC2 (reopen after a reload mid-attempt and mid-exchange with code `slow`), AC3 (server started with a 20 s TTL), AC4 (Cancel sign-in, then the pid in `$WORK/setup-token.pid` is gone: `os.kill(pid, 0)` raises `ProcessLookupError`), AC6 two tabs, AC9 row states seeded through the DB at 320 px and 200% text, AC10 (`python3` hidden from the server's `PATH`), the Inbox row, pane and Sign in again (AC8), focus after Ready and after Open sign-in page; at 1440×900 and 390×844, light and dark. Screenshots and a short results table go to `docs/product/ui-review/i3-evidence/` in the main checkout (gitignored).
 - [ ] Any failure is fixed on the branch (apps/web fixes stay compliant with `vercel-react-best-practices`) and the affected checks re-run.

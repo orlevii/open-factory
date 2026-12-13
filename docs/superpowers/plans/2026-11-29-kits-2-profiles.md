@@ -19,7 +19,7 @@
 ## Global Constraints
 
 - **No backward compatibility (ADR 0028, Or):** delete `templates/` code, `/api/templates/*`, `list_templates`/`get_template`/`create_template`/`write_template_file`, the Templates page and route, the `new-template` sheet kind, and the `template_created` frame. No aliases or redirects. Use the generated migration only.
-- **Reset step (PR body):** drop the database and delete `FACTORY_HOME/templates` and `FACTORY_HOME/agents`. Or re-creates profiles under `FACTORY_HOME/profiles` by hand.
+- **Reset step (PR body):** drop the database and delete `BROWNIE_HOME/templates` and `BROWNIE_HOME/agents`. Or re-creates profiles under `BROWNIE_HOME/profiles` by hand.
 - **Commits:** `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit …`, **no Co-Authored-By trailer**, one commit per task.
 - **Out of this PR:**
   - kits (`kits:` in `profile.yaml` is "Unknown field." until PR 4);
@@ -426,7 +426,7 @@ Apply react-best-practices:
     - a display name is editable and the name is not;
     - editing a profile changes no agent created from it;
     - `spawn_agent` lists descriptions and skills, bundled included.
-  - **Reset step:** drop the database and delete `FACTORY_HOME/templates` and `FACTORY_HOME/agents`; re-create profiles under `FACTORY_HOME/profiles`.
+  - **Reset step:** drop the database and delete `BROWNIE_HOME/templates` and `BROWNIE_HOME/agents`; re-create profiles under `BROWNIE_HOME/profiles`.
   - Breaking changes: `/api/templates`, the template tools, `template_created` and the Templates page are gone; `create_agent.template` → `profile`; `spawn_agent.template` → `profile`. **Visible change:** an agent created or spawned from a profile shows its handle as its display name (e.g. `designer-x7k2`), not the profile's display name (spec §5.2). The create body can still set one.
   - Not in this PR: the consent note on `may_spawn` (PR 3, when spawn starts granting secrets).
   - The verification totals.

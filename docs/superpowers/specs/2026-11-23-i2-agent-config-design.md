@@ -25,7 +25,7 @@ Each criterion names the PR that makes it true (§17).
 
 1. (PR 1) A fresh agent has `config = {}` and runs on its template as written. Its generated `settings.json`, `.mcp.json` and `.claude/skills/` come from the current template merged with its overlay, rebuilt at every start.
 2. (PR 1) Adding a host skill to a template (by form, raw tab, or an edit on disk noticed on the next read) marks every running agent of that template "Restarts when idle to apply changes", with no Re-sync. The agent restarts and resumes the same session; on its next wake (a message), it has the skill. An agent's own added skill survives the template change. Editing a template's `AGENTS.md` or `files/` restarts nobody.
-3. (PR 1) Each effective change writes a `config_changed` event to the agent's Session and leaves the agent one passive `@factory` notice listing the changes. This holds whether the agent was running, hibernated or not loaded, and whatever ended the old process. Neither the event nor the notice ever prints an env value, a header value, an MCP argument or a secret value.
+3. (PR 1) Each effective change writes a `config_changed` event to the agent's Session and leaves the agent one passive `@brownie` notice listing the changes. This holds whether the agent was running, hibernated or not loaded, and whatever ended the old process. Neither the event nor the notice ever prints an env value, a header value, an MCP argument or a secret value.
 4. (PR 1) A human can remove a deny rule that was added to an agent by editing the overlay. A template deny rule can't be removed per agent: the merge unions arrays, and the form shows it read-only.
 5. (PR 1) A template with errors, or a deleted template, makes its agents' next start fail closed, with a message naming the fix. A template can't be deleted while any live or archived agent uses it.
 6. (PR 1) Rotating or deleting a secret still restarts every agent whose **effective** secrets include it, plus their live spawned children.
@@ -56,7 +56,7 @@ Out:
 | `agents.config` | Full `TemplateConfig` snapshot written at create and at Re-sync (`agent-service.ts:506,672`; `db/schema/agents.ts`) | `AgentOverlay` (§5.1), default `{}`. Never holds template values |
 | Template copy | `state/agents/<slug>/template/{settings,mcp}.json`. Written by `copyTargets`/`writeTemplateCopy` (`workspace/files.ts`); read by `prepare`, `readTemplateSettings`, `deriveInheritance` and `spawn-service.ts:~156` | Deleted. Readers use the effective config (§6.1) |
 | Template Re-sync | `AgentService.resync`, `Workspace.resync/applyTargets/applyPending`, `resync-pending/`, `POST /api/agents/:slug/resync`, `resyncResponseSchema`, AgentMenu item, `lifecycle.resyncAgent`, timeline `ResyncFix`, fix code `"resync"` (`safe-fs.ts:22`, `agents/errors.ts:8`), copy in `factory-section.tsx:49`, `template-editor.tsx:648`, `show-output.tsx` | Deleted. `applyTargets` survives only as the one-file backup+write helper for Reset persona (§9). The WS `resync` frame (`ws/route.ts:121`) is session-replay overflow, not this, and stays |
-| Boot state migration | `state-migration.ts`: moves old `.factory/{template,resync}` (S4 compatibility) | Deleted with its boot call (ADR 0028) |
+| Boot state migration | `state-migration.ts`: moves old `.brownie/{template,resync}` (S4 compatibility) | Deleted with its boot call (ADR 0028) |
 | Plugins dir move-aside | `linkPlugins` moves a real `plugins/` folder to `plugins-legacy-<ts>` (S4 compatibility) | Deleted. A non-link `plugins` entry fails the start ("…isn't a link; move it away.") |
 | Template-local skills | Copied into `.claude/skills/` at create and Re-sync (`templateTargets`) | Linked live, like host skills (§6.4) |
 | `AGENTS.md`, `files/` | Copied at create and again at Re-sync | Copied once at create. Reset persona covers `AGENTS.md` (§9) |
@@ -96,7 +96,7 @@ Every part is optional, and `{}` means "exactly the template". The Zod schemas l
   - `extraKnownMarketplaces` is an error in an overlay (S2): no overlay-driven mounts or marketplace redirects;
   - `permissions.defaultMode` is an error in templates and overlays (Q3b);
   - `enabledPlugins` stays a warning, ignored and derived from `plugins` (S1). I5 owns this rule once it starts writing that key.
-  - **Factory-owned env names** are errors in `settings.env` and in `secrets` names, in templates and overlays alike, for any caller (S2). The names are `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, and any name starting `BROWNIE_`. They live in one exported constant, `FACTORY_ENV_NAMES`, next to `buildAgentEnv` (`runtime-spec.ts`), which also reads it, so the list can't drift. Message: "GH_X is set by the factory." An overlay can never override a credential, the factory token or the agent's identity.
+  - **Factory-owned env names** are errors in `settings.env` and in `secrets` names, in templates and overlays alike, for any caller (S2). The names are `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, and any name starting `BROWNIE_`. They live in one exported constant, `BROWNIE_ENV_NAMES`, next to `buildAgentEnv` (`runtime-spec.ts`), which also reads it, so the list can't drift. Message: "GH_X is set by the factory." An overlay can never override a credential, the factory token or the agent's identity.
 - **`mcp`.** `strictObject({ mcpServers: record })`, the only key. A server named `factory` is an error.
 - **Limits.** Overlay JSON at most 256 KB. A list item (rule, note, skill, plugin) at most 1,000 characters. An env name matches `^[A-Za-z_][A-Za-z0-9_]*$`. A value at most 32 KB. At most 200 items per list and 50 MCP servers. Templates get the same limits on these keys.
 - **Model.** For templates and overlays: 1–100 characters of `[A-Za-z0-9._\[\]:-]`, not starting with `-` (it goes on a command line).
@@ -240,15 +240,15 @@ For each entry of the template's `skills/` that is a real directory, when `local
   
   - `lstat(<templates>/<template>/skills)` is a directory, not a link, and `realpath` of it equals `join(realpath(<templates>/<template>), "skills")`.
   
-  The exemption accepts **only** a real directory at exactly `<realpath(templates)>/<template>/skills/<name>`, and nothing else is newly allowed (the default `FACTORY_HOME` is `~/brownie`, under the host home, so the rule is stated by exact location, not by "under home"). These stay refused whatever the exemption says:
+  The exemption accepts **only** a real directory at exactly `<realpath(templates)>/<template>/skills/<name>`, and nothing else is newly allowed (the default `BROWNIE_HOME` is `~/brownie`, under the host home, so the rule is stated by exact location, not by "under home"). These stay refused whatever the exemption says:
   - the host home directory itself;
-  - `FACTORY_HOME/state` and anything at or under it;
+  - `BROWNIE_HOME/state` and anything at or under it;
   - every agent workdir and anything at or under it;
   - the ancestors of all of these.
   
   Every other path the check refuses today stays refused. Symlinked skill entries and a symlinked `skills/` folder are validation errors (§5.3) and are refused again at start. That is how the exemption is kept away from another workdir, `state/` and `~/.ssh`.
   
-  **Tests,** with the default layout (`FACTORY_HOME` under `HOME`):
+  **Tests,** with the default layout (`BROWNIE_HOME` under `HOME`):
   - a template skill mounts;
   - a skill entry symlinked to `~/.ssh` is refused at validation and again at start;
   - a skill entry symlinked to `state/agents/bob` is refused at validation and again at start;

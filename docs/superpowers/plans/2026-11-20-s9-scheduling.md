@@ -9,7 +9,7 @@
 - `packages/db`: one migration (`schedules` + sequence, `messages` columns, the CHECK rewrite, the partial unique index).
 - `packages/harness`: `cron_created.durable`; envelope attributes `schedule`, `by`, `due`, `firings`, `late`.
 - `apps/server/src/scheduling/` (new): `limits.ts`, `ScheduleStore` (SQL, the lock-order header), `ScheduleService` (create/edit/pause/resume/delete/restore/list, limits, `recomputeFromNow`), `Scheduler` (one timer, the tick, the firing transaction, catch-up, backoff, hand-off).
-- `apps/server` elsewhere: runtime plumbing (`@scheduler` sender, monotonic refresh, flush re-read, `writeBatch` write-back, `stopCrons`, `isPassive`), boot clear of stale write marks, termination and unarchive touching schedules, three MCP tools, CLAUDE.md Scheduling section, `FACTORY_TIMEZONE`, REST routes.
+- `apps/server` elsewhere: runtime plumbing (`@scheduler` sender, monotonic refresh, flush re-read, `writeBatch` write-back, `stopCrons`, `isPassive`), boot clear of stale write marks, termination and unarchive touching schedules, three MCP tools, CLAUDE.md Scheduling section, `BROWNIE_TIMEZONE`, REST routes.
 - `apps/web`: `features/schedules/` (list, create, edit), session scheduled blocks, the strip's crons popover with Stop crons and the schedules segment.
 
 **Tech Stack:** Node 24, TypeScript 7, Fastify 5, Drizzle + postgres.js (Postgres 18), Zod 4, `@modelcontextprotocol/server` 2.4.0, React 19 + TanStack Router/Query, Tailwind 4 + shadcn/ui, Vitest + Testing Library, Biome. **One new direct dependency:** `croner` (exact pin, `packages/shared` only; Task 2).
@@ -81,7 +81,7 @@ apps/server/src/
   agents/agent-service.ts     (modify) unarchive transaction + recomputeFromNow
   supervisor/reconcile.ts     (modify) clearStaleWriteMarks before bootWakes
   workspace/claude-md.ts      (modify) kinds line, Scheduling section
-  config.ts                   (modify) FACTORY_TIMEZONE
+  config.ts                   (modify) BROWNIE_TIMEZONE
   app.ts                      (modify) wiring, start/stop/idle, tool list
   scripts/smoke-scheduling.ts (new)    live check (Tasks 17, 30)
 
@@ -388,7 +388,7 @@ Spec §8.5.
 **Interfaces — Produces:** `BatchRow` and `FactoryMessage` gain `scheduleKey?`, `by?`, `due?` (already formatted ISO with offset), `firings?`, `late?`; `ORDER.scheduled = 1`; `single()` copies them; scheduled rows are never merged.
 
 - [ ] **Step 1: Failing tests:** a scheduled row renders exactly
-  `<factory-message from="@scheduler" kind="scheduled" urgent="false" id="m1" schedule="S-3" by="@or" due="2026-11-23T09:00:00+01:00" firings="3" late="true">\nMorning review\n</factory-message>`; `firings` omitted at 1, `late` omitted when false; an attribute with `"` / `<` is escaped by `attr()`; a body containing `</factory-message>` stays inside (neutralised); two consecutive scheduled rows stay two envelopes; ordering with a notice, a message, a scheduled row and a member update: notice, then message and scheduled by created order, then updates; same rows → same bytes.
+  `<brownie-message from="@scheduler" kind="scheduled" urgent="false" id="m1" schedule="S-3" by="@or" due="2026-11-23T09:00:00+01:00" firings="3" late="true">\nMorning review\n</brownie-message>`; `firings` omitted at 1, `late` omitted when false; an attribute with `"` / `<` is escaped by `attr()`; a body containing `</brownie-message>` stays inside (neutralised); two consecutive scheduled rows stay two envelopes; ordering with a notice, a message, a scheduled row and a member update: notice, then message and scheduled by created order, then updates; same rows → same bytes.
 - [ ] **Step 2: Run** `pnpm vitest run packages/harness/src/envelope.test.ts` → FAIL.
 - [ ] **Step 3: Implement** in `one()`: append ` schedule="…"`, ` by="…"`, ` due="…"`, ` firings="n"` (n > 1), ` late="true"` after `task`, each through `attr()`; `ORDER`; `single()` copies; the merge step treats `kind === "scheduled"` as never mergeable.
 - [ ] **Step 4: Run** → PASS; `pnpm typecheck`; `pnpm lint`.
@@ -412,7 +412,7 @@ Spec §8.4, §5 (bootWakes), §11 (queue items, lookup).
   - `bootWakes` returns an agent whose only pending row is `scheduled`;
   - the queue item has `scheduleKey`, `firings`, `late`, `dueAt`; `messageLookup` too.
 - [ ] **Step 2: Run** `pnpm vitest run apps/server/src/agents/agent-runtime.scheduled.test.ts` → FAIL.
-- [ ] **Step 3: Implement** the widenings above (each a small change; keep `@factory` for every other sender-less kind).
+- [ ] **Step 3: Implement** the widenings above (each a small change; keep `@brownie` for every other sender-less kind).
 - [ ] **Step 4: Run** the new file plus `pnpm vitest run apps/server/src/agents` → PASS; `pnpm typecheck`; `pnpm lint`.
 - [ ] **Step 5: Commit** `feat(server): deliver scheduled rows from @scheduler`.
 
@@ -423,7 +423,7 @@ Spec §8.4, §5 (bootWakes), §11 (queue items, lookup).
 Spec §6.1–§6.3 (create), §6.2, §12.1.
 
 **Files:**
-- Modify (config, moved here from Task 16 so Task 15 can rely on it): `apps/server/src/config.ts` (`FACTORY_TIMEZONE`, validated with the shared zone check, default `factoryZoneDefault()`; a boot error "Unknown time zone 'Mars/Base'; use an IANA name such as Europe/Berlin.") + `config.test.ts` (unset → default; invalid → boot error). The service's default zone for agent-created schedules comes from it.
+- Modify (config, moved here from Task 16 so Task 15 can rely on it): `apps/server/src/config.ts` (`BROWNIE_TIMEZONE`, validated with the shared zone check, default `factoryZoneDefault()`; a boot error "Unknown time zone 'Mars/Base'; use an IANA name such as Europe/Berlin.") + `config.test.ts` (unset → default; invalid → boot error). The service's default zone for agent-created schedules comes from it.
 - Create: `apps/server/src/scheduling/limits.ts`, `schedule-store.ts`, `schedule-service.ts`, `schedule-service.create.test.ts`
 
 **Interfaces — Produces:**
@@ -630,7 +630,7 @@ Spec §9.
 
 - [ ] **Step 1: Failing tests** over real HTTP (port-0 agent listener, real tokens, `callTool` from `mcp/testing/mcp-client.ts`):
   - a persistent agent's `tools/list` includes `schedule_message`, `list_schedules`, `cancel_schedule`; a spawned agent's doesn't (and calling them → unknown tool);
-  - `schedule_message({body, cron:"0 9 * * 1-5"})` → `{id:"S-1", to:"<self>", cron, timezone:<FACTORY_TIMEZONE>, next_run:"…+01:00", note: "You will be woken at each run; cancel it with cancel_schedule when it is no longer needed."}`; with `at`; to an errored agent → the errored note; identity from the token (a `by`-like extra field in args is rejected by the schema / ignored);
+  - `schedule_message({body, cron:"0 9 * * 1-5"})` → `{id:"S-1", to:"<self>", cron, timezone:<BROWNIE_TIMEZONE>, next_run:"…+01:00", note: "You will be woken at each run; cancel it with cancel_schedule when it is no longer needed."}`; with `at`; to an errored agent → the errored note; identity from the token (a `by`-like extra field in args is rejected by the schema / ignored);
   - `*/5` → the 15-minute sentence as a tool error; 21st → the limit sentence;
   - `list_schedules` returns own + targeting with `yours`; `cancel_schedule("s-1")` works; someone else's → the sentence;
   - a live agent token on `GET /api/schedules` → 401 (also in Task 23).
@@ -663,9 +663,9 @@ Run as soon as the tools exist. The script grows to the full run in Task 30.
 - Create: `apps/server/scripts/smoke-scheduling.ts`
 - Modify: `package.json` (`"smoke:scheduling": "node --env-file-if-exists=.env --import tsx apps/server/scripts/smoke-scheduling.ts"`)
 
-- [ ] **Step 1: Write the script**, copying `smoke-tasks.ts`'s scaffolding verbatim (token read from `~/.brownie-spike/oauth-token` into a factory credential, `redact`/`say`/`ok`/`fail`, throwaway database, temp `FACTORY_HOME`, Docker on `brownie-base:dev`, `--local`, cleanup). A template with `warm_window_minutes: 1`. Org: `ceo` (persistent, top-level, can spawn), user `or`. It talks to the app **only** through real REST routes (`app.inject` with a signed-in cookie) and the agents through the real MCP. `--early` steps:
+- [ ] **Step 1: Write the script**, copying `smoke-tasks.ts`'s scaffolding verbatim (token read from `~/.brownie-spike/oauth-token` into a factory credential, `redact`/`say`/`ok`/`fail`, throwaway database, temp `BROWNIE_HOME`, Docker on `brownie-base:dev`, `--local`, cleanup). A template with `warm_window_minutes: 1`. Org: `ceo` (persistent, top-level, can spawn), user `or`. It talks to the app **only** through real REST routes (`app.inject` with a signed-in cookie) and the agents through the real MCP. `--early` steps:
   1. `POST /api/schedules {target:"ceo", at:<now+90 s ISO>, timezone:"UTC", body:"Call list_schedules, then use schedule_message to schedule a message to yourself with cron \"0 9 * * 1-5\" and another with at in 2 minutes. Then say DONE."}` as `or`.
-  2. Wait (poll `GET /api/agents/ceo/events`, at most 240 s) for `system/init`: assert the three `mcp__factory__*schedule*` tools are listed.
+  2. Wait (poll `GET /api/agents/ceo/events`, at most 240 s) for `system/init`: assert the three `mcp__brownie__*schedule*` tools are listed.
   3. Assert the first `message_in` holds a `scheduled` envelope with `scheduleKey: "S-1"` and `by: "@or"`.
   4. Assert `ceo` called `list_schedules` and `schedule_message` twice (one `cron`, one `at`), and `GET /api/schedules?target=ceo` shows them created by `ceo`.
   5. Ask `ceo` (a human message via REST) to spawn a child with any template and report; when the child's `system/init` arrives, assert it lists none of the three tools.
@@ -883,7 +883,7 @@ UI doc §4.2.
 - [ ] **Step 1: Extend `smoke-scheduling.ts` to the full run** (spec §17.5; without `--early`), after the early steps:
   1. A human creates `* * * * *` (humans have no floor) to `ceo`; it fires within ~60 s and `ceo` receives a `scheduled` envelope.
   2. `ceo` is asked (human message) to call `schedule_message` with `cron:"*/5 * * * *"`; assert its tool result is the 15-minute sentence; it calls `cancel_schedule` on its own `at` schedule; assert `GET /api/schedules` reflects it.
-  3. **Replacement via a real path:** the smoke app runs with `FACTORY_MAX_RUNNING_AGENTS=1` (normal config); `ceo` is kept busy with a long human-requested task (e.g. "run `sleep 200` in the foreground"), so a second agent `qa` is queued at the cap; two firings of a human `* * * * *` schedule to `qa` leave one pending row with `firings=2` (`GET /api/agents/qa/queue`).
+  3. **Replacement via a real path:** the smoke app runs with `BROWNIE_MAX_RUNNING_AGENTS=1` (normal config); `ceo` is kept busy with a long human-requested task (e.g. "run `sleep 200` in the foreground"), so a second agent `qa` is queued at the cap; two firings of a human `* * * * *` schedule to `qa` leave one pending row with `firings=2` (`GET /api/agents/qa/queue`).
   4. **Restart:** stop the app with a one-shot due during the downtime (at now + 30 s, stop at once, wait 60 s, start again on the same database): it fires once with `late="true"`.
   5. **Crons:** ask `ceo` (human message) to run `CronCreate` with `*/2 * * * *`; assert `GET /api/agents/ceo` lists 1 cron and it stays up past its 1-minute warm window; `POST /api/agents/ceo/stop-crons` → `{status}`; assert `hibernated{reason:"crons_stopped"}`; send a human message; assert the next batch starts with the `crons_stopped` notice.
   Run `pnpm build && pnpm smoke:scheduling` → all PASS. Keep the redacted output for the PR.

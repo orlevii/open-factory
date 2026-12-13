@@ -13,7 +13,7 @@
 
 ## 1. Goal
 
-Prove the hardest path end to end with one agent and the local runtime: the factory drives a live `claude -p` stream-json process, persists every event with a stable sequence id, streams it to the UI over WebSocket, and delivers human messages into it as `<factory-message>` envelopes. A human opens the agent's session, sends a message, watches the reply arrive, compacts, interrupts, and after a server restart the agent still remembers the conversation.
+Prove the hardest path end to end with one agent and the local runtime: the factory drives a live `claude -p` stream-json process, persists every event with a stable sequence id, streams it to the UI over WebSocket, and delivers human messages into it as `<brownie-message>` envelopes. A human opens the agent's session, sends a message, watches the reply arrive, compacts, interrupts, and after a server restart the agent still remembers the conversation.
 
 ## 2. Acceptance criteria
 
@@ -71,9 +71,9 @@ Units and what they own:
 interface AgentRuntimeSpec {
   agentId: string;
   slug: string;
-  cwd: string;                       // FACTORY_HOME/agents/<slug>
+  cwd: string;                       // BROWNIE_HOME/agents/<slug>
   env: Record<string, string>;       // complete child env (§7.2); nothing else is inherited
-  claudeBin: string;                 // "claude" or FACTORY_CLAUDE_BIN
+  claudeBin: string;                 // "claude" or BROWNIE_CLAUDE_BIN
   model?: string;                    // omitted → no --model
   effort?: string;                   // omitted in S3
   permissionMode: "auto";            // S3 only ever passes auto (ADR 0011)
@@ -120,12 +120,12 @@ No `--include-partial-messages` (§6.6). Spawned with `stdio: ["pipe","pipe","pi
 Per message:
 
 ```
-<factory-message from="@or" kind="message" urgent="false" id="<message id>">
+<brownie-message from="@or" kind="message" urgent="false" id="<message id>">
 <body>
-</factory-message>
+</brownie-message>
 ```
 
-A batch is the envelopes joined by a blank line, in order, as one user turn (Message concept). Attribute values are XML-attribute-escaped (`& < > "`). In the body, every match of `/<(\s*\/?\s*)factory-message/gi` has its `<` replaced by `&lt;`, so a body cannot forge or close an envelope in any spelling (`</Factory-Message>`, `< /factory-message`); nothing else in the body changes. Unit-tested with those variants.
+A batch is the envelopes joined by a blank line, in order, as one user turn (Message concept). Attribute values are XML-attribute-escaped (`& < > "`). In the body, every match of `/<(\s*\/?\s*)brownie-message/gi` has its `<` replaced by `&lt;`, so a body cannot forge or close an envelope in any spelling (`</Factory-Message>`, `< /brownie-message`); nothing else in the body changes. Unit-tested with those variants.
 
 ### 5.4 Reading stdout and stderr
 
@@ -135,7 +135,7 @@ A batch is the envelopes joined by a blank line, in order, as one user turn (Mes
 
 ### 5.5 Exit and stop
 
-On the child's `exit`, the process emits `exited{code, signal, stderrTail, expected}` (`expected` = `stop()` was called first) and ends the iterable. A spawn failure (`ENOENT`, `EACCES`) emits `error{source:"spawn", message:"Claude Code not found: set FACTORY_CLAUDE_BIN or put claude on PATH"}` and then `exited{code:null, signal:null, expected:false}`.
+On the child's `exit`, the process emits `exited{code, signal, stderrTail, expected}` (`expected` = `stop()` was called first) and ends the iterable. A spawn failure (`ENOENT`, `EACCES`) emits `error{source:"spawn", message:"Claude Code not found: set BROWNIE_CLAUDE_BIN or put claude on PATH"}` and then `exited{code:null, signal:null, expected:false}`.
 
 `stop({graceMs = 3000, termWaitMs = 10_000})` closes stdin, waits `graceMs` for a natural exit, then sends SIGTERM to the child and waits `termWaitMs`. It never sends SIGKILL (S0: SIGKILL orphans background shells; SIGTERM stops them and exits 143). If the process is still alive after that, `stop()` resolves with `{timedOut: true}` and logs an error; cleanup of such a process is S5's.
 
@@ -211,7 +211,7 @@ Block granularity: no `--include-partial-messages`. Each text block and tool cal
 
 ### 7.1 The dev agent
 
-One row, slug `dev`, display name "Dev agent", created by `seedDevAgent` (§12). Working dir `FACTORY_HOME/agents/dev/` with a short placeholder `AGENTS.md` and an empty `.claude-config/`. `CLAUDE_CONFIG_DIR=<workdir>/.claude-config` (workspace doc, ADR 0010). The runtime is local and the UI shows the "Unsandboxed" badge.
+One row, slug `dev`, display name "Dev agent", created by `seedDevAgent` (§12). Working dir `BROWNIE_HOME/agents/dev/` with a short placeholder `AGENTS.md` and an empty `.claude-config/`. `CLAUDE_CONFIG_DIR=<workdir>/.claude-config` (workspace doc, ADR 0010). The runtime is local and the UI shows the "Unsandboxed" badge.
 
 ### 7.2 Child environment (`buildAgentEnv`)
 
@@ -220,15 +220,15 @@ An explicit allowlist, built in one function that S4 extends (Q18):
 - copied from the server env if set: `PATH`, `HOME`, `USER`, `SHELL`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TERM`, `TMPDIR`;
 - set by the factory: `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`.
 
-Nothing else is inherited: not `DATABASE_URL`, `FACTORY_SECRET_KEY`, `ANTHROPIC_*`, other `CLAUDE_*`, `SSH_AUTH_SOCK`, or anything added to the server env later. A test asserts `DATABASE_URL`, `FACTORY_SECRET_KEY` and `ANTHROPIC_API_KEY` are absent.
+Nothing else is inherited: not `DATABASE_URL`, `BROWNIE_SECRET_KEY`, `ANTHROPIC_*`, other `CLAUDE_*`, `SSH_AUTH_SOCK`, or anything added to the server env later. A test asserts `DATABASE_URL`, `BROWNIE_SECRET_KEY` and `ANTHROPIC_API_KEY` are absent.
 
 ### 7.3 Configuration (new env vars, `config.ts` and `.env.example`)
 
 | Var | Default | Notes |
 |---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | — | Read only by `resolveClaudeToken(config)` (S4 replaces it with named credentials). Optional for the server to boot. Missing → starting the agent fails closed with "Set CLAUDE_CODE_OAUTH_TOKEN to run agents". Never falls back to the host login (Q1). |
-| `FACTORY_CLAUDE_BIN` | `claude` | Path or command name. Tests point it at the fake. |
-| `FACTORY_DEV_MODEL` | unset (no `--model`) | **Stopgap, removed in S4** (the model comes from the template). Marked so in `config.ts` and `.env.example`. Feeds `AgentRuntimeSpec.model` in one place (Q4). |
+| `BROWNIE_CLAUDE_BIN` | `claude` | Path or command name. Tests point it at the fake. |
+| `BROWNIE_DEV_MODEL` | unset (no `--model`) | **Stopgap, removed in S4** (the model comes from the template). Marked so in `config.ts` and `.env.example`. Feeds `AgentRuntimeSpec.model` in one place (Q4). |
 
 The token never reaches a log: runtime specs and envs are never passed to the logger, and `config.claudeToken` is added to the logger's redact paths as an exact path.
 
@@ -371,9 +371,9 @@ Few, thorough tests per behaviour. No automated test calls a live model.
 
 ### 13.2 Server tests (`apps/server`, real Postgres via the existing helpers)
 
-Test-infra changes: `AppDeps` gains `harnessDriver?` (default the Claude driver); `makeTestApp` sets `FACTORY_HOME` to a temp dir and `CLAUDE_CODE_OAUTH_TOKEN` to a dummy, and gains a `keepDb` option plus a `reopen()` that builds a second app on the same DB (for the restart case); tests seed with `seedDevAgent`.
+Test-infra changes: `AppDeps` gains `harnessDriver?` (default the Claude driver); `makeTestApp` sets `BROWNIE_HOME` to a temp dir and `CLAUDE_CODE_OAUTH_TOKEN` to a dummy, and gains a `keepDb` option plus a `reopen()` that builds a second app on the same DB (for the restart case); tests seed with `seedDevAgent`.
 
-- `buildAgentEnv`: allowlist only; `DATABASE_URL`, `FACTORY_SECRET_KEY`, `ANTHROPIC_API_KEY` absent.
+- `buildAgentEnv`: allowlist only; `DATABASE_URL`, `BROWNIE_SECRET_KEY`, `ANTHROPIC_API_KEY` absent.
 - Runtime with a **fake `HarnessDriver`** (in-memory, scripted events): batching; mid-turn write and attribution to the open turn; strict FIFO with compact as a barrier; urgent hold released by `turn_end` and by the 10 s timeout (fake timers); no second interrupt during a hold; Interrupt 409 while idle and while starting; pending on start failure then delivered as one turn on the next start; tentative first batch confirmed by `session_started` and rolled back (with `delivery_failed`) on exit or on a result before `session_started`; attribution skipping an origin-tagged orphan turn; turn open/close including self-started, compact, background-after-last-result (no phantom turn) and `exited` closing an open turn (expected and unexpected); status derivation; payload cap on a code-point boundary; seq order of `message_in` before its reply; a failed DB write stops the process.
 - **Assembled system test** (Q5): the real `ClaudeDriver` against the fake claude, through `buildApp`: sign up → `POST /messages` → the fake sees the envelope on stdin → events persisted with seq 1..n → a subscribed WS client receives them in order → `GET /events?around=` returns the window. A second case: `app.close()` with a turn in progress stops the fake within the shutdown budget (SIGTERM path); `reopen()`, send a message, assert the fake was started with `--resume <same id>`.
 - WS: subscribe replay with no gaps or duplicates when events are written during the replay; `resync`; `agent_status` to unsubscribed sockets; unknown agent.
@@ -409,13 +409,13 @@ See the UI design doc. Summary: `/agents` lists agents (one row for `dev`: statu
 - **Token streaming** (`--include-partial-messages`, `assistant_delta` frame): later spec, if wanted.
 - **Timeline virtualization:** only if measured slow.
 - **Product doc wording** (sent to the lead, who owns the bundle; not edited here): harness-driver.md "Interrupt" and message.md "Urgent" should describe the mechanics (the interrupt is written first; the urgent message and anything after it are held by the factory until the interrupted turn's `result`, 10 s fallback; then written as the next turn); manual `/compact` is a turn ending with a `result` and is held until no turn is open; a stray interrupt on an idle process is harmless; a rate limit is `status:"rejected"` only (`allowed_warning` is a warning, `overageStatus` is irrelevant); `result.total_cost_usd`/`modelUsage` are cumulative per process; task statuses include `failed`/`killed`; Monitor is bounded by `timeout_ms` (not "alive indefinitely"); `num_turns:0` also appears on compact results, so only `result.origin` identifies self-started turns; and the event list gains `turn_started`, `compact_failed`, `model_fallback` and the factory-only `process_started`, `control`, `delivery_failed`, `session_reset`.
-- `FACTORY_DEV_MODEL` and the seed script are removed in S4.
+- `BROWNIE_DEV_MODEL` and the seed script are removed in S4.
 - From the lead's Agent SDK cross-check (documented in the SDK types, not verified here): a `uuid` on each injected user message is echoed in `result.user_message_uuid(s)`, which would bind replies to sends and detect absorbed-but-lost messages (could replace §8.4's attribution heuristics); `system/session_state_changed` (`idle|running|requires_action`, needs `CLAUDE_CODE_SDK_READS_SESSION_STATE=1`) as the authoritative busy signal for S5; poisoned resumes (a 400 mentioning `diagnostics.previous_message_id` or "Could not process image") never recover and should not be retried (S5); resume works only from the same cwd (S4/S5 must keep the working dir path stable); Bash tools run in their own session (`setsid`), so a process-group kill misses them (S5 cleanup); `--mcp-config` + `--strict-mcp-config` instead of `.mcp.json` would avoid the unverified `enableAllProjectMcpServers` question (S4/S6); Monitor is bounded (`timeout_ms` default 300000, max 1800000) unless persistent.
 
 ## 17. Decisions needing Or's call (owner-proxy certainty 3/5)
 
 - **Q2 Streaming granularity:** block granularity, no token streaming. "Watch the reply stream in" might be meant literally.
-- **Q4 `FACTORY_DEV_MODEL`:** a labeled stopgap env var. Or might drop it and always use Claude's default.
+- **Q4 `BROWNIE_DEV_MODEL`:** a labeled stopgap env var. Or might drop it and always use Claude's default.
 - **Q6 Raw stream logging:** raw lines only in the server log at debug, no per-agent raw log file. Or might want an append-only file.
 - **Q16 UI design artifact:** a separate design doc (S1 precedent) rather than a section of this spec.
 - **Q27 Smoke script store:** the smoke runs against the real Postgres `EventStore` (needs the compose DB), not an in-memory store.

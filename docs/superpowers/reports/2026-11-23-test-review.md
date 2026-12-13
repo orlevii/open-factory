@@ -154,7 +154,7 @@ None.
 - `templates/validate.test.ts`, table row `defaultMode`: "a settings.json defaultMode is an error" survives.
 - `images/builder.test.ts`, "pull defaults through as true": into "a build tags the user image ... passing pull through" (now also a pull:true build).
 - `workspace/claude-md.test.ts`: repeated determinism lines dropped from four tests; one "same inputs give byte-identical output; no timestamps" test now loops over four variants.
-- `workspace/mounts.test.ts`, "a granted project inside FACTORY_HOME is refused even when declared" and "refuses a home ancestor and a Docker socket even when they are declared inputs": rows of the "refuses %s" table assert the same messages.
+- `workspace/mounts.test.ts`, "a granted project inside BROWNIE_HOME is refused even when declared" and "refuses a home ancestor and a Docker socket even when they are declared inputs": rows of the "refuses %s" table assert the same messages.
 - `workspace/plugins.test.ts`, "failure carries redacted output; budget enforced": failure half dropped; renamed "the install budget is enforced".
 - `workspace/safe-fs.test.ts`, "writeFile refuses a symlinked parent": into "...the refusal names the path and is a WorkspaceError" (added the `UnsafePathError` check).
 
@@ -495,7 +495,7 @@ Shared schema boundaries (limits, reserved handles, event round trips), db CHECK
 
 - Slow tests with real sleeps: `read-from.test.tsx` (line 152, about 3.6 s), `inbox/inbox-pane.test.tsx` (lines 218 about 760 ms, 290 about 1.3 s), `chat/chat-perf.test.tsx` (line 111, about 2.1 s), `inbox/inbox-list.test.tsx` (line 471, 300 ms). Use fake timers.
 - Flaky wall-clock thresholds: `output.test.ts` (50 ms, three tests), `search.test.tsx` (100 ms), `bash.test.tsx` (500 ms), `stream-tail.test.ts` (line 169, 100 ms), harness M1 linear-time test. Compare 64k against 128k input or widen the bound.
-- `apps/server/src/runtime/docker/docker.int.test.ts` is gated by `FACTORY_DOCKER_TESTS=1` and runs in no CI job.
+- `apps/server/src/runtime/docker/docker.int.test.ts` is gated by `BROWNIE_DOCKER_TESTS=1` and runs in no CI job.
 - Smoke scripts: root `smoke:*` scripts (`apps/server/scripts/smoke-*.ts`) are manual only; `smoke-harness` and `smoke-workspace` may be superseded and read the token from the env. Only `scripts/smoke-cli.sh` and `images/base/test/smoke.sh` run in CI.
 - `credentials/credential-service.test.ts` tests depend on each other's state in order (the "work" credential carries across tests); they break when run alone or reordered.
 - `db/migrate.test.ts` (line 37) hard-codes the first two journal entries; it breaks if migrations are squashed.

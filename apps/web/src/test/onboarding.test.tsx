@@ -1016,7 +1016,7 @@ test.each([
 });
 
 const LOCAL_RISK_TEXT =
-  "Docker isn't available on this server, so your Chief of Staff will run directly on this machine with full access. It has no sandbox, and it can do anything you can on this team. You can move it to Docker later, once Docker is installed.";
+  "Docker isn't available on this server, so your Chief of Staff will run directly on this machine with full access. It has no sandbox, and it can do anything on this machine that the user running Brownie can. You can move it to Docker later, once Docker is installed.";
 test("with runtime local, Start with the box unticked shows 'Tick this to continue.' in the checkbox note, focuses the checkbox and creates nothing; Start stays enabled", async () => {
   api.on("GET /api/onboarding?", () => json(withOptions({ runtime: "local" })));
   renderApp(STEP_TWO, pending);

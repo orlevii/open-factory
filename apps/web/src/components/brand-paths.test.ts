@@ -43,8 +43,11 @@ test("the wordmark is the lockup's second path at its offset", () => {
     const m = master(file);
     expect(m.paths).toHaveLength(2);
     expect(WORDMARK.d).toBe(m.paths[1]);
+    const offset = readFileSync(join(BRAND, file), "utf8").match(
+      /translate\(([\d.]+) 0(?:\.0+)?\)/,
+    );
+    expect(Number(offset?.[1])).toBe(WORDMARK.x);
   }
-  expect(WORDMARK.x).toBe(287.05);
 });
 
 test("view boxes match the masters", () => {

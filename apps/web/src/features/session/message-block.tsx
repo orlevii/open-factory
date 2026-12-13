@@ -236,7 +236,7 @@ export function MessageBlock(props: {
       <div data-message-block data-notice className="text-[0.8125rem] leading-[1.125rem]">
         <div className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
           <span className="flex items-center gap-1.5">
-            <SystemMark className="size-4 shrink-0" />
+            <SystemMark className="size-4" />
             Brownie
           </span>
           {badge}
@@ -245,7 +245,7 @@ export function MessageBlock(props: {
         <div
           data-message-body
           dir="auto"
-          className="mt-0.5 pl-5 text-muted-foreground [--foreground:var(--muted-foreground)]"
+          className="mt-0.5 pl-[22px] text-muted-foreground [--foreground:var(--muted-foreground)]"
         >
           {/* A notice's single newlines are its line breaks ("assigned you T-1" / "The task, …"). */}
           <LinesBody source={body} lines={2} className="[&_p]:whitespace-pre-line" />
@@ -283,7 +283,7 @@ export function MessageBlock(props: {
             {scheduled ? (
               <CalendarClock aria-hidden="true" className="size-3.5" />
             ) : (
-              <SystemMark className="size-4 shrink-0" />
+              <SystemMark className="size-4" />
             )}
             {scheduled ? "Scheduler" : "Brownie"}
           </span>

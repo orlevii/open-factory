@@ -166,9 +166,9 @@ Shown by the service worker when a **navigation** fails (no network or factory u
 ## 4. App icon, splash, manifest
 
 ### Icons
-These PNGs are not in the repo: `apps/web/vite/pwa-icons.ts` renders them from `brand/brownie-horizontal.svg` at build time (and serves them in dev) at the same `/icons/<file>` URLs.
+These PNGs are not in the repo: `apps/web/vite/pwa-icons.ts` renders them from the `brand/brownie-app-icon*.svg` and `brand/brownie-badge-96.svg` masters at build time (and serves them in dev) at the same `/icons/<file>` URLs.
 
-`brand/BRAND-GUIDELINES.md` already states the rule: **orange mark on an ink tile**. The mark is centred in its viewBox (bounding box centre at 128, 127.7), so no optical nudging is needed.
+`brand/BRAND-GUIDELINES.md` already states the rule: **Caramel hood on a Fudge tile**. The mark is centred in its viewBox (bounding box centre at 128, 127.7), so no optical nudging is needed.
 
 | File | Size | Background | Mark | Use |
 |---|---|---|---|---|

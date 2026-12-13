@@ -74,11 +74,12 @@ describe("pwaIcons", () => {
   it.each(rendered.filter(([file]) => ALPHA_ONLY.has(file)))(
     "monochrome and badge use only alpha: every opaque pixel is white (%s)",
     (_, rgba) => {
-      // Resvg's pixels are premultiplied, so antialiased edges darken: check opaque pixels only.
+      // Resvg's pixels are premultiplied: a white pixel of alpha a is (a, a, a, a).
       const offWhite: number[] = [];
       for (let i = 0; i < rgba.length; i += 4) {
-        if (rgba[i + 3] !== 255) continue;
-        if (rgba[i] !== 255 || rgba[i + 1] !== 255 || rgba[i + 2] !== 255) offWhite.push(i / 4);
+        const a = rgba[i + 3] ?? 0;
+        if (a === 0) continue;
+        if (rgba[i] !== a || rgba[i + 1] !== a || rgba[i + 2] !== a) offWhite.push(i / 4);
       }
       expect(offWhite).toEqual([]);
     },

@@ -178,7 +178,7 @@ test("timeline: a runtime error has no fix link but explains the gate in its Why
     {
       type: "error",
       source: "spawn",
-      message: "The local runtime is disabled on this factory.",
+      message: "The local runtime is disabled on this server.",
       fix: "runtime",
     },
   ]);
@@ -189,7 +189,7 @@ test("timeline: a runtime error has no fix link but explains the gate in its Why
     within(row).getByRole("button", { name: "Why is the local runtime disabled?" }),
   );
   expect(await screen.findByText(/An operator has to allow unsandboxed agents/)).toHaveTextContent(
-    "FACTORY_ALLOW_LOCAL_RUNTIME=true",
+    "BROWNIE_ALLOW_LOCAL_RUNTIME=true",
   );
 });
 
@@ -208,7 +208,7 @@ test("timeline: a spawned agent's error never links to Configure (its configurat
 test("timeline: mcp_unavailable is a warning quiet line with the status in its detail", () => {
   const { texts, els } = lines([{ type: "mcp_unavailable", status: "failed" }]);
   expect(texts).toEqual([
-    "Factory tools didn't connect in this process, so it can't send messages until it restarts. Messages to it still arrive.",
+    "Brownie tools didn't connect in this process, so it can't send messages until it restarts. Messages to it still arrive.",
   ]);
   const el = els[0] as HTMLElement;
   expect(el.querySelector("details")?.open).toBe(false);
@@ -227,7 +227,7 @@ test("timeline: spawned-agent lifecycle lines without an agent link (human and T
   const { texts, els } = lines([
     { type: "process_started", resumed: false, reason: "spawned" },
     { type: "terminated", by: "@or" },
-    { type: "terminated", by: "@factory" },
+    { type: "terminated", by: "@brownie" },
     {
       type: "background_work_lost",
       reason: "terminated",
@@ -239,8 +239,8 @@ test("timeline: spawned-agent lifecycle lines without an agent link (human and T
       messages: [
         envelope({
           id: "p1",
-          from: "@factory",
-          fromKind: "factory",
+          from: "@brownie",
+          fromKind: "system",
           kind: "peer_left",
           urgent: false,
           about: "tech-lead-ab12",
@@ -254,8 +254,8 @@ test("timeline: spawned-agent lifecycle lines without an agent link (human and T
         }),
         envelope({
           id: "p2",
-          from: "@factory",
-          fromKind: "factory",
+          from: "@brownie",
+          fromKind: "system",
           kind: "peer_left",
           urgent: false,
           about: "dev-cd34",
@@ -264,7 +264,7 @@ test("timeline: spawned-agent lifecycle lines without an agent link (human and T
             handle: "dev-cd34",
             displayName: "Dev · cd34",
             relation: "peer",
-            left: { reason: "terminated", by: "@factory" },
+            left: { reason: "terminated", by: "@brownie" },
           },
         }),
       ],
@@ -280,7 +280,7 @@ test("timeline: spawned-agent lifecycle lines without an agent link (human and T
   // The CircleX icon marks every "Terminated" line.
   expect(els[0]?.querySelector("svg.lucide-circle-x")).not.toBeNull();
   expect(els[1]?.querySelector("svg.lucide-circle-x")).not.toBeNull();
-  expect(texts.join()).not.toContain("@factory");
+  expect(texts.join()).not.toContain("@brownie");
 });
 
 // Turn footer copy (U3 §5.3)

@@ -81,19 +81,19 @@ export const alreadyAsked = (c: AccessCapability, id: string) =>
 export const LOCAL_HAS_DOCKER = "You already have Docker: you run on this machine.";
 /** Spec §4 (Docker, PR 3): no Sysbox on the host. */
 export const NO_SYSBOX =
-  "This factory can't run Docker inside agents: Sysbox isn't installed. Ask a human to install it.";
+  "This server can't run Docker inside agents: Sysbox isn't installed. Ask a human to install it.";
 /** Spec §4: an archived or terminated requester asking for access, in the words of `REQUESTER_ENDED`. */
 export const ACCESS_ENDED = "You can't request access: you were terminated.";
 
 /**
- * What `request_access` checks about the factory and the agent (spec §4), built after this service, so read when used.
+ * What `request_access` checks about Brownie and the agent (spec §4), built after this service, so read when used.
  */
 export type AccessDeps = {
   /** Whether the capability's setting is on in the agent's saved config (agent.yaml), by its ref. */
   settingOn(ref: string, c: AccessCapability): Promise<boolean>;
   /** Whether the running process started with the capability on; undefined when there is no running process. */
   startedWith(agentId: string, c: AccessCapability): boolean | undefined;
-  /** Whether this factory can run the built-in browser here (spec §4.5, Q2). */
+  /** Whether this server can run the built-in browser here (spec §4.5, Q2). */
   browserSupport(): Promise<{ ok: true } | { ok: false; reason: UnsupportedReason }>;
   /** Whether this host's Docker lists Sysbox (spec §4, PR 3): Docker inside needs it present. */
   sysbox(): Promise<SysboxSupport>;
@@ -369,7 +369,7 @@ export class FormService {
   /**
    * Spec §5.4: the capability `c` of agent `agentId` was just turned on (any path through `ConfigChanges.apply`):
    * its open request for it, if any, becomes `answered` with `{ outcome: "already_on" }`, resolved now by `by`'s
-   * principal (null for a file or kit change: the factory), its Inbox item resolved. The agent gets no notice: the
+   * principal (null for a file or kit change: Brownie), its Inbox item resolved. The agent gets no notice: the
    * `config_changed` one tells it. One already past its 24 hours is the sweep's. Nothing open: nothing written.
    */
   async resolveAlreadyOn(agentId: string, c: AccessCapability, by: Actor | null): Promise<void> {
@@ -865,7 +865,7 @@ export class FormService {
   /**
    * Spec §9.7 (U3): in the caller's transaction, which archives or terminates requester `agentId` (and holds its agent
    * row lock): every open request of it is locked (`FOR UPDATE`, by id) and becomes `withdrawn`, resolved now by `by`
-   * (who ended it; null for the factory). One already past its 24 hours was `expired` to its addressee: it stays that,
+   * (who ended it; null for Brownie). One already past its 24 hours was `expired` to its addressee: it stays that,
    * resolved at `created_at` + 24h. Each Inbox item is resolved and its addressee told after the commit. No notice: the
    * requester is gone. An answered or declined request is never touched; a re-ask never withdraws.
    */

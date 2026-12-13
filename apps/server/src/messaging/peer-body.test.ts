@@ -47,7 +47,7 @@ test.each<PeerBodyEvent & { kind: "peer_left" }>([
   { kind: "peer_left", left: { reason: "archived" } },
   { kind: "peer_left", left: { reason: "moved", to: mention(LEAD) } },
   { kind: "peer_left", left: { reason: "terminated", by: mention(HR) } },
-  { kind: "peer_left", left: { reason: "terminated", by: "@factory" } },
+  { kind: "peer_left", left: { reason: "terminated", by: "@brownie" } },
 ])("peerLeftOf reads back what peerBody wrote: %j", (change) => {
   expect(peerLeftOf(peerBody(dev, "peer", change, LEAD))).toEqual(change.left);
 });
@@ -69,7 +69,7 @@ test("the TTL names no principal", () => {
     peerBody(
       dev,
       "peer",
-      { kind: "peer_left", left: { reason: "terminated", by: "@factory" } },
+      { kind: "peer_left", left: { reason: "terminated", by: "@brownie" } },
       LEAD,
     ),
   ).toBe("<@k7x2m9qd> (Developer) left: terminated after 3 days without activity.");

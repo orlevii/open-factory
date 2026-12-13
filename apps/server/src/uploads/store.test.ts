@@ -26,7 +26,7 @@ const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 async function* chunks(...parts: Buffer[]) {
   for (const p of parts) yield p;
 }
-const uploadsOf = (wd: string) => path.join(wd, ".factory/uploads");
+const uploadsOf = (wd: string) => path.join(wd, ".brownie/uploads");
 
 let umask: number;
 beforeEach(() => {
@@ -37,14 +37,14 @@ afterEach(() => {
   process.umask(umask);
 });
 
-test("writes into .factory/uploads with 0644 files and 0755 folders whatever the umask", async () => {
+test("writes into .brownie/uploads with 0644 files and 0755 folders whatever the umask", async () => {
   const wd = tmp("wd-");
   const store = await UploadStore.open(wd);
   const data = png(10, 10);
   const r = await store.write(chunks(data), { storedName: "20261122-a-x.png" });
   if ("status" in r) throw new Error("refused");
   expect(r).toMatchObject({
-    rel: ".factory/uploads/20261122-a-x.png",
+    rel: ".brownie/uploads/20261122-a-x.png",
     bytes: data.length,
     sha256: sha(data),
   });
@@ -52,16 +52,16 @@ test("writes into .factory/uploads with 0644 files and 0755 folders whatever the
   const file = path.join(uploadsOf(wd), "20261122-a-x.png");
   expect(readFileSync(file)).toEqual(data);
   expect(statSync(file).mode & 0o777).toBe(0o644);
-  expect(statSync(path.join(wd, ".factory")).mode & 0o777).toBe(0o755);
+  expect(statSync(path.join(wd, ".brownie")).mode & 0o777).toBe(0o755);
   expect(statSync(uploadsOf(wd)).mode & 0o777).toBe(0o755);
   // No temp file is left behind.
   expect(readdirSync(uploadsOf(wd))).toEqual(["20261122-a-x.png"]);
 });
 
-test("a symlinked .factory is refused and nothing is written outside the workspace", async () => {
+test("a symlinked .brownie is refused and nothing is written outside the workspace", async () => {
   const wd = tmp("wd-");
   const outside = tmp("outside-");
-  symlinkSync(outside, path.join(wd, ".factory"));
+  symlinkSync(outside, path.join(wd, ".brownie"));
   const store = await UploadStore.open(wd);
   await expect(
     store.write(chunks(Buffer.from("hi")), { storedName: "a.txt" }),
@@ -69,10 +69,10 @@ test("a symlinked .factory is refused and nothing is written outside the workspa
   expect(readdirSync(outside)).toEqual([]);
 });
 
-test("a symlinked .factory/uploads is refused and nothing is written outside the workspace", async () => {
+test("a symlinked .brownie/uploads is refused and nothing is written outside the workspace", async () => {
   const wd = tmp("wd-");
   const outside = tmp("outside-");
-  mkdirSync(path.join(wd, ".factory"));
+  mkdirSync(path.join(wd, ".brownie"));
   symlinkSync(outside, uploadsOf(wd));
   const store = await UploadStore.open(wd);
   await expect(
@@ -117,7 +117,7 @@ test("a stored name that could leave the folder is refused before anything is op
     );
   // Nothing was created: not in the uploads folder, and not where the name pointed.
   expect(existsSync(uploadsOf(wd)) ? readdirSync(uploadsOf(wd)) : []).toEqual([]);
-  for (const stray of ["x.txt", ".factory/x.txt", "a"])
+  for (const stray of ["x.txt", ".brownie/x.txt", "a"])
     expect(existsSync(path.join(wd, stray))).toBe(false);
 });
 
@@ -214,14 +214,14 @@ test("remove deletes the file; a planted link is removed itself, never its targe
   expect(readFileSync(secret, "utf8")).toBe("secret");
 });
 
-test("remove refuses a symlinked .factory: the target outside is untouched", async () => {
+test("remove refuses a symlinked .brownie: the target outside is untouched", async () => {
   const wd = tmp("wd-");
   const outside = tmp("outside-");
   mkdirSync(path.join(outside, "uploads"));
   writeFileSync(path.join(outside, "uploads/a.txt"), "keep");
-  symlinkSync(outside, path.join(wd, ".factory"));
+  symlinkSync(outside, path.join(wd, ".brownie"));
   const store = await UploadStore.open(wd);
-  await expect(store.remove(".factory/uploads/a.txt")).rejects.toBeInstanceOf(UnsafePathError);
+  await expect(store.remove(".brownie/uploads/a.txt")).rejects.toBeInstanceOf(UnsafePathError);
   expect(readFileSync(path.join(outside, "uploads/a.txt"), "utf8")).toBe("keep");
 });
 
@@ -262,27 +262,27 @@ test("Docker: the stored file is under the workdir mount the container sees and 
   expect(onHost).toBe(path.join(wd, r.rel));
   // Readable (and its folders traversable) by a uid other than the server's.
   expect(statSync(onHost).mode & 0o004).toBe(0o004);
-  for (const dir of [path.join(wd, ".factory"), uploadsOf(wd)])
+  for (const dir of [path.join(wd, ".brownie"), uploadsOf(wd)])
     expect(statSync(dir).mode & 0o005).toBe(0o005);
 });
 
 // Review I1: Node has no openat, so a swap between the lstat walk and the open must be caught after the open.
-test("a .factory swapped for a link between the walk and the open is refused before any byte, nothing outside", async () => {
+test("a .brownie swapped for a link between the walk and the open is refused before any byte, nothing outside", async () => {
   const wd = tmp("wd-");
   const outside = tmp("outside-");
   mkdirSync(path.join(outside, "uploads"));
   const { renameSync } = await import("node:fs");
   const store = await UploadStore.open(wd, {
     beforeOpen: async () => {
-      renameSync(path.join(wd, ".factory"), path.join(wd, ".factory-real"));
-      symlinkSync(outside, path.join(wd, ".factory"));
+      renameSync(path.join(wd, ".brownie"), path.join(wd, ".brownie-real"));
+      symlinkSync(outside, path.join(wd, ".brownie"));
     },
   });
   await expect(
     store.write(chunks(Buffer.from("secret bytes")), { storedName: "a.txt" }),
   ).rejects.toBeInstanceOf(UnsafePathError);
   expect(readdirSync(path.join(outside, "uploads"))).toEqual([]);
-  expect(readdirSync(path.join(wd, ".factory-real/uploads"))).toEqual([]);
+  expect(readdirSync(path.join(wd, ".brownie-real/uploads"))).toEqual([]);
 });
 
 test("a folder moved out between the write and the link is refused, and our files there are removed", async () => {
@@ -291,8 +291,8 @@ test("a folder moved out between the write and the link is refused, and our file
   const { renameSync } = await import("node:fs");
   const store = await UploadStore.open(wd, {
     beforeLink: async () => {
-      renameSync(path.join(wd, ".factory"), path.join(outside, "fac"));
-      symlinkSync(path.join(outside, "fac"), path.join(wd, ".factory"));
+      renameSync(path.join(wd, ".brownie"), path.join(outside, "fac"));
+      symlinkSync(path.join(outside, "fac"), path.join(wd, ".brownie"));
     },
   });
   await expect(
@@ -301,10 +301,10 @@ test("a folder moved out between the write and the link is refused, and our file
   expect(readdirSync(path.join(outside, "fac/uploads"))).toEqual([]);
 });
 
-test("ensureDir refuses a .factory/uploads swapped for a link after its mkdir", async () => {
+test("ensureDir refuses a .brownie/uploads swapped for a link after its mkdir", async () => {
   const wd = tmp("wd-");
   const outside = tmp("outside-");
-  mkdirSync(path.join(wd, ".factory"));
+  mkdirSync(path.join(wd, ".brownie"));
   const store = await UploadStore.open(wd);
   // An existing link is caught by the walk; the post-open fstat/realpath check is the second line.
   symlinkSync(outside, uploadsOf(wd));
@@ -312,7 +312,7 @@ test("ensureDir refuses a .factory/uploads swapped for a link after its mkdir", 
   expect(readdirSync(outside)).toEqual([]);
 });
 
-// Review I3: the spec resolves the workdir with realpath; a symlinked FACTORY_HOME must work.
+// Review I3: the spec resolves the workdir with realpath; a symlinked BROWNIE_HOME must work.
 test("a workdir reached through a symlinked parent is resolved and used at its real path", async () => {
   const home = tmp("home-");
   mkdirSync(path.join(home, "agents/dev"), { recursive: true });
@@ -321,8 +321,8 @@ test("a workdir reached through a symlinked parent is resolved and used at its r
   const store = await UploadStore.open(path.join(alias, "agents/dev"));
   expect(store.root).toBe(path.join(home, "agents/dev"));
   const r = await store.write(chunks(Buffer.from("hi\n")), { storedName: "a.txt" });
-  expect(r).toMatchObject({ rel: ".factory/uploads/a.txt" });
-  expect(readFileSync(path.join(home, "agents/dev/.factory/uploads/a.txt"), "utf8")).toBe("hi\n");
+  expect(r).toMatchObject({ rel: ".brownie/uploads/a.txt" });
+  expect(readFileSync(path.join(home, "agents/dev/.brownie/uploads/a.txt"), "utf8")).toBe("hi\n");
 });
 
 // Review M3.
@@ -382,13 +382,13 @@ test("remove and the file sweep refuse an uploads folder swapped between the wal
   const swap = async () => {
     if (swapped) return;
     swapped = true;
-    renameSync(path.join(wd, ".factory"), path.join(wd, ".factory-moved"));
-    symlinkSync(outside, path.join(wd, ".factory"));
+    renameSync(path.join(wd, ".brownie"), path.join(wd, ".brownie-moved"));
+    symlinkSync(outside, path.join(wd, ".brownie"));
   };
   const store = await UploadStore.open(wd, { beforeUnlink: swap });
   await store.ensureDir();
   writeFileSync(path.join(uploadsOf(wd), name), "mine");
-  await expect(store.remove(`.factory/uploads/${name}`)).rejects.toBeInstanceOf(UnsafePathError);
+  await expect(store.remove(`.brownie/uploads/${name}`)).rejects.toBeInstanceOf(UnsafePathError);
   expect(readFileSync(path.join(outside, "uploads", name), "utf8")).toBe("victim");
 
   const wd2 = tmp("wd-");
@@ -397,8 +397,8 @@ test("remove and the file sweep refuse an uploads folder swapped between the wal
     beforeUnlink: async () => {
       if (swapped) return;
       swapped = true;
-      renameSync(path.join(wd2, ".factory"), path.join(wd2, ".factory-moved"));
-      symlinkSync(outside, path.join(wd2, ".factory"));
+      renameSync(path.join(wd2, ".brownie"), path.join(wd2, ".brownie-moved"));
+      symlinkSync(outside, path.join(wd2, ".brownie"));
     },
   });
   await sweeper.ensureDir();

@@ -19,7 +19,7 @@ let cookie: string;
 
 beforeAll(async () => {
   t = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: fake.bin },
+    env: { BROWNIE_CLAUDE_BIN: fake.bin },
     logStream: { write: (s) => void lines.push(s) },
     logLevel: "debug",
   });
@@ -64,7 +64,7 @@ async function allRows(): Promise<string> {
 /** Seeds an agent, hand-writes its agent.yaml's `secrets:` block, messages it and waits for the failed start. */
 async function failedStart(handle: string, secretsYaml: string) {
   const agent = await t.seedAgent({ handle });
-  const file = path.join(agentConfigDir(t.factoryHome, agent.ref), "agent.yaml");
+  const file = path.join(agentConfigDir(t.brownieHome, agent.ref), "agent.yaml");
   const own = JSON.parse(readFileSync(file, "utf8")) as { credential: string };
   writeFileSync(
     file,
@@ -136,7 +136,7 @@ test.each([
     "an undecryptable secret",
     "gh-undecryptable",
     "secrets:\n  GH_TOKEN: some-key\n",
-    "Can't decrypt the secret for GH_TOKEN. Was FACTORY_SECRET_KEY changed?",
+    "Can't decrypt the secret for GH_TOKEN. Was BROWNIE_SECRET_KEY changed?",
     ["some-key"],
   ],
   ["the old list shape", "old-shape", "secrets: [GH_TOKEN]\n", "INVALID_CONFIG", []],

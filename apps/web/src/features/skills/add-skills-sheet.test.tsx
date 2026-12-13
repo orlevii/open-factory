@@ -122,9 +122,7 @@ const previewRoute = (list: unknown[]) => ({
 test("Folder mode is a path field with its help; GitHub mode shows the three fields with their help", async () => {
   const { user, dialog: d } = await open();
   expect(d.getByLabelText("Path")).toBeInTheDocument();
-  expect(
-    d.getByText("A skill folder, or a folder of skills, on the factory's machine."),
-  ).toBeVisible();
+  expect(d.getByText("A skill folder, or a folder of skills, on this server.")).toBeVisible();
   await user.click(d.getByRole("radio", { name: "GitHub" }));
   expect(d.getByLabelText("Repository")).toBeInTheDocument();
   expect(d.getByLabelText("Path (optional)")).toBeInTheDocument();

@@ -5,7 +5,7 @@
 - **Roadmap spec:** `docs/product/roadmap/v0.0.1/s06-messaging-reporting.md`
 - **UI design:** [`docs/superpowers/designs/2026-11-19-s6-messaging-ui-design.md`](../designs/2026-11-19-s6-messaging-ui-design.md)
 - **Product sources of truth:** `docs/product/concepts/message.md`, `reporting-line.md`, `agent.md`, `session.md`, `user.md`; `docs/product/architecture/factory-mcp.md`, `context-assembly.md`, `agent-runtime.md`, `harness-driver.md`, `permissions.md`, `workspace.md`, `data-model.md`, `system-overview.md`; `docs/product/behavior/inbox.md`, `agents-and-sessions.md`; ADRs 0002, 0003, 0004, 0005, 0012, 0013; `docs/product/open-questions.md` (S0, S4 and S5 findings).
-- **Builds on:** S3 ([spec](2026-11-18-s3-walking-skeleton-design.md): harness driver, `AgentRuntime`, delivery queue, urgent hold, event store), S4 ([spec](2026-11-19-s4-templates-workspace-design.md): agents, `prepareStart`, `requestRestart`, `.mcp.json`, generated CLAUDE.md, `buildAgentEnv`) and S5 ([spec](2026-11-19-s5-supervisor-docker-design.md): Supervisor, wake reasons, `@factory` system messages, crash and recovery, Docker runtime, `FACTORY_AGENT_URL`).
+- **Builds on:** S3 ([spec](2026-11-18-s3-walking-skeleton-design.md): harness driver, `AgentRuntime`, delivery queue, urgent hold, event store), S4 ([spec](2026-11-19-s4-templates-workspace-design.md): agents, `prepareStart`, `requestRestart`, `.mcp.json`, generated CLAUDE.md, `buildAgentEnv`) and S5 ([spec](2026-11-19-s5-supervisor-docker-design.md): Supervisor, wake reasons, `@brownie` system messages, crash and recovery, Docker runtime, `BROWNIE_AGENT_URL`).
 - **Evidence:** the S0/S4/S5 fixtures in `packages/harness/fixtures/`, plus what this design verified (§18).
 - **Decision log:** #51 ("S6 Messaging and reporting line: design decisions").
 - **Stacked on:** `spec/s5-supervisor-docker` (PR #46) → `spec/s4-templates-workspace` (PR #37) → `spec/s3-walking-skeleton` (PR #27).
@@ -27,7 +27,7 @@ From the roadmap, made testable. ACs 1–5 are proven in default CI with the fak
 5. **Humans.** A message to `@humans` appears in the Inbox of every user who existed when it was sent, with a link that opens the sender's `send_message` call.
 6. **Identity.** Every MCP call acts as the agent whose process holds the token; a token from an exited process, a missing or wrong token, and any agent token presented to a REST route are all rejected (401, before any MCP or route processing). (Local agents run as the host user and could read each other's process environment; the local runtime is not a boundary, S5 §13.)
 7. **Reachable on Linux, never wider.** On a Linux Docker host with default settings, a container reaches the agent listener at `host.docker.internal`, and the listener is not reachable on the host's other addresses (CI job, §17.4).
-8. **Truthful senders.** A row or envelope with `from="dev"` contains only text `dev` wrote; error text, denials, lifecycle facts and peer events are from `@factory` with `about="dev"`, and any part of them the report controls is a quoted, escaped block introduced as reported by `dev`.
+8. **Truthful senders.** A row or envelope with `from="dev"` contains only text `dev` wrote; error text, denials, lifecycle facts and peer events are from `@brownie` with `about="dev"`, and any part of them the report controls is a quoted, escaped block introduced as reported by `dev`.
 9. CI is green; the live check (§17.5) has been run once and its output, plus a manual pass through ACs 1–5 in the browser, is recorded in the PR.
 
 ## 3. Scope
@@ -91,7 +91,7 @@ The factory serves agents from a **separate, minimal HTTP surface**, the agent l
 - `GET /api/status`: `{version}` only, computed once at boot, **no database access** (it is reachable by every container on the bridge).
 
 Hooks, in order, before any body parsing or MCP code:
-1. **Remote address:** the socket's remote address must be loopback or inside the Docker bridge subnet (from the same `GET /networks/bridge`, §5.3); anything else gets the connection closed. Linux accepts packets for the bridge IP on any interface (weak host model, `ip_forward=1`), so a LAN neighbour routing through the host would otherwise reach it. With `FACTORY_AGENT_HOST` set, the allowed sources are loopback plus, for each bound non-loopback address, the network CIDR of the host interface that carries it (never a `/32`, which would block every container). An override containing `0.0.0.0` or `::` is the operator's explicit choice of all addresses: the source check then accepts any address, and the boot logs one warning ("agent listener is reachable on all interfaces; the token is the only protection").
+1. **Remote address:** the socket's remote address must be loopback or inside the Docker bridge subnet (from the same `GET /networks/bridge`, §5.3); anything else gets the connection closed. Linux accepts packets for the bridge IP on any interface (weak host model, `ip_forward=1`), so a LAN neighbour routing through the host would otherwise reach it. With `BROWNIE_AGENT_HOST` set, the allowed sources are loopback plus, for each bound non-loopback address, the network CIDR of the host interface that carries it (never a `/32`, which would block every container). An override containing `0.0.0.0` or `::` is the operator's explicit choice of all addresses: the source check then accepts any address, and the boot logs one warning ("agent listener is reachable on all interfaces; the token is the only protection").
 2. **Origin:** a request carrying an `Origin` header gets `403` (browsers send one on cross-origin POSTs; Claude's MCP client sends none, asserted by the live check; if it ever does, the rule becomes an allowlist, never dropped).
 3. **Token** (on `/mcp`): a missing or invalid token gets `401 {error:{code:"unauthorized"}}`.
 
@@ -110,13 +110,13 @@ The human REST API never accepts an agent token: `requireUser` only reads the be
 
 ### 5.3 Bind list and reachability (#44)
 
-- `FACTORY_AGENT_PORT` (default `PORT + 1`; `0` allowed). `FACTORY_AGENT_HOST`, a comma-separated list, replaces the default bind list; it is the only way to bind `0.0.0.0` or `::`, which the default list never contains.
+- `BROWNIE_AGENT_PORT` (default `PORT + 1`; `0` allowed). `BROWNIE_AGENT_HOST`, a comma-separated list, replaces the default bind list; it is the only way to bind `0.0.0.0` or `::`, which the default list never contains.
 - **Default bind list** = `127.0.0.1`, plus, when the server runs on Linux and Docker is reachable, the **Docker bridge gateway** (`GET /networks/bridge` through dockerode, `IPAM.Config[].Gateway`), included only if it is a private IPv4 address **and** is assigned to a host interface (`os.networkInterfaces()`). That address is what `host.docker.internal:host-gateway` resolves to in a default-bridge container on Linux. Docker Desktop (macOS, Windows) routes `host.docker.internal` to the host's loopback (S5 V3), so loopback alone suffices there.
-- When the gateway isn't usable (Docker down at boot, a public address, not on a host interface: Docker Desktop for Linux, rootless Docker, a remote `DOCKER_HOST`, the factory itself in a container, a custom `host-gateway-ip`), the factory logs **one** warning naming the fix ("Docker agents can't reach the factory: set FACTORY_AGENT_HOST to the address host.docker.internal resolves to in your containers.") and stays on loopback. It never falls back to `0.0.0.0`.
+- When the gateway isn't usable (Docker down at boot, a public address, not on a host interface: Docker Desktop for Linux, rootless Docker, a remote `DOCKER_HOST`, the factory itself in a container, a custom `host-gateway-ip`), the factory logs **one** warning naming the fix ("Docker agents can't reach the factory: set BROWNIE_AGENT_HOST to the address host.docker.internal resolves to in your containers.") and stays on loopback. It never falls back to `0.0.0.0`.
 - With the local runtime allowed, the bind list must contain a loopback address (config error otherwise): local agents use `http://127.0.0.1:<agent port>/mcp`.
-- **Who can reach it:** other containers on the default bridge, not only agents. The token protects it. The README says so next to the setting, and covers compose (`FACTORY_AGENT_URL` = the service name), rootless Docker and host firewalls (`ufw allow in on docker0 to any port <agent port>`).
+- **Who can reach it:** other containers on the default bridge, not only agents. The token protects it. The README says so next to the setting, and covers compose (`BROWNIE_AGENT_URL` = the service name), rootless Docker and host firewalls (`ufw allow in on docker0 to any port <agent port>`).
 - **Listening order:** the agent listener starts inside `buildApp` **before boot reconciliation** (S5 §5.7): step 6 can start agents before the human server listens, and Claude connects to MCP servers only at startup. A bind failure fails the boot with the address and the error; the failed-reconcile path (`app.ts`) and `app.close()` close it after the runtimes.
-- **URLs:** local agents `http://127.0.0.1:<agent port>/mcp`; Docker agents `<FACTORY_AGENT_URL>/mcp`, where S5's `FACTORY_AGENT_URL` now defaults to `http://host.docker.internal:<agent port>` (it pointed at the human port, which a container could never use without a browser session). `BROWNIE_URL` in containers follows it, so S5's live check `curl $BROWNIE_URL/api/status` now hits the agent listener. Upgrade note (README and PR): an S5 setup that set `FACTORY_AGENT_URL` explicitly to the human port must move it to the agent port; the factory logs a boot warning when the URL's port equals `PORT`.
+- **URLs:** local agents `http://127.0.0.1:<agent port>/mcp`; Docker agents `<BROWNIE_AGENT_URL>/mcp`, where S5's `BROWNIE_AGENT_URL` now defaults to `http://host.docker.internal:<agent port>` (it pointed at the human port, which a container could never use without a browser session). `BROWNIE_URL` in containers follows it, so S5's live check `curl $BROWNIE_URL/api/status` now hits the agent listener. Upgrade note (README and PR): an S5 setup that set `BROWNIE_AGENT_URL` explicitly to the human port must move it to the agent port; the factory logs a boot warning when the URL's port equals `PORT`.
 - **Proof on Linux** (§17.4).
 
 ### 5.4 Startup visibility
@@ -128,7 +128,7 @@ Claude reports MCP connection results in `system/init` (`mcp_servers: [{name, st
 - **SDK:** `@modelcontextprotocol/server` **2.4.0**, pinned exactly as a direct `apps/server` dependency through pnpm (its only dependencies are `@modelcontextprotocol/core` and zod 4, the repo's Zod). It is a **new runtime dependency** of the server: being in the lockfile already, as a transitive dev dependency of shadcn, is not vetting, and the PR says so. `minimumReleaseAge` and every other supply-chain setting stay as they are, with no exception for it. Rejected: v1 `@modelcontextprotocol/sdk` (pulls express, cors, cross-spawn, express-rate-limit, jose) and a hand-rolled JSON-RPC server (we'd own protocol drift; Claude already moves protocol versions).
 - **Protocol:** Claude 2.1.327 first sends `server/discover` (protocol `2026-07-28`) and falls back to `initialize` (`2025-11-25`) when the answer doesn't satisfy it (V1). The plan's **first task** proves the SDK's stateless transport against a live haiku `claude` (connect, list, call, `_meta` tool-use id) before any tool code. Named fallback if that proof fails on 2.x: v1 `@modelcontextprotocol/sdk`, then hand-rolled.
 - **Stateless** transport; per request: the hooks of §5.1, then an MCP server whose tools are bound to the token's agent, handle, close. Tools are registered per request so S7 can expose `spawn_agent` only to agents with `can_spawn`.
-- Server name in `.mcp.json`: `factory` (reserved since S4): tools are `mcp__factory__send_message` and `mcp__factory__list_peers`. Tool input schemas are the Zod schemas in `packages/shared` (shared with REST validation).
+- Server name in `.mcp.json`: `factory` (reserved since S4): tools are `mcp__brownie__send_message` and `mcp__brownie__list_peers`. Tool input schemas are the Zod schemas in `packages/shared` (shared with REST validation).
 - Results are one text content block holding compact JSON; failures are `isError: true` with one plain sentence that says what to do.
 
 ### 6.1 `send_message(to, body, urgent?)`
@@ -157,7 +157,7 @@ Claude reports MCP connection results in `system/init` (`mcp_servers: [{name, st
 - `all` and `system` join `RESERVED_HANDLES` (today they are reserved for slugs only, so a human could sign up as `@system`).
 - **Remaining race, accepted** (certainty 3): a human signing up with a handle at the same instant a human creates an agent with that exact slug can still both succeed (better-auth runs the hook outside any transaction that covers its insert). With 1–5 humans and agent creation a human act this is moot, and the send-time "matches both" error below keeps the outcome safe.
 - **Resolution ignores `@`**: `to` is trimmed, one leading `@` is dropped, and the name is looked up in both tables; `humans` means every human. `"dev"`, `"@dev"`, `"or"` and `"@or"` all resolve to the one principal with that name. No precedence rule and no boot check: if a lookup ever finds both an agent and a user, `send_message` fails: "'x' matches both an agent and a user; ask a human to rename one." (decision Q4, certainty 3).
-- The envelope keeps the product format: agents as their bare slug (`from="dev"`), humans as `@handle`, the factory as `@factory`. Everywhere else (prose, the UI, CLAUDE.md, tool sentences, factory fact bodies) agents are written `@slug`, as S4/S5 and DESIGN.md already do (decision R6); the unified namespace makes `@x` unambiguous. S4's CLAUDE.md line "`from` is … `@handle` for a human" is updated accordingly (§10.3).
+- The envelope keeps the product format: agents as their bare slug (`from="dev"`), humans as `@handle`, the factory as `@brownie`. Everywhere else (prose, the UI, CLAUDE.md, tool sentences, factory fact bodies) agents are written `@slug`, as S4/S5 and DESIGN.md already do (decision R6); the unified namespace makes `@x` unambiguous. S4's CLAUDE.md line "`from` is … `@handle` for a human" is updated accordingly (§10.3).
 
 ### 7.2 Rejections (tool errors)
 
@@ -204,7 +204,7 @@ Held rows are:
 - **never written while a turn is open**;
 - **written with any batch** written while no turn is open (all of them, due or not);
 - **due at the manager's turn boundary**: rows that were pending when one of the manager's turns ended are due at once and go out as the next turn, **unless that turn was update-only** (decision R1, revising Q5: product "delivered at its next turn boundary", ADR 0005, AC 2; refined by R5). A turn is update-only when the batch it ran held only `member_update`/`peer_*` entries; that is derived from the batch the turn ran (its rows), not stored as a flag. User turns, turns whose batch carried a message or notice, and self-started turns (task notifications, crons) all count. After an update-only turn the window below applies, as for an idle manager. So a manager working on something else hears its reports right when it finishes, and a manager that is only reading updates hears them at most once per window: a chatty report can't drive it turn after turn;
-- **due after the window** while there is no open turn (idle-warm or hibernated): the oldest pending `member_update` was received at least `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS` ago (default 30, min 0; 0 = due at once, still never mid-turn). The window is fixed from the oldest pending update, not reset by new ones, so a chatty report can't starve it; ten blocks to an idle manager cost one turn. Stated for Or: a report's final answer reaches an **idle** manager up to 30 s after it was written;
+- **due after the window** while there is no open turn (idle-warm or hibernated): the oldest pending `member_update` was received at least `BROWNIE_MEMBER_UPDATE_DEBOUNCE_SECONDS` ago (default 30, min 0; 0 = due at once, still never mid-turn). The window is fixed from the oldest pending update, not reset by new ones, so a chatty report can't starve it; ten blocks to an idle manager cost one turn. Stated for Or: a report's final answer reaches an **idle** manager up to 30 s after it was written;
 - **peer events are never due on their own**: they ride along with whatever is written (product).
 
 Every path that returns written entries to the queue (a rejected write, a failed transaction, S3's `exited` rollback) **re-partitions** them into `queue` and `held` by kind and re-evaluates the timer, so a rolled-back update can never become a mid-turn write.
@@ -225,18 +225,18 @@ Every S5 check that read `queue.length` as "something to deliver" reads `hasDeli
 `flush()` builds one batch as: **notices** (S5), **direct messages** in created order, then **`member_update` groups**, then **peer events**. Groups are keyed by the report they concern (`from_agent_id`, or `subject_agent_id` for factory facts), ordered by each group's first row; inside a group rows keep created order, and **consecutive rows with the same sender** become one envelope with all their ids:
 
 ```
-<factory-message from="dev" kind="member_update" urgent="false" ids="m1 m2 m3">
+<brownie-message from="dev" kind="member_update" urgent="false" ids="m1 m2 m3">
 first block
 
 second block
 
 third block
-</factory-message>
+</brownie-message>
 
-<factory-message from="@factory" kind="member_update" urgent="false" id="m4" about="dev">
+<brownie-message from="@brownie" kind="member_update" urgent="false" id="m4" about="dev">
 Bash was denied for @dev. The reason, reported by @dev:
 > rm -rf ./build && …
-</factory-message>
+</brownie-message>
 ```
 
 - A single row keeps `id="…"`; a merged envelope has `ids="…"` (space-separated, in order). `about` names the subject of factory rows.
@@ -256,15 +256,15 @@ Hooked where each fact is produced, not only in `onEvent`: the runtime's event `
 | Fact (`notice` column = fact code) | Sender | Body (agents as `@slug` in prose, decision R6; report-controlled parts quoted, §9.2) |
 |---|---|---|
 | `assistant_text` with no `parentToolUseId` | the report | the text as written (blank skipped; over 64 KB truncated with "[truncated]") |
-| `turn_failed` (`error` with `source: api \| refusal`) | `@factory`, about | "A turn of @dev failed." + the error message quoted |
-| `denied` (`permission_denied`) | `@factory`, about | "<Tool> was denied for @dev." + the reason quoted |
-| `crashed` (S5 §9.2 step 4) | `@factory`, about | "@dev stopped unexpectedly during a turn; one automatic recovery is under way." (exit codes stay in @dev's own session detail) |
-| `errored` (errored with no attempt pending; see the policy above) | `@factory`, about | "@dev is errored and needs a human." + `last_error` quoted |
-| `recovered` (an attempt succeeds, or Start a new session clears the error) | `@factory`, about | "@dev recovered." |
-| `work_lost` (`background_work_lost`, any reason but `archived`) | `@factory`, about | "Background work of @dev was stopped." + the task descriptions and cron schedules quoted |
+| `turn_failed` (`error` with `source: api \| refusal`) | `@brownie`, about | "A turn of @dev failed." + the error message quoted |
+| `denied` (`permission_denied`) | `@brownie`, about | "<Tool> was denied for @dev." + the reason quoted |
+| `crashed` (S5 §9.2 step 4) | `@brownie`, about | "@dev stopped unexpectedly during a turn; one automatic recovery is under way." (exit codes stay in @dev's own session detail) |
+| `errored` (errored with no attempt pending; see the policy above) | `@brownie`, about | "@dev is errored and needs a human." + `last_error` quoted |
+| `recovered` (an attempt succeeds, or Start a new session clears the error) | `@brownie`, about | "@dev recovered." |
+| `work_lost` (`background_work_lost`, any reason but `archived`) | `@brownie`, about | "Background work of @dev was stopped." + the task descriptions and cron schedules quoted |
 
 - Not forwarded: subagent text (`parentToolUseId`: nested work), tool calls and results, thinking, `send_message` bodies (a tool call), lifecycle lines that lose nothing.
-- **Truthful senders** (AC 8): rows from the report hold only its text. Everything the factory or Claude Code wrote is `from @factory` with `subject_agent_id` and a fact code, rendered with `about=`, on the same held path and in the same group as that report's text.
+- **Truthful senders** (AC 8): rows from the report hold only its text. Everything the factory or Claude Code wrote is `from @brownie` with `subject_agent_id` and a fact code, rendered with `about=`, on the same held path and in the same group as that report's text.
 - **Top-level agents** (no manager): nothing is forwarded; their text stays in their session. Only the `errored` fact goes to the humans: a `system` message (`notice = 'agent_errored'`, `subject_agent_id`, `to_all_humans`) with inbox items, once per errored episode (same policy as above). A successful automatic recovery stays quiet (decision R4, certainty 3; a product-doc change, §20).
 - A manager change moves where **future** rows go; rows already pending stay addressed to the old manager.
 
@@ -282,19 +282,19 @@ Hooked where each fact is produced, not only in `onEvent`: the runtime's event `
 
 - **Triggers** (in `AgentService`, after the commit): create (joined), archive (left), unarchive (joined), manager change (left the old neighborhood, joined the new one). S7 adds spawn and terminate.
 - **Recipients:** everyone whose neighborhood changed: the subject's peers (relation peer) and its manager (relation report). Archived agents get nothing.
-- **Rows:** `kind = peer_joined | peer_left`, from `@factory`, `subject_agent_id`, `notice` = `peer` | `report` (the relation), held, never due on their own (§8.1). Bodies: "@dev (Developer) joined as your peer." / "…as your report.", "@dev (Developer) left: archived.", "@dev (Developer) left: now reports to @lead.", "@dev (Developer) left: now reports to the humans." The description is not in the body (it is human-written in S6 but agent-written for S7's spawns; `list_peers` returns it). No cancellation of a join followed by a leave: rows are the truth (decision Q13).
+- **Rows:** `kind = peer_joined | peer_left`, from `@brownie`, `subject_agent_id`, `notice` = `peer` | `report` (the relation), held, never due on their own (§8.1). Bodies: "@dev (Developer) joined as your peer." / "…as your report.", "@dev (Developer) left: archived.", "@dev (Developer) left: now reports to @lead.", "@dev (Developer) left: now reports to the humans." The description is not in the body (it is human-written in S6 but agent-written for S7's spawns; `list_peers` returns it). No cancellation of a join followed by a leave: rows are the truth (decision Q13).
 - **The moved agent itself** gets no peer event: S4 already calls `requestRestart` when its own manager changes (`agent-service.ts` `changed.feeds`), so its next process has a fresh CLAUDE.md.
 
 ### 10.3 The generated CLAUDE.md (S4's `buildClaudeMd`)
 
 The function stays pure and deterministic (no status, no task, no timestamps).
 
-**"How messages reach you"** (S4/S5's section) is updated: `from` is an agent's slug, a human's `@handle`, or `@factory`; an envelope may carry several `ids`; `about` names the agent a factory note is about; the kinds are `message`, `system`, `member_update`, `peer_joined`, `peer_left`.
+**"How messages reach you"** (S4/S5's section) is updated: `from` is an agent's slug, a human's `@handle`, or `@brownie`; an envelope may carry several `ids`; `about` names the agent a factory note is about; the kinds are `message`, `system`, `member_update`, `peer_joined`, `peer_left`.
 
-**"Your org"** (stable fields only, decision Q12): the manager line stays in "Who you are"; peers and reports as `- @slug (Display name): description`, sorted by display name then slug, each list capped at 25 with "and N more; call mcp__factory__list_peers for everyone." Descriptions of persistent agents are written by humans; S7 must quote agent-written ones. Org changes never restart an agent to refresh it; S4's rename rule stays.
+**"Your org"** (stable fields only, decision Q12): the manager line stays in "Who you are"; peers and reports as `- @slug (Display name): description`, sorted by display name then slug, each list capped at 25 with "and N more; call mcp__brownie__list_peers for everyone." Descriptions of persistent agents are written by humans; S7 must quote agent-written ones. Org changes never restart an agent to refresh it; S4's rename rule stays.
 
 **"Messaging"**, each rule once, with its reason, no scripted phrasings (decision Q14):
-- Send with `mcp__factory__send_message` to an agent's slug, a human's `@handle` or `@humans`; `mcp__factory__list_peers` shows your neighborhood, everyone else and the humans. These are the only messaging tools that reach other agents and humans here.
+- Send with `mcp__brownie__send_message` to an agent's slug, a human's `@handle` or `@humans`; `mcp__brownie__list_peers` shows your neighborhood, everyone else and the humans. These are the only messaging tools that reach other agents and humans here.
 - Your text output is not delivered to whoever messaged you: reply with `send_message`, or they never see it.
 - (with a manager) All your text output is forwarded to your manager as updates, so it always knows what you are doing.
 - (with reports) Your reports' text arrives as `member_update` envelopes, batched at your turn boundaries; `peer_joined`/`peer_left` notes tell you when your neighborhood changes.
@@ -367,10 +367,10 @@ Additive for existing rows (user sender, agent recipient, kind `message` or `sys
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FACTORY_AGENT_PORT` | `PORT + 1` | the agent listener's port (`0` = any, tests) |
-| `FACTORY_AGENT_HOST` | (computed, §5.3) | comma-separated bind list; replaces the default |
-| `FACTORY_AGENT_URL` | `http://host.docker.internal:<agent port>` | how containers reach the agent listener (S5's variable, new default port) |
-| `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS` | `30` | §8.1; min 0 |
+| `BROWNIE_AGENT_PORT` | `PORT + 1` | the agent listener's port (`0` = any, tests) |
+| `BROWNIE_AGENT_HOST` | (computed, §5.3) | comma-separated bind list; replaces the default |
+| `BROWNIE_AGENT_URL` | `http://host.docker.internal:<agent port>` | how containers reach the agent listener (S5's variable, new default port) |
+| `BROWNIE_MEMBER_UPDATE_DEBOUNCE_SECONDS` | `30` | §8.1; min 0 |
 
 `.env.example` and the README document all four, the Linux note and who can reach the port (§5.3).
 
@@ -400,7 +400,7 @@ The roadmap's "org tree as a real `reports_to` tree" and "a human composer that 
 No automated test calls a live model.
 
 ### 17.1 Unit
-`AgentTokens` (mint, verify, revoke, a revoked process's token fails while a new one passes, archived agent); `resolveAgentBindHosts` (Linux with a gateway on an interface, gateway not on an interface, public gateway, Docker down, macOS, override, never `0.0.0.0` by default, local runtime without loopback is a config error); the remote-address check; `groupEnvelopes` (ordering, merging, `about`, per-block escaping, byte-determinism); `quoteReported` (cap, every line prefixed, a forged `</factory-message>` and a forged blockquote end stay inside); `Forwarder` (each row of §9.1, subagent text skipped, top-level agent forwards nothing, once-per-transition); `buildClaudeMd` (sections, caps, order, determinism); `buildMcpJson`, the deny entries and the `autoMode.environment` entry; address resolution; `isNameTaken` from sign-up, update-user and agent create.
+`AgentTokens` (mint, verify, revoke, a revoked process's token fails while a new one passes, archived agent); `resolveAgentBindHosts` (Linux with a gateway on an interface, gateway not on an interface, public gateway, Docker down, macOS, override, never `0.0.0.0` by default, local runtime without loopback is a config error); the remote-address check; `groupEnvelopes` (ordering, merging, `about`, per-block escaping, byte-determinism); `quoteReported` (cap, every line prefixed, a forged `</brownie-message>` and a forged blockquote end stay inside); `Forwarder` (each row of §9.1, subagent text skipped, top-level agent forwards nothing, once-per-transition); `buildClaudeMd` (sections, caps, order, determinism); `buildMcpJson`, the deny entries and the `autoMode.environment` entry; address resolution; `isNameTaken` from sign-up, update-user and agent create.
 
 ### 17.2 Server (fake driver, fake timers, real Postgres)
 - **MCP over HTTP** (real `fetch` against a port-0 agent listener): 401 without/with a bad token before body parsing; 403 with `Origin`; tools listed; `send_message` and `list_peers` act as the token's agent; `_meta` tool-use id stored; a valid agent token on `POST /api/agents/x/messages` gets 401; the token never appears in logs (captured logger); `/api/status` touches no DB.
@@ -416,10 +416,10 @@ No automated test calls a live model.
 Envelope rendering of merged groups; the mapper's `session_started.mcpServers` from the V1 fixture.
 
 ### 17.4 Linux reachability (CI job, `ubuntu-latest`)
-A gated test (`FACTORY_LINUX_REACH_TEST=1`) run by a new CI job: start the agent listener with the default bind list, run a small image pinned by digest with `ContainerManager`'s network options (`ExtraHosts host.docker.internal:host-gateway`, default bridge, `no-new-privileges`), assert `200` on `/api/status` and `401` on `/mcp`, and that the port refuses connections on the runner's primary non-loopback address (AC 7). Actions pinned as the repo's workflows are.
+A gated test (`BROWNIE_LINUX_REACH_TEST=1`) run by a new CI job: start the agent listener with the default bind list, run a small image pinned by digest with `ContainerManager`'s network options (`ExtraHosts host.docker.internal:host-gateway`, default bridge, `no-new-privileges`), assert `200` on `/api/status` and `401` on `/mcp`, and that the port refuses connections on the runner's primary non-loopback address (AC 7). Actions pinned as the repo's workflows are.
 
 ### 17.5 Live check (`pnpm smoke:messaging`, not part of `pnpm test`)
-Real `claude`, haiku, the token file read into the environment at run time (never printed), a throwaway DB and `FACTORY_HOME`, Docker agents on `brownie-base:dev` (local agents with `--local`), `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS=180` so an idle manager's batch can't split: `lead` with reports `a` and `b`. Steps, each asserted and printed: `a` sends to hibernated `b` with `mcp__factory__send_message` (not the built-in `SendMessage`), `b` wakes and replies (AC 1); `lead` runs a long Bash while `a` narrates and answers, and gets it as one batch after its turn (AC 2); `a` sends an urgent message while `lead` runs a long Bash (AC 3); `a` calls `list_peers` and names the right relations (AC 4); `a` messages `@humans` and both seeded users have the inbox item (AC 5); no request carried an `Origin` header (§5.1). The PR records the output.
+Real `claude`, haiku, the token file read into the environment at run time (never printed), a throwaway DB and `BROWNIE_HOME`, Docker agents on `brownie-base:dev` (local agents with `--local`), `BROWNIE_MEMBER_UPDATE_DEBOUNCE_SECONDS=180` so an idle manager's batch can't split: `lead` with reports `a` and `b`. Steps, each asserted and printed: `a` sends to hibernated `b` with `mcp__brownie__send_message` (not the built-in `SendMessage`), `b` wakes and replies (AC 1); `lead` runs a long Bash while `a` narrates and answers, and gets it as one batch after its turn (AC 2); `a` sends an urgent message while `lead` runs a long Bash (AC 3); `a` calls `list_peers` and names the right relations (AC 4); `a` messages `@humans` and both seeded users have the inbox item (AC 5); no request carried an `Origin` header (§5.1). The PR records the output.
 
 ### 17.6 Web
 The UI doc's states.
@@ -446,11 +446,11 @@ Not verifiable on this machine: plain-Linux reachability (§17.4).
 ## 20. Product doc wording (for the lead; not edited here)
 
 - `roadmap/v0.0.1/s06-messaging-reporting.md`, `architecture/data-model.md`, `system-overview.md`: the member-update debounce is an in-memory timer rebuilt from pending rows at boot, not a pg-boss job (pg-boss waits for S9).
-- `architecture/factory-mcp.md`, `system-overview.md`: the MCP is served by a separate agent listener (`FACTORY_AGENT_PORT`; loopback plus, on Linux, the Docker bridge gateway when it is a host address; source addresses checked); the per-agent token is per process, passed as `BROWNIE_AGENT_TOKEN` and referenced by `.mcp.json`; agent tokens never authenticate the REST API; `list_peers` returns `{agents, humans}` and always lists the humans; Claude Code's built-in `SendMessage`/`ListAgents` are denied.
+- `architecture/factory-mcp.md`, `system-overview.md`: the MCP is served by a separate agent listener (`BROWNIE_AGENT_PORT`; loopback plus, on Linux, the Docker bridge gateway when it is a host address; source addresses checked); the per-agent token is per process, passed as `BROWNIE_AGENT_TOKEN` and referenced by `.mcp.json`; agent tokens never authenticate the REST API; `list_peers` returns `{agents, humans}` and always lists the humans; Claude Code's built-in `SendMessage`/`ListAgents` are denied.
 - `architecture/agent-runtime.md` → Runtimes: containers reach the factory MCP via `host.docker.internal`, on Linux through the bridge-gateway bind, never `0.0.0.0` by default.
 - `architecture/context-assembly.md` → Your org: stable fields only (slug, display name, description), no status or current task, capped at 25 per list; live status from `list_peers`.
-- `concepts/message.md`: truthful senders (`member_update` is the report's own text, or a factory fact `about` it with report-controlled parts quoted; `peer_*` from `@factory`); consecutive updates from one report are one envelope with `ids`; batch order is notices, direct messages, update groups, peer events; updates pending at the manager's turn end go out then, and the debounce applies whenever the manager has no open turn (idle-warm included), from the oldest pending update.
-- `concepts/reporting-line.md` and `behavior/inbox.md`: subagent text isn't forwarded; top-level agents are peers of each other; errors and denials reach the manager as factory facts; a top-level agent that ends up errored produces one `@factory` inbox item for the humans (in addition to its explicit messages).
+- `concepts/message.md`: truthful senders (`member_update` is the report's own text, or a factory fact `about` it with report-controlled parts quoted; `peer_*` from `@brownie`); consecutive updates from one report are one envelope with `ids`; batch order is notices, direct messages, update groups, peer events; updates pending at the manager's turn end go out then, and the debounce applies whenever the manager has no open turn (idle-warm included), from the oldest pending update.
+- `concepts/reporting-line.md` and `behavior/inbox.md`: subagent text isn't forwarded; top-level agents are peers of each other; errors and denials reach the manager as factory facts; a top-level agent that ends up errored produces one `@brownie` inbox item for the humans (in addition to its explicit messages).
 - `concepts/agent.md` / `user.md`: slugs and handles share one namespace; `@` is optional when addressing; `all` and `system` are reserved handles too.
 - `architecture/data-model.md`: `messages` gains `from_agent_id`, `subject_agent_id`, `to_user_id`, `to_all_humans`, `from_tool_use_id`, `delivered_event_seq`; `inbox_items` fans out one row per user (drop "or all").
 - `behavior/inbox.md`: users who join later don't see earlier `@humans` messages.
@@ -460,7 +460,7 @@ Not verifiable on this machine: plain-Linux reachability (§17.4).
 
 - **Q4** resolution ignores `@` entirely, and there is no boot check for pre-existing collisions.
 - **Name enforcement** one `isNameTaken` rule on every write path, no triggers; the simultaneous-create race is accepted.
-- **Q6 mechanism** factory facts about a report are `member_update` rows from `@factory` with `subject_agent_id` and a fact code.
+- **Q6 mechanism** factory facts about a report are `member_update` rows from `@brownie` with `subject_agent_id` and a fact code.
 - **Q9 loop guard** none in v0.0.1.
 - **Q11** `list_peers` always returns the humans.
 - **Q13** no cancellation of a join followed by a leave; the moved agent relies on S4's restart.

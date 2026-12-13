@@ -16,7 +16,7 @@ let off = () => {};
 beforeEach(() => {
   off = installInputModality();
   api = mockApi({
-    "GET /api/settings/factory": () =>
+    "GET /api/settings/team": () =>
       json({
         warmWindowMinutes: 70,
         loopGuardMessages: 10,
@@ -90,7 +90,7 @@ test("the profile's form: its identity, then Run settings without a credential (
   expect(await screen.findByRole("combobox", { name: "Model" })).toHaveTextContent(
     "Claude Code default",
   );
-  expect(screen.queryByRole("link", { name: "Factory default for model" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Team default for model" })).toBeNull();
 });
 
 test("issues no field owns are listed at the top with 'Show in file' to their file and line; owned ones land on their field", async () => {

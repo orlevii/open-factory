@@ -155,7 +155,7 @@ The redacted principal is returned **only for a by-ref lookup** (`?refs=` and th
   - Otherwise the tool answers `No message <id> to you.`, the same text for each case, so nothing is revealed. If the sender is not a Chief of Staff, the tool says `reply is only for a Chief of Staff's messages; use send_message.`, which reveals nothing that the envelope didn't already show.
 - **Delivers** a `kind='message'` row from the caller to that sender only, with `re` set to that message id. It wakes the Chief of Staff like any message. There are no limits on count or age (Q1).
 - **If the Chief of Staff is stopped** (owner disabled), the reply is stored and queued like a message to a hibernated agent, and delivered if the owner is re-enabled.
-- **Instructions** gain one line for every agent, with a placeholder rather than a named example: "A message from someone's Chief of Staff arrives as from=\"<name>'s Chief of Staff\". Answer it with `mcp__factory__reply` and its id; `send_message` can't reach it."
+- **Instructions** gain one line for every agent, with a placeholder rather than a named example: "A message from someone's Chief of Staff arrives as from=\"<name>'s Chief of Staff\". Answer it with `mcp__brownie__reply` and its id; `send_message` can't reach it."
 
 ### 6.2 Refusals that already exist and now cover it
 - `send_message` to C from anyone but its owner gets the router's not-found (`messaging/router.ts:446–465`), because `resolveArgs` finds nothing.

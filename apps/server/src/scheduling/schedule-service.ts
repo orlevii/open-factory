@@ -97,7 +97,7 @@ export class ScheduleService {
       store: EventStore;
       schedules: ScheduleStore;
       now: () => Date;
-      factoryZone: string;
+      teamZone: string;
       /** After a commit: re-arm the timer and publish `schedules_changed`. */
       onChanged: () => void;
       /** The target's runtime status, read outside any transaction (for the `pending_errored` state). */

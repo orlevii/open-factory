@@ -61,7 +61,7 @@ pg_admin "create database \"${smoke_db}\"" || fail "could not create the throwaw
 db_created=1
 smoke_url="$(node -e 'const u = new URL(process.env.DATABASE_URL); u.pathname = `/${process.argv[1]}`; console.log(u.toString())' "$smoke_db")"
 
-DATABASE_URL="$smoke_url" FACTORY_HOME="${cfg}/home" NODE_ENV=production PORT="$PORT" PUBLIC_URL="$BASE" \
+DATABASE_URL="$smoke_url" BROWNIE_HOME="${cfg}/home" NODE_ENV=production PORT="$PORT" PUBLIC_URL="$BASE" \
   node apps/server/dist/index.js > "$log" 2>&1 &
 pid=$!
 

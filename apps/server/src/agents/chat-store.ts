@@ -460,7 +460,7 @@ export class ChatStore {
         // Session view's interrupted marker reads it.
         r.reason?.startsWith("aborted") || r.reason === "process_stopped"
           ? ("stopped" as const)
-          : r.is_error || r.reason === "process_exited" || r.reason === "factory_restarted"
+          : r.is_error || r.reason === "process_exited" || r.reason === "server_restarted"
             ? ("error" as const)
             : ("no_reply" as const),
     }));

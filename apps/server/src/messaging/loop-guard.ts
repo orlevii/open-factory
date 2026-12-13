@@ -5,7 +5,7 @@ import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventStore, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
-import type { FactorySettings } from "../settings/factory-settings.ts";
+import type { TeamSettings } from "../settings/team-settings.ts";
 
 /** An unordered agent pair, smaller id first (the `loop_holds` CHECK). */
 export type PairKey = { a: string; b: string };
@@ -37,7 +37,7 @@ export const loopNotes = {
 };
 
 type Deps = {
-  settings: FactorySettings;
+  settings: TeamSettings;
   store: EventStore;
   inbox: InboxStore;
   runtimes: Pick<AgentRuntimes, "adoptNotice">;
@@ -132,7 +132,7 @@ export class LoopGuard {
   }
 
   /**
-   * Spec §6.4, in the hold's transaction: one `@factory` message for every human (one inbox item per user), and one new
+   * Spec §6.4, in the hold's transaction: one `@brownie` message for every human (one inbox item per user), and one new
    * notice row per live manager of the pair (never the pair's own members). Returns the manager rows.
    */
   private async onOpened(

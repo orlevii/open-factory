@@ -88,7 +88,7 @@ test("Restart hidden for resume_unrecoverable and when runtimeDisabled", async (
   frame({
     status: "errored",
     errorKind: "crash",
-    runtimeDisabled: "The local runtime is disabled on this factory.",
+    runtimeDisabled: "The local runtime is disabled on this server.",
   });
   await vi.waitFor(() =>
     expect(screen.queryByRole("button", { name: "Start a new session" })).not.toBeInTheDocument(),
@@ -274,13 +274,13 @@ test("queued blocks: rate-limited (fallback) and waiting to start", async () => 
   expect(await screen.findByText("Not delivered yet: waiting to start")).toBeInTheDocument();
 });
 
-test("Factory notice: sender 'Factory', icon aria-hidden, never announced", async () => {
+test("Brownie notice: sender 'Brownie', icon aria-hidden, never announced", async () => {
   const notice: QueueItem = {
     id: "n1",
     kind: "notice",
     body: "Restarted by @or after an error.",
-    from: "@factory",
-    fromKind: "factory",
+    from: "@brownie",
+    fromKind: "system",
     createdAt: "2026-11-19T09:00:00.000Z",
   };
   world({ status: "queued" }, [notice]);
@@ -291,8 +291,8 @@ test("Factory notice: sender 'Factory', icon aria-hidden, never announced", asyn
         messages: [
           envelope({
             id: "m9",
-            from: "@factory",
-            fromKind: "factory",
+            from: "@brownie",
+            fromKind: "system",
             kind: "system",
             urgent: true,
             body: "Your previous process stopped unexpectedly.",
@@ -305,15 +305,15 @@ test("Factory notice: sender 'Factory', icon aria-hidden, never announced", asyn
   renderApp(`/agents/${refFor("dev")}/session`, alice);
   const delivered = await screen.findByText("Your previous process stopped unexpectedly.");
   const block = delivered.closest("[data-message-block]") as HTMLElement;
-  expect(within(block).getByText("Factory")).toBeInTheDocument();
+  expect(within(block).getByText("Brownie")).toBeInTheDocument();
   expect(block.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   expect(within(block).queryByText("Urgent")).not.toBeInTheDocument();
-  expect(block.textContent).not.toMatch(/@factory/);
+  expect(block.textContent).not.toMatch(/@brownie/);
   // The queued notice is a "Not delivered yet" block with the same sender.
   const queued = screen
     .getByText("Restarted by @or after an error.")
     .closest("[data-message-block]") as HTMLElement;
-  expect(within(queued).getByText("Factory")).toBeInTheDocument();
+  expect(within(queued).getByText("Brownie")).toBeInTheDocument();
   expect(within(queued).getByText(/Not delivered yet/)).toBeInTheDocument();
   for (const region of screen.getAllByRole("status"))
     expect(region.textContent).not.toMatch(/stopped unexpectedly|Restarted by/);

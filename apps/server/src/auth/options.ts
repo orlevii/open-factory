@@ -84,7 +84,7 @@ export function authOptions(p: AuthOptionParams) {
             if (!p.mayCreateUser?.()) {
               throw new APIError("FORBIDDEN", {
                 code: "invite_required",
-                message: "Sign-up needs an invite link from a member of this factory.",
+                message: "Sign-up needs an invite link from a member of this team.",
               });
             }
           },

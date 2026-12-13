@@ -44,7 +44,7 @@ const rec = (ref: string, over: Partial<AgentRecord> = {}) =>
 
 beforeEach(() => {
   home = realpathSync(mkdtempSync(path.join(tmpdir(), "cfg-res-")));
-  store = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
+  store = new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() });
   warm = 70;
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
@@ -68,10 +68,10 @@ describe("ConfigResolver.effective", () => {
     const e = await resolver().effective(rec("ana"));
     expect(e.config.image).toBe("img:1");
     expect(e.doc.yaml).toMatchObject({ image: "img:1" });
-    expect(e.sources.image).toBe("factory");
+    expect(e.sources.image).toBe("default");
   });
 
-  test("an unset warm window follows the factory setting live", async () => {
+  test("an unset warm window follows the team setting live", async () => {
     await store.create("ana", {
       "agent.yaml": "harness: claude\nruntime: docker\ncredential: team\n",
     });
@@ -82,11 +82,11 @@ describe("ConfigResolver.effective", () => {
     const one = await r.effective(rec("ana"));
     expect(one.config.warmWindowMinutes).toBe(70);
     expect(one.doc.yaml).toMatchObject({ warm_window_minutes: 70 });
-    expect(one.sources.warmWindowMinutes).toBe("factory");
+    expect(one.sources.warmWindowMinutes).toBe("default");
     warm = 90;
     const two = await r.effective(rec("ana"));
     expect(two.config.warmWindowMinutes).toBe(90);
-    expect(two.sources.warmWindowMinutes).toBe("factory");
+    expect(two.sources.warmWindowMinutes).toBe("default");
     const own = await r.effective(rec("bo"));
     expect(own.config.warmWindowMinutes).toBe(5);
     expect(own.sources.warmWindowMinutes).toBe("agent");

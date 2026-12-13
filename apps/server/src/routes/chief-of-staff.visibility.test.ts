@@ -38,7 +38,7 @@ beforeAll(async () => {
   await t.db.update(schema.agents).set({ chiefOfStaff: true }).where(eq(schema.agents.id, c.id));
   cRef = c.ref;
   // The owner's avatar request finds a file (an absent one is 404 for anyone).
-  writeFileSync(path.join(agentConfigDir(t.factoryHome, cRef), "avatar.svg"), "<svg/>");
+  writeFileSync(path.join(agentConfigDir(t.brownieHome, cRef), "avatar.svg"), "<svg/>");
   const bAgent = await t.seedAgent({ handle: "bea-dev", reportsTo: b.user.id });
   bAgentRef = bAgent.ref;
 });
@@ -490,7 +490,7 @@ describe("rows 20, 22, 24b: holds, org toasts, the Inbox, and notices about the 
     owner = await w.signUpUser({ handle: "or", name: "Or Levi" });
     const other = await w.signUpUser({ handle: "bea", name: "Bea Stone" });
     ck = { owner: owner.cookie, "other human": other.cookie };
-    await w.app.factorySettings.update({ loopGuardMessages: N }, owner.user.id, A_HUMAN);
+    await w.app.teamSettings.update({ loopGuardMessages: N }, owner.user.id, A_HUMAN);
     const c = await w.seedAgent({ handle: "or-chief-of-staff", reportsTo: owner.user.id });
     await w.db.update(schema.agents).set({ chiefOfStaff: true }).where(eq(schema.agents.id, c.id));
     chiefRef = c.ref;

@@ -11,7 +11,7 @@ const pkgRoot = join(here, "..");
 const pinFile = join(pkgRoot, "../../images/base/codex-version");
 const target = join(pkgRoot, "src/codex/protocol");
 const check = process.argv.includes("--check");
-const bin = process.env.FACTORY_CODEX_BIN || "codex";
+const bin = process.env.BROWNIE_CODEX_BIN || "codex";
 
 const want = readFileSync(pinFile, "utf8").trim();
 const ver = spawnSync(bin, ["--version"], { encoding: "utf8" });

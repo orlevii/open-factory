@@ -362,7 +362,7 @@ export default function AddSkillsSheet({ sheetId, close }: BodyProps<{ kind: "ad
         <PathField
           name="skills-path"
           label="Path"
-          help="A skill folder, or a folder of skills, on the factory's machine."
+          help="A skill folder, or a folder of skills, on this server."
           error={f.errors.path}
           value={values.path}
           onChange={(e) => {

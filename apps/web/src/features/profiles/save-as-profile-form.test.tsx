@@ -104,7 +104,7 @@ beforeEach(() => {
     [`GET /api/agents/${refFor("ana")}/config`]: () => json(config),
     "GET /api/profiles": () => json({ dir: "/d", profiles: [] }),
     "POST /api/profiles": (b, u) => post(b, u),
-    "GET /api/settings/factory": () =>
+    "GET /api/settings/team": () =>
       json({
         warmWindowMinutes: 70,
         loopGuardMessages: 10,

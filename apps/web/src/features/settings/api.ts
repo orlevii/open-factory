@@ -4,16 +4,16 @@ import {
   createInviteResponseSchema,
   credentialResponseSchema,
   credentialsListSchema,
-  factorySettingsSchema,
   type HarnessId,
   harnessListSchema,
   harnessModelsSchema,
   inviteItemSchema,
-  type PatchFactorySettings,
+  type PatchTeamSettings,
   projectResponseSchema,
   projectsListSchema,
   secretSummarySchema,
   secretsListSchema,
+  teamSettingsSchema,
   usersAdminListSchema,
 } from "@brownie/shared";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -144,12 +144,12 @@ export const updateProject = (name: string, hostPath: string) =>
 export const deleteProject = (name: string) =>
   apiFetch(`/api/projects/${enc(name)}`, { method: "DELETE", schema: none });
 
-export const factorySettingsQueryOptions = queryOptions({
-  queryKey: ["factory-settings"],
-  queryFn: () => apiFetch("/api/settings/factory", { schema: factorySettingsSchema }),
+export const teamSettingsQueryOptions = queryOptions({
+  queryKey: ["team-settings"],
+  queryFn: () => apiFetch("/api/settings/team", { schema: teamSettingsSchema }),
 });
-export const patchFactorySettings = (body: PatchFactorySettings) =>
-  apiFetch("/api/settings/factory", { method: "PATCH", body, schema: factorySettingsSchema });
+export const patchTeamSettings = (body: PatchTeamSettings) =>
+  apiFetch("/api/settings/team", { method: "PATCH", body, schema: teamSettingsSchema });
 
 export const usersQueryOptions = queryOptions({
   queryKey: ["users"],

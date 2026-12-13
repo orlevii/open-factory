@@ -240,7 +240,7 @@ touchesLocalRuntime(i: { templateRuntime?: Runtime; templateHasLocalAgents?: boo
    - each MCP server's `env` keys.
    
    It compares names case-insensitively. The refused names live in one constant, `AGENT_REFUSED_ENV`, as groups, each with its reason in a comment:
-   - **Factory-owned:** `isFactoryEnvName` (as I2 refuses for humans): `FACTORY_ENV_NAMES`, which includes I5's plugin env (`CLAUDE_CODE_PLUGIN_CACHE_DIR`, `DISABLE_AUTOUPDATER`, `FORCE_AUTOUPDATE_PLUGINS`, …), and the `BROWNIE_` prefix.
+   - **Factory-owned:** `isFactoryEnvName` (as I2 refuses for humans): `BROWNIE_ENV_NAMES`, which includes I5's plugin env (`CLAUDE_CODE_PLUGIN_CACHE_DIR`, `DISABLE_AUTOUPDATER`, `FORCE_AUTOUPDATE_PLUGINS`, …), and the `BROWNIE_` prefix.
    - **Claude Code and the credential path:** the prefixes `ANTHROPIC_` and `CLAUDE_CODE_`, and the suffix `_HELPER`. `ANTHROPIC_BASE_URL` would send the credential to any host.
    - **Traffic routing and TLS:** `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `SSL_CERT_FILE`, `SSL_CERT_DIR`. These would man-in-the-middle the API traffic and its credential.
    - **Loaders:** `NODE_OPTIONS`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `BASH_ENV`, `PATH`. These would run code or swap binaries before the agent's harness.
@@ -305,7 +305,7 @@ Each of these is a recorded change. A self-edit also notifies the agent's own ma
 
 ### 7.1 The tool set
 
-Registered together by `orgTools(d)` (`mcp/tools/org-tools.ts`, one file per group when it grows) for `manage_org` callers (§5.2). Results are one text block of compact JSON (the task tools' convention). Errors are one sentence, or a list of `path: message` issues. Every handler runs the call-time check first. The names are `mcp__factory__<name>`.
+Registered together by `orgTools(d)` (`mcp/tools/org-tools.ts`, one file per group when it grows) for `manage_org` callers (§5.2). Results are one text block of compact JSON (the task tools' convention). Errors are one sentence, or a list of `path: message` issues. Every handler runs the call-time check first. The names are `mcp__brownie__<name>`.
 
 | Tool | Input | Result / behaviour |
 |---|---|---|
@@ -433,7 +433,7 @@ The policy's `can_spawn` runtime lookups read other templates' last valid parse 
   - "@dev (Developer) left: now reports to @qa, by @hr."
   
   The end-anchored `LEFT` regex in `peer-body.ts` gains an optional `(?:, by (@[^\s.]+))?` before `\.$`. Round-trip tests cover each form. Human-made changes keep today's text, because humans are visible in the UI.
-- **Config changes.** One passive `@factory` notice of the new type `report_config_changed` goes to an agent's manager, for example "@hr changed @dev's configuration:" followed by the change lines. It is sent when an agent actor changes that agent's overlay, or a template it runs on, and either:
+- **Config changes.** One passive `@brownie` notice of the new type `report_config_changed` goes to an agent's manager, for example "@hr changed @dev's configuration:" followed by the change lines. It is sent when an agent actor changes that agent's overlay, or a template it runs on, and either:
   - the actor isn't that manager; or
   - the agent is the actor itself (a self-edit, R7).
   
@@ -588,15 +588,15 @@ When an agent's own config changes because of its own act, the restart must stil
 - **`ClaudeMdInput` gains** `manageOrg: boolean`. Whether the agent has reports is `reports.length > 0`.
 - **"## Managing the org"**, only when `manageOrg`. Each PR adds the lines for the tools it ships, so every intermediate state is true:
   - PR 1:
-    - "A human gave you manage_org. With `mcp__factory__get_agent`, `create_agent`, `update_agent`, `archive_agent`, `unarchive_agent`, `list_templates`, `get_template`, `list_library` and `list_org_resources` you can create persistent agents, set managers, edit configurations, archive and unarchive."
+    - "A human gave you manage_org. With `mcp__brownie__get_agent`, `create_agent`, `update_agent`, `archive_agent`, `unarchive_agent`, `list_templates`, `get_template`, `list_library` and `list_org_resources` you can create persistent agents, set managers, edit configurations, archive and unarchive."
     - "Every change is recorded and shown to the humans and to the affected agents' managers."
     - "You can add deny and ask rules but never remove them. The local runtime, runtime, image and permission mode, user accounts, secret values and manage_org itself are for humans."
     - "Read before you write: `get_agent` returns the hash `update_agent` needs."
     - "Your own changes restart you when you're idle (background tasks finished; crons are stopped), and you continue on your own."
-  - PR 2 adds: "With `mcp__factory__create_template` and `write_template_file` you can create and edit templates; `get_template` returns the hash `write_template_file` needs."
-  - PR 3 adds: "Changes reach an agent when it restarts: when idle by default, now with `mcp__factory__restart_agent`."
+  - PR 2 adds: "With `mcp__brownie__create_template` and `write_template_file` you can create and edit templates; `get_template` returns the hash `write_template_file` needs."
+  - PR 3 adds: "Changes reach an agent when it restarts: when idle by default, now with `mcp__brownie__restart_agent`."
 - **"## Restarting reports"** (PR 3), for every persistent agent with live reports:
-  - "`mcp__factory__restart_agent` restarts a direct report: it recovers an errored one, or applies its new configuration now. It's refused when background work would be lost, unless you pass force: true. A note is delivered as a message from you."
+  - "`mcp__brownie__restart_agent` restarts a direct report: it recovers an errored one, or applies its new configuration now. It's refused when background work would be lost, unless you pass force: true. A note is delivered as a message from you."
 - **Generalised quoting** (T3).
   - `OrgEntry.spawnedBy` becomes `writtenBy`, for any agent-written description: spawned agents, and persistent agents whose description an agent created or edited.
   - `agents.description_by text null references agents(id)` (agent ids are `text`) records the agent that last wrote it. A human edit sets it to null. The slug is read through the join, so it survives a rename.

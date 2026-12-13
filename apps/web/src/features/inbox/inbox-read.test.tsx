@@ -48,7 +48,7 @@ const mention = item(1, {
 });
 const taskEvent = item(2, {
   kind: "task_event",
-  from: { kind: "factory" },
+  from: { kind: "system" },
   fact: "done",
   to: "@or",
   task: { key: "T-40", title: "Add usage export" },
@@ -105,7 +105,7 @@ test("kinds: a mention, a human mention and a task event render their sender lin
   expect(m).toHaveAttribute("href", "/tasks/T-42?comment=c7");
   expect(within(m).getByText("T-42")).toBeInTheDocument();
   const e = screen.getByRole("link", {
-    name: "Unread, Factory, done, T-40 Add usage export, 14:32",
+    name: "Unread, Brownie, done, T-40 Add usage export, 14:32",
   });
   expect(e).toHaveAttribute("href", "/tasks/T-40");
   expect(within(e).getByText("Done")).toBeInTheDocument();

@@ -55,7 +55,7 @@ const createArgs = (handle: string) => ({ harness: "claude", handle, credential:
 const folder = () => realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-actions-")));
 const md = (name: string, extra = "") =>
   `---\nname: ${name}\ndescription: about ${name}\n${extra}---\n# ${name}\n`;
-/** A folder of skill folders outside the factory's own. */
+/** A folder of skill folders outside Brownie's own. */
 const skillsFolder = (...names: string[]) => {
   const root = folder();
   for (const n of names) {
@@ -70,8 +70,8 @@ beforeAll(async () => {
   ghTmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-actions-gh-")));
   t = await makeTestApp({
     env: {
-      FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,
-      FACTORY_GITHUB_URL: `file://${ghTmp}/gh`,
+      BROWNIE_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,
+      BROWNIE_GITHUB_URL: `file://${ghTmp}/gh`,
     },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
@@ -392,11 +392,11 @@ test.each([
   ],
   ["delete_credential", { name: "spare" }, "credential_removed", "credential", "spare"],
   [
-    "update_factory_settings",
+    "update_team_settings",
     { patch: { warmWindowMinutes: 7 } },
     "settings_changed",
     "settings",
-    "factory",
+    "team",
   ],
 ])("a Chief of Staff's %s stores one %s row", async (tool, args, verb, subjectKind, named) => {
   const dir = folder();
@@ -615,7 +615,7 @@ test("a chat_action row makes no Inbox item and doesn't count as an unread chat"
  */
 const RECORDS_NO_ROW: Record<string, string> = {
   get_agent: "a read",
-  get_factory_settings: "a read",
+  get_team_settings: "a read",
   get_kit: "a read",
   get_profile: "a read",
   get_task: "a read",
@@ -660,13 +660,7 @@ test.each([
   ["unarchive_agent", { target: "orphan" }, "agent_unarchived", "<ref:orphan>", null],
   ["update_agent", { target: "@ghost-agent", display_name: "G" }, "agent_updated", "", null],
   ["rename_secret", { key: "no-such-key", display_name: "X" }, "secret_renamed", "", null],
-  [
-    "update_factory_settings",
-    { patch: { warmWindowMinutes: -5 } },
-    "settings_changed",
-    "factory",
-    null,
-  ],
+  ["update_team_settings", { patch: { warmWindowMinutes: -5 } }, "settings_changed", "team", null],
   // The task and schedule tools' own refusals, and restart_agent's.
   ["update_task", { id: "T-999", status: "done" }, "task_status", "T-999", "done"],
   [
@@ -832,7 +826,7 @@ test("a refused task create never stores a mention's typed ref in its reason", a
   expect(text).toContain(secret);
   expect(rows).toHaveLength(1);
   const reason = (rows[0]?.action as ChatAction | undefined)?.reason;
-  expect(reason).toBe("A mention in the text isn't anyone in this factory.");
+  expect(reason).toBe("A mention in the text isn't anyone on this team.");
   expect(JSON.stringify(rows)).not.toContain(secret);
 });
 

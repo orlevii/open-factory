@@ -56,7 +56,7 @@ export type ChiefsOfStaffUsage = z.infer<typeof chiefsOfStaffUsageSchema>;
 
 export const agentsUsageSchema = z.object({
   agents: z.array(agentUsageRowSchema),
-  /** Present when hidden Chiefs of Staff spent in the window: the rows plus this line sum to the factory's total. */
+  /** Present when hidden Chiefs of Staff spent in the window: the rows plus this line sum to the team's total. */
   chiefsOfStaff: chiefsOfStaffUsageSchema.optional(),
 });
 export type AgentsUsage = z.infer<typeof agentsUsageSchema>;

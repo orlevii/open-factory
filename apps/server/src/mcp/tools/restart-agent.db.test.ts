@@ -160,9 +160,9 @@ test("a cut restart delivers the note from the caller after the restart notice",
   const got = delivered(next as (typeof drv.starts)[number]);
   // Task 15b: the cut turn's nudge leads, then the restart notice, then the caller's note.
   expect(got).toEqual([
-    ["@factory", TURN_CUT_OFF],
+    ["@brownie", TURN_CUT_OFF],
     [
-      "@factory",
+      "@brownie",
       expect.stringContaining(
         `Restarted by ${agentMentionOf({ ref: testRef(ids.lead as string), handle: "lead" })}`,
       ),
@@ -206,7 +206,7 @@ test("an errored report with a note restarts, resumes its session, and gets the 
   // The message that was pending when it errored is delivered too, between the notice and the note.
   expect(delivered(next)).toEqual([
     [
-      "@factory",
+      "@brownie",
       `Restarted by ${agentMentionOf({ ref: testRef(ids.lead as string), handle: "lead" })} after an error.`,
     ],
     ["@or", "again"],
@@ -342,7 +342,7 @@ test("an idle report: the restart notice comes before the note on the next proce
   p?.emit(...ev.fullTurn());
   await (await runtimeOf(h.app, "dev"))?.settled();
   // A hand edit of agent.yaml (seeded as JSON, which is YAML) changes the model the next start uses.
-  const file = path.join(agentConfigDir(h.factoryHome, h.seededRef("dev")), "agent.yaml");
+  const file = path.join(agentConfigDir(h.brownieHome, h.seededRef("dev")), "agent.yaml");
   writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), model: "opus" }));
   const r = await call("lead", { target: "dev", note: "Pick up the new model." });
   expect(r.json).toMatchObject({ status: "restarted_idle" });
@@ -350,7 +350,7 @@ test("an idle report: the restart notice comes before the note on the next proce
   const next = startsOf("dev").at(-1);
   expect(next).not.toBe(p);
   expect(delivered(next as (typeof drv.starts)[number])).toEqual([
-    ["@factory", expect.stringContaining("model")],
+    ["@brownie", expect.stringContaining("model")],
     ["@lead", "Pick up the new model."],
   ]);
 });
@@ -453,7 +453,7 @@ test.each([
     {
       verb: "agent_restarted",
       failed: true,
-      reason: "A mention in the text isn't anyone in this factory.",
+      reason: "A mention in the text isn't anyone on this team.",
     },
   ]);
   expect(JSON.stringify(rows)).not.toContain(unknown);

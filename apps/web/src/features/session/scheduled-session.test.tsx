@@ -67,7 +67,7 @@ const scheduled = (o: Record<string, unknown> = {}): AnyEvent => ({
     envelope({
       id: "m1",
       from: "@scheduler",
-      fromKind: "factory",
+      fromKind: "system",
       kind: "scheduled",
       urgent: false,
       body: "Morning review",
@@ -157,7 +157,7 @@ test("a pending scheduled item shows the badge and 'covers 3 runs'", async () =>
     id: "q1",
     kind: "message",
     from: "@scheduler",
-    fromKind: "factory",
+    fromKind: "system",
     body: "Check the build",
     scheduleKey: "S-5",
     firings: 3,

@@ -20,7 +20,7 @@
 ## Open questions (the spec looked wrong against the code)
 
 1. **§9 "Resolution: the profile's value applies when the agent's agent.yaml omits `browser`".** Profiles are copy-only in the code (`apps/server/src/agents/profile-copy.ts`; AGENTS.md: "Creating an agent copies its profile into the agent's own config"). There is no inherit-at-read layer from profiles, only kits. **This plan follows the code:** `browser` in profile.yaml is copied into the new agent's agent.yaml at create/spawn, as `image` is, and the effective value is the agent's own. Kits don't carry `browser`. Ask the tech lead if inheritance was meant.
-2. **§16 names the real-browser tests `*.live.test.ts`.** The repo already uses `.live.test.ts` for "live state" runtime tests (`agent-runtime.live.test.ts`), and gates Docker tests as `*.int.test.ts` behind an env flag (`docker.int.test.ts`, `FACTORY_DOCKER_TESTS=1`). **This plan names them `apps/server/src/browser/*.int.test.ts`, gated by `FACTORY_BROWSER_TESTS=1`** (plan call). The content is as §16 lists.
+2. **§16 names the real-browser tests `*.live.test.ts`.** The repo already uses `.live.test.ts` for "live state" runtime tests (`agent-runtime.live.test.ts`), and gates Docker tests as `*.int.test.ts` behind an env flag (`docker.int.test.ts`, `BROWNIE_DOCKER_TESTS=1`). **This plan names them `apps/server/src/browser/*.int.test.ts`, gated by `BROWNIE_BROWSER_TESTS=1`** (plan call). The content is as §16 lists.
 3. **§4.4 "User: host uid:gid, as Docker agents".** Docker agents set no `User`: they start as root and remap through `HOST_UID`/`HOST_GID` in `images/base/entrypoint.sh`. The spec's T23 decision (run directly as uid:gid, all capabilities dropped) is kept. Only the "as Docker agents" wording is wrong.
 
 ## How to run
@@ -34,8 +34,8 @@
 - **Typecheck, scoped:** `pnpm --filter @brownie/server exec tsc --noEmit --checkers 1`, the same for `@brownie/shared`, `@brownie/web` and `@brownie/db`.
 - **Lint, scoped:** `pnpm exec biome check <changed paths>`.
 - **Migrations:** `pnpm db:generate` after a schema change; commit the generated SQL and `meta/`.
-- **Smoke runs:** `PORT=3171` (the agent listener defaults to 3172) with `FACTORY_HOME=$(mktemp -d)` and the pinned `DATABASE_URL`. Never 3000 or 3001.
-- **Real-browser tests:** `FACTORY_BROWSER_TESTS=1 FACTORY_BROWSER_IMAGE=brownie-browser:test DATABASE_URL=… pnpm vitest run apps/server/src/browser/browser.int.test.ts`, after `docker build -t brownie-browser:test images/browser`.
+- **Smoke runs:** `PORT=3171` (the agent listener defaults to 3172) with `BROWNIE_HOME=$(mktemp -d)` and the pinned `DATABASE_URL`. Never 3000 or 3001.
+- **Real-browser tests:** `BROWNIE_BROWSER_TESTS=1 BROWNIE_BROWSER_IMAGE=brownie-browser:test DATABASE_URL=… pnpm vitest run apps/server/src/browser/browser.int.test.ts`, after `docker build -t brownie-browser:test images/browser`.
 - **Commits:** `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit -m "…"`. The author is Or Levi, with no Co-Authored-By trailer.
 - Never force-push.
 
@@ -52,7 +52,7 @@
 - The container name is `brownie-browser-<ref>` and the network `brownie-browser` (`com.docker.network.bridge.enable_icc=false`).
 - The forwarder listens on `0.0.0.0:9410` in the container and is published to host `127.0.0.1:0`. Chromium's CDP is on container `127.0.0.1:9222`.
 - Agent env: `AGENT_BROWSER_CDP=ws://<host>:<agentPort>/browser` and `AGENT_BROWSER_CDP_HEADERS={"Authorization":"Bearer <process MCP token>"}`.
-- The profile is `<FACTORY_HOME>/state/agents/<ref>/browser-profile`; run files are `<FACTORY_HOME>/state/agents/<ref>/browser-run/` (0700, files 0600). Downloads go to `<workdir>/downloads`.
+- The profile is `<BROWNIE_HOME>/state/agents/<ref>/browser-profile`; run files are `<BROWNIE_HOME>/state/agents/<ref>/browser-run/` (0700, files 0600). Downloads go to `<workdir>/downloads`.
 - Timings: `ensureAwake` polls every 50 ms, bounded at 4 s for the agent's relay. The graceful close waits ≤ 5 s for exit, then `docker stop`.
 - UI copy says "sign in / sign-ins", never "logins". Validation errors are ≤ 40 characters.
 - Protocol caps: `paste.text` ≤ 10 000; `navigate.url` ≤ 2048; `tabs` ≤ 50 entries; URL ≤ 2048 and title ≤ 512 per tab.
@@ -143,7 +143,7 @@ Ships `ghcr.io/orlevii/brownie/browser:*`, smoke-tested in CI, and agent-browser
 - Modify: `images/base/test/smoke.sh` (assert `agent-browser --version` equals `images/base/agent-browser-version`), `images/base/README.md`
 
 **Interfaces:**
-- Produces: tags `ghcr.io/orlevii/brownie/browser:latest`, `:sha-<short>`, and `:X.Y.Z` on a `browser-vX.Y.Z` git tag; `FACTORY_BROWSER_IMAGE`'s default in PR 2 is `ghcr.io/orlevii/brownie/browser:latest`.
+- Produces: tags `ghcr.io/orlevii/brownie/browser:latest`, `:sha-<short>`, and `:X.Y.Z` on a `browser-vX.Y.Z` git tag; `BROWNIE_BROWSER_IMAGE`'s default in PR 2 is `ghcr.io/orlevii/brownie/browser:latest`.
 
 - [ ] **Step 1: Write `browser-image-build.yml`** (reusable, a matrix over amd64 and arm64 runners, as `base-image-build.yml`):
   - build with load, run `images/browser/test/smoke.sh`, `shellcheck images/browser/launch.sh images/browser/test/smoke.sh images/browser/seccomp/generate.sh`, and `generate.sh && git diff --exit-code`;
@@ -239,7 +239,7 @@ wait(containerId: string, timeoutMs: number): Promise<"exited" | "timeout">;
 
 **Files:**
 - Create: `apps/server/src/browser/support.ts`, `apps/server/src/browser/spec.ts`, `apps/server/src/browser/seccomp.ts`
-- Modify: `apps/server/src/config.ts` (`FACTORY_BROWSER_IMAGE`, default `ghcr.io/orlevii/brownie/browser:latest`), `apps/server/src/workspace/paths.ts` (`browserProfileDir(home, ref)`, `browserRunDir(home, ref)`)
+- Modify: `apps/server/src/config.ts` (`BROWNIE_BROWSER_IMAGE`, default `ghcr.io/orlevii/brownie/browser:latest`), `apps/server/src/workspace/paths.ts` (`browserProfileDir(home, ref)`, `browserRunDir(home, ref)`)
 - Test: `apps/server/src/browser/support.test.ts`, `apps/server/src/browser/spec.test.ts`
 
 **Interfaces:**
@@ -463,7 +463,7 @@ export const agentBrowserNotice = (r: { found?: string }, pin: string) =>
 ### Task 2.9: Real-browser smoke tests (part 1) and the CI job
 
 **Files:**
-- Create: `apps/server/src/browser/browser.int.test.ts` (gated `FACTORY_BROWSER_TESTS=1`)
+- Create: `apps/server/src/browser/browser.int.test.ts` (gated `BROWNIE_BROWSER_TESTS=1`)
 - Create: `apps/server/src/browser/testing/test-pages.ts` (a tiny HTTP server on the host serving a cookie page, a file input page, a download, and `/headers` echoing `sec-ch-ua`; the container reaches it via the browser network's gateway, plan call)
 - Modify: `.github/workflows/ci.yml` (job `browser-int`: Postgres service, `docker build -t brownie-browser:test images/browser`, `npm i -g agent-browser@$(cat images/base/agent-browser-version)`, then run the file with the env flags)
 
@@ -943,9 +943,9 @@ export function useKeyboardLift(): { liftY: number }; // recomputes on focus{edi
 - **Plan calls:**
   - `BROWSER_PROXY=1` env;
   - the seccomp JSON bundled by `build.mjs`;
-  - `FACTORY_BROWSER_IMAGE` default `…/browser:latest`;
+  - `BROWNIE_BROWSER_IMAGE` default `…/browser:latest`;
   - `base-image-merge.yml` gains an `image` input;
-  - `*.int.test.ts` naming with `FACTORY_BROWSER_TESTS`;
+  - `*.int.test.ts` naming with `BROWNIE_BROWSER_TESTS`;
   - the test-page server reached through the browser network gateway;
   - the agent-browser pin bundled as a constant;
   - `https://` proxy addresses refused (CPO clarification 13);

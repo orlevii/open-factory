@@ -161,7 +161,7 @@ async function restartOrRefuse(
       force: args.force ?? false,
       // Computed here, outside the runtime's job: the resolver reads the disk (I7 §9.2).
       changes: await restartChanges(d, row),
-      // A local runtime disabled in this factory is refused, as the human Restart is (I7 §9.2).
+      // A local runtime disabled on this server is refused, as the human Restart is (I7 §9.2).
       runtimeAllowed,
     });
     // Spec §6.2: the restart was accepted (a refusal throws above and records nothing here).

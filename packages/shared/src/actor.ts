@@ -1,6 +1,6 @@
 /**
  * Who is acting: a signed-in human or an agent, by principal. Required wherever a write needs attribution or the agent
- * policy. `ref` is the principal's ref, which the factory writes as the actor's mention.
+ * policy. `ref` is the principal's ref, which Brownie writes as the actor's mention.
  */
 export type Actor =
   | { kind: "human"; ref: string; handle: string }

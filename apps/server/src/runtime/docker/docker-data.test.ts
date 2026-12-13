@@ -23,7 +23,7 @@ function setup() {
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-docker-data-")));
   const docker = new FakeDockerClient();
   const containers = new ContainerManager({ docker, log, imageLabels: testImageLabels });
-  const data = new DockerData({ docker, containers, factoryHome: home, image: IMAGE, log });
+  const data = new DockerData({ docker, containers, brownieHome: home, image: IMAGE, log });
   /** The helper runs for the test: the fake's `runToExit` calls, with their create options. */
   const helperCalls = () =>
     docker.calls
@@ -181,7 +181,7 @@ describe("leftover helpers", () => {
     expect(helperCalls()[0]?.Labels).toEqual({ [LABEL_HELPER]: home });
   });
 
-  test("removeLeftovers removes this factory's helpers and leaves another factory's and other containers", async () => {
+  test("removeLeftovers removes this server's helpers and leaves another server's and other containers", async () => {
     const { home, docker, data } = setup();
     const helper = await docker.create({ Image: IMAGE, Labels: { [LABEL_HELPER]: home } });
     const other = await docker.create({ Image: IMAGE, Labels: { [LABEL_HELPER]: "/srv/other" } });

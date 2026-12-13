@@ -72,7 +72,7 @@ export type AgentRunConfig = AgentYaml & {
 export type Effective = {
   doc: ConfigDoc;
   config: AgentRunConfig;
-  sources: { warmWindowMinutes: "agent" | "factory"; image: "agent" | "factory" };
+  sources: { warmWindowMinutes: "agent" | "default"; image: "agent" | "default" };
   persona: string | null;
   /**
    * What the Library resolved the effective Library skills to (spec §8.1): the `capabilities.skills` winners of kind
@@ -182,7 +182,7 @@ export class ConfigResolver {
       kits: Pick<KitIndex, "layerOf">;
       /** The server's own image: what an agent that sets none runs. */
       serverImage: string;
-      /** The factory's warm window, read on every resolve so a change reaches the next one. */
+      /** Brownie's warm window, read on every resolve so a change reaches the next one. */
       warmWindowMinutes: () => number;
       /** A branch's parent (the row whose config a branch runs on); the app supplies it, a resolver for persistent agents alone needs none. */
       parentOf?: (branch: AgentRecord) => Promise<AgentRecord | undefined>;
@@ -266,7 +266,7 @@ export class ConfigResolver {
       const value = raw && !raw.error && isRecord(raw.value) ? raw.value.harness : undefined;
       throw badHarness(agent.handle, value);
     }
-    // A hand-edited file skips the write-time check (validateConfigWrite): a tier-1 env name (factory-owned or
+    // A hand-edited file skips the write-time check (validateConfigWrite): a tier-1 env name (Brownie-owned or
     // process-critical) under `env:` or `secrets:` fails the start here, so it can never reach a process. Configure
     // shows the issue. A spawned agent's `secrets:` are its own (the profile's copy), read like any agent's.
     if (
@@ -279,8 +279,8 @@ export class ConfigResolver {
     const image = yaml.image ?? this.d.serverImage;
     const warmWindowMinutes = yaml.warmWindowMinutes ?? this.d.warmWindowMinutes();
     const sources: Effective["sources"] = {
-      warmWindowMinutes: yaml.warmWindowMinutes === undefined ? "factory" : "agent",
-      image: yaml.image === undefined ? "factory" : "agent",
+      warmWindowMinutes: yaml.warmWindowMinutes === undefined ? "default" : "agent",
+      image: yaml.image === undefined ? "default" : "agent",
     };
     let credential = yaml.credential;
     let projects = yaml.projects;

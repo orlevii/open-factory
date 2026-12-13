@@ -29,11 +29,11 @@
     "event": {
       "args": {
         "op": "read",
-        "path": "/spike/work/.factory/uploads/20261121-abc-shot.png"
+        "path": "/spike/work/.brownie/uploads/20261121-abc-shot.png"
       },
       "callId": "toolu_01UybNer7oRJnYnm4mjeXtDu",
       "input": {
-        "file_path": "/spike/work/.factory/uploads/20261121-abc-shot.png"
+        "file_path": "/spike/work/.brownie/uploads/20261121-abc-shot.png"
       },
       "itemKey": "msg_011ChGeqj3r3mGUzxpUDorq7:0",
       "name": "Read",
@@ -130,11 +130,11 @@
     "event": {
       "args": {
         "op": "read",
-        "path": "/spike/work/.factory/uploads/20261121-def-noise.png"
+        "path": "/spike/work/.brownie/uploads/20261121-def-noise.png"
       },
       "callId": "toolu_01LbmjzgRFLLfcNB1nikqqgZ",
       "input": {
-        "file_path": "/spike/work/.factory/uploads/20261121-def-noise.png"
+        "file_path": "/spike/work/.brownie/uploads/20261121-def-noise.png"
       },
       "itemKey": "msg_011ChGeqp5yAU5Y9RKzdmNfw:0",
       "name": "Read",

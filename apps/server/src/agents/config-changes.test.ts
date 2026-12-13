@@ -471,8 +471,8 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
   writeFileSync(path.join(dir, "AGENTS.md"), "# T\n");
   const cfg = loadConfig({
     DATABASE_URL: h.t.url,
-    FACTORY_SECRET_KEY: "k".repeat(40),
-    FACTORY_HOME: home,
+    BROWNIE_SECRET_KEY: "k".repeat(40),
+    BROWNIE_HOME: home,
   });
   const library = hostOnlyLibrary(path.join(home, "claude"), home, [folderSource(src, ["tdd"])]);
   const profiles = new ProfileIndex({
@@ -480,7 +480,7 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
     config: cfg,
     library,
     policy: new PolicyInputs({ db: h.t.db }),
-    configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
+    configs: new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() }),
     kits: fakeKitRefs(),
   });
   await profiles.scan();

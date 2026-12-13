@@ -60,7 +60,7 @@ const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
       credential: "work",
       runtime: "docker",
     },
-    sources: { warmWindowMinutes: "factory", image: "factory" },
+    sources: { warmWindowMinutes: "default", image: "default" },
   },
   status: null,
   changes: [],
@@ -97,7 +97,7 @@ beforeEach(() => {
     [`PUT /api/agents/${refFor("ana")}/configure`]: (b, u) => put(b, u),
     [`POST /api/agents/${refFor("ana")}/restart`]: () => json({ status: "restarting" }),
     "GET /api/harnesses/claude/models": () => json(claudeModelsBody),
-    "GET /api/settings/factory": () =>
+    "GET /api/settings/team": () =>
       json({
         warmWindowMinutes: 70,
         loopGuardMessages: 10,
@@ -736,7 +736,7 @@ test("phone: the header's ⋯ is a bottom drawer titled with the agent", async (
 
 const CODEX_YAML = "harness: codex\nruntime: docker\n";
 const CODEX_ACK =
-  "I understand this agent can read and change anything on this machine that the factory's user can.";
+  "I understand this agent can read and change anything on this machine that the user running Brownie can.";
 
 /** A Codex agent's page: its harness-owned file is codex.toml, and the registry says Local needs an acknowledgement. */
 function codexPage(yaml = CODEX_YAML, toml: string | null = 'web_search = "live"\n') {
@@ -755,7 +755,7 @@ function codexPage(yaml = CODEX_YAML, toml: string | null = 'web_search = "live"
         credential: "key",
         runtime: yaml.includes("local") ? "local" : "docker",
       },
-      sources: { warmWindowMinutes: "factory", image: "factory" },
+      sources: { warmWindowMinutes: "default", image: "default" },
     },
   });
   api.on("GET /api/harnesses", () => json(harnessesBothBody));
@@ -988,7 +988,7 @@ test("a Chief of Staff's built-in sections are read-only lines with no Change: B
   const persona = screen.getByRole("region", { name: "Persona" });
   expect(within(persona).queryByRole("textbox")).toBeNull();
   expect(
-    within(persona).getByText("Its role is built in and updates with the factory."),
+    within(persona).getByText("Its role is built in and updates with Brownie."),
   ).toBeInTheDocument();
   expect(within(persona).queryByText("None")).toBeNull();
 });

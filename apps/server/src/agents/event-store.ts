@@ -103,11 +103,11 @@ type NoticeOptions = {
   /** Ids written to a process but not yet marked delivered: never replaced or merged into. */
   inFlightIds?: string[];
 };
-/** The sender when it is a human (a chat_changed goes to people only); null for an agent, the factory or a schedule. */
+/** The sender when it is a human (a chat_changed goes to people only); null for an agent, Brownie or a schedule. */
 const humanSender = sql<string | null>`(select u.id from users u where u.id = ${messages.fromId})`;
 /** The one joined row shape the queue and the runtime use (spec §7.3): the row plus who sent it and what it is about. */
 export type PendingRow = MessageRow & {
-  /** The sender principal's handle, ref and kind (null for the factory, a notice or a scheduled firing). */
+  /** The sender principal's handle, ref and kind (null for Brownie, a notice or a scheduled firing). */
   fromHandle: string | null;
   fromRef: string | null;
   fromKind: "human" | "agent" | null;
@@ -132,7 +132,7 @@ export interface MessageLookup {
   id: string;
   kind: MessageKind;
   from: string;
-  fromKind: "human" | "agent" | "factory";
+  fromKind: "human" | "agent" | "system";
   to: string;
   state: "pending" | "loop_held" | "delivered" | "rejected" | "cancelled";
   recipientEvent?: { agentRef: string; seq: number };
@@ -142,7 +142,7 @@ export interface MessageLookup {
   late?: boolean;
   dueAt?: string;
 }
-/** Every event type the factory reads back (`anyEventSchema`'s): a stored row of another type is skipped. */
+/** Every event type Brownie reads back (`anyEventSchema`'s): a stored row of another type is skipped. */
 const EVENT_TYPES: ReadonlySet<string> = new Set(
   anyEventSchema.options.map((o) => o.shape.type.value),
 );
@@ -571,7 +571,7 @@ export class EventStore {
   /**
    * Boot (spec §5.7 step 6, §8): the live (not archived, not terminated), non-errored agents with deliverable pending items, by their oldest
    * such item (FIFO across the restart). Deliverable: a message, a notice or a report's waking fact (a passive note
-   * never wakes anyone, peer rows included). `resume` when a factory-restarted notice is among them.
+   * never wakes anyone, peer rows included). `resume` when a server-restarted notice is among them.
    */
   async bootWakes(): Promise<{ id: string; handle: string; resume: boolean }[]> {
     const deliverable = this.deliverableWhere();
@@ -579,7 +579,7 @@ export class EventStore {
       .select({
         id: agents.id,
         handle: principals.handle,
-        resume: sql<boolean>`bool_or(${messages.notice} in ('factory_restarted', 'turn_cut_off'))`,
+        resume: sql<boolean>`bool_or(${messages.notice} in ('server_restarted', 'turn_cut_off'))`,
       })
       .from(agents)
       .innerJoin(principals, eq(principals.id, agents.id))
@@ -769,7 +769,7 @@ export class EventStore {
       await this.append(agentId, null, handback, tx);
     });
   }
-  /** The `terminated` event's `by` for who ended `agentId`: its mention, or `@factory` when the TTL did. */
+  /** The `terminated` event's `by` for who ended `agentId`: its mention, or `@brownie` when the TTL did. */
   async terminatorMentionOf(terminatedBy: string | null): Promise<string> {
     return terminatorMention(this.db, terminatedBy);
   }
@@ -984,7 +984,7 @@ export class EventStore {
     rows: (typeof sessionEvents.$inferSelect)[],
   ): Promise<SessionEvent[]> {
     const agentRef = await this.refOfAgent(agentId);
-    // A row of a type the factory no longer writes (an event removed since; its rows stay, no data migration) is left
+    // A row of a type Brownie no longer writes (an event removed since; its rows stay, no data migration) is left
     // out: no render (browser spec §14).
     return rows.flatMap((r) => {
       if (!EVENT_TYPES.has(r.type)) return [];
@@ -1187,7 +1187,7 @@ export class EventStore {
   }
 
   /**
-   * Boot (spec §5.7 step 3): turns still open when the server stopped are closed as `factory_restarted`, errors.
+   * Boot (spec §5.7 step 3): turns still open when the server stopped are closed as `server_restarted`, errors.
    * In the same transaction each agent's delivered, unstamped `message` rows written after its previous closed turn
    * ended are stamped with its turn (I1 §6.3; older ones belong to no turn): the
    * starting batch is stamped only at close, so a restart leaves it unstamped. Absorbed rows were stamped when written.
@@ -1207,7 +1207,7 @@ export class EventStore {
             and delivered_turn_id is null and delivered_event_seq is not null
             and delivered_event_seq > coalesce((select max(end_event_seq) from turns
               where agent_id = ${t.agentId} and ended_at is not null and id <> ${t.id}), 0)`);
-        await this.closeTurn(t.id, { isError: true, terminalReason: "factory_restarted" }, tx);
+        await this.closeTurn(t.id, { isError: true, terminalReason: "server_restarted" }, tx);
       }
       return [...new Set(open.map((t) => t.agentId))];
     });
@@ -1219,7 +1219,7 @@ export class EventStore {
    * first-delivered order. Owed (spec §4.5, the CPO's rule): a human's message, a task assigned to the agent, and a
    * task comment that mentions it (stored text holds `<@ref>` or `<@ref|handle>`). A row redirected from an archived
    * branch (B3 §8.3, Q62) counts by the same rules, and its comment also when it mentions that branch. Never owed: an agent's message (a
-   * report's update doesn't make its manager owe a reply), a comment that reached it only as the assignee, factory and
+   * report's update doesn't make its manager owe a reply), a comment that reached it only as the assignee, Brownie and
    * scheduled rows. A message is answered by a message from the agent to that sender; a task row by that or by a
    * comment of the agent on that task.
    */
@@ -1435,7 +1435,7 @@ export class EventStore {
   }
   /**
    * S8: a task message to an agent, pending until the runtime renders it. `task_assigned` and `task_update` are from
-   * the factory (no sender columns); a `task_comment` is from its author. Returns the joined row.
+   * Brownie (no sender columns); a `task_comment` is from its author. Returns the joined row.
    */
   async createTaskMessage(
     tx: Exec,
@@ -1569,7 +1569,7 @@ export class EventStore {
       .orderBy(asc(messages.createdAt), asc(messages.id));
   }
   /**
-   * A system notice from `@factory`. One pending notice of each type per agent: a second one replaces the pending
+   * A system notice from `@brownie`. One pending notice of each type per agent: a second one replaces the pending
    * one's body (same row); a written (delivered) one, or one in `inFlightIds`, is never touched.
    *
    * `config_changed` (I2 §7.3) and `report_config_changed` (I7 §8.2) merge instead: the pending body's lines and the new body's are merged into their
@@ -1808,8 +1808,8 @@ export class EventStore {
       from:
         m.kind === "scheduled"
           ? "@scheduler"
-          : (fromLabel ?? (r.fromHandle ? `@${r.fromHandle}` : "@factory")),
-      fromKind: m.kind === "scheduled" ? "factory" : (r.fromKind ?? "factory"),
+          : (fromLabel ?? (r.fromHandle ? `@${r.fromHandle}` : "@brownie")),
+      fromKind: m.kind === "scheduled" ? "system" : (r.fromKind ?? "system"),
       to: m.toAllHumans ? "everyone" : (toLabel ?? `@${r.toHandle ?? ""}`),
       state: m.state as MessageLookup["state"],
     };

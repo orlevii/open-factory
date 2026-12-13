@@ -18,7 +18,7 @@ let url: string;
 const frames: ServerMessage[] = [];
 beforeEach(async () => {
   driver = new FakeDriver();
-  h = await makeTestApp({ harnesses: { claude: { driver } }, env: { FACTORY_AGENT_PORT: "0" } });
+  h = await makeTestApp({ harnesses: { claude: { driver } }, env: { BROWNIE_AGENT_PORT: "0" } });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
   frames.length = 0;
   h.app.bus.subscribeAll((m) => frames.push(m));
@@ -32,7 +32,7 @@ afterEach(() => h.close());
 
 const guardOf = () =>
   new LoopGuard({
-    settings: h.app.factorySettings,
+    settings: h.app.teamSettings,
     store: h.app.store,
     inbox: h.app.inbox,
     runtimes: h.app.runtimes,
@@ -399,7 +399,7 @@ test("AC 4: list_peers returns relations, relation all, and the humans every tim
   expect(all.peers.find((x: { handle: string }) => x.handle === "@ada")).toBeUndefined();
 });
 
-test("a report's fact reaches its agent manager as a system note from @factory about the report", async () => {
+test("a report's fact reaches its agent manager as a system note from @brownie about the report", async () => {
   const a = await agentRowOf(h.app, "ada");
   const lead = await agentRowOf(h.app, "lead");
   if (!a || !lead) throw new Error("seed");
@@ -582,7 +582,7 @@ test("receive: a recipient that fails to load is logged, never thrown or unhandl
   }
 });
 
-test("reconcile forwards factory_restarted lost work to the manager", async () => {
+test("reconcile forwards server_restarted lost work to the manager", async () => {
   const a = await agentRowOf(h.app, "ada");
   const lead = await agentRowOf(h.app, "lead");
   if (!a || !lead) throw new Error("seed");
@@ -594,7 +594,7 @@ test("reconcile forwards factory_restarted lost work to the manager", async () =
   await h.app.close();
   await h.reopen({
     harnesses: { claude: { driver: new FakeDriver() } },
-    env: { FACTORY_AGENT_PORT: "0" },
+    env: { BROWNIE_AGENT_PORT: "0" },
   });
   const rows =
     await h.sql`select notice, subject_agent_id, body from messages where to_id = ${lead.id} and kind = 'system'`;
@@ -623,13 +623,13 @@ test("R4 (owner): a restart that cuts short a human retry inside a reported epis
   expect((await h.sql`select errored_reported from agents where id = ${lead.id}`)[0]).toEqual({
     errored_reported: true,
   });
-  // A human retry was under way when the factory stopped: boot finds it cut short.
+  // A human retry was under way when Brownie stopped: boot finds it cut short.
   await h.sql`update agents set attempting = true where id = ${lead.id}`;
   const items = (await h.sql`select 1 from inbox_items`).length;
   await h.app.close();
   await h.reopen({
     harnesses: { claude: { driver: new FakeDriver() } },
-    env: { FACTORY_AGENT_PORT: "0" },
+    env: { BROWNIE_AGENT_PORT: "0" },
   });
   expect(await errored()).toHaveLength(1);
   expect(await h.sql`select 1 from inbox_items`).toHaveLength(items);
@@ -1065,7 +1065,7 @@ describe("loop guard on list sends", () => {
   beforeEach(async () => {
     const me = await signUp(h.app, { handle: "or" });
     orCookie = me.cookie;
-    await h.app.factorySettings.update({ loopGuardMessages: N }, me.user.id, A_HUMAN);
+    await h.app.teamSettings.update({ loopGuardMessages: N }, me.user.id, A_HUMAN);
     await h.seedAgent({ handle: "cy" });
   });
   const idOf = async (handle: string) => (await agentRowOf(h.app, handle))?.id ?? "";

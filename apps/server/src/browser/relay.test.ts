@@ -80,7 +80,7 @@ afterEach(async () => {
 function manager(over: Partial<ConstructorParameters<typeof BrowserManager>[0]> = {}) {
   return new BrowserManager({
     docker,
-    config: { factoryHome: home, browserImage: IMAGE, factoryTimezone: "Europe/Paris" },
+    config: { brownieHome: home, browserImage: IMAGE, teamTimezone: "Europe/Paris" },
     uid: 1000,
     gid: 1000,
     holds: { agentAwake: () => false, takenOver: () => false, requestOpen: () => false },
@@ -571,7 +571,7 @@ test("a real 4 s bound: the agent's start is cut off at 4 s and answers 504", as
 }, 10_000);
 
 test("a failed start, an unsupported setup and a proxy secret with a bad value answer 502", async () => {
-  // Unsupported, for real: the factory running as root.
+  // Unsupported, for real: Brownie running as root.
   const root = await setup(manager({ uid: 0 }));
   const { token } = tokens.mint(AGENT);
   expect((await open(root.port, { token })).status).toBe(502);

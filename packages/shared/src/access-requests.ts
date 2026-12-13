@@ -103,7 +103,7 @@ export function blockerLine(
     case "spawned":
       return `${handle} is a spawned agent, so its settings can't change.`;
     case "browser_unsupported":
-      return `This factory can't run browsers because ${UNSUPPORTED_BECAUSE[unsupported ?? "rootless"]}.`;
+      return `This server can't run browsers because ${UNSUPPORTED_BECAUSE[unsupported ?? "rootless"]}.`;
     case "no_sysbox":
       return "This host has no Sysbox, so Docker inside can't run.";
     case "local":

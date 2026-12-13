@@ -298,7 +298,7 @@ export function createPrepareStart(d: {
         : Promise.resolve(undefined);
       if (docker) {
         if (!d.containers)
-          throw new AgentStartError("The Docker runtime isn't configured on this factory.");
+          throw new AgentStartError("The Docker runtime isn't configured on this server.");
         await assertCliBundle(d.config.cliBundle);
       }
 
@@ -319,7 +319,7 @@ export function createPrepareStart(d: {
       } catch (err) {
         if (err instanceof VaultError) {
           throw new AgentStartError(
-            `Can't decrypt credential ${cred.name}. Was FACTORY_SECRET_KEY changed?`,
+            `Can't decrypt credential ${cred.name}. Was BROWNIE_SECRET_KEY changed?`,
             "credentials",
           );
         }
@@ -382,7 +382,7 @@ export function createPrepareStart(d: {
       // config, state, tools (the same for every process of the workspace, so the container spec never differs).
       const ref = self.ref;
       const workRef = lockRef;
-      const workdir = agentWorkdir(d.config.factoryHome, workRef);
+      const workdir = agentWorkdir(d.config.brownieHome, workRef);
       // This process's own files (config dir or Codex home, instruction file): the owner's keep their bare names.
       const processDir = adapter.processDir(workdir, ref, workspaceOwner(agent) === agent.id);
       let manager: ManagerRef | undefined;
@@ -501,7 +501,7 @@ export function createPrepareStart(d: {
           scheduling: spawned
             ? null
             : {
-                zone: d.config.factoryTimezone,
+                zone: d.config.teamTimezone,
                 maxSchedules: MAX_AGENT_SCHEDULES,
                 minGapMinutes: MIN_AGENT_GAP_MINUTES,
               },
@@ -583,10 +583,10 @@ export function createPrepareStart(d: {
             launch: {
               image: config.image,
               mountCheck: prepared.mountCheck,
-              toolsDir: toolsDir(d.config.factoryHome, workRef),
+              toolsDir: toolsDir(d.config.brownieHome, workRef),
               dockerInside,
               ...(dockerInside === "on"
-                ? { dockerDataDir: dockerDataDir(d.config.factoryHome, workRef) }
+                ? { dockerDataDir: dockerDataDir(d.config.brownieHome, workRef) }
                 : {}),
             },
           }

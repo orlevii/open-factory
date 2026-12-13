@@ -11,7 +11,7 @@ await build({
   format: "esm",
   target: "node24",
   banner: { js: "#!/usr/bin/env node" },
-  define: { __FACTORY_VERSION__: JSON.stringify(rootPkg.version) },
+  define: { __BROWNIE_VERSION__: JSON.stringify(rootPkg.version) },
   logLevel: "info",
 });
 chmodSync("dist/bwn.js", 0o755); // runnable directly via its shebang

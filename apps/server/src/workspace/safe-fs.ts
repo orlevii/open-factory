@@ -29,10 +29,10 @@ export class WorkspaceError extends Error {
   }
 }
 
-/** A component the factory expects to be a real folder or file is a symlink (spec §11.4 part 3). */
+/** A component Brownie expects to be a real folder or file is a symlink (spec §11.4 part 3). */
 export class UnsafePathError extends WorkspaceError {
   constructor(readonly unsafePath: string) {
-    super(`${unsafePath} is a symlink; the factory won't write through it.`);
+    super(`${unsafePath} is a symlink; Brownie won't write through it.`);
     this.name = "UnsafePathError";
   }
 }
@@ -55,13 +55,13 @@ const READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBL
 /**
  * Every host-side write, copy or delete under an agent's workdir goes through this class. The
  * workdir is agent-writable, so any component below it may be a symlink the agent planted to
- * redirect a factory write (`.claude-config` → a host dir) or read (`AGENTS.md` → a key file).
+ * redirect a Brownie write (`.claude-config` → a host dir) or read (`AGENTS.md` → a key file).
  *
  * What it guarantees: before each operation every component between `root` and the target's parent
  * is `lstat`ed and must be a real directory (a symlink throws `UnsafePathError`), the root itself
  * included. Final components are never followed: writes go to a fresh `wx` temp file in the checked
  * parent and are `rename`d into place (rename replaces a link, never writes through it); reads and
- * copies open with `O_NOFOLLOW`; factory links are replaced by rename and only links are removed.
+ * copies open with `O_NOFOLLOW`; Brownie links are replaced by rename and only links are removed.
  *
  * What it doesn't (TOCTOU): the walk and the operation are separate syscalls, so a process that
  * can write the workdir *concurrently* could swap a checked directory for a link in between. The
@@ -186,7 +186,7 @@ export class SafeFs {
     await this.writeFile(rel, data, mode);
   }
 
-  /** Create/replace a factory-made symlink (one already at `target` is left alone); an existing non-symlink entry fails. */
+  /** Create/replace a Brownie-made symlink (one already at `target` is left alone); an existing non-symlink entry fails. */
   async link(rel: string, target: string): Promise<void> {
     const abs = await this.ensureParent(rel);
     const st = await lstatOrNull(abs);

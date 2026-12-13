@@ -55,7 +55,7 @@ test("page: newest, before, around, missing around", async () => {
   expect(await store.page("a1", { around: 999, limit: 5 })).toBeNull();
 });
 
-test("a stored row of a type the factory no longer writes is left out of pages and catch-up (browser spec §14)", async () => {
+test("a stored row of a type Brownie no longer writes is left out of pages and catch-up (browser spec §14)", async () => {
   await insertAgent(t.sql, { id: "old1", handle: "old" });
   await store.append("old1", null, { type: "turn_started" });
   // An event type removed since (no data migration: the row stays): no render, and no failure for the rest.
@@ -499,7 +499,7 @@ describe("loopOutcome", () => {
     expect(await store.loopOutcome("lo-tm", since)).toEqual({ told: false, owed: ["lo-boss"] });
   });
 
-  test("factory notices and scheduled rows are never owed", async () => {
+  test("Brownie notices and scheduled rows are never owed", async () => {
     await insertAgent(t.sql, { id: "lo-fac", handle: "lo-fac" });
     await msg({
       kind: "system",
@@ -507,7 +507,7 @@ describe("loopOutcome", () => {
       to: "lo-fac",
       at: at(1),
       delivered: at(1),
-      notice: "factory_restarted",
+      notice: "server_restarted",
     });
     await msg({
       kind: "task_assigned",

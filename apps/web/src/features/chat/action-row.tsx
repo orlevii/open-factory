@@ -247,14 +247,14 @@ function EffectSentence({ entry, change }: { entry: ActionEntry; change: Sensiti
 /**
  * The words before the subject by who acted (design §2.6; `ChatAction.actor`, set on a branch's rows): an agent's
  * "Started branch", a human's by their name ("Dana started branch"; "A person started branch" with none), and for
- * the idle end (the factory acted, no one did) "Branch @x ended after 24 hours idle", which names the branch first.
+ * the idle end (Brownie acted, no one did) "Branch @x ended after 24 hours idle", which names the branch first.
  * Every other row has no actor and reads `did`.
  */
 function leadOf(entry: ActionEntry, did: string): { lead: string; idle: boolean } {
   const kind = entry.actor?.kind;
   if (kind === "human")
     return { lead: `${entry.actor?.name || "A person"} ${lowerFirst(did)}`, idle: false };
-  if (kind === "factory" && entry.verb === "branch_ended") return { lead: "Branch", idle: true };
+  if (kind === "system" && entry.verb === "branch_ended") return { lead: "Branch", idle: true };
   return { lead: did, idle: false };
 }
 

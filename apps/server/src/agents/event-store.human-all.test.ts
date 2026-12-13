@@ -10,7 +10,7 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-test("a factory fact for every human with no users still writes its row and no inbox items", async () => {
+test("a Brownie fact for every human with no users still writes its row and no inbox items", async () => {
   const store = new EventStore(t.db);
   const inbox = testInbox(t.db, store);
   const { row } = await inbox.createHumanMessage({

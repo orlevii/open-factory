@@ -6,7 +6,7 @@
 
 **Architecture:**
 - `packages/shared`: `usage.ts` (totals, daily, agents, credentials and agent usage schemas; `USAGE_DAYS`), `settings.ts` (extended: factory settings, the credential `rateLimit` fields), `users.ts` (users, invites, sign-up state), `images.ts` (bare-name grammar, `isUserImageRef`, statuses, REST and frame schemas), `events.ts` (`rate_limit_status` harness event; `error.fix` + `"image"`), `ws.ts` (frames `settings_changed`, `users_changed`, `images_changed`, `image_build`), `templates.ts` (`warm_window_minutes` optional; `imageStatus` on summary and detail).
-- `packages/db`: one migration covering `turns.task_id` and `turns.credential_id` with indexes, `credentials.rl_*`, `factory_settings` (seeded row), `users.disabled_at` and `users.disabled_by`, and `invites`.
+- `packages/db`: one migration covering `turns.task_id` and `turns.credential_id` with indexes, `credentials.rl_*`, `team_settings` (seeded row), `users.disabled_at` and `users.disabled_by`, and `invites`.
 - `packages/harness`: the mapper emits `rate_limit_status` for every `rate_limit_event`.
 - `apps/server`:
   - `usage/` (new): `UsageService` and routes;
@@ -228,12 +228,12 @@ export const agentUsageSchema = z.object({ agent: z.object({ slug: z.string(), d
   spawned: z.array(totalsSchema.extend({ slug: z.string(), displayName: z.string(), terminated: z.boolean() })) });
 export const taskUsageSchema = z.object({ costUsd: z.number(), turns: z.number().int() }).nullable();
 // settings.ts (added)
-export const FACTORY_BOUNDS = { maxRunningAgents: [1, 64], defaultWarmWindowMinutes: [1, 1440],
+export const TEAM_BOUNDS = { maxRunningAgents: [1, 64], defaultWarmWindowMinutes: [1, 1440],
   memberUpdateDebounceSeconds: [0, 86_400] } as const;
 export const factorySettingsSchema = z.object({ maxRunningAgents: z.number().int(), defaultWarmWindowMinutes: z.number().int(),
   memberUpdateDebounceSeconds: z.number().int(), allowLocalRuntime: z.boolean(), updatedAt: z.string().nullable(),
   updatedBy: z.string().nullable() /* @handle */ });
-export const patchFactorySettingsSchema = z.strictObject({ /* each optional, int, bounds from FACTORY_BOUNDS, message
+export const patchFactorySettingsSchema = z.strictObject({ /* each optional, int, bounds from TEAM_BOUNDS, message
   `Enter a whole number from ${lo} to ${hi}.` */ });
 // credentialSummarySchema gains: rateLimit: rateLimitStateSchema.nullable(), pausedUntil: z.string().optional(), pauseExact: z.boolean().optional()
 // users.ts
@@ -290,13 +290,13 @@ Spec §5.1, §8.1, §9.1.
 - Create: `packages/db/src/schema.s10.test.ts`
 
 - [ ] **Step 1: Failing test** `schema.s10.test.ts` (modelled on `schema.schedules.test.ts`: a migrated throwaway DB, raw SQL):
-  - `factory_settings` has exactly one row `(1, 8, 70, 30)`; inserting `id = 2` → `23514`;
+  - `team_settings` has exactly one row `(1, 8, 70, 30)`; inserting `id = 2` → `23514`;
   - a `turns` row with `task_id`/`credential_id`; deleting the task's referenced credential sets `credential_id` NULL;
   - `credentials.rl_*` nullable;
   - `invites.token_hash` unique, `used_by` unique;
   - `users.disabled_at` nullable.
 - [ ] **Step 2: Run** `pnpm vitest run packages/db/src/schema.s10.test.ts` → FAIL.
-- [ ] **Step 3: Implement** the Drizzle columns (`factorySettings`: `id smallint pk`, `maxRunningAgents int not null default 8`, `defaultWarmWindowMinutes int not null default 70`, `memberUpdateDebounceSeconds int not null default 30`, `updatedAt timestamptz`, `updatedBy text → users.id`; `invites`: `id text pk`, `tokenHash text not null unique`, `createdBy text not null → users.id`, `createdAt timestamptz not null default now()`, `expiresAt timestamptz not null`, `usedAt`, `usedBy text unique → users.id`, `revokedAt`). Run `pnpm db:generate`, then hand-add to the SQL: `ALTER TABLE factory_settings ADD CONSTRAINT factory_settings_singleton CHECK (id = 1);` and `INSERT INTO factory_settings (id) VALUES (1);`. Note: `tasks` is defined in `schema/tasks.ts`, and `agents.ts` already imports it.
+- [ ] **Step 3: Implement** the Drizzle columns (`factorySettings`: `id smallint pk`, `maxRunningAgents int not null default 8`, `defaultWarmWindowMinutes int not null default 70`, `memberUpdateDebounceSeconds int not null default 30`, `updatedAt timestamptz`, `updatedBy text → users.id`; `invites`: `id text pk`, `tokenHash text not null unique`, `createdBy text not null → users.id`, `createdAt timestamptz not null default now()`, `expiresAt timestamptz not null`, `usedAt`, `usedBy text unique → users.id`, `revokedAt`). Run `pnpm db:generate`, then hand-add to the SQL: `ALTER TABLE team_settings ADD CONSTRAINT team_settings_singleton CHECK (id = 1);` and `INSERT INTO team_settings (id) VALUES (1);`. Note: `tasks` is defined in `schema/tasks.ts`, and `agents.ts` already imports it.
 - [ ] **Step 4: Run** the file, `pnpm vitest run packages/db`, and `pnpm vitest run apps/server/src/agents/event-store.test.ts` → PASS; `pnpm typecheck`; `pnpm lint`.
 - [ ] **Step 5: Commit** `feat(db): turn attribution, rate-limit state, factory settings, invites, disabled users`.
 
@@ -400,7 +400,7 @@ Spec §6, §7, AC1. Every query is one SQL statement with `now` and `tz` as para
 **Interfaces — Produces:**
 ```ts
 export class UsageService {
-  constructor(d: { db: Db; now: () => Date; timezone: () => string /* FACTORY_TIMEZONE */ });
+  constructor(d: { db: Db; now: () => Date; timezone: () => string /* BROWNIE_TIMEZONE */ });
   daily(days: UsageDays, scope?: { agentIds: string[] }): Promise<DailyUsage>;
   agents(window: { kind: "rolling"; days: 7 } | { kind: "calendar"; days: UsageDays }): Promise<AgentsUsage>;
   credentials(days: UsageDays): Promise<CredentialsUsage>;
@@ -466,11 +466,11 @@ Spec §8.1, §8.3, Q6, R7.
 **Files:**
 - Create: `apps/server/src/settings/factory-settings.ts`, `factory-settings.test.ts`, `apps/server/src/routes/settings.ts`, `routes/settings.test.ts`
 - Modify:
-  - `apps/server/src/config.ts`: remove `FACTORY_MAX_RUNNING_AGENTS`, `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS`, `maxRunningAgents` and `memberUpdateDebounceMs` from `Config`; keep `DEFAULT_MAX_RUNNING_AGENTS` for tests; add `export function removedEnvWarnings(env): string[]`;
+  - `apps/server/src/config.ts`: remove `BROWNIE_MAX_RUNNING_AGENTS`, `BROWNIE_MEMBER_UPDATE_DEBOUNCE_SECONDS`, `maxRunningAgents` and `memberUpdateDebounceMs` from `Config`; keep `DEFAULT_MAX_RUNNING_AGENTS` for tests; add `export function removedEnvWarnings(env): string[]`;
   - `config.test.ts`;
   - `app.ts`: load settings right after the migrations check and before `new AgentRuntimes`; pass getters; log the warnings at boot;
-  - `test/helpers.ts`: `TestAppOptions.factorySettings?: Partial<{maxRunningAgents; defaultWarmWindowMinutes; memberUpdateDebounceSeconds}>`, written with an `UPDATE factory_settings` before `buildApp`;
-  - every test and smoke script that passed the two env vars: `app.test.ts`, `scheduling/lifecycle.test.ts`, `spawning/scenario.test.ts`, `spawning/reaper.test.ts` → `factorySettings`; `scripts/smoke-{messaging,spawning,scheduling,tasks}.ts` → `UPDATE factory_settings` through the API (`PATCH /api/settings/factory` after sign-up);
+  - `test/helpers.ts`: `TestAppOptions.factorySettings?: Partial<{maxRunningAgents; defaultWarmWindowMinutes; memberUpdateDebounceSeconds}>`, written with an `UPDATE team_settings` before `buildApp`;
+  - every test and smoke script that passed the two env vars: `app.test.ts`, `scheduling/lifecycle.test.ts`, `spawning/scenario.test.ts`, `spawning/reaper.test.ts` → `factorySettings`; `scripts/smoke-{messaging,spawning,scheduling,tasks}.ts` → `UPDATE team_settings` through the API (`PATCH /api/settings/factory` after sign-up);
   - `.env.example`, `README.md` (remove both vars; add a line pointing at Settings → Factory), `packages/harness/fixtures/README.md` mentions.
 
 **Interfaces — Produces:**
@@ -489,7 +489,7 @@ export class FactorySettings {
 
 - [ ] **Step 1: Failing tests:**
   - `loadConfig` no longer has the two fields;
-  - `removedEnvWarnings({FACTORY_MAX_RUNNING_AGENTS: "4"})` → `["FACTORY_MAX_RUNNING_AGENTS is no longer read; set it in Settings → Factory."]`;
+  - `removedEnvWarnings({BROWNIE_MAX_RUNNING_AGENTS: "4"})` → `["BROWNIE_MAX_RUNNING_AGENTS is no longer read; set it in Settings → Factory."]`;
   - `FactorySettings.load` reads the seeded row; `update` persists, and the getters return the new values;
   - REST: `GET /api/settings/factory` → defaults + `allowLocalRuntime: true` (the test app sets it);
   - `PATCH {maxRunningAgents: 2}` → 200 and `settings_changed` published;
@@ -1085,7 +1085,7 @@ Spec §12.8 (U15); the template editor's warm-window hint.
 Spec §15.5, AC7, AC9.
 
 **Files:**
-- Create: `apps/server/scripts/smoke-images.ts` (modelled on `smoke-scheduling.ts`: a throwaway DB and `FACTORY_HOME`, the real app, real routes only, the token read at run time)
+- Create: `apps/server/scripts/smoke-images.ts` (modelled on `smoke-scheduling.ts`: a throwaway DB and `BROWNIE_HOME`, the real app, real routes only, the token read at run time)
 - Modify: root `package.json` (`"smoke:images": "node --env-file-if-exists=.env --import tsx apps/server/scripts/smoke-images.ts"`), `packages/harness/fixtures/README.md`
 
 - [ ] **Step 1: Write the script** with these steps, each asserted and printed:
@@ -1138,7 +1138,7 @@ pnpm build
     - store `turns.task_id` at close, rather than derive per query, because it freezes the attribution and is cheap to read; it is a lower bound (only turns that handled that task's messages and nothing else);
     - plain SQL rollups, rather than materialized views or a rollup table, because the numbers then equal the stored turns by construction;
     - estimated cost as the headline, rather than tokens, because it compares across models (labelled est. with a visible line);
-    - a `factory_settings` row, rather than env plus override layers, because one source of truth needs no precedence UI;
+    - a `team_settings` row, rather than env plus override layers, because one source of truth needs no precedence UI;
     - local runtime stays env-only, rather than a UI toggle, because unsandboxed host access must need host access;
     - the invite check inside the `/api/auth/*` catch-all on the normalized path, plus an ALS backstop in `user.create.before`, rather than a separate route, because a separate route was bypassable through dot segments;
     - a minimal disable, rather than deferring user removal, because invite-only sign-up needs a way to cut someone off;
@@ -1154,7 +1154,7 @@ pnpm build
       - the supervisor cap is a getter;
       - the warm and held timers re-arm on settings changes;
       - `warm_window_minutes` is optional;
-      - `FACTORY_MAX_RUNNING_AGENTS` and `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS` are removed (boot warns);
+      - `BROWNIE_MAX_RUNNING_AGENTS` and `BROWNIE_MEMBER_UPDATE_DEBOUNCE_SECONDS` are removed (boot warns);
       - sign-up needs an invite after the first user;
       - `getUser` rejects disabled users;
       - a bare `image:` is a user image (escape: `docker.io/library/<name>`);

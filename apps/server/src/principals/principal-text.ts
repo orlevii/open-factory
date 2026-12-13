@@ -103,7 +103,7 @@ export async function mentionLookupFor(
 
 /** What a tool result needs to show principals to an agent: mentions for handles, and stored text with its mentions rendered. */
 export type AgentFacing = {
-  /** The `<@ref|handle>` mention of a handle (bare or with `@`); `@handle` when no principal holds it (`@factory`). */
+  /** The `<@ref|handle>` mention of a handle (bare or with `@`); `@handle` when no principal holds it (`@brownie`). */
   mention(handle: string): string;
   /** Stored text with every `<@ref>` rendered as `<@ref|handle>`. */
   render(text: string): string;

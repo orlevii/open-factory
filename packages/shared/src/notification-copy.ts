@@ -28,11 +28,11 @@ const PLURAL = new Intl.PluralRules("en");
 const NUM = new Intl.NumberFormat();
 
 /**
- * The sender as the row copy names it: its handle, `factory` for the factory's own items, or a hidden Chief of Staff's
+ * The sender as the row copy names it: its handle, `brownie` for the system's own items, or a hidden Chief of Staff's
  * owner label (never a handle: it has none here).
  */
 export const senderHandle = (from: InboxItem["from"]): string =>
-  from.kind === "factory" ? "factory" : "private" in from ? from.private.ownerLabel : from.handle;
+  from.kind === "system" ? "brownie" : "private" in from ? from.private.ownerLabel : from.handle;
 
 /** `now` and `timeZone` default to the clock and the runtime's zone; the server passes the recipient's zone. */
 type CopyOptions = { now?: number; timeZone?: string };
@@ -125,8 +125,8 @@ type CopyText = {
 /** A sender as a title names it, capped: `@handle`, its display name for a Chief of Staff the viewer owns, or a hidden Chief of Staff's label (vis §7). */
 const senderTitle = (from: InboxItem["from"], o: CopyText): string => {
   const label =
-    from.kind === "factory"
-      ? undefined
+    from.kind === "system"
+      ? "Brownie"
       : "private" in from
         ? from.private.ownerLabel
         : (o.chiefNames?.get(from.ref.toLowerCase()) ?? o.labels?.get(from.ref.toLowerCase()));

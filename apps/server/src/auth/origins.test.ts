@@ -4,7 +4,7 @@ import { trustedOrigins } from "./origins.ts";
 
 const env = {
   DATABASE_URL: "postgres://u:p@localhost:5432/db",
-  FACTORY_SECRET_KEY: "x".repeat(32),
+  BROWNIE_SECRET_KEY: "x".repeat(32),
   PUBLIC_URL: "https://factory.example/",
 };
 

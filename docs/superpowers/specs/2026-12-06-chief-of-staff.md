@@ -176,7 +176,7 @@ Org tools are registered for a Chief of Staff only. Each new tool calls the same
 | `add_skill_source(...)`, `update_skill_source(id)`, `remove_skill_source(id)` | `SourcesService` | Mirrors `/api/library/sources*` (preview, add, update, delete). `list_library` exists |
 | `rename_secret(key, display_name)`, `delete_secret(key)` | `SecretService` | No value tool, ever. Grant and revoke are `secrets:` edits in agent.yaml or kit.yaml; adding or re-pointing a tier-2 name is now allowed through `actsAsHuman` (§3.3) |
 | `delete_credential(name)` | `CredentialService` | Assigning is the `credential` key, already editable. Adding needs a human, or a form for an API key (§9) |
-| `get_factory_settings()`, `update_factory_settings(patch)` | settings service | `patchFactorySettingsSchema` as is |
+| `get_team_settings()`, `update_team_settings(patch)` | settings service | `patchFactorySettingsSchema` as is |
 
 ### 5.2 Changed tools
 - `create_agent`: `reports_to` optional (§3.2); takes an optional `acknowledged_risk`, the harness's local-risk id (the human path's `acknowledgedRisk`; no boolean). A Chief of Staff chooses the runtime at create as a human can: local on a harness that declares a local risk (Codex) needs that id, refused with the REST risk sentence without it; Claude Code's local needs none; refused with today's sentence while the factory turns local off, a profile that itself names local included. A plain agent still can't reach local.
@@ -186,7 +186,7 @@ Org tools are registered for a Chief of Staff only. Each new tool calls the same
 
 Connecting a repo stays possible in plain chat: the Chief of Staff asks for the path on the server.
 
-**Follow-up, filed separately:** `create_project(git_url)`, which clones under `FACTORY_HOME/projects/<name>`, for humans and the Chief of Staff alike. The `name + hostPath` shape stays compatible.
+**Follow-up, filed separately:** `create_project(git_url)`, which clones under `BROWNIE_HOME/projects/<name>`, for humans and the Chief of Staff alike. The `name + hostPath` shape stays compatible.
 
 ## 6. Action rows (A4)
 

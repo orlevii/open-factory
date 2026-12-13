@@ -18,14 +18,14 @@
 - `packages/*` have no build step. `exports` point at `.ts` source.
 - Biome is the only lint/format tool. No ESLint or Prettier.
 - No dotenv. Node `--env-file-if-exists=.env` loads env.
-- Env vars: `DATABASE_URL` (required), `FACTORY_SECRET_KEY` (required, >= 32 chars, the placeholder is rejected), `FACTORY_HOME` (default `~/brownie`, resolved, not created), `PUBLIC_URL` (default `http://localhost:${PORT}`), `DEV_WEB_ORIGIN` (default `http://localhost:5173`, trusted only when `NODE_ENV !== "production"`), `PORT` (default 3000), `HOST` (default `127.0.0.1`), `LOG_LEVEL` (default `info`), `NODE_ENV`.
+- Env vars: `DATABASE_URL` (required), `BROWNIE_SECRET_KEY` (required, >= 32 chars, the placeholder is rejected), `BROWNIE_HOME` (default `~/brownie`, resolved, not created), `PUBLIC_URL` (default `http://localhost:${PORT}`), `DEV_WEB_ORIGIN` (default `http://localhost:5173`, trusted only when `NODE_ENV !== "production"`), `PORT` (default 3000), `HOST` (default `127.0.0.1`), `LOG_LEVEL` (default `info`), `NODE_ENV`.
 - Placeholder secret in `.env.example`: `change-me-to-a-random-string-of-32-chars-or-more`.
 - Factory error shape: `{ error: { code, message } }`. `/api/auth/*` keeps better-auth's own `{ code, message }`.
 - Handles: 2–32 chars, `^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`, not in `RESERVED_HANDLES = ["humans", "me", "scheduler"]`, synchronous schema only.
 - better-auth tables are plural (`usePlural: true`): `users`, `sessions`, `accounts`, `verifications`. `users.handle` is `text not null` with a unique index.
 - Empty-state copy (exact): Inbox "Nothing in your inbox.", Agents "No agents yet.", Tasks "No tasks yet.", Templates "No templates yet.", Schedules "No schedules yet.", Settings "Nothing to configure yet."
 - CLI config: `${XDG_CONFIG_HOME:-~/.config}/brownie/cli.json`, file mode 0600, dir 0700. `BROWNIE_URL` and `BROWNIE_TOKEN` override the file.
-- Out of scope: invites, closing sign-up, password reset, WS topics/subscriptions, agent tokens, Playwright, OpenAPI, a `db:migrate` script, creating `FACTORY_HOME`, a dev route for markdown.
+- Out of scope: invites, closing sign-up, password reset, WS topics/subscriptions, agent tokens, Playwright, OpenAPI, a `db:migrate` script, creating `BROWNIE_HOME`, a dev route for markdown.
 - Commit after every task with a conventional message ending in `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## File Structure
@@ -65,7 +65,7 @@ packages/harness/src/index.ts    `export {};`
 apps/server/
   build.mjs                      esbuild bundle
   src/index.ts                   boot
-  src/version.ts                 FACTORY_VERSION
+  src/version.ts                 BROWNIE_VERSION
   src/config.ts                  loadConfig(env)
   src/crypto/keys.ts             deriveKey(root, purpose)
   src/auth/options.ts            authOptions(params) — pure, no env
@@ -187,8 +187,8 @@ coverage/
 ```
 DATABASE_URL=postgres://factory:factory@localhost:5432/factory
 # Generate with: openssl rand -base64 32
-FACTORY_SECRET_KEY=change-me-to-a-random-string-of-32-chars-or-more
-# FACTORY_HOME=~/brownie
+BROWNIE_SECRET_KEY=change-me-to-a-random-string-of-32-chars-or-more
+# BROWNIE_HOME=~/brownie
 # PUBLIC_URL=http://localhost:3000
 # PORT=3000
 # HOST=127.0.0.1
@@ -858,7 +858,7 @@ export * as schema from "./schema/index.ts";
   - `loadConfig(env: NodeJS.ProcessEnv): Config`, which throws `ConfigError` (`.issues: string[]`) listing every problem
   - `PLACEHOLDER_SECRET = "change-me-to-a-random-string-of-32-chars-or-more"`
   - `deriveKey(root: string, purpose: "better-auth" | "secret-encryption"): Buffer` (32 bytes), `authSecret(root: string): string` (base64url of the `"better-auth"` key)
-  - `FACTORY_VERSION: string`
+  - `BROWNIE_VERSION: string`
 
 - [ ] **Step 1: Install**: `pnpm --filter @brownie/server add zod@latest`
 
@@ -872,7 +872,7 @@ import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { ConfigError, PLACEHOLDER_SECRET, loadConfig } from "./config.ts";
 
-const ok = { DATABASE_URL: "postgres://u:p@localhost:5432/db", FACTORY_SECRET_KEY: "x".repeat(32) };
+const ok = { DATABASE_URL: "postgres://u:p@localhost:5432/db", BROWNIE_SECRET_KEY: "x".repeat(32) };
 
 describe("loadConfig", () => {
   test("applies defaults", () => {
@@ -888,27 +888,27 @@ describe("loadConfig", () => {
       factoryHome: path.join(os.homedir(), "brownie"),
     });
   });
-  test("PUBLIC_URL defaults follow PORT; FACTORY_HOME expands ~ and resolves", () => {
-    const c = loadConfig({ ...ok, PORT: "4000", FACTORY_HOME: "~/x/../y" });
+  test("PUBLIC_URL defaults follow PORT; BROWNIE_HOME expands ~ and resolves", () => {
+    const c = loadConfig({ ...ok, PORT: "4000", BROWNIE_HOME: "~/x/../y" });
     expect(c.publicUrl).toBe("http://localhost:4000");
     expect(c.factoryHome).toBe(path.join(os.homedir(), "y"));
   });
   test("reports every problem at once", () => {
     let err: unknown;
     try {
-      loadConfig({ FACTORY_SECRET_KEY: "short", PORT: "nope", PUBLIC_URL: "ftp://x" });
+      loadConfig({ BROWNIE_SECRET_KEY: "short", PORT: "nope", PUBLIC_URL: "ftp://x" });
     } catch (e) {
       err = e;
     }
     expect(err).toBeInstanceOf(ConfigError);
     const msg = (err as ConfigError).issues.join("\n");
     expect(msg).toMatch(/DATABASE_URL/);
-    expect(msg).toMatch(/FACTORY_SECRET_KEY/);
+    expect(msg).toMatch(/BROWNIE_SECRET_KEY/);
     expect(msg).toMatch(/PORT/);
     expect(msg).toMatch(/PUBLIC_URL/);
   });
   test("rejects the .env.example placeholder with a hint", () => {
-    expect(() => loadConfig({ ...ok, FACTORY_SECRET_KEY: PLACEHOLDER_SECRET })).toThrow(
+    expect(() => loadConfig({ ...ok, BROWNIE_SECRET_KEY: PLACEHOLDER_SECRET })).toThrow(
       /openssl rand -base64 32/,
     );
   });
@@ -972,14 +972,14 @@ const httpUrl = z.url({ protocol: /^https?$/, message: "must be an http(s) URL" 
 
 const envSchema = z.object({
   DATABASE_URL: z.string({ message: "is required" }).min(1, "is required"),
-  FACTORY_SECRET_KEY: z
+  BROWNIE_SECRET_KEY: z
     .string({ message: "is required" })
     .min(32, "must be at least 32 characters")
     .refine(
       (v) => v !== PLACEHOLDER_SECRET,
       "is still the .env.example placeholder; generate one with `openssl rand -base64 32`",
     ),
-  FACTORY_HOME: z.string().min(1).default("~/brownie"),
+  BROWNIE_HOME: z.string().min(1).default("~/brownie"),
   PUBLIC_URL: httpUrl.optional(),
   DEV_WEB_ORIGIN: httpUrl.default("http://localhost:5173"),
   PORT: z.coerce.number({ message: "must be a port number" }).int().min(0).max(65535).default(3000),
@@ -1001,8 +1001,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const publicUrl = (e.PUBLIC_URL ?? `http://localhost:${e.PORT}`).replace(/\/$/, "");
   return {
     databaseUrl: e.DATABASE_URL,
-    secretKey: e.FACTORY_SECRET_KEY,
-    factoryHome: expandHome(e.FACTORY_HOME),
+    secretKey: e.BROWNIE_SECRET_KEY,
+    factoryHome: expandHome(e.BROWNIE_HOME),
     publicUrl,
     publicOrigin: new URL(publicUrl).origin,
     devWebOrigin: new URL(e.DEV_WEB_ORIGIN).origin,
@@ -1022,7 +1022,7 @@ import { hkdfSync } from "node:crypto";
 export type KeyPurpose = "better-auth" | "secret-encryption";
 const SALT = "<fixed HKDF salt: see apps/server/src/crypto/keys.ts, never renamed>";
 
-/** The one place subkeys are derived from FACTORY_SECRET_KEY (HKDF-SHA256, 32 bytes). */
+/** The one place subkeys are derived from BROWNIE_SECRET_KEY (HKDF-SHA256, 32 bytes). */
 export function deriveKey(root: string, purpose: KeyPurpose): Buffer {
   return Buffer.from(hkdfSync("sha256", root, SALT, purpose, 32));
 }
@@ -1037,7 +1037,7 @@ export function authSecret(root: string): string {
 ```ts
 import { readFileSync } from "node:fs";
 
-declare const __FACTORY_VERSION__: string | undefined;
+declare const __BROWNIE_VERSION__: string | undefined;
 
 function readRootVersion(): string {
   const pkg = JSON.parse(
@@ -1047,8 +1047,8 @@ function readRootVersion(): string {
 }
 
 /** Injected by esbuild in the bundle; read from the root package.json when running from source. */
-export const FACTORY_VERSION: string =
-  typeof __FACTORY_VERSION__ === "string" ? __FACTORY_VERSION__ : readRootVersion();
+export const BROWNIE_VERSION: string =
+  typeof __BROWNIE_VERSION__ === "string" ? __BROWNIE_VERSION__ : readRootVersion();
 ```
 
 - [ ] **Step 5: Run, expect PASS**: `pnpm vitest run apps/server && pnpm typecheck && pnpm lint`
@@ -1066,7 +1066,7 @@ export const FACTORY_VERSION: string =
 
 **Interfaces:**
 
-- Consumes: `Config`, `loadConfig`, `authSecret`, `FACTORY_VERSION` (Task 4); `createDb`, `Db`, `schema`, `migrate`, `MIGRATIONS_DIR`, `createTestDatabase` (Task 3); `meSchema`, `statusSchema`, `handleSchema` (Task 2).
+- Consumes: `Config`, `loadConfig`, `authSecret`, `BROWNIE_VERSION` (Task 4); `createDb`, `Db`, `schema`, `migrate`, `MIGRATIONS_DIR`, `createTestDatabase` (Task 3); `meSchema`, `statusSchema`, `handleSchema` (Task 2).
 - Produces:
   - `buildApp(config: Config, deps: { db: Db; sql: postgres.Sql; webRoot?: string; logger?: boolean | object }): Promise<FastifyInstance>`
   - `authOptions(p: { secret: string; baseURL: string; trustedOrigins: string[]; database: BetterAuthOptions["database"] }): BetterAuthOptions` (pure, imports no config)
@@ -1103,7 +1103,7 @@ export async function makeTestApp(opts: { webRoot?: string } = {}) {
   await migrate(tdb.url, MIGRATIONS_DIR);
   const config = loadConfig({
     DATABASE_URL: tdb.url,
-    FACTORY_SECRET_KEY: "t".repeat(40),
+    BROWNIE_SECRET_KEY: "t".repeat(40),
     PORT: "3000",
     LOG_LEVEL: "silent",
   });
@@ -1154,7 +1154,7 @@ export async function signUp(app: FastifyInstance, input: Partial<SignUpInput> =
 ```ts
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { makeTestApp } from "../test/helpers.ts";
-import { FACTORY_VERSION } from "../version.ts";
+import { BROWNIE_VERSION } from "../version.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 beforeAll(async () => {
@@ -1167,7 +1167,7 @@ afterAll(async () => {
 test("GET /api/status is public and reports version + db", async () => {
   const res = await t.app.inject({ method: "GET", url: "/api/status" });
   expect(res.statusCode).toBe(200);
-  expect(res.json()).toEqual({ version: FACTORY_VERSION, db: "ok" });
+  expect(res.json()).toEqual({ version: BROWNIE_VERSION, db: "ok" });
 });
 
 test("unknown /api path is a JSON 404", async () => {
@@ -1435,7 +1435,7 @@ export const notFoundBody = { error: { code: "not_found", message: "Not found" }
 import { statusSchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type postgres from "postgres";
-import { FACTORY_VERSION } from "../version.ts";
+import { BROWNIE_VERSION } from "../version.ts";
 
 export const statusRoutes: FastifyPluginAsyncZod<{ sql: postgres.Sql }> = async (app, { sql }) => {
   app.get("/api/status", { schema: { response: { 200: statusSchema } } }, async () => {
@@ -1445,7 +1445,7 @@ export const statusRoutes: FastifyPluginAsyncZod<{ sql: postgres.Sql }> = async 
     } catch {
       db = "error";
     }
-    return { version: FACTORY_VERSION, db };
+    return { version: BROWNIE_VERSION, db };
   });
 };
 ```
@@ -1849,7 +1849,7 @@ await build({
   format: "esm",
   target: "node24",
   external,
-  define: { __FACTORY_VERSION__: JSON.stringify(rootPkg.version), __BUNDLED__: "true" },
+  define: { __BROWNIE_VERSION__: JSON.stringify(rootPkg.version), __BUNDLED__: "true" },
   sourcemap: true,
   logLevel: "info",
 });
@@ -1887,11 +1887,11 @@ if (existsSync("apps/web/dist"))
 
 ```bash
 pnpm build
-cp -n .env.example .env && sed -i.bak "s|^FACTORY_SECRET_KEY=.*|FACTORY_SECRET_KEY=$(openssl rand -base64 32)|" .env && rm .env.bak
+cp -n .env.example .env && sed -i.bak "s|^BROWNIE_SECRET_KEY=.*|BROWNIE_SECRET_KEY=$(openssl rand -base64 32)|" .env && rm .env.bak
 npm start &   # expect "web UI build not found; serving the API only" until Task 8
 sleep 2 && curl -s localhost:3000/api/status && kill %1
 ```
-Expected: `{"version":"0.1.0","db":"ok"}`. Then check the placeholder rejection: `FACTORY_SECRET_KEY=change-me-to-a-random-string-of-32-chars-or-more DATABASE_URL=x node apps/server/dist/index.js` exits 1 and prints the openssl hint. If the bundle fails with ERR_MODULE_NOT_FOUND, a db/shared runtime dep is missing from `apps/server` dependencies: add it.
+Expected: `{"version":"0.1.0","db":"ok"}`. Then check the placeholder rejection: `BROWNIE_SECRET_KEY=change-me-to-a-random-string-of-32-chars-or-more DATABASE_URL=x node apps/server/dist/index.js` exits 1 and prints the openssl hint. If the bundle fails with ERR_MODULE_NOT_FOUND, a db/shared runtime dep is missing from `apps/server` dependencies: add it.
 
 - [ ] **Step 7: Lint, typecheck, commit**: `feat(server): boot entry, SPA serving, esbuild bundle and root build`
 
@@ -2826,11 +2826,11 @@ import { logout } from "./commands/logout.ts";
 import { status } from "./commands/status.ts";
 import { UnreachableError } from "./client.ts";
 
-declare const __FACTORY_VERSION__: string | undefined;
+declare const __BROWNIE_VERSION__: string | undefined;
 // Injected by esbuild in the bundle (the readFileSync branch is then dead code); read from the root package.json from source.
 export const CLI_VERSION: string =
-  typeof __FACTORY_VERSION__ === "string"
-    ? __FACTORY_VERSION__
+  typeof __BROWNIE_VERSION__ === "string"
+    ? __BROWNIE_VERSION__
     : (
         JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as {
           version: string;
@@ -3043,7 +3043,7 @@ await build({
   format: "esm",
   target: "node24",
   banner: { js: "#!/usr/bin/env node" },
-  define: { __FACTORY_VERSION__: JSON.stringify(rootPkg.version) },
+  define: { __BROWNIE_VERSION__: JSON.stringify(rootPkg.version) },
   logLevel: "info",
 });
 ```
@@ -3109,7 +3109,7 @@ jobs:
           --health-interval 2s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgres://factory:factory@localhost:5432/factory
-      FACTORY_SECRET_KEY: ci-only-secret-key-that-is-long-enough-123
+      BROWNIE_SECRET_KEY: ci-only-secret-key-that-is-long-enough-123
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -3134,14 +3134,14 @@ Use the latest major tags of the actions (check each action's README). `pnpm/act
 
      ```
      docker compose -f docker-compose.dev.yml up -d
-     cp .env.example .env   # set FACTORY_SECRET_KEY: openssl rand -base64 32
+     cp .env.example .env   # set BROWNIE_SECRET_KEY: openssl rand -base64 32
      pnpm install && pnpm build && npm start
      ```
 
      Then open http://localhost:3000 and sign up. `npm start` never builds. Run `pnpm build` again after pulling.
   4. Configuration: the env table from spec §4.
   5. Running on a server: set `HOST=0.0.0.0` **and** `PUBLIC_URL=https://your.host`, put TLS in front, and open the app at exactly `PUBLIC_URL` (`localhost` ≠ `127.0.0.1`). Sign-up is open in this version (see #1).
-  6. Secret key: `FACTORY_SECRET_KEY` derives the session-signing key and the future secret-encryption key. Rotating it signs everyone out and requires re-encrypting stored secrets.
+  6. Secret key: `BROWNIE_SECRET_KEY` derives the session-signing key and the future secret-encryption key. Rotating it signs everyone out and requires re-encrypting stored secrets.
   7. Development: `pnpm dev` (server on :3000, Vite on :5173 with proxy; open :5173), `pnpm test` (needs the compose Postgres), `pnpm typecheck`, `pnpm lint` / `lint:fix`, `pnpm db:generate` after schema changes.
   8. CLI: `node apps/cli/dist/bwn.js login|status|logout|help`, the config path, and `BROWNIE_URL`/`BROWNIE_TOKEN`.
   9. Limitations: no password reset (#2).

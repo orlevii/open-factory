@@ -32,14 +32,14 @@ import { BrowserViews } from "./view.ts";
  * local Docker, the real relay on an agent listener, and stock agent-browser (on PATH, or AGENT_BROWSER_BIN) driving
  * it through AGENT_BROWSER_CDP and AGENT_BROWSER_CDP_HEADERS as an agent does. Each test has its own agent, so its
  * own container (`brownie-browser-browser-t-*`), profile and workspace. No boot reconcile runs here: the
- * Docker host may carry another factory's containers, and every lookup and removal is scoped to this file's agents.
- * Gated: `FACTORY_BROWSER_TESTS=1`, with `FACTORY_BROWSER_IMAGE` naming a built browser image.
+ * Docker host may carry another server's containers, and every lookup and removal is scoped to this file's agents.
+ * Gated: `BROWNIE_BROWSER_TESTS=1`, with `BROWNIE_BROWSER_IMAGE` naming a built browser image.
  */
 
-const enabled = process.env.FACTORY_BROWSER_TESTS === "1";
+const enabled = process.env.BROWNIE_BROWSER_TESTS === "1";
 const suite = enabled ? describe : describe.skip;
 
-const IMAGE = process.env.FACTORY_BROWSER_IMAGE ?? "brownie-browser:test";
+const IMAGE = process.env.BROWNIE_BROWSER_IMAGE ?? "brownie-browser:test";
 const AGENT_BROWSER = process.env.AGENT_BROWSER_BIN ?? "agent-browser";
 /** One agent-browser command; the first one also starts the browser (and a slow start answers 504). */
 const COMMAND_MS = 60_000;
@@ -68,7 +68,7 @@ let relay: BrowserRelay;
 let listener: { port: number; close(): Promise<void> };
 let networkCreated = false;
 const agents = new Map<string, Agent>();
-/** The factory secrets the manager reads (the proxy password), by key. */
+/** The secrets the manager reads (the proxy password), by key. */
 const secretValues = new Map<string, string>();
 
 /**
@@ -117,7 +117,7 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
     tokens = new AgentTokens();
     manager = new BrowserManager({
       docker,
-      config: { factoryHome: home, browserImage: IMAGE, factoryTimezone: "UTC" },
+      config: { brownieHome: home, browserImage: IMAGE, teamTimezone: "UTC" },
       uid: process.getuid?.() ?? 1000,
       gid: process.getgid?.() ?? 1000,
       // Nothing holds a browser up here: a test sleeps it when it wants to.
@@ -477,7 +477,7 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
       await ok(a, "open", `${pages.base}/page/hello`);
       expect(await ok(a, "get", "title")).toBe("hello");
       expect(pages.seen.some((s) => s.path === "/page/hello")).toBe(true);
-      // The relay's connection started the browser: awake, with the factory's controller attached.
+      // The relay's connection started the browser: awake, with Brownie's controller attached.
       expect(manager.state(a.id)).toBe("awake");
       expect(await running(a)).toBe(true);
     },
@@ -1206,8 +1206,8 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
         droppedShortcut({ ...k, modifiers: mods.reduce((b, m) => b | m.bit, 0) }) !== undefined
       );
     };
-    // The measurement, for spec §8.4: written where FACTORY_BROWSER_SHORTCUTS_OUT says.
-    const out = process.env.FACTORY_BROWSER_SHORTCUTS_OUT;
+    // The measurement, for spec §8.4: written where BROWNIE_BROWSER_SHORTCUTS_OUT says.
+    const out = process.env.BROWNIE_BROWSER_SHORTCUTS_OUT;
     if (out)
       await writeFile(
         out,

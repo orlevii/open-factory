@@ -13,14 +13,14 @@ import { ev, FakeDriver } from "./agents/testing/fake-driver.ts";
 import { callTool, mcpCall } from "./mcp/testing/mcp-client.ts";
 import { agentRowOf, makeTestApp, runtimeOf, signUp } from "./test/helpers.ts";
 
-test("buildApp canonicalizes FACTORY_HOME with realpath", async () => {
+test("buildApp canonicalizes BROWNIE_HOME with realpath", async () => {
   const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-link-")));
   mkdirSync(path.join(tmp, "real"));
   symlinkSync(path.join(tmp, "real"), path.join(tmp, "link"));
-  const t = await makeTestApp({ env: { FACTORY_HOME: path.join(tmp, "link") } });
+  const t = await makeTestApp({ env: { BROWNIE_HOME: path.join(tmp, "link") } });
   try {
-    expect(t.app.config.factoryHome).toBe(realpathSync(path.join(tmp, "link")));
-    expect(t.app.config.factoryHome).toBe(path.join(tmp, "real"));
+    expect(t.app.config.brownieHome).toBe(realpathSync(path.join(tmp, "link")));
+    expect(t.app.config.brownieHome).toBe(path.join(tmp, "real"));
   } finally {
     await t.close();
   }
@@ -101,7 +101,7 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
       ["tech-lead", "Tech Lead"],
       ["developer", "Developer"],
     ]) {
-      const dir = path.join(t.factoryHome, "profiles", name as string);
+      const dir = path.join(t.brownieHome, "profiles", name as string);
       mkdirSync(dir, { recursive: true });
       writeFileSync(
         path.join(dir, "profile.yaml"),
@@ -161,7 +161,7 @@ test("a spawner's spawn_agent lists exactly its allowed profiles that exist and 
   const t = await makeTestApp({ harnesses: { claude: { driver } } });
   try {
     const profile = (name: string, yaml: string) => {
-      const dir = path.join(t.factoryHome, "profiles", name);
+      const dir = path.join(t.brownieHome, "profiles", name);
       mkdirSync(dir, { recursive: true });
       writeFileSync(path.join(dir, "profile.yaml"), yaml);
       writeFileSync(path.join(dir, "AGENTS.md"), `# ${name}\n`);
@@ -253,7 +253,7 @@ test("an agent token never reaches the logs, on the agent listener or the REST A
 test("boot creates kits/default/kit.yaml, and leaves an existing default as it is", async () => {
   const t = await makeTestApp();
   try {
-    const file = path.join(t.factoryHome, "kits", "default", "kit.yaml");
+    const file = path.join(t.brownieHome, "kits", "default", "kit.yaml");
     expect(readFileSync(file, "utf8")).toBe("description: Every agent carries this kit first.\n");
     writeFileSync(file, "description: [\n");
     const next = await t.reopen();

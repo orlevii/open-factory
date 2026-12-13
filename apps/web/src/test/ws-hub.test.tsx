@@ -209,7 +209,7 @@ test("admin frames invalidate their keys", async () => {
   const keys = () => spy.mock.calls.map(([f]) => f?.queryKey?.[0]);
   act(() => h.opts?.onMessage?.({ type: "settings_changed" }));
   act(() => h.opts?.onMessage?.({ type: "users_changed" }));
-  expect(keys()).toEqual(expect.arrayContaining(["factory-settings", "users", "invites"]));
+  expect(keys()).toEqual(expect.arrayContaining(["team-settings", "users", "invites"]));
 });
 
 test("config_changed invalidates only that agent's configuration", async () => {

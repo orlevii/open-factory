@@ -175,7 +175,7 @@ function AppLayout() {
         }
         // S10: admin screens and usage views (only mounted ones fetch).
         if (m.type === "settings_changed") {
-          void qc.invalidateQueries({ queryKey: ["factory-settings"] });
+          void qc.invalidateQueries({ queryKey: ["team-settings"] });
         }
         // A rename, a new agent or person, or a state change: patch the cache and refetch what shows handles.
         if (m.type === "principal_updated") applyPrincipalUpdated(qc, m.principal);
@@ -220,7 +220,7 @@ function AppLayout() {
           turnKeys.current.set(m.agent, m.turnOpen ? (m.turnStartedAt ?? null) : null);
           // A Chief of Staff's turn ended: its next frames make a new toast.
           if (!m.turnOpen) orgToasts.onTurnEnd(m.agent);
-          // A 5 s window that further edges don't extend: a busy factory still refreshes.
+          // A 5 s window that further edges don't extend: a busy server still refreshes.
           if (was === true && !m.turnOpen && usageTimer.current === undefined) {
             usageTimer.current = setTimeout(() => {
               usageTimer.current = undefined;

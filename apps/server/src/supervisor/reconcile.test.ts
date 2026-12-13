@@ -50,7 +50,7 @@ const woken = { runtime: "local", tasks: [], crons: [], takenAt: expect.any(Stri
 /** The agents whose agent.yaml names `harness: claude\nruntime: docker` (the runtime of record); every other is local. */
 const dockerIds = new Set<string>();
 
-/** One boot of the factory: real runtimes and Supervisor over the fake driver, and a fake Docker daemon. */
+/** One boot of Brownie: real runtimes and Supervisor over the fake driver, and a fake Docker daemon. */
 class Boot {
   readonly driver = new FakeDriver();
   readonly docker = new FakeDockerClient();
@@ -118,7 +118,7 @@ class Boot {
       store,
       runtimes: this.runtimes,
       terminator: { terminate: async () => ({ status: "terminated" }) },
-      agents: { archiveByFactory: async () => false },
+      agents: { archiveByServer: async () => false },
       workspace: { deleteWorkspace: async () => false },
       containers: this.containers,
       log: this.log,
@@ -150,7 +150,7 @@ afterEach(async () => {
   await boot?.runtimes.close();
   boot = undefined;
   for (const c of children.splice(0)) c.kill("SIGKILL");
-  // Each boot reconciles the whole database: start every test from an empty factory.
+  // Each boot reconciles the whole database: start every test from an empty database.
   await t.sql`truncate messages, session_events, turns, agents, credentials cascade`;
 });
 
@@ -256,7 +256,7 @@ test("running labelled containers of our agents are stopped; others' are left al
   expect(await events(idle)).toEqual([]);
   expect(boot.logs).toContainEqual({
     level: "info",
-    msg: "containers of another factory or a deleted agent were left alone",
+    msg: "containers of another Brownie server or a deleted agent were left alone",
   });
 });
 
@@ -283,7 +283,7 @@ test("Docker unreachable: warn and continue", async () => {
   expect(boot.starts(id)).toHaveLength(1);
 });
 
-test("dangling turns closed with factory_restarted; reconciled + background_work_lost appended; the cut turn gets turn_cut_off", async () => {
+test("dangling turns closed with server_restarted; reconciled + background_work_lost appended; the cut turn gets turn_cut_off", async () => {
   const id = await agent();
   const untouched = await agent();
   const turnId = await openTurn(id);
@@ -297,18 +297,18 @@ test("dangling turns closed with factory_restarted; reconciled + background_work
   const [turn] =
     await t.sql`select ended_at, is_error, terminal_reason from turns where id = ${turnId}`;
   expect(turn?.ended_at).not.toBeNull();
-  expect(turn).toMatchObject({ is_error: true, terminal_reason: "factory_restarted" });
+  expect(turn).toMatchObject({ is_error: true, terminal_reason: "server_restarted" });
   const evs = await events(id);
   expect(evs.slice(0, 2)).toEqual([
     { type: "reconciled", killedProcesses: 0, stoppedContainer: false },
-    { type: "background_work_lost", reason: "factory_restarted", ...lost },
+    { type: "background_work_lost", reason: "server_restarted", ...lost },
   ]);
-  // Task 15b: the nudge is turn_cut_off's; factory_restarted only names what stopped.
+  // Task 15b: the nudge is turn_cut_off's; server_restarted only names what stopped.
   expect(await notices(id)).toEqual([
     { notice: "turn_cut_off", body: TURN_CUT_OFF, state: "pending" },
     {
-      notice: "factory_restarted",
-      body: "The factory restarted while you were working. These background tasks were stopped: `pnpm test`.",
+      notice: "server_restarted",
+      body: "Brownie restarted while you were working. These background tasks were stopped: `pnpm test`.",
       state: "pending",
     },
   ]);
@@ -379,7 +379,7 @@ test("an agent mid-turn at crash gets turn_cut_off and one boot_resume wake (att
   });
   // The notice leads the first batch, ahead of the older message.
   const p = boot.starts(id)[0] as FakeProcess;
-  expect(p.sent[0]?.map((m) => handleOf(m.from))).toEqual(["@factory", "@or"]);
+  expect(p.sent[0]?.map((m) => handleOf(m.from))).toEqual(["@brownie", "@or"]);
   expect(p.sent[0]?.[0]?.body).toBe(TURN_CUT_OFF);
   // The attempt succeeds with its batch turn; no second wake was asked for.
   p.emit(...ev.fullTurn());
@@ -417,7 +417,7 @@ test("boot reconcile stops leftover containers before the first start", async ()
 test("Task 15b: a journaled cut turn (its row already closed by the interrupt) gets one turn_cut_off at boot, with the tasks-stopped line", async () => {
   const id = await agent();
   await setJournal(id, { tasks: [], crons: [], turnWasOpen: true, ambient: true });
-  // The exit was being recorded when the factory died: its nudge is already pending, so boot refreshes it.
+  // The exit was being recorded when Brownie died: its nudge is already pending, so boot refreshes it.
   await store.createNotice({ toAgentId: id, notice: "turn_cut_off", body: TURN_CUT_OFF });
   boot = new Boot();
   await boot.run();
@@ -497,7 +497,7 @@ test("a boot_resume still queued at shutdown never started: the next boot wakes 
     resumed: false,
     reason: "boot_resume",
   });
-  expect((two.starts(second)[0] as FakeProcess).sent[0]?.[0]?.from).toBe("@factory");
+  expect((two.starts(second)[0] as FakeProcess).sent[0]?.[0]?.from).toBe("@brownie");
 });
 
 test("reset timers re-armed for future pauses; past ones cleared and owed notices created", async () => {
@@ -882,7 +882,7 @@ test("boot closes an unpaired viewport_takeover with server_restart and wakes th
   await boot.run();
   expect((await handbacks(id)).at(-1)).toEqual({
     type: "viewport_handback",
-    by: "@factory",
+    by: "@brownie",
     driver: OR,
     from: since.toISOString(),
     to: expect.any(String),
@@ -890,7 +890,7 @@ test("boot closes an unpaired viewport_takeover with server_restart and wakes th
   });
   const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const body = [
-    "Or's turn at your browser ended: the factory restarted.",
+    "Or's turn at your browser ended: Brownie restarted.",
     `You were paused from ${hhmm(since)} to TO; anything that arrived meanwhile follows.`,
     `Skipped while you were paused: a self-started turn at ${hhmm(stopPathAt)}, every 5 minutes at ${hhmm(cronAt)}, a self-started turn at ${hhmm(unknownAt)}. Catch up on anything you need.`,
     "These background tasks were stopped: `pnpm test`. Or stopped them to take over your browser.",
@@ -905,7 +905,7 @@ test("boot closes an unpaired viewport_takeover with server_restart and wakes th
   expect(boot.starts(id)).toHaveLength(1);
   const p = boot.starts(id)[0] as FakeProcess;
   expect(p.sent[0]?.map((m) => [handleOf(m.from), m.body])).toEqual([
-    ["@factory", rows[0]?.body],
+    ["@brownie", rows[0]?.body],
     ["@or", "held while paused"],
   ]);
 });
@@ -1084,7 +1084,7 @@ test("boot closes an archived or terminated agent's open takeover as agent_ended
   await boot.run();
   for (const id of [archived, terminated]) {
     expect(await handbacks(id)).toMatchObject([
-      { by: "@factory", driver: OR, reason: "agent_ended" },
+      { by: "@brownie", driver: OR, reason: "agent_ended" },
     ]);
     expect(await notices(id)).toEqual([]);
     expect(boot.starts(id)).toHaveLength(0);

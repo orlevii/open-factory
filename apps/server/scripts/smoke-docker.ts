@@ -1,9 +1,9 @@
 // Live Docker check for S5 (spec §18.5). Not part of `pnpm test`.
 // Needs Postgres (pnpm compose up -d), Docker with the local image brownie-base:dev, a real `claude` on the
 // host PATH (credential verification runs there), the CLI bundle (pnpm build) and the
-// OAuth token in ~/.brownie-spike/oauth-token. The token is read from that file at run time into a factory
+// OAuth token in ~/.brownie-spike/oauth-token. The token is read from that file at run time into a Brownie
 // credential and is never printed: everything this script prints goes through `redact`.
-// Uses a throwaway database, a temp FACTORY_HOME, a temp git repo and a host skill; the server
+// Uses a throwaway database, a temp BROWNIE_HOME, a temp git repo and a host skill; the server
 // listens on 127.0.0.1 (Docker Desktop reaches it at host.docker.internal; on plain Linux set HOST per the README).
 // Model: haiku. Warm window: 1 minute.
 import { execFileSync } from "node:child_process";
@@ -83,9 +83,9 @@ const must = (name: string, cond: boolean, detail?: string) => {
 };
 
 // ---------- temp dirs ----------
-// realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths (spec §10).
+// realpath: macOS tmpdir is a /var symlink; Brownie works with canonical paths (spec §10).
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-docker-")));
-const factoryHome = path.join(root, "home");
+const brownieHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");
 const repoDir = path.join(root, "smoke-repo");
@@ -297,7 +297,7 @@ async function procs() {
 }
 
 function writeProfile(name: string, files: Record<string, string>) {
-  const dir = path.join(factoryHome, "profiles", name);
+  const dir = path.join(brownieHome, "profiles", name);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
@@ -312,10 +312,10 @@ try {
   const config = loadConfig({
     ...process.env,
     DATABASE_URL: tdb.url,
-    FACTORY_SECRET_KEY: "s".repeat(40),
-    FACTORY_HOME: factoryHome,
-    FACTORY_HOST_CLAUDE_DIR: hostClaudeDir,
-    FACTORY_DEFAULT_IMAGE: IMAGE,
+    BROWNIE_SECRET_KEY: "s".repeat(40),
+    BROWNIE_HOME: brownieHome,
+    BROWNIE_HOST_CLAUDE_DIR: hostClaudeDir,
+    BROWNIE_DEFAULT_IMAGE: IMAGE,
     HOST: process.env.HOST ?? "127.0.0.1",
     PORT: String(port),
     NODE_ENV: "development",
@@ -405,7 +405,7 @@ try {
       await conn.sql`select a.id from agents a join principals p on p.id = a.id where p.handle = ${HANDLE}`
     )[0]?.id ?? "",
   );
-  const workdir = agentWorkdir(config.factoryHome, refOf(agentId));
+  const workdir = agentWorkdir(config.brownieHome, refOf(agentId));
 
   // 1. Remember a word, use the skill.
   const t1 = await step("1. first turn (container created, real claude in it) completes", () =>
@@ -463,7 +463,7 @@ try {
   // To see this step fail (once, by hand): in src/workspace/mounts.ts add
   // `{ source: path.join(path.dirname(i.workdir), "config"), target: path.join(path.dirname(i.workdir), "config"),
   // readOnly: true }` to `buildMounts` and make `checkMounts` return `mounts` as its first line; run, then revert.
-  const configDir = agentConfigDir(config.factoryHome, refOf(agentId));
+  const configDir = agentConfigDir(config.brownieHome, refOf(agentId));
   const STEP_1B = "1b. config/ is not visible in the container";
   must(
     `${STEP_1B}: config/AGENTS.md exists on the host`,
@@ -547,7 +547,7 @@ try {
   );
 
   // 4. AC5: a file in the granted repo and a worktree; owner and `git worktree list` parity.
-  // In the agent's own worktree: the factory's CLAUDE.md tells agents not to change the main checkout.
+  // In the agent's own worktree: Brownie's CLAUDE.md tells agents not to change the main checkout.
   const wt = path.join(repoDir, ".worktrees", "smoke-wt");
   const ownedFile = path.join(wt, "smoke-owned.txt");
   const t4 = await step(
@@ -630,7 +630,7 @@ try {
     brief(JSON.stringify(sleepProc)),
   );
 
-  // 6. The factory is reachable from the container (spec §11.6). Since the messaging work BROWNIE_URL names the
+  // 6. Brownie is reachable from the container (spec §11.6). Since the messaging work BROWNIE_URL names the
   // agent listener, whose /api/status answers the version only (no database check).
   const curl = await exec(["curl", "-s", "--max-time", "10", `${config.agentUrl}/api/status`]);
   let statusBody: { version?: unknown; db?: unknown } = {};
@@ -714,9 +714,9 @@ try {
   const firstIn = recovered.find((e) => e.type === "message_in");
   const first = firstIn?.type === "message_in" ? firstIn.messages[0] : undefined;
   check(
-    "8. the resume's first batch begins with the @factory crash notice",
+    "8. the resume's first batch begins with the @brownie crash notice",
     first?.kind === "system" &&
-      first.from === "@factory" &&
+      first.from === "@brownie" &&
       first.body.startsWith("Your previous process stopped unexpectedly"),
     brief(JSON.stringify(first)),
   );

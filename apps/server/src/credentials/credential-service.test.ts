@@ -61,7 +61,7 @@ beforeAll(async () => {
   home = mkdtempSync(path.join(tmpdir(), "credentials-"));
   const readModel = new ConfigReadModel({
     db: t.db,
-    configs: new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() }),
+    configs: new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() }),
   });
   const runtimes = {
     credentialReplaced: (id: string) => void resets.push(id),
@@ -74,7 +74,7 @@ beforeAll(async () => {
   baseDeps = {
     db: t.db,
     vault,
-    accounts: new ChatgptAccounts({ factoryHome: home }),
+    accounts: new ChatgptAccounts({ brownieHome: home }),
     harnesses,
     readModel,
     runtimes: runtimes as never,
@@ -295,7 +295,7 @@ test("reverify of an undecryptable value → readable 409, not a 500", async () 
   await expect(svc.reverify("broken", SYSTEM)).rejects.toMatchObject({
     status: 409,
     code: "credential_undecryptable",
-    message: "Can't decrypt credential broken. Was FACTORY_SECRET_KEY changed?",
+    message: "Can't decrypt credential broken. Was BROWNIE_SECRET_KEY changed?",
   });
   expect(seen).toEqual([]);
 });

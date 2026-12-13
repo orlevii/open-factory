@@ -57,7 +57,7 @@ async function setup() {
   t = await makeTestApp({ harnesses: { claude: { driver } } });
   const app = t;
   writeProfile(
-    app.factoryHome,
+    app.brownieHome,
     "dev",
     "display_name: Dev\ndescription: Builds.\nharness: claude\nruntime: local\n",
   );
@@ -121,10 +121,10 @@ async function setup() {
     return c;
   }
   const row = async (id: string) => (await app.app.store.agentByIdSystem(id)) as AgentRecord;
-  /** null while it lives, `@factory` once the TTL sweep ended it (a null `terminated_by` is the factory). */
+  /** null while it lives, `@brownie` once the TTL sweep ended it (a null `terminated_by` is Brownie). */
   const terminatedBy = async (id: string) => {
     const r = await row(id);
-    return r.terminatedAt ? (r.terminatedBy ?? "@factory") : null;
+    return r.terminatedAt ? (r.terminatedBy ?? "@brownie") : null;
   };
   return {
     t: app,
@@ -149,7 +149,7 @@ async function activityWrites(spy: { mock: { results: { value: unknown }[] } }) 
   await Promise.all(spy.mock.results.map((r) => r.value));
 }
 
-test("reaps a hibernated and an errored child after the TTL (by @factory)", async () => {
+test("reaps a hibernated and an errored child after the TTL (by @brownie)", async () => {
   const s = await setup();
   const a = await s.spawnHibernated("a");
   const b = await s.spawnErrored("b");
@@ -158,15 +158,15 @@ test("reaps a hibernated and an errored child after the TTL (by @factory)", asyn
   expect(await s.terminatedBy(a.id)).toBeNull();
   now += 2 * 60_000;
   await s.reaper.run();
-  expect(await s.terminatedBy(a.id)).toBe("@factory");
-  expect(await s.terminatedBy(b.id)).toBe("@factory");
+  expect(await s.terminatedBy(a.id)).toBe("@brownie");
+  expect(await s.terminatedBy(b.id)).toBe("@brownie");
   await a.rt.settled();
   await b.rt.settled();
   for (const c of [a, b]) {
     expect(c.rt.live().status).toBe("terminated");
     const evs = (await s.t.app.store.after(c.id, 0, 1000)).map((e) => e.event);
     expect(evs.filter((e) => e.type === "terminated")).toEqual([
-      { type: "terminated", by: "@factory" },
+      { type: "terminated", by: "@brownie" },
     ]);
   }
 });
@@ -307,7 +307,7 @@ test("a queued waking fact keeps the child; a peer event alone doesn't", async (
   await s.reaper.run();
   expect(await s.terminatedBy(a.id)).toBeNull();
   expect(a.rt.isTerminated()).toBe(false);
-  expect(await s.terminatedBy(b.id)).toBe("@factory");
+  expect(await s.terminatedBy(b.id)).toBe("@brownie");
 });
 
 test("last_activity_at never moves backwards when an older write lands last", async () => {
@@ -387,8 +387,8 @@ test("workspace deleted after the grace, not when pinned; unpin after grace dele
   const outside = mkdtempSync(path.join(tmpdir(), "bwn-outside-"));
   writeFileSync(path.join(outside, "keep.txt"), "not the agent's");
   symlinkSync(outside, path.join(ws.workdir(a.ref), "planted"));
-  // The factory-owned state folder (persona backups live there once a reset happened).
-  const stateA = agentStateDir(s.t.factoryHome, a.ref);
+  // The Brownie-owned state folder (persona backups live there once a reset happened).
+  const stateA = agentStateDir(s.t.brownieHome, a.ref);
   mkdirSync(path.join(stateA, "persona"), { recursive: true });
   await s.t.app.store.setWorkspacePinned(b.id, true);
 
@@ -418,7 +418,7 @@ test("a pin that lands after the candidate was read unpinned keeps the workspace
   await s.t.app.terminator.terminate(c.id, await seedTestUser(s.t.db, "or"));
   await c.rt.settled();
   const ws = s.t.app.workspace;
-  mkdirSync(path.join(agentStateDir(s.t.factoryHome, c.ref), "persona"), { recursive: true });
+  mkdirSync(path.join(agentStateDir(s.t.brownieHome, c.ref), "persona"), { recursive: true });
   const observed: boolean[] = [];
   const original = ws.deleteWorkspace.bind(ws);
   vi.spyOn(ws, "deleteWorkspace").mockImplementation(async (ref, stillUnpinned, markDeleted) => {
@@ -440,7 +440,7 @@ test("a pin that lands after the candidate was read unpinned keeps the workspace
   await s.reaper.run();
   expect(observed).toEqual([true, false]);
   expect(existsSync(ws.workdir(c.ref))).toBe(true);
-  expect(existsSync(agentStateDir(s.t.factoryHome, c.ref))).toBe(true);
+  expect(existsSync(agentStateDir(s.t.brownieHome, c.ref))).toBe(true);
   expect((await s.row(c.id)).workspaceDeletedAt).toBeNull();
 });
 
@@ -654,7 +654,7 @@ const idleNotices = (s: S) =>
   s.t.sql<{ body: string; state: string }[]>`
     select body, state from messages where kind = 'system' and notice = 'branch_idle_archived' and to_id = ${s.lead.id}`;
 
-test("a branch idle for 24 hours is archived by the factory and its parent told with its last message", async () => {
+test("a branch idle for 24 hours is archived by Brownie and its parent told with its last message", async () => {
   const s = await setup();
   const id = await idleBranch(s, "pricing", day + 1000);
   await s.t.sql`insert into messages (id, kind, from_id, to_id, body, state, recipient_ids)
@@ -664,7 +664,7 @@ test("a branch idle for 24 hours is archived by the factory and its parent told 
   await s.reaper.run();
   const a = await archivedBy(s, id);
   expect(a?.archived_at).not.toBeNull();
-  expect(a?.archived_by).toBeNull(); // the factory
+  expect(a?.archived_by).toBeNull(); // Brownie
   const [n, ...rest] = await idleNotices(s);
   expect(rest).toEqual([]);
   expect(n?.body).toBe(
@@ -802,7 +802,7 @@ test("a branch that gets input after the candidate read is left alone", async ()
     busy = true; // a message lands while the reports are being read
     return r;
   });
-  const archive = vi.spyOn(s.t.app.agents, "archiveByFactory");
+  const archive = vi.spyOn(s.t.app.agents, "archiveByServer");
   await s.reaper.run();
   expect(archive).not.toHaveBeenCalled();
   expect((await archivedBy(s, id))?.archived_at).toBeNull();
@@ -827,8 +827,8 @@ test("one branch's failing archive doesn't stop the next", async () => {
   const s = await setup();
   const a = await idleBranch(s, "first", day + 5000);
   const b = await idleBranch(s, "second", day + 1000);
-  const real = s.t.app.agents.archiveByFactory.bind(s.t.app.agents);
-  vi.spyOn(s.t.app.agents, "archiveByFactory").mockImplementation(async (id) => {
+  const real = s.t.app.agents.archiveByServer.bind(s.t.app.agents);
+  vi.spyOn(s.t.app.agents, "archiveByServer").mockImplementation(async (id) => {
     if (id === a) throw new Error("the database blipped");
     return real(id);
   });

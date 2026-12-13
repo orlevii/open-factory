@@ -65,7 +65,7 @@ test("Codex is registered, and installed when its binary answers and the image c
   expect(r.installed("codex")).toBe(true);
 });
 
-test("Codex isn't installed when FACTORY_CODEX_BIN is a missing file, or the image lacks the label", async () => {
+test("Codex isn't installed when BROWNIE_CODEX_BIN is a missing file, or the image lacks the label", async () => {
   const missing = registry(path.join(tmpdir(), "no-such-dir", "codex"), "0.172.0");
   await missing.probe();
   expect(missing.installed("codex")).toBe(false);

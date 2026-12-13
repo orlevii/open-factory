@@ -34,7 +34,7 @@ export const onboardingSchema = z.object({
     /** The harness's own efforts (a model that lists its own, as Codex's do, carries them in `models`). */
     efforts: z.array(z.string()),
     /**
-     * The runtime the Chief of Staff will get: Docker when it answers, else Local when the factory allows it, else
+     * The runtime the Chief of Staff will get: Docker when it answers, else Local when Brownie allows it, else
      * "unavailable" (create then refuses 409 `docker_unavailable`; the preview itself still answers).
      */
     runtime: z.enum(["docker", "local", "unavailable"]),

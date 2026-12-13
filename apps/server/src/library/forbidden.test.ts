@@ -9,18 +9,18 @@ import { checkSkillFolder, forbiddenSet } from "./forbidden.ts";
 const tmp = (p: string) => realpathSync(mkdtempSync(path.join(os.tmpdir(), p)));
 
 let home: string;
-let factoryHome: string;
+let brownieHome: string;
 let sock: string;
-let ctx: { home: string; factoryHome: string; dockerSockets: string[] };
+let ctx: { home: string; brownieHome: string; dockerSockets: string[] };
 
 beforeEach(() => {
   home = tmp("bwn-forbidden-home-");
-  factoryHome = path.join(home, "brownie");
-  mkdirSync(path.join(factoryHome, "state"), { recursive: true });
+  brownieHome = path.join(home, "brownie");
+  mkdirSync(path.join(brownieHome, "state"), { recursive: true });
   mkdirSync(path.join(home, "code/skills"), { recursive: true });
   sock = path.join(tmp("bwn-sock-"), "docker.sock");
   writeFileSync(sock, "");
-  ctx = { home, factoryHome, dockerSockets: [sock] };
+  ctx = { home, brownieHome, dockerSockets: [sock] };
 });
 
 const refusal = async (real: string, c = ctx) => {
@@ -33,26 +33,26 @@ const refusal = async (real: string, c = ctx) => {
 };
 
 describe("forbiddenSet", () => {
-  test("names the home, FACTORY_HOME, its state and each Docker socket", async () => {
+  test("names the home, BROWNIE_HOME, its state and each Docker socket", async () => {
     const set = await forbiddenSet(ctx);
     const named = (name: string) => set.filter((f) => f.name === name).map((f) => f.path);
     expect(named("the host home directory")).toContain(home);
-    expect(named("FACTORY_HOME")).toContain(factoryHome);
-    expect(named("the factory state directory")).toContain(path.join(factoryHome, "state"));
+    expect(named("BROWNIE_HOME")).toContain(brownieHome);
+    expect(named("Brownie's state directory")).toContain(path.join(brownieHome, "state"));
     expect(named("a Docker socket")).toContain(sock);
   });
 
   test("a linked spelling of a path is forbidden under its real path too", async () => {
     const alias = path.join(tmp("bwn-alias-"), "fh");
-    symlinkSync(factoryHome, alias);
-    const set = await forbiddenSet({ ...ctx, factoryHome: alias });
-    const paths = set.filter((f) => f.name === "FACTORY_HOME").map((f) => f.path);
-    expect(paths).toEqual(expect.arrayContaining([alias, factoryHome]));
+    symlinkSync(brownieHome, alias);
+    const set = await forbiddenSet({ ...ctx, brownieHome: alias });
+    const paths = set.filter((f) => f.name === "BROWNIE_HOME").map((f) => f.path);
+    expect(paths).toEqual(expect.arrayContaining([alias, brownieHome]));
   });
 });
 
 describe("checkSkillFolder", () => {
-  test("allows a folder under the home that isn't the factory's", async () => {
+  test("allows a folder under the home that isn't Brownie's", async () => {
     await expect(checkSkillFolder(path.join(home, "code/skills"), ctx)).resolves.toBeUndefined();
   });
 
@@ -61,20 +61,20 @@ describe("checkSkillFolder", () => {
     expect(await refusal(path.dirname(home))).toBe(MSG.folderHome);
   });
 
-  test("refuses FACTORY_HOME, anything under it and its ancestors with the factory message", async () => {
+  test("refuses BROWNIE_HOME, anything under it and its ancestors with the Brownie message", async () => {
     const elsewhere = tmp("bwn-fh-");
-    const c = { ...ctx, factoryHome: path.join(elsewhere, "deep/fh") };
-    mkdirSync(path.join(c.factoryHome, "x"), { recursive: true });
-    expect(await refusal(c.factoryHome, c)).toBe(MSG.folderFactory);
-    expect(await refusal(path.join(c.factoryHome, "x"), c)).toBe(MSG.folderFactory);
+    const c = { ...ctx, brownieHome: path.join(elsewhere, "deep/fh") };
+    mkdirSync(path.join(c.brownieHome, "x"), { recursive: true });
+    expect(await refusal(c.brownieHome, c)).toBe(MSG.folderFactory);
+    expect(await refusal(path.join(c.brownieHome, "x"), c)).toBe(MSG.folderFactory);
     expect(await refusal(path.join(elsewhere, "deep"), c)).toBe(MSG.folderFactory);
     expect(await refusal(elsewhere, c)).toBe(MSG.folderFactory);
   });
 
-  test("refuses a path under FACTORY_HOME even when the factory sits inside the home", async () => {
-    mkdirSync(path.join(factoryHome, "agents/bob"), { recursive: true });
-    expect(await refusal(path.join(factoryHome, "agents/bob"))).toBe(MSG.folderFactory);
-    expect(await refusal(path.join(factoryHome, "state"))).toBe(MSG.folderFactory);
+  test("refuses a path under BROWNIE_HOME even when Brownie sits inside the home", async () => {
+    mkdirSync(path.join(brownieHome, "agents/bob"), { recursive: true });
+    expect(await refusal(path.join(brownieHome, "agents/bob"))).toBe(MSG.folderFactory);
+    expect(await refusal(path.join(brownieHome, "state"))).toBe(MSG.folderFactory);
   });
 
   test("refuses the root, a Docker socket and its ancestors with the generic message", async () => {

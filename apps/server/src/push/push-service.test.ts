@@ -211,7 +211,7 @@ describe("an item burst", () => {
 
   test("a held loop notifies every subscribed user (broadcast inbox_changed)", async () => {
     const sam = await signUp(h.app, { handle: "sam" });
-    await h.app.factorySettings.update({ loopGuardMessages: 2 }, or.id, A_HUMAN);
+    await h.app.teamSettings.update({ loopGuardMessages: 2 }, or.id, A_HUMAN);
     await subscribe(or.id, "https://push.example.com/or");
     await subscribe(sam.user.id, "https://push.example.com/sam");
     const send = (from: string, to: string) => say("ping", to, from);

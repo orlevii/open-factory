@@ -12,7 +12,7 @@ const yaml = (runtime: string) =>
 
 let h: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
-const dir = (n: string) => path.join(h.factoryHome, "profiles", n);
+const dir = (n: string) => path.join(h.brownieHome, "profiles", n);
 const write = (n: string, runtime: string, harness = "codex") => {
   mkdirSync(dir(n), { recursive: true });
   writeFileSync(

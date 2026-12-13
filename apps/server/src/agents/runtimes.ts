@@ -61,7 +61,7 @@ export interface RuntimesDeps {
   tokens: Pick<AgentTokens, "mint" | "revoke">;
   log: RuntimeLog;
   holdTimeoutMs?: number;
-  /** The factory default warm window in minutes, read live (S10 §8.2); the runtime's 70 when unset. */
+  /** The team default warm window in minutes, read live (S10 §8.2); the runtime's 70 when unset. */
   defaultWarmWindowMinutes?: () => number;
   /** S6 §9.1: every runtime's forwarding port (the Router's `forward`). */
   forward: (f: Forward) => Promise<void>;
@@ -146,12 +146,12 @@ export function dockerCleanup(
   };
 }
 
-/** The sender as the urgent interrupt's `by` stores it: a principal's `<@ref>`; the scheduler and the factory stay words. */
+/** The sender as the urgent interrupt's `by` stores it: a principal's `<@ref>`; the scheduler and Brownie stay words. */
 function senderLabel(row: PendingRow): string {
   if (row.fromRef) return mentionOf(row.fromRef);
   if (row.kind === "scheduled") return "@scheduler";
-  // S8: `task_assigned` and `task_update` have no sender columns; they are from the factory (spec §7.4).
-  if (row.kind !== "message") return "@factory";
+  // S8: `task_assigned` and `task_update` have no sender columns; they are from Brownie (spec §7.4).
+  if (row.kind !== "message") return "@brownie";
   throw new Error(`message ${row.id} has no sender`);
 }
 

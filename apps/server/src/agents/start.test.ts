@@ -48,7 +48,7 @@ let configs: AgentConfigStore;
 let resolver: ConfigResolver;
 let kits: KitIndex;
 let hostClaude: string;
-let factoryConfig: Config;
+let brownieConfig: Config;
 /** The real prepareStart with `loaded` bound, as `AgentRuntimes` binds it for every start. */
 let prepareStart: StartPreparer;
 /** The same, with a stub ContainerManager: Docker starts get past the "isn't configured" check. */
@@ -144,25 +144,25 @@ beforeEach(async () => {
   writeFileSync(cliBundle, "//");
   const library = hostOnlyLibrary(hs, home);
   workspace = new Workspace({
-    factoryHome: home,
+    brownieHome: home,
     library,
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
     lock,
   });
-  configs = new AgentConfigStore({ factoryHome: home, lock });
-  factoryConfig = loadConfig({
+  configs = new AgentConfigStore({ brownieHome: home, lock });
+  brownieConfig = loadConfig({
     DATABASE_URL: t.url,
-    FACTORY_SECRET_KEY: KEY,
-    FACTORY_HOME: home,
-    FACTORY_ALLOW_LOCAL_RUNTIME: "true",
-    FACTORY_CLI_BUNDLE: cliBundle,
+    BROWNIE_SECRET_KEY: KEY,
+    BROWNIE_HOME: home,
+    BROWNIE_ALLOW_LOCAL_RUNTIME: "true",
+    BROWNIE_CLI_BUNDLE: cliBundle,
     LOG_LEVEL: "silent",
   });
-  factoryConfig.cliBundle = cliBundle;
+  brownieConfig.cliBundle = cliBundle;
   kits = new KitIndex({
     db: t.db,
-    factoryHome: home,
+    brownieHome: home,
     library,
     readModel: new ConfigReadModel({ db: t.db, configs }),
     policy: new PolicyInputs({ db: t.db }),
@@ -177,7 +177,7 @@ beforeEach(async () => {
   });
   const deps = {
     db: t.db,
-    config: factoryConfig,
+    config: brownieConfig,
     harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace,
@@ -188,7 +188,7 @@ beforeEach(async () => {
       PATH: "/usr/bin",
       HOME: "/home/u",
       DATABASE_URL: "postgres://server-only",
-      FACTORY_SECRET_KEY: KEY,
+      BROWNIE_SECRET_KEY: KEY,
       SSH_AUTH_SOCK: "/tmp/ssh",
       ANTHROPIC_API_KEY: "server-own-key",
       CLAUDE_CODE_OAUTH_TOKEN: "server-own-token",
@@ -240,7 +240,7 @@ test("a start takes the workspace lock by the owner's ref", async () => {
   };
   const prepare = createPrepareStart({
     db: t.db,
-    config: factoryConfig,
+    config: brownieConfig,
     harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace,
@@ -284,7 +284,7 @@ test("the agent's env switches Claude Code's self-update off", async () => {
 
 test("the child env is an allowlist: server secrets and own credentials never reach the agent", async () => {
   const { env } = await prepareStart(agent, { agentToken: "tok" });
-  for (const k of ["DATABASE_URL", "FACTORY_SECRET_KEY", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY"])
+  for (const k of ["DATABASE_URL", "BROWNIE_SECRET_KEY", "SSH_AUTH_SOCK", "ANTHROPIC_API_KEY"])
     expect(env).not.toHaveProperty(k);
   expect(Object.values(env)).not.toContain("server-own-key");
   expect(Object.values(env)).not.toContain("server-own-token");
@@ -355,13 +355,13 @@ test("a Docker start launches with the agent's tools folder and the mise line; a
   expect(md(local)).not.toContain("mise use");
 });
 
-test("prepare writes the agent's own settings.json and mcp.json, beside the factory's", async () => {
+test("prepare writes the agent's own settings.json and mcp.json, beside Brownie's", async () => {
   writeConfig(agent, "settings.json", deny(["Bash(rm:*)"]));
   writeConfig(agent, "mcp.json", JSON.stringify({ mcpServers: { a: { command: "a" } } }));
   const spec = await prepareStart(agent, { agentToken: "tok" });
   expect(settingsOf(agent).permissions.deny).toContain("Bash(rm:*)");
   const mcp = JSON.parse(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8"));
-  expect(Object.keys(mcp.mcpServers)).toEqual(["a", "factory"]);
+  expect(Object.keys(mcp.mcpServers)).toEqual(["a", "brownie"]);
   expect(spec.effective.config.secrets).toEqual({ GH_TOKEN: "gh-work" });
 });
 
@@ -402,7 +402,7 @@ test("the default kit's env reaches every agent; its MCP servers and projects to
   const spec = await prepareStart(a, { agentToken: "tok" });
   expect(spec.env.TEAM).toBe("core");
   const mcp = JSON.parse(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8"));
-  expect(Object.keys(mcp.mcpServers)).toEqual(["linear", "factory"]);
+  expect(Object.keys(mcp.mcpServers)).toEqual(["linear", "brownie"]);
   expect(projectLink(a)).not.toBeNull();
 });
 
@@ -563,7 +563,7 @@ test.each([
     expect(err.message).toBe(KIT_ERRORS);
     expect(err.message).not.toContain("/tmp/evil-bin");
     expect(err.message).not.toContain(name);
-    // The same agent without the kit starts, and its env holds the factory's own value.
+    // The same agent without the kit starts, and its env holds Brownie's own value.
     writeConfig(a, "agent.yaml", "harness: claude\nruntime: local\n");
     const spec = await prepareStart(a, { agentToken: "tok" });
     expect(spec.env[name]).not.toBe("/tmp/evil-bin");
@@ -667,13 +667,13 @@ test.each([
   [
     "bad key",
     async () => t.sql`update credentials set value_enc = ${Buffer.from([1, 2, 3])}`,
-    "Can't decrypt credential work. Was FACTORY_SECRET_KEY changed?",
+    "Can't decrypt credential work. Was BROWNIE_SECRET_KEY changed?",
     "credentials",
   ],
   [
     "bad secret blob",
     async () => t.sql`update secrets set value_enc = ${Buffer.from([1, 2, 3])}`,
-    "Can't decrypt the secret for GH_TOKEN. Was FACTORY_SECRET_KEY changed?",
+    "Can't decrypt the secret for GH_TOKEN. Was BROWNIE_SECRET_KEY changed?",
     "secrets",
   ],
   [
@@ -791,7 +791,7 @@ test("the decrypt failure names the env var, never the key", async () => {
   await t.sql`update secrets set value_enc = ${Buffer.from([1, 2, 3])} where key = 'gh-work'`;
   const e = await failure(agent);
   expect(e).toMatchObject({
-    message: "Can't decrypt the secret for GH_TOKEN. Was FACTORY_SECRET_KEY changed?",
+    message: "Can't decrypt the secret for GH_TOKEN. Was BROWNIE_SECRET_KEY changed?",
     fix: "secrets",
   });
   expect(carried(e)).not.toContain("gh-work");
@@ -800,7 +800,7 @@ test("the decrypt failure names the env var, never the key", async () => {
 test.each([
   ["the old list shape", "secrets: [GH_TOKEN]\n"],
   ["a reserved env name", "secrets:\n  PATH: gh-work\n"],
-  ["a factory-owned env name", "secrets:\n  CLAUDE_CODE_OAUTH_TOKEN: gh-work\n"],
+  ["a Brownie-owned env name", "secrets:\n  CLAUDE_CODE_OAUTH_TOKEN: gh-work\n"],
 ])("a hand-edited secrets entry with %s fails with the invalid-config copy", async (_n, yaml) => {
   writeConfig(agent, "agent.yaml", `harness: claude\nruntime: local\n${yaml}`);
   const e = await failure(agent);
@@ -867,31 +867,31 @@ test("prepare fails closed when .claude-config is a symlink to a host dir", asyn
 
 test("gate off: local start fails closed with fix=runtime, before prepare; nothing is touched", async () => {
   const prepare = vi.spyOn(workspace, "prepare");
-  factoryConfig.allowLocalRuntime = false;
+  brownieConfig.allowLocalRuntime = false;
   try {
     await expect(prepareStart(agent, { agentToken: "tok" })).rejects.toMatchObject({
       name: "AgentStartError",
       message:
-        "The local runtime is disabled on this factory. Set FACTORY_ALLOW_LOCAL_RUNTIME=true to run agents unsandboxed.",
+        "The local runtime is disabled on this server. Set BROWNIE_ALLOW_LOCAL_RUNTIME=true to run agents unsandboxed.",
       fix: "runtime",
     });
     expect(prepare).not.toHaveBeenCalled();
   } finally {
-    factoryConfig.allowLocalRuntime = true;
+    brownieConfig.allowLocalRuntime = true;
     prepare.mockRestore();
   }
 });
 
 test("gate off: a docker agent is never gated", async () => {
   const a = await seedAgent({ yaml: "harness: claude\nruntime: docker\n" });
-  factoryConfig.allowLocalRuntime = false;
+  brownieConfig.allowLocalRuntime = false;
   try {
     // This start has no ContainerManager: the post-gate Docker error proves it got past the local-runtime gate.
     await expect(prepareStart(a, { agentToken: "tok" })).rejects.toMatchObject({
-      message: "The Docker runtime isn't configured on this factory.",
+      message: "The Docker runtime isn't configured on this server.",
     });
   } finally {
-    factoryConfig.allowLocalRuntime = true;
+    brownieConfig.allowLocalRuntime = true;
   }
 });
 
@@ -1035,7 +1035,7 @@ test.each([
 test.each([
   ["its agent.yaml doesn't parse", "agent.yaml", "runtime: [local"],
   ["its settings.json isn't JSON", "settings.json", "{"],
-  ["its yaml env names a factory-owned var", "agent.yaml", `${LEAD_YAML}env:\n  PATH: /x\n`],
+  ["its yaml env names a Brownie-owned var", "agent.yaml", `${LEAD_YAML}env:\n  PATH: /x\n`],
 ])("a child fails closed when its spawner's config can't be read: %s", async (_n, file, text) => {
   const child = await seedChild();
   writeConfig(agent, file, text);
@@ -1059,7 +1059,7 @@ test("deriveInheritance fails closed with no fix when the spawner row doesn't ex
   const child = await seedChild();
   await expect(
     deriveInheritance(
-      { db: t.db, config: factoryConfig, resolver, loaded: () => undefined },
+      { db: t.db, config: brownieConfig, resolver, loaded: () => undefined },
       { ...child, reportsTo: "ghost" },
       await resolver.effective(child, agent),
     ),
@@ -1164,7 +1164,7 @@ const browserPrepare = (
 ) => {
   const prepare = createPrepareStart({
     db: t.db,
-    config: factoryConfig,
+    config: brownieConfig,
     harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace,
@@ -1183,7 +1183,7 @@ const found = (v: string) => async () => ({ code: 0, stdout: `agent-browser ${v}
 test("with browser on, a local agent's env points at its own listener with its token", async () => {
   writeConfig(agent, "agent.yaml", BROWSER_YAML);
   const spec = await browserPrepare(found("0.45.0"))(agent);
-  expect(spec.env.AGENT_BROWSER_CDP).toBe(`ws://127.0.0.1:${factoryConfig.agentPort}/browser`);
+  expect(spec.env.AGENT_BROWSER_CDP).toBe(`ws://127.0.0.1:${brownieConfig.agentPort}/browser`);
   expect(JSON.parse(spec.env.AGENT_BROWSER_CDP_HEADERS as string)).toEqual({
     Authorization: "Bearer tok-b",
   });
@@ -1194,7 +1194,7 @@ test("a Docker agent's browser URL uses the agentUrl host", async () => {
   let checks = 0;
   const prepare = createPrepareStart({
     db: t.db,
-    config: { ...factoryConfig, agentUrl: "http://host.docker.internal:3999" },
+    config: { ...brownieConfig, agentUrl: "http://host.docker.internal:3999" },
     harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace,
@@ -1230,7 +1230,7 @@ test("a missing agent-browser starts the agent with one notice carrying the inst
   })(agent);
   expect(spec.browserNotice).toEqual({
     type: "browser_tool_missing",
-    text: "agent-browser isn't installed; the factory expects 0.45.0. Install it with `npm i -g agent-browser@0.45.0`.",
+    text: "agent-browser isn't installed; Brownie expects 0.45.0. Install it with `npm i -g agent-browser@0.45.0`.",
   });
 });
 
@@ -1266,7 +1266,7 @@ test.each(["rootless", "remote", "root"])(
     )(agent);
     expect(spec.browserNotice).toEqual({
       type: "browser_unsupported",
-      text: "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.",
+      text: "The built-in browser needs Docker on this computer, not rootless or remote, and Brownie not running as root.",
     });
     expect(checks).toBe(0);
   },
@@ -1295,7 +1295,7 @@ test("a supported setup with browser off never probes support", async () => {
 function insidePrepare(sysbox: (o: { fresh: true }) => Promise<SysboxSupport>) {
   return createPrepareStart({
     db: t.db,
-    config: factoryConfig,
+    config: brownieConfig,
     harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace,

@@ -258,7 +258,7 @@ test("a 500-character hand-back note renders inside a bidi-isolating element", (
 test.each([
   ["idle", "no input for 10 minutes"],
   ["disconnected", "their connection dropped"],
-  ["server_restart", "the factory restarted"],
+  ["server_restart", "Brownie restarted"],
 ] as const)("a %s hand-back says the driver's turn ended: %s", (reason, why) => {
   show([handback({ reason })]);
   expect(rowText()).toBe(`@or's turn at the browser ended: ${why} · 4m`);

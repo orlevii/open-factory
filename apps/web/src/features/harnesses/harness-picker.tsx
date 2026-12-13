@@ -128,7 +128,7 @@ function HarnessLine({ id }: { id: HarnessId }) {
 }
 
 /**
- * The harness choice shared by every form that picks one. A single harness on this factory is the read-only line,
+ * The harness choice shared by every form that picks one. A single harness on this team is the read-only line,
  * with nothing to choose; otherwise it is a radiogroup of cards, one per known harness, each with its credential
  * status. `children` sits under the picker for its switch note or inline error.
  */

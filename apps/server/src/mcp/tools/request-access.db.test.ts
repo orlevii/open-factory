@@ -33,7 +33,7 @@ const ASKED = (id: string) =>
   `Asked Sam to turn on the Browser for you (request ${id}). If they approve, you restart with it on and get a notice; you can keep working.`;
 const ALREADY_ON = "Your browser is already on.";
 const LATE_ON = `${ALREADY_ON} It applies at your next restart, when you're idle.`;
-const ROOTLESS = "This factory can't run browsers: Docker is rootless Ask a human.";
+const ROOTLESS = "This server can't run browsers: Docker is rootless Ask a human.";
 const ASKED_DOCKER = (id: string) =>
   `Asked Sam to turn on Docker inside for you (request ${id}). If they approve, you restart with it on and get a notice; you can keep working.`;
 const DOCKER_ON = "Docker inside is already on.";
@@ -149,7 +149,7 @@ test.each([
   { name: "a spawned agent", who: "spawned", text: SPAWNED_ACCESS },
   { name: "the Browser already on in the saved config", who: "on", text: ALREADY_ON },
   {
-    name: "this factory can't run browsers",
+    name: "this server can't run browsers",
     who: "a",
     before: () => {
       docker.rootless = true;
@@ -238,7 +238,7 @@ test("the Browser already on in the saved config, while the running process star
   const p = driver.starts.filter((s) => s.spec.agentId === ids.late).at(-1);
   p?.emit(...ev.fullTurn("sess-1"));
   await rt.settled();
-  const file = `${agentConfigDir(h.app.config.factoryHome, refs.late as string)}/agent.yaml`;
+  const file = `${agentConfigDir(h.app.config.brownieHome, refs.late as string)}/agent.yaml`;
   writeFileSync(
     file,
     JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), browser: { enabled: true } }),

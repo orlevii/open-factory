@@ -102,7 +102,7 @@ function world(
   return { changes, reportNotices, own, events, restarts };
 }
 
-/** The `hr` agent's mention, as the factory writes it (its principal's ref). */
+/** The `hr` agent's mention, as Brownie writes it (its principal's ref). */
 const HR = `<@${testRef("hr-id")}>`;
 const before = eff(doc({ model: "sonnet" }));
 const after = eff(doc({ model: "haiku" }));

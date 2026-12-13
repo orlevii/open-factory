@@ -58,7 +58,7 @@ test("a failing answer request's log line doesn't contain the secret value", asy
   }
   expect(out()).toContain("/api/form-requests/no-such-request/answer");
   expect(out()).not.toContain(FORM);
-  // Fastify's `req` serializer leaves the body out today; the factory's redact paths hide it from a logger that keeps it.
+  // Fastify's `req` serializer leaves the body out today; Brownie's redact paths hide it from a logger that keeps it.
   const kept: string[] = [];
   const { transport: _t, ...opts } = loggerOptions(t.config) as ReturnType<typeof loggerOptions> & {
     transport?: unknown;

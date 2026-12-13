@@ -17,13 +17,13 @@ import { ShowAll } from "./message-block";
 const SHOWN = 2;
 
 /** Who made the change, as the access-request card's resolver line names them: a person by display name in plain text
- *  ("you" for the viewer, "the factory" for no one), never a chip or a handle; an agent as its Mention chip. What names
+ *  ("you" for the viewer, "Brownie" for no one), never a chip or a handle; an agent as its Mention chip. What names
  *  no principal, or one not known yet, reads as it does elsewhere. */
 function ByName({ by }: { by: string }) {
   const b = formatBy(by);
   const found = usePrincipal(b.kind === "mention" ? b.ref : "");
   const self = useSelfRef();
-  if (b.kind === "ttl") return "the factory";
+  if (b.kind === "ttl") return "Brownie";
   if (b.kind === "mention" && b.ref === self) return "you";
   if (b.kind === "mention" && found.status === "found")
     return found.principal.kind === "agent" ? (

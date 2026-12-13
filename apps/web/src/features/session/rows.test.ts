@@ -17,11 +17,11 @@ import {
 
 const R1 = "<@r1aaaaaa|dev>";
 const R2 = "<@r2bbbbbb|qa>";
-/** A report's fact as an envelope: `@factory`, `kind="system"`, its fact code, `about` the report. */
+/** A report's fact as an envelope: `@brownie`, `kind="system"`, its fact code, `about` the report. */
 const fact = (about: string, id: string) => ({
   id,
-  from: "@factory",
-  fromKind: "factory" as const,
+  from: "@brownie",
+  fromKind: "system" as const,
   kind: "system" as const,
   fact: "denied",
   about,
@@ -105,8 +105,8 @@ test("a reminder notice doesn't count as a new message", () => {
   seq = 0;
   const reminder = {
     id: "r1",
-    from: "@factory",
-    fromKind: "factory" as const,
+    from: "@brownie",
+    fromKind: "system" as const,
     kind: "system" as const,
     notice: "reminder",
     urgent: false,
@@ -116,7 +116,7 @@ test("a reminder notice doesn't count as a new message", () => {
   const event = { type: "message_in", messages: [reminder] } as unknown as AnyEvent;
   expect(speechCount(event)).toBe(0);
   const [row] = rowsOf([e(event, null)]);
-  expect(row?.kind).toBe("message"); // still a quiet factory line in the timeline
+  expect(row?.kind).toBe("message"); // still a quiet Brownie line in the timeline
   expect(isSpeechRow(row as Row)).toBe(false);
   expect(isFactEnvelope(reminder)).toBe(false);
   // another system notice still counts, as before
@@ -471,7 +471,7 @@ test("spawn_agent and terminate_agent calls with the right shape pair with their
   const spawnInput = { profile: "tech-lead", description: "writes the spec", prompt: "Brief" };
   const denial = {
     type: "permission_denied",
-    toolName: "mcp__factory__terminate_agent",
+    toolName: "mcp__brownie__terminate_agent",
     callId: "t2",
     reasonType: "rule",
     reason: "no",
@@ -482,9 +482,9 @@ test("spawn_agent and terminate_agent calls with the right shape pair with their
       toolCallEv({
         type: "tool_call",
         callId: "s1",
-        name: "mcp__factory__spawn_agent",
+        name: "mcp__brownie__spawn_agent",
         input: spawnInput,
-        args: { op: "mcp", server: "factory", tool: "spawn_agent", arguments: spawnInput },
+        args: { op: "mcp", server: "brownie", tool: "spawn_agent", arguments: spawnInput },
       }),
     ),
     e({
@@ -497,18 +497,18 @@ test("spawn_agent and terminate_agent calls with the right shape pair with their
       toolCallEv({
         type: "tool_call",
         callId: "t1",
-        name: "mcp__factory__terminate_agent",
+        name: "mcp__brownie__terminate_agent",
         input: { target: "x" },
-        args: { op: "mcp", server: "factory", tool: "terminate_agent", arguments: { target: "x" } },
+        args: { op: "mcp", server: "brownie", tool: "terminate_agent", arguments: { target: "x" } },
       }),
     ),
     e(
       toolCallEv({
         type: "tool_call",
         callId: "t2",
-        name: "mcp__factory__terminate_agent",
+        name: "mcp__brownie__terminate_agent",
         input: { target: "y" },
-        args: { op: "mcp", server: "factory", tool: "terminate_agent", arguments: { target: "y" } },
+        args: { op: "mcp", server: "brownie", tool: "terminate_agent", arguments: { target: "y" } },
       }),
     ),
     e(denial),
@@ -517,11 +517,11 @@ test("spawn_agent and terminate_agent calls with the right shape pair with their
       toolCallEv({
         type: "tool_call",
         callId: "s2",
-        name: "mcp__factory__spawn_agent",
+        name: "mcp__brownie__spawn_agent",
         input: { ...spawnInput, prompt: 1 },
         args: {
           op: "mcp",
-          server: "factory",
+          server: "brownie",
           tool: "spawn_agent",
           arguments: { ...spawnInput, prompt: 1 },
         },
@@ -531,9 +531,9 @@ test("spawn_agent and terminate_agent calls with the right shape pair with their
       toolCallEv({
         type: "tool_call",
         callId: "t3",
-        name: "mcp__factory__terminate_agent",
+        name: "mcp__brownie__terminate_agent",
         input: {},
-        args: { op: "mcp", server: "factory", tool: "terminate_agent", arguments: {} },
+        args: { op: "mcp", server: "brownie", tool: "terminate_agent", arguments: {} },
       }),
     ),
     // Nested inside a subagent, it stays nested.
@@ -550,9 +550,9 @@ test("spawn_agent and terminate_agent calls with the right shape pair with their
       toolCallEv({
         type: "tool_call",
         callId: "s3",
-        name: "mcp__factory__spawn_agent",
+        name: "mcp__brownie__spawn_agent",
         input: spawnInput,
-        args: { op: "mcp", server: "factory", tool: "spawn_agent", arguments: spawnInput },
+        args: { op: "mcp", server: "brownie", tool: "spawn_agent", arguments: spawnInput },
         parentCallId: "p",
       }),
     ),
@@ -581,11 +581,11 @@ test("an unanswered spawn after its turn ended is no longer open", () => {
       toolCallEv({
         type: "tool_call",
         callId: "s1",
-        name: "mcp__factory__spawn_agent",
+        name: "mcp__brownie__spawn_agent",
         input: { profile: "dev", description: "d", prompt: "p" },
         args: {
           op: "mcp",
-          server: "factory",
+          server: "brownie",
           tool: "spawn_agent",
           arguments: { profile: "dev", description: "d", prompt: "p" },
         },
@@ -742,11 +742,11 @@ test("rows whose content really changed are never reused", () => {
     toolCallEv({
       type: "tool_call",
       callId: "s1",
-      name: "mcp__factory__spawn_agent",
+      name: "mcp__brownie__spawn_agent",
       input: { profile: "tech-lead", description: "d", prompt: "Brief" },
       args: {
         op: "mcp",
-        server: "factory",
+        server: "brownie",
         tool: "spawn_agent",
         arguments: { profile: "tech-lead", description: "d", prompt: "Brief" },
       },
@@ -1084,7 +1084,7 @@ test("a later exit with no finish stops the task; a finish before the exit stays
   expect(toolOf(kept).backgroundTask).toMatchObject({ state: "finished" });
 });
 
-test("isNoticeKind: factory notices (system, task assigned, task update), never a message or comment", () => {
+test("isNoticeKind: Brownie notices (system, task assigned, task update), never a message or comment", () => {
   expect(["system", "task_assigned", "task_update"].every(isNoticeKind)).toBe(true);
   expect(["message", "task_comment", "scheduled"].some(isNoticeKind)).toBe(false);
 });
@@ -1354,7 +1354,7 @@ test("a subagent result's detail marks it async and carries its figures", () => 
   });
 });
 
-test("a factory send_message call is its own block", () => {
+test("a Brownie send_message call is its own block", () => {
   seq = 0;
   const send = (server: string, tool: string) =>
     rowsOf([
@@ -1373,8 +1373,8 @@ test("a factory send_message call is its own block", () => {
         }),
       ),
     ])[0]?.kind;
-  expect(send("factory", "send_message")).toBe("outgoing");
-  expect(send("factory", "spawn_agent")).toBe("tool"); // a spawn needs its own arguments
+  expect(send("brownie", "send_message")).toBe("outgoing");
+  expect(send("brownie", "spawn_agent")).toBe("tool"); // a spawn needs its own arguments
   expect(send("github", "send_message")).toBe("tool");
   seq = 0;
   const spawn = rowsOf([
@@ -1382,11 +1382,11 @@ test("a factory send_message call is its own block", () => {
       toolCallEv({
         type: "tool_call",
         callId: "sp",
-        name: "mcp__factory__spawn_agent",
+        name: "mcp__brownie__spawn_agent",
         input: { profile: "dev", description: "d", prompt: "p" },
         args: {
           op: "mcp",
-          server: "factory",
+          server: "brownie",
           tool: "spawn_agent",
           arguments: { profile: "dev", description: "d", prompt: "p" },
         },
@@ -1396,11 +1396,11 @@ test("a factory send_message call is its own block", () => {
       toolCallEv({
         type: "tool_call",
         callId: "tm",
-        name: "mcp__factory__terminate_agent",
+        name: "mcp__brownie__terminate_agent",
         input: { target: "@a" },
         args: {
           op: "mcp",
-          server: "factory",
+          server: "brownie",
           tool: "terminate_agent",
           arguments: { target: "@a" },
         },
@@ -1418,9 +1418,9 @@ test("a start_branch call becomes a branch row, not a tool row; a wrong shape fa
       toolCallEv({
         type: "tool_call",
         callId,
-        name: "mcp__factory__start_branch",
+        name: "mcp__brownie__start_branch",
         input: args,
-        args: { op: "mcp", server: "factory", tool: "start_branch", arguments: args },
+        args: { op: "mcp", server: "brownie", tool: "start_branch", arguments: args },
       }),
     );
   const rows = rowsOf([

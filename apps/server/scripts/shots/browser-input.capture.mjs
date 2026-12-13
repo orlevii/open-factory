@@ -225,7 +225,7 @@ const focusFrame = async (page) => {
 // (HandoffService.request → EventStore.createHumanMessage): one `system` message from the agent about itself, to the
 // person, delivered when written, and its `message` inbox item. A same-person update (`updateIn`) rewrites the body,
 // re-dates the item and leaves the message's own times; an expiry (`expireDue`) marks the item read as it resolves.
-// A `system` row reads as "Factory about @agent", whatever its from_id.
+// A `system` row reads as "Brownie about @agent", whatever its from_id.
 const AT = (t) => `'2026-12-04T${t}:00Z'::timestamptz`;
 const handoff = (id, agent, reason, createdAt, extra = {}) => [
   `insert into handoff_requests (id, agent_id, user_id, reason, created_at, updated_at, resolved_at, resolved_by, resolution)

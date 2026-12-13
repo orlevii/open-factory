@@ -268,7 +268,7 @@ Run: `pnpm test:related apps/web/src/features/config/spawning-section.tsx apps/w
 - [ ] **Step 1: Update the docs** as above. No test.
 
 - [ ] **Step 2: Real run (paid; ask the CTO first, with what it checks and about 4 turns on `gpt-6-luna`, effort `low`).**
-  - Setup: a throwaway `FACTORY_HOME`, test Postgres on port 5445 (never :5432), never ports 3000/3001, Or's factory secret `OPENAI_API_KEY` as a Codex credential.
+  - Setup: a throwaway `BROWNIE_HOME`, test Postgres on port 5445 (never :5432), never ports 3000/3001, Or's factory secret `OPENAI_API_KEY` as a Codex credential.
   - Then:
     1. A Claude Code lead with `may_spawn: [codex-helper]` spawns a Codex profile that carries the credential; the child answers and its reply reaches the lead.
     2. A Codex lead spawns a Claude Code profile with no credential (same-harness fallback impossible): the tool error reads `Profile dev has no credential for Claude Code. Set one on the profile.`

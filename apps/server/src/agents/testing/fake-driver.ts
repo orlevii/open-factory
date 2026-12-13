@@ -1,8 +1,8 @@
 import {
   type AgentRuntimeSpec,
   AsyncQueue,
+  type BrownieMessage,
   type ExitInfo,
-  type FactoryMessage,
   type HarnessDriver,
   type HarnessProcess,
   type HarnessStartOptions,
@@ -14,7 +14,7 @@ import type { Command, HarnessEvent, TaskKind, ToolArgs } from "@brownie/shared"
 const REMINDER_PREFIX = "Before you go idle:";
 
 export type Write =
-  | { kind: "send"; messages: FactoryMessage[] }
+  | { kind: "send"; messages: BrownieMessage[] }
   | { kind: "control"; cmd: string; arg?: string }
   | { kind: "raw"; text: string };
 
@@ -83,7 +83,7 @@ export class FakeProcess implements HarnessProcess {
     this.events.end();
     this.live.end();
   }
-  async send(messages: FactoryMessage[]) {
+  async send(messages: BrownieMessage[]) {
     if (this.done || this.failWrites) throw new ProcessNotRunningError();
     this.writes.push({ kind: "send", messages });
     // What a real agent does with the end-of-loop reminder: it ends the turn with no text and no tool calls.

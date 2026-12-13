@@ -42,8 +42,8 @@ const tmp = (p: string) => mkdtempSync(path.join(tmpdir(), p));
 /** A Library over `<claude>/skills` for resolving the names these tests link. */
 function hostLib() {
   const claude = realpathSync(tmp("claude-"));
-  const factory = tmp("factory-");
-  return { claude, hs: path.join(claude, "skills"), lib: hostOnlyLibrary(claude, factory) };
+  const brownie = tmp("brownie-");
+  return { claude, hs: path.join(claude, "skills"), lib: hostOnlyLibrary(claude, brownie) };
 }
 const prefixesOf = (lib: ReturnType<typeof hostLib>["lib"]) => lib.linkPrefixes();
 
@@ -93,15 +93,15 @@ test("resolveSkills fails with the Library's reason as the start's message, fixe
 
 test("the drop-unlisted pass removes links under every known prefix and leaves a real folder and a foreign link", async () => {
   const claude = realpathSync(tmp("claude-"));
-  const factory = realpathSync(tmp("factory-"));
+  const brownie = realpathSync(tmp("brownie-"));
   const folder = realpathSync(tmp("src-"));
   writeHostSkill(claude, "h");
   const mine = path.join(folder, "f");
   mkdirSync(mine);
   writeFileSync(path.join(mine, "SKILL.md"), "---\nname: f\n---\n");
-  const gh = path.join(factory, "state/library/github/id1/abc/g");
+  const gh = path.join(brownie, "state/library/github/id1/abc/g");
   mkdirSync(gh, { recursive: true });
-  const lib = hostOnlyLibrary(claude, factory, [folderSource(folder, ["f"])]);
+  const lib = hostOnlyLibrary(claude, brownie, [folderSource(folder, ["f"])]);
   const wd = tmp("wd-");
   const sk = path.join(wd, ".claude/skills");
   mkdirSync(sk, { recursive: true });
@@ -161,17 +161,17 @@ test("links: an unnormalized prefix, symlinked or file parents, bad project name
   ).rejects.toBeInstanceOf(WorkspaceError);
 });
 
-// Spec §10.3. The default layout puts FACTORY_HOME under the host home.
+// Spec §10.3. The default layout puts BROWNIE_HOME under the host home.
 function cfgLayout() {
   const home = realpathSync(tmp("home-"));
-  const factory = path.join(home, "brownie");
-  const configDir = path.join(factory, "agents/lead/config");
+  const brownie = path.join(home, "brownie");
+  const configDir = path.join(brownie, "agents/lead/config");
   mkdirSync(path.join(configDir, "skills/x"), { recursive: true });
   mkdirSync(path.join(configDir, "skills/y"), { recursive: true });
   writeFileSync(path.join(configDir, "skills/x/SKILL.md"), "x");
-  const wd = path.join(factory, "agents/lead/workspace");
+  const wd = path.join(brownie, "agents/lead/workspace");
   mkdirSync(wd);
-  return { home, factory, configDir, wd };
+  return { home, brownie, configDir, wd };
 }
 
 test("bundled skills: linked to <config>/skills/<name>; a removed one's link goes, own folders stay", async () => {
@@ -261,8 +261,8 @@ test.each([
   ],
   ["config/ symlinked to ~/.ssh", "config", ".ssh", "config must be a folder, not a link."],
 ])("scanBundledSkills refuses %s", async (_n, what, to, message) => {
-  const { home, factory, configDir } = cfgLayout();
-  const target = to === ".ssh" ? path.join(home, ".ssh") : path.join(factory, "state/agents/bob");
+  const { home, brownie, configDir } = cfgLayout();
+  const target = to === ".ssh" ? path.join(home, ".ssh") : path.join(brownie, "state/agents/bob");
   mkdirSync(path.join(target, "skills/x"), { recursive: true });
   if (what === "entry") symlinkSync(target, path.join(configDir, "skills/z"));
   else if (what === "dir") {
@@ -293,13 +293,13 @@ test("scanBundledSkills: a file entry is refused, hidden files and a missing ski
 // Kits (spec §5.1, §7.2) and Review Focus 4 at the start: every effective bundled winner is re-checked when the start
 // links it, never trusted from the scan that found it.
 function kitLayout() {
-  const { home, factory, configDir, wd } = cfgLayout();
-  const kitSkills = path.join(factory, "kits/github/skills");
+  const { home, brownie, configDir, wd } = cfgLayout();
+  const kitSkills = path.join(brownie, "kits/github/skills");
   mkdirSync(path.join(kitSkills, "gh"), { recursive: true });
   writeFileSync(path.join(kitSkills, "gh/SKILL.md"), "gh");
   const gh = path.join(kitSkills, "gh");
   const winner = { name: "gh", dir: gh, source: { kind: "kit" as const, name: "github" } };
-  return { home, factory, configDir, wd, kitSkills, gh, winner };
+  return { home, brownie, configDir, wd, kitSkills, gh, winner };
 }
 const KIT_COPY = {
   name: "WorkspaceError",
@@ -308,8 +308,8 @@ const KIT_COPY = {
 };
 
 test("resolveBundledSkills: a kit's and the agent's own bundled winners resolve to their exact real folders", async () => {
-  const { factory, configDir, winner, gh } = kitLayout();
-  mkdirSync(path.join(factory, "kits/default/skills/d"), { recursive: true });
+  const { brownie, configDir, winner, gh } = kitLayout();
+  mkdirSync(path.join(brownie, "kits/default/skills/d"), { recursive: true });
   const own = {
     name: "x",
     dir: path.join(configDir, "skills/x"),
@@ -317,10 +317,10 @@ test("resolveBundledSkills: a kit's and the agent's own bundled winners resolve 
   };
   const def = {
     name: "d",
-    dir: path.join(factory, "kits/default/skills/d"),
+    dir: path.join(brownie, "kits/default/skills/d"),
     source: { kind: "default" as const },
   };
-  expect(await resolveBundledSkills(factory, "lead", [def, winner, own])).toEqual([
+  expect(await resolveBundledSkills(brownie, "lead", [def, winner, own])).toEqual([
     { name: "d", realDir: def.dir },
     { name: "gh", realDir: gh },
     { name: "x", realDir: own.dir },
@@ -337,7 +337,7 @@ test.each([
 ])(
   "resolveBundledSkills refuses a kit skill with %s, with the constant kit copy",
   async (_n, what) => {
-    const { home, factory, kitSkills, gh, winner } = kitLayout();
+    const { home, brownie, kitSkills, gh, winner } = kitLayout();
     const ssh = path.join(home, ".ssh");
     mkdirSync(ssh, { recursive: true });
     let w = winner;
@@ -362,18 +362,18 @@ test.each([
     } else {
       w = { ...winner, name: "..", dir: kitSkills };
     }
-    await expect(resolveBundledSkills(factory, "lead", [w])).rejects.toMatchObject(KIT_COPY);
+    await expect(resolveBundledSkills(brownie, "lead", [w])).rejects.toMatchObject(KIT_COPY);
   },
 );
 
 test("resolveBundledSkills refuses the agent's own skill swapped for a link since the scan, fixed in Configure", async () => {
-  const { home, factory, configDir } = cfgLayout();
+  const { home, brownie, configDir } = cfgLayout();
   const x = path.join(configDir, "skills/x");
   const own = { name: "x", dir: x, source: { kind: "own" as const } };
   mkdirSync(path.join(home, ".ssh"));
   rmSync(x, { recursive: true });
   symlinkSync(path.join(home, ".ssh"), x);
-  await expect(resolveBundledSkills(factory, "lead", [own])).rejects.toMatchObject({
+  await expect(resolveBundledSkills(brownie, "lead", [own])).rejects.toMatchObject({
     message: "config/skills/x must be a folder, not a link. Fix it in Configure.",
     fix: "config",
   });

@@ -35,15 +35,15 @@ import { harnessPidFile } from "./exec-transport.ts";
  * The Docker runtime against a real daemon and the local `brownie-base:dev` image (spec §17), through the
  * production wiring: buildApp (or the real server entry), the dockerode adapter, ContainerManager, the exec transport,
  * the Claude driver, AgentRuntimes and the Supervisor. The fake claude reaches the container through the real paths
- * only: it is copied into the agent's workdir (a checked mount at path parity), `FACTORY_DOCKER_CLAUDE_BIN` points at
- * it, and its settings are factory secrets listed in the profile. Gated: `FACTORY_DOCKER_TESTS=1`.
+ * only: it is copied into the agent's workdir (a checked mount at path parity), `BROWNIE_DOCKER_CLAUDE_BIN` points at
+ * it, and its settings are secrets listed in the profile. Gated: `BROWNIE_DOCKER_TESTS=1`.
  */
 
-const enabled = process.env.FACTORY_DOCKER_TESTS === "1";
+const enabled = process.env.BROWNIE_DOCKER_TESTS === "1";
 const docker = enabled ? describe : describe.skip;
 
 const IMAGE = "brownie-base:dev";
-/** makeTestApp's FACTORY_SECRET_KEY: the child server must open the same vault and sessions. */
+/** makeTestApp's BROWNIE_SECRET_KEY: the child server must open the same vault and sessions. */
 const SECRET_KEY = "t".repeat(40);
 const REPO_ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 const SERVER_ENTRY = fileURLToPath(new URL("../../index.ts", import.meta.url));
@@ -162,7 +162,7 @@ function gitRepo(): string {
 }
 
 /**
- * A factory (buildApp, the real Claude driver) with one Docker agent `dock` made from a profile through the agent
+ * A Brownie server (buildApp, the real Claude driver) with one Docker agent `dock` made from a profile through the agent
  * service. `local` adds the host fake for local agents.
  */
 async function setup(o: {
@@ -175,12 +175,12 @@ async function setup(o: {
   const cliBundle = path.join(tmp("bwn-cli-"), "bwn.js");
   writeFileSync(cliBundle, "// cli\n");
   const env: Record<string, string> = {
-    FACTORY_HOME: home,
-    FACTORY_DEFAULT_IMAGE: IMAGE,
+    BROWNIE_HOME: home,
+    BROWNIE_DEFAULT_IMAGE: IMAGE,
     // The workdir is named by the agent's ref, known only once it is created: the app is reopened with the real path.
-    FACTORY_DOCKER_CLAUDE_BIN: "/unset/claude",
-    FACTORY_CLI_BUNDLE: cliBundle,
-    ...(o.local ? { FACTORY_CLAUDE_BIN: o.local.bin } : {}),
+    BROWNIE_DOCKER_CLAUDE_BIN: "/unset/claude",
+    BROWNIE_CLI_BUNDLE: cliBundle,
+    ...(o.local ? { BROWNIE_CLAUDE_BIN: o.local.bin } : {}),
   };
   const t = await makeTestApp({ env });
   // Signing up makes the human `or` (principal and user); seeding one as well would take the handle twice.
@@ -234,11 +234,11 @@ async function setup(o: {
   const ref = await refOfAgent(t.db, agentId);
   const workdir = agentWorkdir(home, ref);
   const settings = fakeClaudeIn(workdir);
-  // The fake's settings are ordinary factory secrets: they reach the exec env through buildAgentEnv.
+  // The fake's settings are ordinary secrets: they reach the exec env through buildAgentEnv.
   await t.app.secrets.replaceValue("fake-claude-scenario", settings.scenario, SYSTEM);
   await t.app.secrets.replaceValue("fake-claude-dir", settings.dir, SYSTEM);
   const fake = installFakeClaude({ workdir, scenario: o.scenario });
-  env.FACTORY_DOCKER_CLAUDE_BIN = fake.bin;
+  env.BROWNIE_DOCKER_CLAUDE_BIN = fake.bin;
   const app = (await t.reopen({ env })).app;
   const w: World = { t, app, env, home, handle, agentId, ref, workdir, fake, cookie };
   worlds.push(w);
@@ -246,7 +246,7 @@ async function setup(o: {
 }
 
 /**
- * A factory with a Docker spawner `lead` (may spawn `kid`, granted project `app`) and its spawned Docker agent
+ * A Brownie server with a Docker spawner `lead` (may spawn `kid`, granted project `app`) and its spawned Docker agent
  * `kid-<suffix>`, started by its brief and idle. A spawned agent's workdir is created by the spawn and the brief starts
  * it at once, so the fake can't be copied there first: it lives in the project's repo instead, which the child inherits
  * as a checked read-write mount at path parity. Its settings are secrets both profiles list (a child holds nothing its
@@ -258,16 +258,16 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   const cliBundle = path.join(tmp("bwn-cli-"), "bwn.js");
   writeFileSync(cliBundle, "// cli\n");
   const env: Record<string, string> = {
-    FACTORY_HOME: home,
-    FACTORY_DEFAULT_IMAGE: IMAGE,
-    FACTORY_DOCKER_CLAUDE_BIN: fakeClaudeIn(repo).bin,
-    FACTORY_CLI_BUNDLE: cliBundle,
+    BROWNIE_HOME: home,
+    BROWNIE_DEFAULT_IMAGE: IMAGE,
+    BROWNIE_DOCKER_CLAUDE_BIN: fakeClaudeIn(repo).bin,
+    BROWNIE_CLI_BUNDLE: cliBundle,
   };
   const t = await makeTestApp({ env });
   // Signing up makes the human `or` (principal and user); seeding one as well would take the handle twice.
   const cookie = (await t.signUpUser({ handle: "or" })).cookie;
   const fake = installFakeClaude({ workdir: repo, scenario });
-  expect(fake.bin).toBe(env.FACTORY_DOCKER_CLAUDE_BIN);
+  expect(fake.bin).toBe(env.BROWNIE_DOCKER_CLAUDE_BIN);
   const secrets =
     "secrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n";
   writeProfile(home, "lead", `runtime: docker\n${secrets}`);
@@ -472,7 +472,7 @@ docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, (
       // The agent listener's port: the OS chooses it for the test app.
       BROWNIE_URL: `http://host.docker.internal:${w.app.agentListener.port}`,
     });
-    for (const k of ["DATABASE_URL", "FACTORY_SECRET_KEY", "FACTORY_HOME"])
+    for (const k of ["DATABASE_URL", "BROWNIE_SECRET_KEY", "BROWNIE_HOME"])
       expect(start?.env).not.toHaveProperty(k);
   });
 
@@ -480,11 +480,11 @@ docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, (
     const w = await setup({ scenario: "reply" });
     await idle(w, "hello");
 
-    // The end-of-loop reminder (a factory system note) also reaches stdin as a user turn; only the human envelope counts here.
+    // The end-of-loop reminder (a Brownie system note) also reaches stdin as a user turn; only the human envelope counts here.
     const humanEnvelope =
-      /^<factory-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/factory-message>$/;
+      /^<brownie-message from="<@[0-9a-z]{8}\|or>" from_kind="human" kind="message" to="<@[0-9a-z]{8}\|[a-z0-9-]+>" urgent="false" id="[0-9a-f-]+">\nhello\n<\/brownie-message>$/;
     const reminder =
-      /^<factory-message from="@factory" from_kind="factory" kind="system" urgent="false" id="[0-9a-f-]+">\nBefore you go idle: <@[0-9a-z]{8}\|or> hasn't had a reply\. [^\n]+\n<\/factory-message>$/;
+      /^<brownie-message from="@brownie" from_kind="system" kind="system" urgent="false" id="[0-9a-f-]+">\nBefore you go idle: <@[0-9a-z]{8}\|or> hasn't had a reply\. [^\n]+\n<\/brownie-message>$/;
     const user: unknown[] = w.fake
       .log()
       .flatMap((e) =>
@@ -503,7 +503,7 @@ docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, (
       "process_started",
       "message_in",
       "session_started",
-      // The fake replays a recorded init that lists no MCP servers (it never connects to the factory MCP), so the
+      // The fake replays a recorded init that lists no MCP servers (it never connects to the Brownie MCP), so the
       // runtime reports it unavailable, as assembled.test.ts expects too.
       "mcp_unavailable",
       "turn_started",
@@ -655,7 +655,7 @@ docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, (
     const afterResume = log.slice(log.indexOf(resumed as FakeLogEntry));
     const first = afterResume.find((e) => e.kind === "stdin" && JSON.parse(e.line).type === "user");
     expect(first?.kind === "stdin" && JSON.parse(first.line).message.content).toMatch(
-      /^<factory-message from="@factory" from_kind="factory" kind="system"[^>]*>\nYou were restarted mid-turn; your last turn was cut off\./,
+      /^<brownie-message from="@brownie" from_kind="system" kind="system"[^>]*>\nYou were restarted mid-turn; your last turn was cut off\./,
     );
     expect(await claudes(w)).toHaveLength(1);
   });
@@ -823,9 +823,9 @@ docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, (
       env: {
         ...process.env,
         DATABASE_URL: w.t.config.databaseUrl,
-        FACTORY_SECRET_KEY: SECRET_KEY,
-        FACTORY_HOST_CLAUDE_DIR: w.t.config.hostClaudeDir,
-        FACTORY_ALLOW_LOCAL_RUNTIME: "true",
+        BROWNIE_SECRET_KEY: SECRET_KEY,
+        BROWNIE_HOST_CLAUDE_DIR: w.t.config.hostClaudeDir,
+        BROWNIE_ALLOW_LOCAL_RUNTIME: "true",
         ...w.env,
         PORT: String(port),
         HOST: "127.0.0.1",

@@ -102,7 +102,7 @@ export interface InboxEntry {
   task?: { key: string; title: string };
   /** A task event's notice, so the UI never parses the preview. */
   fact?: "done" | "cancelled";
-  /** An @factory notice's type, so the UI never parses the preview. */
+  /** An @brownie notice's type, so the UI never parses the preview. */
   notice?: string;
   /** The credential a `credential` item is about; `current` while its expiry notice has not been re-armed. */
   credential?: { name: string; expiresAt: string | null; current: boolean };
@@ -152,7 +152,7 @@ export class InboxStore {
   }
 
   /**
-   * A message (or factory fact) for humans: delivered at once, with one inbox item per existing user (or the one
+   * A message (or Brownie fact) for humans: delivered at once, with one inbox item per existing user (or the one
    * addressed), in one transaction (spec §7.4); inside `tx` when given (a savepoint of the caller's transaction).
    */
   async createHumanMessage(
@@ -175,7 +175,7 @@ export class InboxStore {
       commentId?: string;
       /** The message's timestamp when it must equal another written elsewhere (the expiry check); the clock otherwise. */
       createdAt?: Date;
-      /** `"all"` (every user) is for factory facts (`kind: "system"`) only; people are addressed by handle. */
+      /** `"all"` (every user) is for Brownie facts (`kind: "system"`) only; people are addressed by handle. */
       to: { userId: string } | "all";
       /** A `kind: "message"` row's recipient list, as principal ids. */
       recipientIds?: string[];
@@ -196,12 +196,12 @@ export class InboxStore {
           : m.kind === "message" && !m.fromAgentId
       )
         throw new Error(
-          "a human message needs a sender agent; a factory fact needs its subject agent or credential",
+          "a human message needs a sender agent; a Brownie fact needs its subject agent or credential",
         );
       if (m.kind === "message" && !m.recipientIds?.length)
         throw new Error("a human message needs its recipients");
       if (m.to === "all" && m.kind !== "system")
-        throw new Error("only a factory fact goes to every human; address people by handle");
+        throw new Error("only a Brownie fact goes to every human; address people by handle");
       if (m.kind === "task_update" && (authors > 0 || m.subjectAgentId))
         throw new Error("a task update has no sender and no subject");
       if (m.kind === "task_comment" && authors !== 1)
@@ -371,7 +371,7 @@ export class InboxStore {
           messageId: r.m.id,
           kind: "credential",
           read: r.item.readAt !== null,
-          from: { kind: "factory" },
+          from: { kind: "system" },
           to: r.m.toAllHumans ? "everyone" : `@${r.toHandle ?? ""}`,
           preview: r.preview,
           urgent: r.m.urgent,
@@ -385,17 +385,17 @@ export class InboxStore {
         });
         continue;
       }
-      // By kind and sender columns: a human-authored mention is that human, not the factory.
-      const factory = !r.fromHandle || r.m.kind === "system" || r.m.kind === "task_update";
+      // By kind and sender columns: a human-authored mention is that human, not Brownie.
+      const fromSystem = !r.fromHandle || r.m.kind === "system" || r.m.kind === "task_update";
       const sender = senders.get(r.m.id);
       const fromHidden = r.fromKind === "agent" && r.fromRef ? hidden.get(r.fromRef) : undefined;
       const aboutHidden = r.subjectRef ? hidden.get(r.subjectRef) : undefined;
       const fromAgent = r.fromKind === "agent" ? r.fromRef : null;
       const agentRef =
-        sender?.agentRef ?? (factory ? r.subjectRef : fromAgent) ?? r.subjectRef ?? "";
-      // Q132: the item's agent (its sender, or the subject of a factory notice) is a deleted branch: the web opens its
+        sender?.agentRef ?? (fromSystem ? r.subjectRef : fromAgent) ?? r.subjectRef ?? "";
+      // Q132: the item's agent (its sender, or the subject of a Brownie notice) is a deleted branch: the web opens its
       // parent's Chat, or nothing when the viewer can't see the parent.
-      const fromItsAgent = !factory && fromAgent !== null;
+      const fromItsAgent = !fromSystem && fromAgent !== null;
       const gone = fromItsAgent ? r.fromDeleted : r.subjectRef !== null && r.subjectDeleted;
       const parentRef = fromItsAgent ? r.fromParentRef : r.subjectParentRef;
       const task =
@@ -412,8 +412,8 @@ export class InboxStore {
         kind: r.item.kind === "message" ? "notice" : r.item.kind,
         read: r.item.readAt !== null,
         from:
-          factory || !r.fromHandle || !r.fromRef || !r.fromKind
-            ? { kind: "factory" }
+          fromSystem || !r.fromHandle || !r.fromRef || !r.fromKind
+            ? { kind: "system" }
             : fromHidden
               ? { kind: "agent", ref: r.fromRef, private: fromHidden }
               : {
@@ -692,12 +692,12 @@ export class InboxStore {
     const rows = await this.inboxRows(
       and(
         eq(inboxItems.userId, userId),
-        // Chat messages are the Chat's (I1 §6.7): they come back as `chats`, never as items. A factory notice
+        // Chat messages are the Chat's (I1 §6.7): they come back as `chats`, never as items. A Brownie notice
         // (`system`) has no chat: it is an item of kind `notice`.
         ne(messages.kind, "message"),
         cursor,
         o.unread || o.notify ? isNull(inboxItems.readAt) : undefined,
-        // What notifies (I8 §5.1): a mention, a credential, or an @factory error, held loop, handoff or form request.
+        // What notifies (I8 §5.1): a mention, a credential, or an @brownie error, held loop, handoff or form request.
         o.notify
           ? or(
               inArray(inboxItems.kind, ["mention", "credential"]),
@@ -735,7 +735,7 @@ export class InboxStore {
   async unreadChats(userId: string): Promise<UnreadChat[]> {
     const fa = alias(agents, "fa");
     const fp = alias(principals, "fp");
-    // A chat message is from its agent. A factory notice (`system`, also an item of kind `message`) never groups, even
+    // A chat message is from its agent. A Brownie notice (`system`, also an item of kind `message`) never groups, even
     // one with a sender (a `handoff_requested` notice is from the agent that asked): only `kind = 'message'` counts.
     const from = eq(fa.id, messages.fromId);
     const unread = and(
@@ -831,7 +831,7 @@ export class InboxStore {
 
   /**
    * Marks the user's unread chat messages from the agent `ref`, created at or before `upTo`, read with one stamp.
-   * `null` for an unknown ref. Mentions, task events, factory notices (a `handoff_requested` one is from the agent too:
+   * `null` for an unknown ref. Mentions, task events, Brownie notices (a `handoff_requested` one is from the agent too:
    * it stays unread until its request resolves) and items from other agents are untouched.
    */
   async markReadFrom(
@@ -920,7 +920,7 @@ export class InboxStore {
   }
 
   /**
-   * Unread `message`-kind inbox items per sending agent ref: chat messages only (mentions, task events and factory
+   * Unread `message`-kind inbox items per sending agent ref: chat messages only (mentions, task events and Brownie
    * notices excluded, a `handoff_requested` notice from the agent included).
    */
   async unreadByAgent(userId: string): Promise<Record<string, number>> {

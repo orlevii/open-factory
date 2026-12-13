@@ -16,7 +16,7 @@ const HOURLY_MS = 60 * 60 * 1000;
 export interface SweepDeps {
   sources: SourcesService;
   store: SourcesStore;
-  factoryHome: string;
+  brownieHome: string;
   /** Directories the loaded runtimes' `started.library` reference. */
   inUse: () => string[] | Promise<string[]>;
   now?: () => Date;

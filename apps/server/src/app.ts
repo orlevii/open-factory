@@ -59,7 +59,7 @@ import { LibrarySweep, skillDirsInUse } from "./library/library-sweep.ts";
 import { dbSourcesStore, SourcesService } from "./library/sources-service.ts";
 import { bridgeInfo, resolveAgentBindHosts } from "./mcp/bind-hosts.ts";
 import { startAgentListener } from "./mcp/listener.ts";
-import { createFactoryMcp } from "./mcp/server.ts";
+import { createBrownieMcp } from "./mcp/server.ts";
 import { AgentTokens } from "./mcp/tokens.ts";
 import { listPeersTool } from "./mcp/tools/list-peers.ts";
 import { archiveTools, type OrgToolDeps, orgTools } from "./mcp/tools/org-tools.ts";
@@ -131,7 +131,7 @@ import { ScheduleService } from "./scheduling/schedule-service.ts";
 import { ScheduleStore } from "./scheduling/schedule-store.ts";
 import { Scheduler } from "./scheduling/scheduler.ts";
 import { SecretService, secretValue } from "./secrets/secret-service.ts";
-import { FactorySettings } from "./settings/factory-settings.ts";
+import { TeamSettings } from "./settings/team-settings.ts";
 import { maySpawn } from "./spawning/may-spawn.ts";
 import { Reaper } from "./spawning/reaper.ts";
 import { SpawnService } from "./spawning/spawn-service.ts";
@@ -145,7 +145,7 @@ import { UploadSweep } from "./uploads/sweep.ts";
 import { UsageService } from "./usage/usage-service.ts";
 import { InviteService } from "./users/invites.ts";
 import { UserAdminService } from "./users/user-admin.ts";
-import { FACTORY_VERSION } from "./version.ts";
+import { BROWNIE_VERSION } from "./version.ts";
 import { HandoffService } from "./viewports/handoffs.ts";
 import { viewportRoutes } from "./viewports/route.ts";
 import { KeyedMutex } from "./workspace/lock.ts";
@@ -217,7 +217,7 @@ declare module "fastify" {
     userAdmin: UserAdminService;
     /** Publishes `principal_updated` for a principal; call after the change committed. */
     publishPrincipal: PublishPrincipal;
-    factorySettings: FactorySettings;
+    teamSettings: TeamSettings;
     reaper: Reaper;
     schedules: ScheduleService;
     scheduler: Scheduler;
@@ -232,7 +232,7 @@ declare module "fastify" {
   }
 }
 
-/** The harness whose sign-in flow (the `setup-token` bridge) the factory runs; the flow itself is the adapter's. */
+/** The harness whose sign-in flow (the `setup-token` bridge) Brownie runs; the flow itself is the adapter's. */
 const SIGN_IN_HARNESS: HarnessId = "claude";
 
 export interface AppDeps {
@@ -306,18 +306,18 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // C2: every route registered from here on needs a signed-in human, except the public allow-list.
   authScope(app);
 
-  await mkdir(config.factoryHome, { recursive: true });
-  config.factoryHome = await realpath(config.factoryHome);
-  await mkdir(path.join(config.factoryHome, "agents"), { recursive: true });
-  await mkdir(path.join(config.factoryHome, "profiles"), { recursive: true });
+  await mkdir(config.brownieHome, { recursive: true });
+  config.brownieHome = await realpath(config.brownieHome);
+  await mkdir(path.join(config.brownieHome, "agents"), { recursive: true });
+  await mkdir(path.join(config.brownieHome, "profiles"), { recursive: true });
 
   const lock = new KeyedMutex();
-  const configStore = new AgentConfigStore({ factoryHome: config.factoryHome, lock });
+  const configStore = new AgentConfigStore({ brownieHome: config.brownieHome, lock });
   // Who uses a credential, secret, project or skill: read from the agents' config files.
   const readModel = new ConfigReadModel({ db: deps.db, configs: configStore });
   // S10 §8.2: the settings row loads before anything that reads it (the runtimes, boot reconciliation).
-  const settings = await FactorySettings.load(deps.db, app.log, () => orgActions);
-  app.decorate("factorySettings", settings);
+  const settings = await TeamSettings.load(deps.db, app.log, () => orgActions);
+  app.decorate("teamSettings", settings);
 
   const store = new EventStore(deps.db);
   const bus = new EventBus();
@@ -337,7 +337,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     db: deps.db,
     readModel,
     hostClaudeDir: config.hostClaudeDir,
-    factoryHome: config.factoryHome,
+    brownieHome: config.brownieHome,
     profiles: () => profiles,
     kits: () => kits,
     checkingSince: (id) => skillSources.checkingSince(id),
@@ -362,11 +362,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // B1 (ADR 0049): the live processes of each workspace, one handle for the starts, the runtimes and the exec transport.
   // In memory only: boot's reconcile stops every leftover container before any start, so the counts start empty.
   const hosts = new WorkspaceHosts();
-  // T-11 spec §6.6: an agent's Docker data folder is measured and emptied by a helper container, never by the factory.
+  // T-11 spec §6.6: an agent's Docker data folder is measured and emptied by a helper container, never by Brownie.
   const dockerData = new DockerData({
     docker,
     containers,
-    factoryHome: config.factoryHome,
+    brownieHome: config.brownieHome,
     image: config.defaultImage,
     log: app.log,
   });
@@ -377,7 +377,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // Spec §5.1: `kits/default/` exists from the first boot; a missing one is re-created, an invalid one left as is.
   const kits = new KitIndex({
     db: deps.db,
-    factoryHome: config.factoryHome,
+    brownieHome: config.brownieHome,
     library,
     readModel,
     policy,
@@ -390,7 +390,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     bins: config.harnessBins,
     image: { docker: deps.imageProbe ?? docker, ref: config.defaultImage },
     log: app.log,
-    stateDir: path.join(config.factoryHome, "state"),
+    stateDir: path.join(config.brownieHome, "state"),
     dockerTransport: dockerTransport({
       docker,
       containers,
@@ -432,7 +432,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       (await agentRecords(deps.db, SYSTEM, eq(schema.agents.id, branch.reportsTo)))[0],
   });
   const workspace = new Workspace({
-    factoryHome: config.factoryHome,
+    brownieHome: config.brownieHome,
     library,
     harnesses,
     cliBundle: config.cliBundle,
@@ -457,7 +457,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     dockerSetting: async (ref) => (await configStore.dockerOf(ref)).enabled,
     sysbox: (o) => sysboxSupport({ docker }, o),
   });
-  // Browser spec §9: an agent's Browser setting as written in its agent.yaml (false for an agent the factory doesn't know).
+  // Browser spec §9: an agent's Browser setting as written in its agent.yaml (false for an agent Brownie doesn't know).
   const browserOn = async (id: string) => {
     const a = await store.agentByIdSystem(id);
     return a ? (await configStore.browserOf(a.ref)).enabled : false;
@@ -523,7 +523,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       if (!a) return undefined;
       return {
         ref: a.ref,
-        workdir: agentWorkdir(config.factoryHome, await ownerRef(deps.db, a)),
+        workdir: agentWorkdir(config.brownieHome, await ownerRef(deps.db, a)),
         browser: await configStore.browserOf(a.ref),
       };
     },
@@ -630,7 +630,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     store,
     schedules: scheduleStore,
     now: clock,
-    factoryZone: config.factoryTimezone,
+    teamZone: config.teamTimezone,
     onChanged: () => {
       scheduler.rearm();
       bus.publishAll({ type: "schedules_changed" });
@@ -703,7 +703,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const credentials = new CredentialService({
     db: deps.db,
     vault,
-    accounts: new ChatgptAccounts({ factoryHome: config.factoryHome }),
+    accounts: new ChatgptAccounts({ brownieHome: config.brownieHome }),
     harnesses,
     readModel,
     runtimes,
@@ -715,7 +715,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("credentials", credentials);
   // I3 §5.4: before UserAdminService, which ends a disabled user's attempt.
   const signInSpawn = deps.signInSpawn ?? spawn;
-  const signInDirs = path.join(config.factoryHome, "state", "sign-in");
+  const signInDirs = path.join(config.brownieHome, "state", "sign-in");
   app.decorate(
     "signIn",
     new SignInAttempts({
@@ -741,7 +741,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     "codexSignIn",
     new CodexDeviceLogin({
       bin: config.harnessBins.codex.host,
-      loginDir: path.join(config.factoryHome, "state", "codex-login"),
+      loginDir: path.join(config.brownieHome, "state", "codex-login"),
       readAuthFile: deps.codexReadAuth ?? readAuthFile,
       store: async (r) => {
         const saved = await credentials.fromChatgptSignIn(r);
@@ -753,7 +753,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   void app.codexSignIn.sweep().catch(() => {});
   app.decorate(
     "usage",
-    new UsageService({ db: deps.db, now: clock, timezone: () => config.factoryTimezone }),
+    new UsageService({ db: deps.db, now: clock, timezone: () => config.teamTimezone }),
   );
   app.decorate(
     "invites",
@@ -871,7 +871,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     runtimes,
     router,
     actions: orgActions,
-    factoryHome: config.factoryHome,
+    brownieHome: config.brownieHome,
     log: app.log,
     publishPrincipal: publishPrincipalFrame,
     closing: () => runtimes.supervisor.closing(),
@@ -915,7 +915,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // U3 §13.5: uploads into agent workspaces, and the 24h sweep of unsent ones (started after boot, stopped first).
   const uploads = new UploadService({
     db: deps.db,
-    factoryHome: config.factoryHome,
+    brownieHome: config.brownieHome,
     lock,
     log: app.log,
     configs: configStore,
@@ -927,7 +927,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const expiryCheck = new ExpiryCheck({
     db: deps.db,
     inbox,
-    zone: config.factoryTimezone,
+    zone: config.teamTimezone,
     now: clock,
     log: app.log,
   });
@@ -944,11 +944,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     store: sourcesStore,
     usedByAny: (names, viewer) => library.usedByAny(names, viewer),
     usersForRefusal: (names, viewer) => library.usersForRefusal(names, viewer),
-    factoryHome: config.factoryHome,
+    brownieHome: config.brownieHome,
     hostClaudeDir: config.hostClaudeDir,
     forbidden: {
       home: os.homedir(),
-      factoryHome: config.factoryHome,
+      brownieHome: config.brownieHome,
       dockerSockets: dockerSocketPaths(process.env, os.homedir()),
     },
     githubUrl: config.githubUrl,
@@ -967,7 +967,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const librarySweep = new LibrarySweep({
     sources: skillSources,
     store: sourcesStore,
-    factoryHome: config.factoryHome,
+    brownieHome: config.brownieHome,
     inUse: libraryDirsInUse,
     publish: libraryChanged,
     log: (message, err) => app.log.error({ err }, message),
@@ -999,7 +999,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     // Every process has exited: no token may outlive it (spec §5.2). Then the agent listener (§5.3).
     tokens.revokeAll();
     await agentListener?.close();
-    // A sweep that was under way finishes against a closing factory (nothing starts); the DB closes after this hook.
+    // A sweep that was under way finishes against a closing server (nothing starts); the DB closes after this hook.
     await reaper.idle();
     await uploadSweep.idle();
     await expiryCheck.idle();
@@ -1150,7 +1150,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
 }
 
 /**
- * Binds the agent listener (spec §5.1, §5.3) with the factory MCP behind it. With `FACTORY_AGENT_PORT=0` the port
+ * Binds the agent listener (spec §5.1, §5.3) with the Brownie MCP behind it. With `BROWNIE_AGENT_PORT=0` the port
  * the OS chose becomes `config.agentPort` (and a derived `agentUrl`'s port) before any agent can start.
  */
 async function listenForAgents(
@@ -1191,9 +1191,9 @@ async function listenForAgents(
     localAllowed: config.allowLocalRuntime,
     warn: (msg) => d.log.warn(msg),
   });
-  const mcp = createFactoryMcp({
-    version: FACTORY_VERSION,
-    onerror: (err) => d.log.error({ err }, "factory MCP request failed"),
+  const mcp = createBrownieMcp({
+    version: BROWNIE_VERSION,
+    onerror: (err) => d.log.error({ err }, "Brownie MCP request failed"),
     loadCaller: (id) => d.store.agentByIdSystem(id),
     tools: async (caller) => {
       // Vis §4.2: the caller as the viewer of every lookup its tools make, read fresh once per request.
@@ -1247,7 +1247,7 @@ async function listenForAgents(
               }),
               ...scheduleTools({
                 schedules: d.schedules,
-                factoryZone: config.factoryTimezone,
+                teamZone: config.teamTimezone,
                 loadAgent: (id) => d.store.agentByIdSystem(id),
                 facing: (want) => d.store.facing(want, viewer),
                 actions: d.org.actions,
@@ -1329,7 +1329,7 @@ async function listenForAgents(
     optionalHosts: bind.optionalHosts,
     port: config.agentPort,
     allowedSources: bind.allowedSources,
-    version: FACTORY_VERSION,
+    version: BROWNIE_VERSION,
     tokens: d.tokens,
     isEnded,
     mcp,

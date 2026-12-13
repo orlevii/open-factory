@@ -82,7 +82,7 @@ test("renders the conversation: sender badge, collapsed tool call, text, compact
   expect(await within(log).findByText("@or")).toBeInTheDocument();
   expect(within(log).getByText("Urgent")).toBeInTheDocument();
   expect(within(log).getByText("list")).toBeInTheDocument(); // markdown rendered
-  expect(log.textContent).not.toMatch(/factory-message/);
+  expect(log.textContent).not.toMatch(/brownie-message/);
   // A Bash row reads "$ command" (U3 §9.2).
   const tool = within(log).getByRole("button", { name: /\$ ls -la/ });
   expect(tool).toHaveAttribute("aria-expanded", "false");

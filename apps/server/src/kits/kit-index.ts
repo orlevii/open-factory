@@ -66,7 +66,7 @@ export type KitCarriers = {
  */
 export class KitIndex {
   readonly dir: string;
-  private readonly factoryHome: string;
+  private readonly brownieHome: string;
   private readonly db: Db;
   private readonly library: Pick<LibraryIndex, "resolveSkill">;
   private readonly readModel: Pick<ConfigReadModel, "agents">;
@@ -84,7 +84,7 @@ export class KitIndex {
 
   constructor(d: {
     db: Db;
-    factoryHome: string;
+    brownieHome: string;
     /** Listed skills are validated through the Library (spec §6.6). */
     library: Pick<LibraryIndex, "resolveSkill">;
     /** Who carries a kit: every non-terminated agent's agent.yaml (spec §14). */
@@ -107,8 +107,8 @@ export class KitIndex {
     this.readModel = d.readModel;
     this.policy = d.policy;
     this.log = d.log;
-    this.factoryHome = d.factoryHome;
-    this.dir = kitsDir(d.factoryHome);
+    this.brownieHome = d.brownieHome;
+    this.dir = kitsDir(d.brownieHome);
   }
 
   /** Spec §6.2: a kit write, once it is on disk (`OrgActions.emit` never throws). */
@@ -122,7 +122,7 @@ export class KitIndex {
 
   private folder(name: string) {
     if (!NAME_PATTERN.test(name)) throw notFound(name);
-    return kitDir(this.factoryHome, name);
+    return kitDir(this.brownieHome, name);
   }
 
   /**

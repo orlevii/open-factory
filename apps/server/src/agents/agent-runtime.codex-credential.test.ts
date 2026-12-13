@@ -11,7 +11,7 @@ import { specHash } from "../runtime/docker/spec-hash.ts";
 import { okSpec, RuntimeHarness } from "./testing/runtime-harness.ts";
 
 /**
- * Spec §8.3: the Codex API-key failures, end to end through the Codex adapter the factory registers (its driver, mapper
+ * Spec §8.3: the Codex API-key failures, end to end through the Codex adapter Brownie registers (its driver, mapper
  * and credential hooks) over the fake app-server. Only the start count and the release calls are observed.
  */
 const h = new RuntimeHarness();
@@ -21,7 +21,7 @@ let stateDir: string;
 
 beforeAll(async () => {
   await h.setup();
-  // `<FACTORY_HOME>/state`: the keys sit at `<FACTORY_HOME>/state/workspaces/<owner>/keys`.
+  // `<BROWNIE_HOME>/state`: the keys sit at `<BROWNIE_HOME>/state/workspaces/<owner>/keys`.
   stateDir = path.join(mkdtempSync(path.join(tmpdir(), "codex-rt-home-")), "state");
 });
 afterAll(() => h.close());

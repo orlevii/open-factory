@@ -451,7 +451,7 @@ export function resetUploads() {
   stores.clear();
 }
 
-const ATTACHED = /^\[attached: \.factory\/uploads\/\d{8}-([0-9a-f-]{36})-[A-Za-z0-9._-]+\]$/;
+const ATTACHED = /^\[attached: \.brownie\/uploads\/\d{8}-([0-9a-f-]{36})-[A-Za-z0-9._-]+\]$/;
 /**
  * The body without the `[attached: …]` lines the server appended for this message's own uploads (U3 §13.5): only the
  * trailing lines whose stored name carries one of `attachments`' ids, and the blank line before them. Anything else,

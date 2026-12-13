@@ -12,7 +12,7 @@ test("401 without a session", async () => {
   expect((await h.app.inject({ method: "GET", url: "/api/host" })).statusCode).toBe(401);
 });
 
-test("the factory machine's platform, hostname and home", async () => {
+test("the server machine's platform, hostname and home", async () => {
   const or = await signUp(h.app, { handle: "or" });
   const res = await h.app.inject({
     method: "GET",

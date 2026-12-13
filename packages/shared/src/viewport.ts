@@ -2,7 +2,7 @@ import { z } from "zod";
 import { backgroundTaskSchema } from "./background.ts";
 import { handbackReasonSchema } from "./events.ts";
 
-/** Viewport spec §4.2: the factory's own viewport protocol. Browsers never see a source's upstream messages. */
+/** Viewport spec §4.2: Brownie's own viewport protocol. Browsers never see a source's upstream messages. */
 
 /** A mouse coordinate or wheel delta's bound, either way. */
 export const VIEWPORT_COORD_MAX = 1e6;

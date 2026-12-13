@@ -41,7 +41,7 @@ function capText(s: string): string {
   return `${dec.decode(bytes.subarray(0, end))}…`;
 }
 
-/** The recipient a factory `send_message` names, when it names one. */
+/** The recipient a Brownie `send_message` names, when it names one. */
 function mcpRecipient(args: unknown): string | undefined {
   if (!args || typeof args !== "object" || !("to" in args)) return undefined;
   const to = (args as { to: unknown }).to;
@@ -77,7 +77,7 @@ export function toolLine(call: ToolCallEvent): string {
       break;
     case "mcp": {
       const to =
-        a.server === "factory" && a.tool === "send_message" ? mcpRecipient(a.arguments) : undefined;
+        a.server === "brownie" && a.tool === "send_message" ? mcpRecipient(a.arguments) : undefined;
       line = `mcp: ${a.server}.${a.tool}${to ? ` → ${to}` : ""}`;
       break;
     }
@@ -91,7 +91,7 @@ export function toolLine(call: ToolCallEvent): string {
   return clip(line.replace(/\r\n?|\n/g, " "), TOOL_CHARS);
 }
 
-/** An envelope as one input line; a fact (a factory notice about a subject) reads as a fact, not as speech. */
+/** An envelope as one input line; a fact (a Brownie notice about a subject) reads as a fact, not as speech. */
 function inputLine(env: Envelope): string {
   if (isFactEnvelope(env))
     return `fact from ${env.from}: ${clip(`${env.about} ${env.fact}`, INPUT_CHARS)}`;

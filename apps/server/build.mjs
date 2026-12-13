@@ -35,8 +35,8 @@ await build({
   target: "node24",
   external,
   define: {
-    __FACTORY_VERSION__: JSON.stringify(rootPkg.version),
-    __FACTORY_IMAGE_TAG__: JSON.stringify(imageTag),
+    __BROWNIE_VERSION__: JSON.stringify(rootPkg.version),
+    __BROWNIE_IMAGE_TAG__: JSON.stringify(imageTag),
     __BUNDLED__: "true",
     __AGENT_BROWSER_VERSION__: JSON.stringify(agentBrowserVersion),
   },

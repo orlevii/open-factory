@@ -1,8 +1,8 @@
 import {
   ApiError,
-  type FactorySettingsDto,
-  type PatchFactorySettings,
-  patchFactorySettingsSchema,
+  type PatchTeamSettings,
+  patchTeamSettingsSchema,
+  type TeamSettingsDto,
 } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -15,7 +15,7 @@ import { SaveBar } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FORM_MSG } from "@/lib/form-messages.ts";
-import { factorySettingsQueryOptions, patchFactorySettings } from "./api";
+import { patchTeamSettings, teamSettingsQueryOptions } from "./api";
 import { SettingsSection, smallClass } from "./shared";
 
 const FIELDS = ["warmWindowMinutes", "loopGuardMessages", "loopGuardWindowMinutes"] as const;
@@ -23,7 +23,7 @@ type Field = (typeof FIELDS)[number];
 
 type Values = Record<Field, string>;
 
-const valuesOf = (s: FactorySettingsDto): Values => ({
+const valuesOf = (s: TeamSettingsDto): Values => ({
   warmWindowMinutes: String(s.warmWindowMinutes),
   loopGuardMessages: String(s.loopGuardMessages),
   loopGuardWindowMinutes: String(s.loopGuardWindowMinutes),
@@ -33,11 +33,11 @@ const toNumber = (s: string) => (s.trim() === "" ? Number.NaN : Number(s));
 
 /** The shared PATCH schema's sentence for the field ("Enter a whole number from 1 to 1440."). */
 function check(f: Field, raw: string): string | undefined {
-  const r = patchFactorySettingsSchema.shape[f].safeParse(toNumber(raw));
+  const r = patchTeamSettingsSchema.shape[f].safeParse(toNumber(raw));
   return r.success ? undefined : r.error.issues[0]?.message;
 }
 /** One changed key as the PATCH sends it. */
-function patchOf(body: PatchFactorySettings, k: Field, raw: string) {
+function patchOf(body: PatchTeamSettings, k: Field, raw: string) {
   body[k] = toNumber(raw);
 }
 
@@ -55,20 +55,20 @@ const LABELS: Record<Field, string> = {
   loopGuardWindowMinutes: "Loop guard window",
 };
 
-/** Settings → Factory (spec §12.4): the factory's operating settings, one form validated on blur and on Save. */
-export function FactorySection() {
-  const query = useQuery(factorySettingsQueryOptions);
+/** Settings → Team (spec §12.4): the team's operating settings, one form validated on blur and on Save. */
+export function TeamSection() {
+  const query = useQuery(teamSettingsQueryOptions);
   return (
-    <SettingsSection id="factory" title="Factory">
+    <SettingsSection id="team" title="Team">
       {!query.data && query.isError ? (
-        <ErrorLine text="Couldn't load factory settings." onRetry={() => void query.refetch()} />
+        <ErrorLine text="Couldn't load team settings." onRetry={() => void query.refetch()} />
       ) : null}
-      {query.data ? <FactoryForm server={query.data} /> : null}
+      {query.data ? <TeamForm server={query.data} /> : null}
     </SettingsSection>
   );
 }
 
-function FactoryForm({ server }: { server: FactorySettingsDto }) {
+function TeamForm({ server }: { server: TeamSettingsDto }) {
   const qc = useQueryClient();
   const [v, setV] = useState<Values>(() => valuesOf(server));
   // The values the form was loaded with (or last saved): edits and conflicts compare against them.
@@ -141,17 +141,17 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
     o.clear();
     const changedKeys = FIELDS.filter(changed);
     if (!f.submit(changedKeys) || !dirty) return;
-    const body: PatchFactorySettings = {};
+    const body: PatchTeamSettings = {};
     for (const k of changedKeys) patchOf(body, k, v[k]);
     setPending(true);
     try {
-      const saved = await patchFactorySettings(body);
+      const saved = await patchTeamSettings(body);
       const next = valuesOf(saved);
       // `base` first: the cache update below must not read as someone else's change.
       base.current = next;
       setV(next);
       setConflict(false);
-      qc.setQueryData(factorySettingsQueryOptions.queryKey, saved);
+      qc.setQueryData(teamSettingsQueryOptions.queryKey, saved);
       setPending(false);
       o.succeed("Saved.");
     } catch (err) {
@@ -212,7 +212,7 @@ function FactoryForm({ server }: { server: FactorySettingsDto }) {
             {`Local runtime: ${server.allowLocalRuntime ? "Allowed" : "Not allowed"}`}
           </p>
           <p className={`${smallClass} text-muted-foreground`}>
-            <CodeText text="Set `FACTORY_ALLOW_LOCAL_RUNTIME` on the server and restart to change it." />
+            <CodeText text="Set `BROWNIE_ALLOW_LOCAL_RUNTIME` on the server and restart to change it." />
           </p>
         </div>
       </fieldset>

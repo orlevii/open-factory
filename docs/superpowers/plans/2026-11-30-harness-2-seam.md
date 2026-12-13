@@ -38,7 +38,7 @@
 1. **An `agent.yaml` or `profile.yaml` with no `harness` key** (every file written before this PR). Expected: the start fails with the config error naming `harness` and pointing at Configure; the profile shows as invalid in Profiles; nothing crashes. Test in Task 2.
 2. **A human saves Configure's raw `agent.yaml` with `harness` edited** (or removed). Expected: refused with `An agent's harness can't change.`, the same as for an agent actor; the file is untouched. Test in Task 2.
 3. **An `auto` lead with deny rules spawns a `bypass` profile, then gains another deny rule.** Expected: the child runs `bypass` with only its profile's rules, and the later edit does not restart the child (a credential change still does). Test in Task 9.
-4. **The host has no `claude` binary at boot** (`FACTORY_CLAUDE_BIN` points nowhere). Expected: `GET /api/harnesses` reports it not installed, Create refuses with `Claude Code isn't installed on this server.`, and the server still boots. Test in Task 6.
+4. **The host has no `claude` binary at boot** (`BROWNIE_CLAUDE_BIN` points nowhere). Expected: `GET /api/harnesses` reports it not installed, Create refuses with `Claude Code isn't installed on this server.`, and the server still boots. Test in Task 6.
 5. **A Docker stop whose pid file names a process that isn't the adapter's binary** (pid reuse). Expected: the transport refuses to signal it, as today with `claude`. Test in Task 10.
 
 ## File map
@@ -138,7 +138,7 @@
 
 - [ ] **Step 1: Update the tests to the new names.** Rename only; the assertions keep testing the same behaviour (args contain `--permission-mode auto`, version bound from `initialize`, ENOENT message).
 - [ ] **Step 2: Run them.** Expected: FAIL to compile.
-- [ ] **Step 3: Implement the renames.** `buildClaudeArgs` reads `spec.harness.permissionMode`. The ENOENT message stays "Claude Code not found: set FACTORY_CLAUDE_BIN…".
+- [ ] **Step 3: Implement the renames.** `buildClaudeArgs` reads `spec.harness.permissionMode`. The ENOENT message stays "Claude Code not found: set BROWNIE_CLAUDE_BIN…".
 - [ ] **Step 4: Run** `pnpm vitest run packages/harness` and `pnpm typecheck`. Expected: harness PASS. Server type errors are fixed in Task 5 (same commit is fine if smaller).
 - [ ] **Step 5: Commit** `refactor(harness)!: neutral runtime spec (bin, harness launch options, harnessVersion)`.
 
@@ -146,7 +146,7 @@
 
 **Files:**
 - Create: `apps/server/src/harnesses/types.ts`, `apps/server/src/harnesses/registry.ts`, `apps/server/src/harnesses/claude/index.ts`, `apps/server/src/harnesses/claude/credentials.ts`, `apps/server/src/harnesses/claude/verify.ts` (moved from `credentials/verify.ts`)
-- Modify: `apps/server/src/app.ts` (`AppDeps.harnesses`; registry built once; runtimes, verifier, sign-in, credentials take it), `apps/server/src/config.ts` (bins per harness: `harnessBins: Record<HarnessId, { host: string; docker: string }>` from `FACTORY_CLAUDE_BIN`, `FACTORY_DOCKER_CLAUDE_BIN`), `agents/runtimes.ts`, `agents/agent-runtime.ts` (`d.driver` → `d.harnesses`; the start uses `registry.get(agent.harness).driver`), `agents/runtime-spec.ts` (`buildAgentEnv` takes the adapter's `CredentialDelivery`; `buildRuntimeSpec` takes `bin` and `harness`), `agents/start.ts`, `agents/resume-failure.ts` (→ `claude/index.ts isResumeUnrecoverable`), `credentials/credential-service.ts` (verify via `registry.get(harness).verifyCredential`), `credentials/sign-in/host-pty.ts` (takes `bin`), `agents/testing/runtime-harness.ts`, `apps/server/src/test/helpers.ts`
+- Modify: `apps/server/src/app.ts` (`AppDeps.harnesses`; registry built once; runtimes, verifier, sign-in, credentials take it), `apps/server/src/config.ts` (bins per harness: `harnessBins: Record<HarnessId, { host: string; docker: string }>` from `BROWNIE_CLAUDE_BIN`, `BROWNIE_DOCKER_CLAUDE_BIN`), `agents/runtimes.ts`, `agents/agent-runtime.ts` (`d.driver` → `d.harnesses`; the start uses `registry.get(agent.harness).driver`), `agents/runtime-spec.ts` (`buildAgentEnv` takes the adapter's `CredentialDelivery`; `buildRuntimeSpec` takes `bin` and `harness`), `agents/start.ts`, `agents/resume-failure.ts` (→ `claude/index.ts isResumeUnrecoverable`), `credentials/credential-service.ts` (verify via `registry.get(harness).verifyCredential`), `credentials/sign-in/host-pty.ts` (takes `bin`), `agents/testing/runtime-harness.ts`, `apps/server/src/test/helpers.ts`
 - Test: `apps/server/src/harnesses/registry.test.ts`, the existing `agent-runtime.*.test.ts` and `credentials/*.test.ts` (they must pass unchanged in behaviour)
 
 **Interfaces:**
@@ -233,7 +233,7 @@ Known so far (tech lead, `initialize` run offline with no credential: Claude Cod
 - Produces: `buildInstructions(i: InstructionsInput, h: { label: string; caps: HarnessCapabilities }): string`.
 
 - [ ] **Step 1: Tests.**
-  - `"the scheduling section teaches CronCreate only when the harness has crons"`: with `crons: false`, the text has no `CronCreate` and no `/loop`, and still has `mcp__factory__schedule_message`.
+  - `"the scheduling section teaches CronCreate only when the harness has crons"`: with `crons: false`, the text has no `CronCreate` and no `/loop`, and still has `mcp__brownie__schedule_message`.
   - `"the opening line names a team of AI agents"`: it contains `a team of AI agents and the humans who run them`, never `Claude Code agents`.
   - `"the slash-command and background notes need their capabilities"`: with `slashCommands: false`, `backgroundTasks: false` and `monitors: false`, those lines are absent.
 - [ ] **Step 2: Run them.** Expected: FAIL.
@@ -325,5 +325,5 @@ Use `vercel-react-best-practices` and `vercel-composition-patterns`: a capabilit
 - [ ] **Step 1: Seam grep.** Run `grep -rnE "harness ?=== ?\"|claudeBin|claudeCodeVersion|harnessDriver" apps packages --include='*.ts' --include='*.tsx' | grep -vE "harnesses/|harness/src/claude/|packages/shared/src/events.ts|\.test\."`. Expected: nothing, except the event schema's `claudeCodeVersion` and its edge mapping (PR 3 renames them).
 - [ ] **Step 2: Check.** `pnpm typecheck && pnpm lint`. Expected: clean.
 - [ ] **Step 3: Tests.** `pnpm test:fast`, then the full `pnpm test` (alone on the host). Expected: PASS, and `parity.test.tsx` goldens untouched (`git diff --stat apps/web/src/test/parity` is empty).
-- [ ] **Step 3b: Real Claude Code session on the built app.** Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.brownie-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `FACTORY_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Build the app, start it, add the token as a Claude Code credential, create an agent with only a handle, a manager and that credential, send it a message asking it to run one shell command (e.g. `echo seam-ok`), and check that the reply arrives and the Session view shows the shell row as before the PR. Screenshot the Session view (the token never appears on screen). Stop and delete the throwaway factory, DB and container. Note the check in the PR body.
+- [ ] **Step 3b: Real Claude Code session on the built app.** Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.brownie-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `BROWNIE_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Build the app, start it, add the token as a Claude Code credential, create an agent with only a handle, a manager and that credential, send it a message asking it to run one shell command (e.g. `echo seam-ok`), and check that the reply arrives and the Session view shows the shell row as before the PR. Screenshot the Session view (the token never appears on screen). Stop and delete the throwaway factory, DB and container. Note the check in the PR body.
 - [ ] **Step 4: Commit** any fixes. Write the PR description from `.github/pull_request_template.md`, including the reset step and the CPO note (Task 9).

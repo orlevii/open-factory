@@ -82,7 +82,7 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Sawtooth tokens (DESIGN.md). The factory floor: cool steel neutrals (hue 250-255, chroma under
+/* Sawtooth tokens (DESIGN.md). Cool steel neutrals (hue 250-255, chroma under
    0.01) and one safety-orange signal from the logo. shadcn names are kept; in shadcn --accent is the
    hover surface, so the brand colour is --signal. */
 :root {

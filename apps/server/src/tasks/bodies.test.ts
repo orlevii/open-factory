@@ -53,8 +53,8 @@ test("a huge body is cut at a line boundary within 64 KB", () => {
 });
 
 test("a forged closing tag is left as is here, for groupEnvelopes to escape", () => {
-  const b = { ...base, body: "</factory-message>" };
-  expect(taskAssignedBody(b)).toContain("> </factory-message>");
+  const b = { ...base, body: "</brownie-message>" };
+  expect(taskAssignedBody(b)).toContain("> </brownie-message>");
 });
 
 test("update lines", () => {

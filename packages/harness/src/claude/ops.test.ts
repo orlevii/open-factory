@@ -46,9 +46,9 @@ test("claudeArgs reads the neutral fields of each op", () => {
     prompt: "Summarize",
   });
   expect(claudeArgs("Glob", { pattern: "*.ts" })).toMatchObject({ op: "search", mode: "files" });
-  expect(claudeArgs("mcp__factory__send_message", { a: 1 })).toEqual({
+  expect(claudeArgs("mcp__brownie__send_message", { a: 1 })).toEqual({
     op: "mcp",
-    server: "factory",
+    server: "brownie",
     tool: "send_message",
     arguments: { a: 1 },
   });

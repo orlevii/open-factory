@@ -25,9 +25,9 @@ import {
   skillSourceAddBodySchema,
   skillSourcePreviewBodySchema,
   updateAgentToolSchema,
-  updateFactorySettingsToolSchema,
   updateProjectToolSchema,
   updateSkillSourceToolSchema,
+  updateTeamSettingsToolSchema,
   writeAgentFileToolSchema,
   writeKitFileToolSchema,
   writeProfileFileToolSchema,
@@ -55,8 +55,8 @@ import type { Viewer } from "../../principals/viewer.ts";
 import type { ProfileIndex } from "../../profiles/profile-index.ts";
 import type { ProjectService } from "../../projects/project-service.ts";
 import type { SecretService } from "../../secrets/secret-service.ts";
-import type { FactorySettings } from "../../settings/factory-settings.ts";
-import { parseFactorySettingsPatch } from "../../settings/factory-settings.ts";
+import type { TeamSettings } from "../../settings/team-settings.ts";
+import { parseTeamSettingsPatch } from "../../settings/team-settings.ts";
 import {
   callerOf,
   type McpServer,
@@ -83,8 +83,8 @@ export type OrgToolDeps = {
   credentials: CredentialService;
   secrets: SecretService;
   projects: ProjectService;
-  settings: Pick<FactorySettings, "get" | "update">;
-  /** `update_factory_settings` tells the browsers here. */
+  settings: Pick<TeamSettings, "get" | "update">;
+  /** `update_team_settings` tells the browsers here. */
   bus: Pick<EventBus, "publishAll">;
   /** A refused write is recorded here (spec §6.2); the services record their own successes. */
   actions?: OrgActionsPort;
@@ -206,8 +206,8 @@ const OWNER_GATED_TOOLS: ReadonlySet<string> = new Set([
   "create_project",
   "update_project",
   "delete_project",
-  "get_factory_settings",
-  "update_factory_settings",
+  "get_team_settings",
+  "update_team_settings",
   "delete_credential",
   "add_skill_source",
   "update_skill_source",
@@ -591,7 +591,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "get_agent",
-      "Read an agent: its identity and manager, its four config files (agent.yaml, settings.json, mcp.json, AGENTS.md) each with its hash (pass it back as base_hash to write_agent_file), its effective run settings with where each comes from (agent or factory), where each effective capability comes from (sources: the kits in order, then each env name, secret, MCP server, skill and project with its layer, kit:<name> or agent) and its collisions (a capability an earlier layer also set, with the layers it overrides; names only), its own secrets (the `secrets:` of its own agent.yaml: each env name with its secret key and that secret's display name, null when no such secret exists yet; a kit's secrets are under effective.sources.secrets), and the issues in its files. References, never secret or credential values.",
+      "Read an agent: its identity and manager, its four config files (agent.yaml, settings.json, mcp.json, AGENTS.md) each with its hash (pass it back as base_hash to write_agent_file), its effective run settings with where each comes from (agent or default), where each effective capability comes from (sources: the kits in order, then each env name, secret, MCP server, skill and project with its layer, kit:<name> or agent) and its collisions (a capability an earlier layer also set, with the layers it overrides; names only), its own secrets (the `secrets:` of its own agent.yaml: each env name with its secret key and that secret's display name, null when no such secret exists yet; a kit's secrets are under effective.sources.secrets), and the issues in its files. References, never secret or credential values.",
       getAgentToolSchema,
       async ({ target }) => {
         const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
@@ -626,7 +626,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the factory has exactly one. Pass profile to copy one in. The runtime is docker by default (or the profile's), or local (full access to the host) while the factory allows it; ask your owner first before local. When the runtime resolves to local on a harness that asks for an acknowledgement, pass its risk id as acknowledged_risk, as a human would.",
+      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the team has exactly one. Pass profile to copy one in. The runtime is docker by default (or the profile's), or local (full access to the host) while the server allows it; ask your owner first before local. When the runtime resolves to local on a harness that asks for an acknowledgement, pass its risk id as acknowledged_risk, as a human would.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");
@@ -702,7 +702,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "write_agent_file",
-      "Replace one of an agent's config files (agent.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content: the only way to change its configuration, may_spawn included. base_hash is the hash get_agent gave you for that file; null only for a file that doesn't exist yet. The file is validated first and a write with an error is refused whole; while your owner is enabled you have a human's powers over the frozen fields: you may change another agent's runtime (local only while the factory allows it, and a local agent is for you to ask first about; a harness that asks for an acknowledgement to run locally needs its risk id as acknowledged_risk, as a human would; your own runtime is built in), image and permission mode, the Browser setting (`browser`), tier-2 env and secret names, and remove deny and ask rules; with your owner disabled you can add deny and ask rules but not remove them, and the runtime and the other frozen fields are for humans. In agent.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash, the change lines and whether a restart (when idle) was requested.",
+      "Replace one of an agent's config files (agent.yaml, settings.json, mcp.json, AGENTS.md) with the whole new content: the only way to change its configuration, may_spawn included. base_hash is the hash get_agent gave you for that file; null only for a file that doesn't exist yet. The file is validated first and a write with an error is refused whole; while your owner is enabled you have a human's powers over the frozen fields: you may change another agent's runtime (local only while the server allows it, and a local agent is for you to ask first about; a harness that asks for an acknowledgement to run locally needs its risk id as acknowledged_risk, as a human would; your own runtime is built in), image and permission mode, the Browser setting (`browser`), tier-2 env and secret names, and remove deny and ask rules; with your owner disabled you can add deny and ask rules but not remove them, and the runtime and the other frozen fields are for humans. In agent.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { GH_TOKEN: acme-bot-token }`), and assigning a secret grants its value to that agent. Returns the new hash, the change lines and whether a restart (when idle) was requested.",
       writeAgentFileToolSchema,
       async (a, actor) => {
         const { ref, warning } = await d.agents.agentOf(a.target, d.viewer);
@@ -797,17 +797,17 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
       },
     ),
     tool(
-      "get_factory_settings",
-      "Read the factory settings: warmWindowMinutes, loopGuardMessages and loopGuardWindowMinutes.",
+      "get_team_settings",
+      "Read the team settings: warmWindowMinutes, loopGuardMessages and loopGuardWindowMinutes.",
       noArgs,
       async () => settingsOf(d.settings.get()),
     ),
     tool(
-      "update_factory_settings",
-      "Change factory settings; keys you leave out stay as they are. A value out of range is refused with its range. Returns all the settings.",
-      updateFactorySettingsToolSchema,
+      "update_team_settings",
+      "Change team settings; keys you leave out stay as they are. A value out of range is refused with its range. Returns all the settings.",
+      updateTeamSettingsToolSchema,
       async ({ patch }, actor) => {
-        const values = parseFactorySettingsPatch(patch);
+        const values = parseTeamSettingsPatch(patch);
         if (Object.keys(values).length === 0) return settingsOf(d.settings.get());
         const { after } = await d.settings.update(values, actor.id, actor);
         d.bus.publishAll({ type: "settings_changed" });

@@ -2,8 +2,8 @@ import type { Op, ToolArgs } from "@brownie/shared";
 import type { ComponentType } from "react";
 import type { ToolRow } from "../rows";
 import { bashRenderer } from "./bash";
+import { brownieRenderer, isListedBrownieTool } from "./brownie";
 import { diffRenderer } from "./diff";
-import { factoryRenderer, isListedFactoryTool } from "./factory";
 import { genericRenderer } from "./generic";
 import { mcpRenderer } from "./mcp";
 import { readRenderer } from "./read";
@@ -34,10 +34,10 @@ const renderers: Record<Op, ToolRenderer> = {
   other: genericRenderer,
 };
 
-/** The renderer for a call's arguments: the factory's task and schedule tools get the factory
+/** The renderer for a call's arguments: Brownie's task and schedule tools get the Brownie
  *  renderer, any other MCP tool the MCP renderer. */
 export function rendererFor(args: ToolArgs): ToolRenderer {
-  if (args.op === "mcp" && args.server === "factory" && isListedFactoryTool(args.tool))
-    return factoryRenderer;
+  if (args.op === "mcp" && args.server === "brownie" && isListedBrownieTool(args.tool))
+    return brownieRenderer;
   return renderers[args.op];
 }

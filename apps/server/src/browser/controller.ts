@@ -32,7 +32,7 @@ type AttachedToTarget = {
 };
 
 /**
- * The factory's one CDP connection to an awake browser (spec §5, T15): downloads now; the brand list, tabs, capture
+ * Brownie's one CDP connection to an awake browser (spec §5, T15): downloads now; the brand list, tabs, capture
  * and input build on `cdp` (PR 3, PR 4). Never sends Runtime.enable, Console.*, Log.enable or Debugger.*.
  */
 export class BrowserController {

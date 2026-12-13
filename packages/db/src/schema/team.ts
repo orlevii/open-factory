@@ -1,9 +1,9 @@
 import type {
-  FactorySettingsValues,
   HarnessId,
   KitYaml,
   ProfileIndexed,
   ProfileIssue,
+  TeamSettingsValues,
 } from "@brownie/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -131,17 +131,17 @@ export type CredentialRow = typeof credentials.$inferSelect;
 export type SecretRow = typeof secrets.$inferSelect;
 
 /** Single row (id = 1, enforced by the CHECK below), inserted by the migration. */
-export const factorySettings = pgTable(
-  "factory_settings",
+export const teamSettings = pgTable(
+  "team_settings",
   {
     id: smallint("id").primaryKey(),
-    /** The factory's values (`factorySettingsValuesSchema`); a missing key reads as its default. */
-    settings: jsonb("settings").$type<Partial<FactorySettingsValues>>().notNull().default({}),
+    /** The team's values (`teamSettingsValuesSchema`); a missing key reads as its default. */
+    settings: jsonb("settings").$type<Partial<TeamSettingsValues>>().notNull().default({}),
     updatedAt: ts("updated_at"),
     /** The principal (a human or an agent) that made the last change. */
     updatedBy: text("updated_by").references(() => principals.id),
   },
-  (t) => [check("factory_settings_singleton", sql`${t.id} = 1`)],
+  (t) => [check("team_settings_singleton", sql`${t.id} = 1`)],
 );
 
 export const invites = pgTable("invites", {

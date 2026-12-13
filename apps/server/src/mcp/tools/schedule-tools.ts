@@ -21,8 +21,8 @@ import { recordRefusal, refusedCall, type Write } from "./org-errors.ts";
 
 type ScheduleTools = {
   schedules: ScheduleService;
-  /** The zone an agent's schedule gets when it passes none (`FACTORY_TIMEZONE`, spec §7.1). */
-  factoryZone: string;
+  /** The zone an agent's schedule gets when it passes none (`BROWNIE_TIMEZONE`, spec §7.1). */
+  teamZone: string;
   /** The calling agent, from the token (never from an argument). */
   loadAgent(id: string): Promise<AgentRecord | undefined>;
   /** Mentions for the handles a result names and a renderer for the stored text it returns (spec §4.4). */
@@ -75,7 +75,7 @@ export function scheduleTools(d: ScheduleTools): ToolRegistration[] {
             guard(
               async () => {
                 const me = await agentOf(tctx);
-                const timezone = args.timezone ?? d.factoryZone;
+                const timezone = args.timezone ?? d.teamZone;
                 const r = await d.schedules.create(
                   { kind: "agent", id: me.id },
                   {

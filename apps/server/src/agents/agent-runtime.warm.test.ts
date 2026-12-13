@@ -256,7 +256,7 @@ test("the closing latch clears the warm timer", async () => {
   expect(h.driver.last.stopped).toBe(false);
 });
 
-test("shutdown mid-turn leaves the turn_cut_off notice (not factory_restarted) and no wake", async () => {
+test("shutdown mid-turn leaves the turn_cut_off notice (not server_restarted) and no wake", async () => {
   await idle();
   h.driver.last.emit(ev.turn());
   await h.rt.settled();
@@ -324,7 +324,7 @@ test("a shutdown takes over an apply-restart already stopping: notice, no restar
   h.driver.last.releaseStop();
   await h.rt.settled();
   const queue = await h.store.pendingQueue(h.agentId);
-  expect(queue.map((m) => m.notice)).toEqual(["factory_restarted"]);
+  expect(queue.map((m) => m.notice)).toEqual(["server_restarted"]);
   const events = (await h.store.after(h.agentId, 0, 1000)).map((e) => e.event);
   expect(events).toContainEqual(
     expect.objectContaining({ type: "background_work_lost", reason: "shutdown" }),

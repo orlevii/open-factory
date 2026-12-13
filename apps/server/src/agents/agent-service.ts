@@ -132,7 +132,7 @@ export type ChiefCreate = { userId: string; id: string; welcome: string };
 
 const handleTaken = () => new FieldError("handle", FIELD_MSG.handleTaken, "handle_taken");
 
-/** Spec §7.1: create found no credential to pick (exact copy); `names` are the factory's credentials. */
+/** Spec §7.1: create found no credential to pick (exact copy); `names` are Brownie's credentials. */
 export const NO_CREDENTIAL = (names: string[]): string => {
   const sorted = [...names].sort();
   return sorted.length === 0
@@ -167,7 +167,7 @@ function materializeFailure(err: unknown, actor: Actor): unknown {
   );
 }
 
-/** Who archives (B3 §8.1): an actor with its principal id, or null for the factory (Q113: `archived_by` null). */
+/** Who archives (B3 §8.1): an actor with its principal id, or null for Brownie (Q113: `archived_by` null). */
 type Archiver = { actor: Actor; principalId: string | null } | null;
 
 /** Who ended a branch, as its `branch_ended` row's audience and wording need it (spec §10, Q79). */
@@ -178,8 +178,8 @@ const endedActor = (by: NonNullable<Archiver>): BranchEnder | null =>
 
 /**
  * B3 §8.1: what a branch's archive does beyond its own row, from services built after this one: its spawned agents
- * terminated (the factory as the actor, §8.4), its open tasks handed to the parent (Q69, Q114) and the `branch_ended`
- * row in the parent's Chat (Q79). `by` null is the factory.
+ * terminated (Brownie as the actor, §8.4), its open tasks handed to the parent (Q69, Q114) and the `branch_ended`
+ * row in the parent's Chat (Q79). `by` null is Brownie.
  */
 export type BranchEnding = {
   terminate(agentId: string): Promise<void>;
@@ -367,7 +367,7 @@ export class AgentService {
       created?: Pick<ConfigChanges, "agentCreated">;
       /** Tells the browsers a principal was created or changed; called after the change committed. */
       publishPrincipal: PublishPrincipal;
-      /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live. */
+      /** Brownie's local-runtime gate (`config.allowLocalRuntime`), read live. */
       localRuntimeAllowed: () => boolean;
       /** Create refuses a harness the boot probe didn't find (spec §6.2). */
       harnesses: Pick<HarnessRegistry, "get" | "installed">;
@@ -552,7 +552,7 @@ export class AgentService {
   /**
    * For each branch: whether its parent is archived, and for an archived one how it ended (spec §10): the cascade
    * (`archived_with_parent`), else from `archived_by`: itself, its parent, a human (with the name; a Chief of Staff acts
-   * as its owner), or nobody (the factory's idle end).
+   * as its owner), or nobody (Brownie's idle end).
    */
   private async branchEnds(
     branches: AgentRow[],
@@ -1658,12 +1658,12 @@ export class AgentService {
   }
 
   /**
-   * B3 §8.1 (Q113): the factory's archive of a branch (the idle end): `archived_by` null, no confirm, no permission
+   * B3 §8.1 (Q113): Brownie's archive of a branch (the idle end): `archived_by` null, no confirm, no permission
    * check. A branch whose spawned agent works is skipped (the caller skips it too, but rechecked here, right before its
    * spawned agents would be terminated). A branch already archived is left as it is. Resolves
    * whether this call archived it (false: it was already archived, or never a branch).
    */
-  async archiveByFactory(agentId: string): Promise<boolean> {
+  async archiveByServer(agentId: string): Promise<boolean> {
     const row = await this.rowById(agentId);
     if (!row || row.archivedAt || row.kind !== "branch") return false;
     return this.archiveRow(row, null, { confirm: true, withParent: false, idle: true });
@@ -1766,7 +1766,7 @@ export class AgentService {
         ...spawned.filter((r) => r.working),
         ...[...branchKids.values()].flat().filter((r) => r.working),
       ].map((r) => r.handle);
-      // The factory's idle end (Q113) never ends a spawned agent at work: the branch stays, for a later sweep.
+      // Brownie's idle end (Q113) never ends a spawned agent at work: the branch stays, for a later sweep.
       if (o.idle && working.length > 0) return false;
       const ending = [...branches.map((b) => b.handle), ...working];
       if (o.confirm && !confirmed) confirmed = new Set(ending);
@@ -1787,7 +1787,7 @@ export class AgentService {
         if (branchRow && !branchRow.archivedAt)
           await this.archiveRow(branchRow, by, { confirm: true, withParent: true });
       }
-      // A branch's spawned agents end with it (§8.4), the factory as the actor, before the branch is archived. The idle
+      // A branch's spawned agents end with it (§8.4), Brownie as the actor, before the branch is archived. The idle
       // end reads their status once more right before: one that started working since is never ended unconfirmed.
       if (
         o.idle &&
@@ -1846,7 +1846,7 @@ export class AgentService {
     const actor = by?.actor;
     const rt = await runtimes.get(row.id);
     // Only this agent's process stops (B1): a branch's parent shares its workspace and keeps running.
-    rt?.markArchived(actor ? actorMention(actor) : "@factory");
+    rt?.markArchived(actor ? actorMention(actor) : "@brownie");
     try {
       await rt?.stop({ graceMs: 3000, termWaitMs: 10_000 });
     } catch (err) {
@@ -1858,7 +1858,7 @@ export class AgentService {
       {
         kind: "left",
         reason: "archived",
-        ...(actor ? this.byOf(actor) : { by: "@factory" }),
+        ...(actor ? this.byOf(actor) : { by: "@brownie" }),
       },
       before,
     );

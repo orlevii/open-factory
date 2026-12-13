@@ -31,7 +31,7 @@ let oTask: string;
 beforeAll(async () => {
   t = await makeTestApp({
     harnesses: { claude: { driver: new FakeDriver() } },
-    env: { FACTORY_AGENT_PORT: "0" },
+    env: { BROWNIE_AGENT_PORT: "0" },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
   const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
@@ -783,7 +783,7 @@ describe("Save as profile from a Chief of Staff", () => {
     as(who, "POST", "/api/profiles", { name, description: "Saved.", fromAgent });
   const expectNothingWritten = async (name: string) => {
     expect(await t.sql`select name from profiles where name = ${name}`).toEqual([]);
-    expect(existsSync(path.join(t.factoryHome, "profiles", name))).toBe(false);
+    expect(existsSync(path.join(t.brownieHome, "profiles", name))).toBe(false);
   };
 
   test("another human with C's ref gets the not-found of a missing ref, nothing written", async () => {

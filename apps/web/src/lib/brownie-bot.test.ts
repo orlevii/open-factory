@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { AVATAR_CHROMA, AVATAR_HUES, avatarL, oklchDistance } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { SRC } from "../test/ui-contract-files";
-import { botParts, fnv1a32 } from "./factory-bot";
+import { botParts, fnv1a32 } from "./brownie-bot";
 
 /** WCAG relative luminance of an OKLCH colour (h in degrees), via OKLab to linear sRGB. */
 function oklchToRelLuminance(l: number, c: number, h: number): number {

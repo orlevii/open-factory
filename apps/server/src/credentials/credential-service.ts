@@ -452,7 +452,7 @@ export class CredentialService {
         throw new ApiError(
           409,
           "credential_undecryptable",
-          `Can't decrypt credential ${row.name}. Was FACTORY_SECRET_KEY changed?`,
+          `Can't decrypt credential ${row.name}. Was BROWNIE_SECRET_KEY changed?`,
         );
       throw err;
     }

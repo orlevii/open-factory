@@ -47,9 +47,9 @@ function openPage({ theme = null, prefersDark = false, finePointer = true, fetch
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe("offline page", () => {
-  test("it says Can't reach your factory and focuses Retry for a fine pointer", () => {
+  test("it says Can't reach Brownie and focuses Retry for a fine pointer", () => {
     const { document, retry } = openPage();
-    expect(document.querySelector("h1")?.textContent).toBe("Can't reach your factory");
+    expect(document.querySelector("h1")?.textContent).toBe("Can't reach Brownie");
     expect(document.querySelector("main p")?.textContent).toBe(
       "Check your connection. Open Factory needs to be online to show your agents and messages.",
     );
@@ -62,7 +62,7 @@ describe("offline page", () => {
     expect(document.activeElement).not.toBe(retry);
   });
 
-  test("Retry reloads once the factory answers", async () => {
+  test("Retry reloads once Brownie answers", async () => {
     const { retry, fetchStub, reload } = openPage();
     retry.click();
     await settle();
@@ -111,7 +111,7 @@ describe("offline page", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  test("the page does not poll while the factory stays unreachable", async () => {
+  test("the page does not poll while Brownie stays unreachable", async () => {
     vi.useFakeTimers();
     try {
       const { fetchStub } = openPage({ fetch: () => Promise.reject(new TypeError("down")) });

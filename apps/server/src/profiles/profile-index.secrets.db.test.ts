@@ -67,7 +67,7 @@ describe("secrets: ENV: key assignments on profile writes", () => {
     await addSecret("github-token");
   });
 
-  test("a human mapping CLAUDE_CONFIG_DIR is refused: Reserved by the factory., nothing written", async () => {
+  test("a human mapping CLAUDE_CONFIG_DIR is refused: Reserved by Brownie., nothing written", async () => {
     h.write("res", { "profile.yaml": "description: R.\nharness: claude\nruntime: docker\n" });
     await h.idx.scan();
     const before = h.read("res", "profile.yaml");
@@ -79,7 +79,7 @@ describe("secrets: ENV: key assignments on profile writes", () => {
         issues: [
           expect.objectContaining({
             path: "profile.secrets.CLAUDE_CONFIG_DIR",
-            message: "Reserved by the factory.",
+            message: "Reserved by Brownie.",
           }),
         ],
       },

@@ -59,7 +59,7 @@ afterAll(() => t.close());
 /** A seeded agent's ref; "nope" names nobody: a well-formed ref no agent has. */
 const ref = (handle: string) => (handle === "nope" ? UNKNOWN_REF : t.seededRef(handle));
 const wd = (handle: string) => t.seededWorkdir(handle);
-const uploadsDir = (handle: string) => path.join(wd(handle), ".factory/uploads");
+const uploadsDir = (handle: string) => path.join(wd(handle), ".brownie/uploads");
 const listUploads = (handle: string) =>
   existsSync(uploadsDir(handle)) ? readdirSync(uploadsDir(handle)) : [];
 
@@ -93,7 +93,7 @@ const del = (handle: string, id: string, cookie = or) =>
     headers: { cookie },
   });
 
-test("POST stores a PNG under .factory/uploads with a safe name and answers its info", async () => {
+test("POST stores a PNG under .brownie/uploads with a safe name and answers its info", async () => {
   const data = png(640, 480);
   const res = await upload("dev", data, "shot é [1].png");
   expect(res.statusCode).toBe(201);
@@ -112,7 +112,7 @@ test("POST stores a PNG under .factory/uploads with a safe name and answers its 
     .where(eq(schema.uploads.id, body.uploadId));
   expect(row).toMatchObject({ messageId: null, originalName: "shot é [1].png", kind: "image" });
   expect(row?.storedPath).toMatch(
-    new RegExp(`^\\.factory/uploads/\\d{8}-${body.uploadId}-shot----1-\\.png$`),
+    new RegExp(`^\\.brownie/uploads/\\d{8}-${body.uploadId}-shot----1-\\.png$`),
   );
   const file = path.join(wd("dev"), row?.storedPath ?? "");
   expect(readFileSync(file)).toEqual(data);
@@ -236,19 +236,19 @@ test.each([
   expect(got.rawPayload).toEqual(data);
 });
 
-test("a symlinked .factory refuses the upload and nothing is written outside the workspace", async () => {
+test("a symlinked .brownie refuses the upload and nothing is written outside the workspace", async () => {
   await t.seedAgent({ handle: "linked" });
   const outside = realpathSync(mkdtempSync(path.join(tmpdir(), "outside-")));
-  symlinkSync(outside, path.join(wd("linked"), ".factory"));
+  symlinkSync(outside, path.join(wd("linked"), ".brownie"));
   const res = await upload("linked", Buffer.from("hello"), "a.txt");
   expect(res.statusCode).toBe(409);
   expect(res.json().error).toEqual({
     code: "unsafe_workspace",
     message:
-      "The agent's .factory folder is a link or isn't a folder; the factory won't write through it.",
+      "The agent's .brownie folder is a link or isn't a folder; Brownie won't write through it.",
   });
   // Finding D16: no server path in what the chip shows.
-  expect(res.body).not.toContain(t.factoryHome);
+  expect(res.body).not.toContain(t.brownieHome);
   expect(readdirSync(outside)).toEqual([]);
   expect(
     await t.db.select().from(schema.uploads).where(eq(schema.uploads.originalName, "a.txt")),
@@ -360,13 +360,13 @@ test("the sweep deletes unsent uploads older than 24 hours, and only those", asy
   expect(left).toEqual(expect.arrayContaining([fresh.uploadId, oldSent.uploadId]));
 });
 
-test("an upload adds .factory/ to the repository's info/exclude (git-exclude.test.ts owns the detail)", async () => {
+test("an upload adds .brownie/ to the repository's info/exclude (git-exclude.test.ts owns the detail)", async () => {
   await t.seedAgent({ handle: "repo" });
   execFileSync("git", ["init", "-q"], { cwd: wd("repo") });
   mkdirSync(path.join(wd("repo"), ".git/info"), { recursive: true });
   expect((await upload("repo", Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
   const exclude = readFileSync(path.join(wd("repo"), ".git/info/exclude"), "utf8");
-  expect(exclude.split("\n")).toContain(".factory/");
+  expect(exclude.split("\n")).toContain(".brownie/");
 });
 
 test("a workdir that is a worktree of a project in its agent.yaml writes the project's info/exclude", async () => {
@@ -402,11 +402,11 @@ test("a workdir that is a worktree of a project in its agent.yaml writes the pro
   const exclude = path.join(repo, ".git/info/exclude");
   // Not in its agent.yaml: the project's git dir is out of bounds, so nothing is written there.
   expect((await upload("wtnogrant", Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
-  expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").not.toContain(".factory/");
+  expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").not.toContain(".brownie/");
   for (const h of ["wtnocred", "wtchild", "wt"]) {
     rmSync(exclude, { force: true });
     expect((await upload(h, Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
-    expect(readFileSync(exclude, "utf8").split("\n"), h).toContain(".factory/");
+    expect(readFileSync(exclude, "utf8").split("\n"), h).toContain(".brownie/");
   }
 });
 
@@ -431,7 +431,7 @@ test("review M1: a project an agent's kit carries (or its spawner's kit) bounds 
   await t.db
     .insert(schema.projects)
     .values({ id: randomUUID(), name: "uplkitproj", hostPath: repo });
-  const kitDir = path.join(t.factoryHome, "kits", "uplkit");
+  const kitDir = path.join(t.brownieHome, "kits", "uplkit");
   mkdirSync(kitDir, { recursive: true });
   writeFileSync(path.join(kitDir, "kit.yaml"), "projects: [uplkitproj]\n");
   const lead = await t.seedAgent({ handle: "wtkit", yaml: { kits: ["uplkit"] } });
@@ -447,11 +447,11 @@ test("review M1: a project an agent's kit carries (or its spawner's kit) bounds 
   const exclude = path.join(repo, ".git/info/exclude");
   rmSync(exclude, { force: true });
   expect((await upload("wtghostkit", Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
-  expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").not.toContain(".factory/");
+  expect(existsSync(exclude) ? readFileSync(exclude, "utf8") : "").not.toContain(".brownie/");
   for (const h of ["wtkit", "wtkitchild"]) {
     rmSync(exclude, { force: true });
     expect((await upload(h, Buffer.from("a\n"), "a.txt")).statusCode).toBe(201);
-    expect(readFileSync(exclude, "utf8").split("\n"), h).toContain(".factory/");
+    expect(readFileSync(exclude, "utf8").split("\n"), h).toContain(".brownie/");
   }
 });
 
@@ -525,7 +525,7 @@ describe("security review fixes", () => {
     expect(listUploads("ctl")).toEqual([]);
   });
 
-  test("I1: a .factory swapped for a link between the walk and the open is 409 and nothing appears outside", async () => {
+  test("I1: a .brownie swapped for a link between the walk and the open is 409 and nothing appears outside", async () => {
     await t.seedAgent({ handle: "race" });
     expect((await upload("race", Buffer.from("first\n"), "first.txt")).statusCode).toBe(201);
     const outside = realpathSync(mkdtempSync(path.join(tmpdir(), "outside-")));
@@ -533,8 +533,8 @@ describe("security review fixes", () => {
     const { renameSync } = await import("node:fs");
     t.app.uploads.storeHooks = {
       beforeOpen: async () => {
-        renameSync(path.join(wd("race"), ".factory"), path.join(wd("race"), ".factory-moved"));
-        symlinkSync(outside, path.join(wd("race"), ".factory"));
+        renameSync(path.join(wd("race"), ".brownie"), path.join(wd("race"), ".brownie-moved"));
+        symlinkSync(outside, path.join(wd("race"), ".brownie"));
       },
     };
     try {
@@ -550,14 +550,14 @@ describe("security review fixes", () => {
     ).toEqual([]);
   });
 
-  test("I3: a FACTORY_HOME reached through a symlink works, and info/exclude is written", async () => {
+  test("I3: a BROWNIE_HOME reached through a symlink works, and info/exclude is written", async () => {
     await t.seedAgent({ handle: "aliased" });
     execFileSync("git", ["init", "-q"], { cwd: wd("aliased") });
     const alias = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "alias-"))), "home");
-    symlinkSync(t.factoryHome, alias);
+    symlinkSync(t.brownieHome, alias);
     const svc = new UploadService({
       db: t.db,
-      factoryHome: alias,
+      brownieHome: alias,
       lock: t.app.workspaceLock,
       log: { debug() {}, info() {}, warn() {}, error() {} },
       configs: t.app.configStore,
@@ -573,7 +573,7 @@ describe("security review fixes", () => {
     expect(r).toMatchObject({ kind: "text" });
     expect(listUploads("aliased")).toHaveLength(1);
     expect(readFileSync(path.join(wd("aliased"), ".git/info/exclude"), "utf8")).toContain(
-      ".factory/\n",
+      ".brownie/\n",
     );
   });
 
@@ -587,7 +587,7 @@ describe("security review fixes", () => {
         id: `fake-${i}`,
         agentId: agent.id,
         uploaderId: me.id,
-        storedPath: `.factory/uploads/20261122-fake-${i}.txt`,
+        storedPath: `.brownie/uploads/20261122-fake-${i}.txt`,
         originalName: `${i}.txt`,
         kind: "text" as const,
         bytes: 1,

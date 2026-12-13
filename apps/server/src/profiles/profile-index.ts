@@ -203,7 +203,7 @@ export class ProfileIndex {
     this.library = d.library;
     this.serverConfig = d.config;
     this.log = d.log;
-    this.dir = path.join(d.config.factoryHome, "profiles");
+    this.dir = path.join(d.config.brownieHome, "profiles");
   }
 
   /** An issue on `browser.proxy.password` when the secret it names has a value tinyproxy can't take; else null. */
@@ -1259,7 +1259,7 @@ export class ProfileIndex {
         ),
       );
     if (!agentRow) throw new ApiError(404, "agent_not_found", NO_AGENT_AT_REF);
-    // Its role is built into the factory, so nobody (its owner and itself included) copies it.
+    // Its role is built into Brownie, so nobody (its owner and itself included) copies it.
     if (agentRow.chief) throw chiefLocked(CHIEF_LOCKS.profile);
     // A link at the agent's own folder or at one of the four files fails here (SafeFs).
     const agentFiles = await this.configs.read(b.agentRef);
@@ -1295,7 +1295,7 @@ export class ProfileIndex {
       description,
       !actsAsHuman(actor) ? ["browser", "docker"] : [],
     );
-    const srcDir = agentConfigDir(this.serverConfig.factoryHome, b.agentRef);
+    const srcDir = agentConfigDir(this.serverConfig.brownieHome, b.agentRef);
     const files = (await this.planCopy(srcDir)).filter((f) => f !== "profile.yaml");
     const avatar = await lstat(path.join(srcDir, "avatar.svg")).catch(() => null);
     if (avatar && !avatar.isFile())

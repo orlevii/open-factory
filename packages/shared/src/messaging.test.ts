@@ -8,7 +8,7 @@ import {
   unreadCountSchema,
 } from "./messaging.ts";
 
-test("a merged envelope with parts and a factory fact parse", () => {
+test("a merged envelope with parts and a Brownie fact parse", () => {
   const e = {
     type: "message_in",
     messages: [
@@ -27,8 +27,8 @@ test("a merged envelope with parts and a factory fact parse", () => {
       },
       {
         id: "m3",
-        from: "@factory",
-        fromKind: "factory",
+        from: "@brownie",
+        fromKind: "system",
         kind: "system",
         about: "dev",
         fact: "denied",
@@ -40,8 +40,8 @@ test("a merged envelope with parts and a factory fact parse", () => {
       },
       {
         id: "m4",
-        from: "@factory",
-        fromKind: "factory",
+        from: "@brownie",
+        fromKind: "system",
         kind: "peer_left",
         about: "dev",
         urgent: false,

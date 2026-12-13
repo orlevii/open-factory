@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 export const InsideLinkContext = createContext(false);
 
 const ENDED = { archived: "Archived", terminated: "Terminated", disabled: "Disabled" } as const;
-const NOBODY = "This mention doesn't match anyone in this factory";
+const NOBODY = "This mention doesn't match anyone on this team";
 
 export const CHIP =
   "inline rounded-[4px] bg-muted px-px font-medium dark:bg-selected [&_[data-agent-avatar]]:align-[-0.2em] [&_[data-human-avatar]]:align-[-0.2em]";

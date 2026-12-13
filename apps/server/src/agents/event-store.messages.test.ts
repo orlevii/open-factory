@@ -47,7 +47,7 @@ test("pendingQueue names agent senders and subjects; notices first", async () =>
     notice: "denied",
     body: "Bash was denied for @dev.",
   });
-  const n = await store.createNotice({ toAgentId: "a2", notice: "factory_restarted", body: "n" });
+  const n = await store.createNotice({ toAgentId: "a2", notice: "server_restarted", body: "n" });
   await at(m.id, "2026-01-01T00:00:01Z");
   await at(h.id, "2026-01-01T00:00:02Z");
   await at(n.id, "2026-01-01T00:00:03Z");
@@ -78,7 +78,7 @@ test("boot wakes no agent for a peer row", async () => {
   expect(wakes).not.toContain("a4");
 });
 
-test("a factory fact fans out one inbox item per existing user, delivered at once", async () => {
+test("a Brownie fact fans out one inbox item per existing user, delivered at once", async () => {
   const { row } = await inbox.createHumanMessage({
     kind: "system",
     notice: "agent_errored",
@@ -96,7 +96,7 @@ test("a factory fact fans out one inbox item per existing user, delivered at onc
     messageId: row?.id,
     urgent: true,
     to: "everyone",
-    from: { kind: "factory" },
+    from: { kind: "system" },
   });
 });
 
@@ -127,7 +127,7 @@ test("inboxPage pages newest first with a cursor; chat messages come back as cha
   const p1 = await inbox.inboxPage("u1", undefined, 2);
   expect(p1.items.map((i) => i.messageId)).toEqual([ids[2], ids[1]]);
   expect(p1.nextCursor).not.toBeNull();
-  expect(p1.items.every((i) => i.kind === "notice")).toBe(true); // a factory notice is `notice`, never `message`
+  expect(p1.items.every((i) => i.kind === "notice")).toBe(true); // a Brownie notice is `notice`, never `message`
   expect(p1.chats).toEqual([
     expect.objectContaining({
       ref: testRef("a1"),
@@ -230,8 +230,8 @@ test("messageLookup satisfies the shared schema and renders from and to", async 
     messageLookupSchema.parse(await store.messageLookup(fact.row?.id as string, SYSTEM)),
   ).toMatchObject({
     kind: "system",
-    from: "@factory",
-    fromKind: "factory",
+    from: "@brownie",
+    fromKind: "system",
     to: "@or",
   });
   const fromUser = await store.createMessage({
@@ -247,7 +247,7 @@ test("messageLookup satisfies the shared schema and renders from and to", async 
   });
 });
 
-test("factory inbox items link the subject's session; unlinkable human rows are refused", async () => {
+test("Brownie inbox items link the subject's session; unlinkable human rows are refused", async () => {
   await t.sql`delete from messages where to_id in (select id from users) or to_all_humans`;
   await inbox.createHumanMessage({
     kind: "system",
@@ -259,7 +259,7 @@ test("factory inbox items link the subject's session; unlinkable human rows are 
     urgent: false,
   });
   expect((await inbox.inboxPage("u1")).items[0]).toMatchObject({
-    from: { kind: "factory" },
+    from: { kind: "system" },
     about: "dev",
     link: { agentRef: testRef("a1") },
   });

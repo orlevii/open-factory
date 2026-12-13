@@ -45,11 +45,11 @@ const row = (to: string[], results?: unknown, extra: Partial<OutgoingRow> = {}):
   call: toolCallEv({
     type: "tool_call",
     callId: "t1",
-    name: "mcp__factory__send_message",
+    name: "mcp__brownie__send_message",
     input: { to, body: "hello all" },
     args: {
       op: "mcp",
-      server: "factory",
+      server: "brownie",
       tool: "send_message",
       arguments: { to, body: "hello all" },
     },

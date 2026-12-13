@@ -57,7 +57,7 @@ export const classifyCodexCredentialError: NonNullable<
   return undefined;
 };
 
-/** The credential half of the Codex adapter. `stateDir` is `<FACTORY_HOME>/state`. */
+/** The credential half of the Codex adapter. `stateDir` is `<BROWNIE_HOME>/state`. */
 export function codexCredentialHooks(o: {
   stateDir: string;
   fetch?: typeof fetch;
@@ -117,7 +117,7 @@ const quiet: DriverLog = { debug() {}, info() {}, warn() {}, error() {} } as unk
 /** Codex behind the adapter (spec §13): `codex app-server` over the agent's transport, an API key as a mounted file. */
 export function createCodexAdapter(o: {
   bins: { host: string; docker: string };
-  /** `<FACTORY_HOME>/state`: where the key file lives (spec §8.1). */
+  /** `<BROWNIE_HOME>/state`: where the key file lives (spec §8.1). */
   stateDir: string;
   dockerTransport: TransportFactory;
   log?: DriverLog;

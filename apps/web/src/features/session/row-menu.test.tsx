@@ -39,11 +39,11 @@ const outgoing = (to: string | string[], result?: Record<string, unknown>): Row 
   call: toolCallEv({
     type: "tool_call",
     callId: "t3",
-    name: "mcp__factory__send_message",
+    name: "mcp__brownie__send_message",
     input: { to: [to].flat(), body: "ping **you**" },
     args: {
       op: "mcp",
-      server: "factory",
+      server: "brownie",
       tool: "send_message",
       arguments: { to: [to].flat(), body: "ping **you**" },
     },
@@ -467,8 +467,8 @@ test("the menu's title names the row: who a message is from, the tool, with the 
     key: "8:0",
     envelope: envelope({
       id: "e8",
-      from: "@factory",
-      fromKind: "factory",
+      from: "@brownie",
+      fromKind: "system",
       kind: left ? "peer_left" : "peer_joined",
       urgent: false,
       body: "",

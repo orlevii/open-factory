@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** No factory defaults remain. Every persistent agent carries its own `credential` in `agent.yaml`. An unset `model`/`effort` means Claude Code's own default, an unset `image` means the server's `FACTORY_DEFAULT_IMAGE`, and an unset runtime at create means `docker`. The warm window stays a factory operating setting with a per-agent override.
+**Goal:** No factory defaults remain. Every persistent agent carries its own `credential` in `agent.yaml`. An unset `model`/`effort` means Claude Code's own default, an unset `image` means the server's `BROWNIE_DEFAULT_IMAGE`, and an unset runtime at create means `docker`. The warm window stays a factory operating setting with a per-agent override.
 
 **Architecture:** The run-settings chain (`resolveRunSettings`, `RunDefaults`, the `sources` map, `defaultsChanged`) is deleted. `ConfigResolver.effective` reads the agent's own yaml and fills in only two deployment values: the image (`config.defaultImage`) and the warm window (`FactorySettings.warmWindowMinutes()`). A persistent agent's credential is now required: the validator enforces it at write and the resolver at start. A human's credential change goes through today's one restart rule. The factory settings row keeps only its operating keys (warm window, debounce, loop guard).
 
@@ -12,8 +12,8 @@
 
 ## Global Constraints
 
-- **No backward compatibility (ADR 0028):** no shims, no fallbacks for the old keys, no data migration. `factory_settings.settings` is jsonb, so no schema migration is needed: unknown stored keys are ignored on read (`readFactorySettingsValues` reads key by key), and PATCH refuses them (strict).
-- **Reset step (PR body):** drop the database and delete `FACTORY_HOME/agents`. Every persistent agent then needs `credential:` in its `agent.yaml` (agents are recreated by hand).
+- **No backward compatibility (ADR 0028):** no shims, no fallbacks for the old keys, no data migration. `team_settings.settings` is jsonb, so no schema migration is needed: unknown stored keys are ignored on read (`readFactorySettingsValues` reads key by key), and PATCH refuses them (strict).
+- **Reset step (PR body):** drop the database and delete `BROWNIE_HOME/agents`. Every persistent agent then needs `credential:` in its `agent.yaml` (agents are recreated by hand).
 - **No harness concept in this PR.** It arrives in PR 2. Copy says **"Claude Code default"** wherever the harness default is meant.
 - **Commits:** `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit …`, **no Co-Authored-By trailer**, one commit per task.
 - **Exact copy:**
@@ -61,7 +61,7 @@
   - `factorySettingsSchema` = those + `allowLocalRuntime`, `updatedAt`, `updatedBy`;
   - `patchFactorySettingsSchema` (strict, the four optional);
   - `AgentSummary.model: string | null`, `AgentSummary.effort: string | null` (the agent's own, null = Claude Code default), `AgentSummary.credential: string | null` (own, or the spawner's for a spawned agent);
-  - `agentConfigResponseSchema.effective: { values: { model?, effort?, image: string, warmWindowMinutes: number, credential: string, runtime }, sources: { warmWindowMinutes: "agent" | "factory" } } | null`.
+  - `agentConfigResponseSchema.effective: { values: { model?, effort?, image: string, warmWindowMinutes: number, credential: string, runtime }, sources: { warmWindowMinutes: "agent" | "default" } } | null`.
 - Deleted: `INHERITED_DEFAULTS`, `InheritedDefault`, `defaultInheritorSchema`, `DefaultInheritor`, `RunSettingKey`, `resolveRunSettings`, `resolvedValueSchema`, `ResolvedValue`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -117,14 +117,14 @@ Run: `pnpm vitest run packages/shared/src/settings.test.ts`. Expected: FAIL (the
 - Consumes: Task 1's types.
 - Produces:
   - `ConfigResolver` deps: replace `runDefaults: () => RunDefaults` with `serverImage: string` and `warmWindowMinutes: () => number`;
-  - `Effective.sources: { warmWindowMinutes: "agent" | "factory" }`;
+  - `Effective.sources: { warmWindowMinutes: "agent" | "default" }`;
   - `AgentRunConfig = AgentYaml & { image: string; warmWindowMinutes: number; credential: string }` (unchanged shape);
   - the start error `noCredential()` with message `No credential: pick one in Configure.` and fix `"config"`.
 
 - [ ] **Step 1: Write the failing tests**
   - `"an agent with no model or effort resolves with neither set"`: `effective(a).config.model` and `.effort` are undefined, and `doc.yaml` has no `model`/`effort` key.
   - `"an unset image resolves to the server image"`: equals the dep's `serverImage`.
-  - `"an unset warm window follows the factory setting live"`: change the dep's return value between two `effective` calls; the result follows, and `sources.warmWindowMinutes` is `"factory"`. Set in yaml → `"agent"`.
+  - `"an unset warm window follows the factory setting live"`: change the dep's return value between two `effective` calls; the result follows, and `sources.warmWindowMinutes` is `"default"`. Set in yaml → `"agent"`.
   - `"a persistent agent without a credential fails its start"`: rejects with `AgentStartError` and the exact message.
   - `"a spawned agent takes its spawner's credential"`: kept from today (adapt it to the new deps).
 - [ ] **Step 2: Run and see them fail:** `pnpm vitest run apps/server/src/agents/config-resolver.test.ts`.
@@ -169,7 +169,7 @@ Run: `pnpm vitest run packages/shared/src/settings.test.ts`. Expected: FAIL (the
   - `AgentService` deps without `runDefaults`/`defaultRuntime`;
   - `CredentialService` deps without `defaultCredential`;
   - `org-tools` deps without `defaultCredential`.
-- Deleted: `FACTORY_DEFAULT_LOCAL_REFUSAL`, `NO_CREDENTIAL`'s old text, the `credential_default` refusal, and `list_org_resources`' `default: true`.
+- Deleted: `BROWNIE_DEFAULT_LOCAL_REFUSAL`, `NO_CREDENTIAL`'s old text, the `credential_default` refusal, and `list_org_resources`' `default: true`.
 
 - [ ] **Step 1: Write the failing tests**
   - `test.each` over create without `credential`: zero credentials → `FieldError("credential", "Add a credential in Settings → Credentials first.")`; one (`solo`) → 201 and `agent.yaml` contains `credential: solo`; two (`b`, `a`) → `FieldError("credential", "Pick a credential: there are 2 (a, b).")`.
@@ -223,7 +223,7 @@ Run: `pnpm vitest run packages/shared/src/settings.test.ts`. Expected: FAIL (the
 Use vercel-react-best-practices and vercel-composition-patterns: no boolean prop proliferation, so delete the inherit/override machinery rather than adding a mode prop.
 
 **Files:**
-- Modify: `apps/web/src/features/settings/factory-section.tsx` (delete `FACTORY_ARRIVALS`, the "Defaults for agents" fieldset and its state; keep the operating settings form); `apps/web/src/routes/_app/settings.factory.tsx` (drop the `default` search param: `validateSearch` returns `{}`, so an old `?default=model` link lands on the page with the param dropped); `apps/web/src/features/palette/rank.ts:128`; `apps/web/src/features/settings/api.ts:122-127`; `apps/web/src/features/config/run-settings-section.tsx`; `apps/web/src/features/config/messages.ts:192-201`; `apps/web/src/features/profiles/profile-config-tab.tsx:53`; `apps/web/src/test/agent-screens-fixtures.ts:84-110`
+- Modify: `apps/web/src/features/settings/factory-section.tsx` (delete `TEAM_ARRIVALS`, the "Defaults for agents" fieldset and its state; keep the operating settings form); `apps/web/src/routes/_app/settings.factory.tsx` (drop the `default` search param: `validateSearch` returns `{}`, so an old `?default=model` link lands on the page with the param dropped); `apps/web/src/features/palette/rank.ts:128`; `apps/web/src/features/settings/api.ts:122-127`; `apps/web/src/features/config/run-settings-section.tsx`; `apps/web/src/features/config/messages.ts:192-201`; `apps/web/src/features/profiles/profile-config-tab.tsx:53`; `apps/web/src/test/agent-screens-fixtures.ts:84-110`
 - Delete: `apps/web/src/features/settings/defaults-group.tsx`
 - Test: `apps/web/src/features/settings/factory-section.test.tsx`, `apps/web/src/features/config/run-settings-section.test.tsx`, `apps/web/src/test/agent-config-page.test.tsx`
 
@@ -273,11 +273,11 @@ Use vercel-react-best-practices and vercel-composition-patterns: no boolean prop
 ### Task 10: Docs and the full check
 
 **Files:**
-- Modify: `README.md` (every "factory default"/"Settings → Factory" sentence about model, effort, credential, runtime or image: unset model/effort is Claude Code's default, the credential is per agent and required, image unset is `FACTORY_DEFAULT_IMAGE`); `AGENTS.md` ("run settings the agent doesn't set follow the factory defaults" → "an unset model or effort is the harness's own default; every agent names its credential")
+- Modify: `README.md` (every "factory default"/"Settings → Factory" sentence about model, effort, credential, runtime or image: unset model/effort is Claude Code's default, the credential is per agent and required, image unset is `BROWNIE_DEFAULT_IMAGE`); `AGENTS.md` ("run settings the agent doesn't set follow the factory defaults" → "an unset model or effort is the harness's own default; every agent names its credential")
 
 - [ ] **Step 1:** `grep -rn -i "factory default\|Settings → Factory" README.md AGENTS.md apps packages --include='*.md' --include='*.ts' --include='*.tsx' | grep -v node_modules`. Expected after the edits: only the warm window, debounce and loop-guard mentions remain.
 - [ ] **Step 2:** `pnpm lint && pnpm -r typecheck`. Expected: clean.
 - [ ] **Step 3:** `pnpm test` (the full suite, once, nothing else heavy running). Expected: PASS.
 - [ ] **Step 4: Commit** `docs: no factory defaults for agents`
 
-PR body (from `.github/pull_request_template.md`): title `refactor!: drop factory defaults`. Include the reset step (drop the DB, delete `FACTORY_HOME/agents`, recreate agents with `credential:`), and link the spec §7.
+PR body (from `.github/pull_request_template.md`): title `refactor!: drop factory defaults`. Include the reset step (drop the DB, delete `BROWNIE_HOME/agents`, recreate agents with `credential:`), and link the spec §7.

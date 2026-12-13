@@ -10,10 +10,10 @@ import { parseWho, whoHandle } from "./who";
 const HAPPENED_GAP_MS = 60_000;
 
 /** A quoted line in a fact body could forge the envelope tag, so the store escapes `<` before a
- *  `factory-message` tag as `&lt;` (any number of times, open or close). Decode exactly that back
+ *  `brownie-message` tag as `&lt;` (any number of times, open or close). Decode exactly that back
  *  for display; the result is only ever rendered as text, never as HTML. */
 export const decodeFactBody = (body: string) =>
-  body.replace(/&lt;(\s*\/?\s*factory-message)/gi, "<$1");
+  body.replace(/&lt;(\s*\/?\s*brownie-message)/gi, "<$1");
 
 function factIcon(fact: FactCode): ReactNode {
   switch (fact) {

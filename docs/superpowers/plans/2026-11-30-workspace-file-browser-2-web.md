@@ -24,7 +24,7 @@
 - **Commits:** `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit -m "…"`, **no Co-Authored-By trailer**. Check with `git log -1 --format='%an <%ae>%n%B'` → `Or Levi <orlevi128@gmail.com>`, no trailer. Never push. One commit per task unless a step says otherwise.
 - **No backward compatibility (ADR 0028):** replace and delete; no shims, aliases or fallbacks. `AUTO_PREVIEW_BYTES` is replaced by `MAX_TEXT_BYTES`, not aliased.
 - **Plain names only** in code, comments, commits and the PR (no factory mentions).
-- **Never** ports 3000/3001/5432 or the real `FACTORY_HOME`. Dev server: `PORT=3144` (agent port 3145), `FACTORY_HOME=/tmp/files-home`.
+- **Never** ports 3000/3001/5432 or the real `BROWNIE_HOME`. Dev server: `PORT=3144` (agent port 3145), `BROWNIE_HOME=/tmp/files-home`.
 - **The boundary (§4):** only `apps/server/src/files/` follows links. `workspace/safe-fs.ts`, `workspace/links.ts`, `kits/kit-index.ts`, `profiles/profile-index.ts` write paths and every MCP tool are **not modified**. Their tests must pass unchanged.
 - **Values:** `MAX_TEXT_BYTES = 1_048_576` (bytes on disk, shared). `MAX_LIST_ENTRIES = 1000` (server, `apps/server/src/files/workspace-files.ts`). Hash is `fileHash` (sha-256 hex) from `apps/server/src/profiles/profile-index.ts`. Images: whatever `uploads/sniff.ts` says (no thresholds copied).
 - **Error codes:** 400 `invalid_path`; 401 (no session); 404 `agent_not_found` / `workspace_deleted` / `path_not_found`; 409 `changed_on_disk` with `currentHash` (the code the profile editor already handles); 413 (body over cap); 422 `fs_error` / `not_a_folder` / `not_a_file` / `not_a_regular_file`.
@@ -322,8 +322,8 @@ Changes:
 Use the `run` skill. Run the built app, never on 3000/3001/5432:
 ```bash
 rm -rf /tmp/files-home && mkdir -p /tmp/files-home
-DATABASE_URL=postgres://postgres:password@localhost:5444/files_demo FACTORY_HOME=/tmp/files-home PORT=3144 \
-  FACTORY_AGENT_PORT=3145 FACTORY_SECRET_KEY=$(openssl rand -base64 32) FACTORY_ALLOW_LOCAL_RUNTIME=true pnpm start
+DATABASE_URL=postgres://postgres:password@localhost:5444/files_demo BROWNIE_HOME=/tmp/files-home PORT=3144 \
+  BROWNIE_AGENT_PORT=3145 BROWNIE_SECRET_KEY=$(openssl rand -base64 32) BROWNIE_ALLOW_LOCAL_RUNTIME=true pnpm start
 ```
 (create the `files_demo` database first: `docker exec pg-files createdb -U postgres files_demo`). Sign up in the browser, create agents `ada` (persistent) and `old` (then terminate it, or archive and terminate through its menu), and seed `ada`'s workspace on disk under `/tmp/files-home/agents/<ref>/workspace`: `notes/todo.md` (a few paragraphs), `src/app.tsx` (real TS), `pic.png` (any small PNG), `bin.dat` (`head -c 4096 /dev/urandom`), `big.log` (over 1 MiB), `big/` with 1,200 files, `projects/demo -> /tmp/files-demo-project` (a folder with a README), `gone -> ./nope`.
 

@@ -24,8 +24,8 @@ const taskState = (outcome: Ev<"background_task_finished">["outcome"]): Backgrou
  *  when its turn ended with no result. */
 export type SubagentState = "running" | "done" | "failed" | "background" | "stopped";
 
-/** A factory tool call shown as its own block or line, paired with its result by `callId`. */
-type FactoryCall = {
+/** A Brownie tool call shown as its own block or line, paired with its result by `callId`. */
+type BrownieCall = {
   seq: number;
   at: string;
   call: Ev<"tool_call">;
@@ -46,7 +46,7 @@ export type Row =
     }
   /** A report's fact (designer S1): a `system` envelope with a fact code, `about` the report. Identical
    *  consecutive facts about one report merge (`count`, `lastAt`); `at` is when it was delivered and
-   *  `writtenAt` when the factory wrote it. */
+   *  `writtenAt` when Brownie wrote it. */
   | {
       kind: "report_fact";
       seq: number;
@@ -62,13 +62,13 @@ export type Row =
       key: string;
     }
   | { kind: "peer"; seq: number; envelope: Envelope; key: string }
-  | ({ kind: "outgoing" } & FactoryCall)
+  | ({ kind: "outgoing" } & BrownieCall)
   /** `spawn_agent` (S7 UI design §4.1). */
-  | ({ kind: "spawn" } & FactoryCall)
+  | ({ kind: "spawn" } & BrownieCall)
   /** `start_branch` (B5, design §2.6). */
-  | ({ kind: "branch" } & FactoryCall)
+  | ({ kind: "branch" } & BrownieCall)
   /** `terminate_agent` (S7 UI design §4.2). */
-  | ({ kind: "terminate" } & FactoryCall)
+  | ({ kind: "terminate" } & BrownieCall)
   | {
       kind: "text";
       seq: number;
@@ -193,7 +193,7 @@ export type Row =
     }
   /** The plan the agent keeps (`plan_updated`): the same checklist a plan call shows. */
   | { kind: "plan"; seq: number; at: string; steps: Ev<"plan_updated">["steps"]; key: string }
-  /** A factory event's quiet line. */
+  /** A Brownie event's quiet line. */
   | { kind: "quiet"; seq: number; event: AnyEvent; key: string }
   /** Raw input a human sent (I1 §5.1, `operator_input`): `text` as typed, `by` `@handle`. `pending`
    *  marks the tail block of a send that has no row yet. */
@@ -305,20 +305,20 @@ function endedTurns(events: SessionEvent[]) {
   return { ended, lastExitSeq, lastTurnStartSeq };
 }
 
-/** The factory tool a call is, or undefined when it isn't a factory call. */
-const factoryTool = (e: Ev<"tool_call">): string | undefined =>
-  e.args.op === "mcp" && e.args.server === "factory" ? e.args.tool : undefined;
+/** The Brownie tool a call is, or undefined when it isn't a Brownie call. */
+const brownieTool = (e: Ev<"tool_call">): string | undefined =>
+  e.args.op === "mcp" && e.args.server === "brownie" ? e.args.tool : undefined;
 
 const isStr = (v: unknown) => typeof v === "string";
-/** The arguments of a factory block's call (`factoryKind` has checked their shape). */
-export const factoryArgs = (e: Ev<"tool_call">): Record<string, unknown> | null =>
+/** The arguments of a Brownie block's call (`brownieKind` has checked their shape). */
+export const brownieArgs = (e: Ev<"tool_call">): Record<string, unknown> | null =>
   e.args.op === "mcp" ? (e.args.arguments as Record<string, unknown> | null) : null;
 
 /** A `send_message` call with a list of string recipients and a string `body` renders as an outgoing
  *  message; any other shape (a bare string `to` is one) falls back to the generic tool row (UI design §2.5). */
 export function isSendMessageCall(e: Ev<"tool_call">): boolean {
-  if (factoryTool(e) !== "send_message") return false;
-  const i = factoryArgs(e);
+  if (brownieTool(e) !== "send_message") return false;
+  const i = brownieArgs(e);
   return (
     !!i &&
     Array.isArray(i.to) &&
@@ -335,10 +335,10 @@ export function isSpeechRow(row: Row): boolean {
   return row.kind === "outgoing" || row.kind === "text";
 }
 
-/** The end-of-loop reminder: a factory notice, never speech. */
+/** The end-of-loop reminder: a Brownie notice, never speech. */
 const isReminder = (m: Envelope): boolean => m.kind === "system" && m.notice === "reminder";
 
-/** A factory notice (U3 §7.2): a quiet line, never a card. The one list, for the card rule and the
+/** A Brownie notice (U3 §7.2): a quiet line, never a card. The one list, for the card rule and the
  *  message block alike, so a new notice kind can't become a card with a notice's body. */
 export const isNoticeKind = (kind: string): boolean =>
   kind === "system" || kind === "task_assigned" || kind === "task_update";
@@ -355,15 +355,15 @@ export function speechCount(e: AnyEvent): number {
   return 0;
 }
 
-/** Which factory block a call renders as; any other shape falls back to the generic tool row
+/** Which Brownie block a call renders as; any other shape falls back to the generic tool row
  *  (S6 UI design §2.5, S7 UI design §4.1-§4.2). */
-function factoryKind(
+function brownieKind(
   e: Ev<"tool_call">,
 ): "outgoing" | "spawn" | "terminate" | "branch" | undefined {
   if (isSendMessageCall(e)) return "outgoing";
-  const i = factoryArgs(e);
+  const i = brownieArgs(e);
   if (!i) return undefined;
-  const tool = factoryTool(e);
+  const tool = brownieTool(e);
   if (tool === "spawn_agent" && isStr(i.profile) && isStr(i.description) && isStr(i.prompt))
     return "spawn";
   if (tool === "terminate_agent" && isStr(i.target)) return "terminate";
@@ -375,7 +375,7 @@ export type ToolRow = Extract<Row, { kind: "tool" }>;
 export type SubagentRow = Extract<Row, { kind: "subagent" }>;
 /** Rows that hold a call's nested rows (a subagent's transcript) and pair with its result. */
 type CallRow = ToolRow | SubagentRow;
-type FactoryRow = Extract<Row, { kind: "outgoing" | "spawn" | "terminate" | "branch" }>;
+type BrownieRow = Extract<Row, { kind: "outgoing" | "spawn" | "terminate" | "branch" }>;
 
 /** One row per envelope: a report's fact, a peer event or a message. A fact identical to the row before it
  *  (the same report and fact code, even from an earlier delivery: `prev`) merges into that row. */
@@ -438,7 +438,7 @@ export function buildRows(events: SessionEvent[]): {
   let stopAsked = false;
   // Subagents running in the background (U3 §12): an exit before their finish stops them.
   const backgrounded = new Set<SubagentRow>();
-  const outgoing = new Map<string, FactoryRow>();
+  const outgoing = new Map<string, BrownieRow>();
   const top: Row[] = [];
   // The open retrying row and its turn: a retry in the same turn joins it; any other event settles it.
   let retrying: Extract<Row, { kind: "retrying" }> | undefined;
@@ -620,9 +620,9 @@ export function buildRows(events: SessionEvent[]): {
           (se.turnId !== null && ended.has(se.turnId)) ||
           lastExitSeq > se.seq ||
           lastTurnStartSeq > se.seq;
-        const kind = factoryKind(e);
+        const kind = brownieKind(e);
         if (kind) {
-          const out: FactoryRow = {
+          const out: BrownieRow = {
             kind,
             seq: se.seq,
             at: se.at,

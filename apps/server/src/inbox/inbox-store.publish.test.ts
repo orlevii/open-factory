@@ -97,7 +97,7 @@ test("a message for one person tells that person once, after its row is visible"
   expect(await Promise.all(seen)).toEqual([1]);
 });
 
-test("a factory fact for everyone tells everyone once", async () => {
+test("a Brownie fact for everyone tells everyone once", async () => {
   await inbox.createHumanMessage(forEveryone);
   expect(told).toEqual(["everyone"]);
 });

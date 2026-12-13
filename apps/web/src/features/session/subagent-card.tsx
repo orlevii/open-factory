@@ -85,7 +85,7 @@ export function SubagentCard({
       <button
         type="button"
         aria-expanded={expanded}
-        // "in this session": never read as a factory spawn block (U3 §12).
+        // "in this session": never read as a Brownie spawn block (U3 §12).
         aria-label={`Subagent in this session · ${type} · ${description} · ${chip}`}
         onClick={(e) => {
           // A keyboard-triggered click (Enter/Space) has detail 0: it toggles without the transition.
@@ -178,7 +178,7 @@ export function SubagentOverflow({
       <button
         type="button"
         aria-expanded={open}
-        // Named like the cards: subagents of this session, never factory spawns (U3 §12).
+        // Named like the cards: subagents of this session, never Brownie spawns (U3 §12).
         aria-label={`+${plural(count, "more subagent", "more subagents")} in this session${running > 0 ? ` · ${running} running` : ""}`}
         onClick={(e) => {
           if (e.detail === 0) runInstant(onToggle);

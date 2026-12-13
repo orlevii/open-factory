@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vit
 import { EventStore } from "../agents/event-store.ts";
 import { insertAgent, insertSchedule } from "../agents/testing/rows.ts";
 import { InboxStore } from "../inbox/inbox-store.ts";
-import type { FactorySettings } from "../settings/factory-settings.ts";
+import type { TeamSettings } from "../settings/team-settings.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
 import { type GuardResult, LoopGuard, pairOf } from "./loop-guard.ts";
@@ -32,7 +32,7 @@ beforeAll(async () => {
     settings: {
       loopGuardMessages: () => N,
       loopGuardWindowMs: () => WINDOW_MIN * 60_000,
-    } as FactorySettings,
+    } as TeamSettings,
     store,
     inbox: new InboxStore({
       db: t.db,

@@ -28,7 +28,7 @@ test("writeFile refuses a symlinked parent: the refusal names the path and is a 
   const err = await new SafeFs(wd).writeFile("a/b/c/x.md", "x").catch((e) => e);
   expect(err).toBeInstanceOf(WorkspaceError);
   expect(err).toBeInstanceOf(UnsafePathError);
-  expect(err.message).toBe(`${wd}/a/b is a symlink; the factory won't write through it.`);
+  expect(err.message).toBe(`${wd}/a/b is a symlink; Brownie won't write through it.`);
   expect(readdirSync(hostDir)).toEqual([]);
   // A symlink directly under the root is refused the same way.
   symlinkSync(hostDir, `${wd}/.claude-config`);
@@ -95,7 +95,7 @@ test("a symlinked root is refused", async () => {
   expect(readdirSync(real)).toEqual([]);
 });
 
-test("link creates and replaces factory links, never touches a real entry", async () => {
+test("link creates and replaces Brownie links, never touches a real entry", async () => {
   const wd = tmp("wd-");
   const a = tmp("a-");
   const b = tmp("b-");

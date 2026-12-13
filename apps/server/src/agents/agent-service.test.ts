@@ -225,7 +225,7 @@ test("the runtime: the body's, else the profile's; projects and may_spawn from t
   });
 });
 
-test("picking runtime local needs the factory's gate, and Docker for a bypass profile", async () => {
+test("picking runtime local needs the server's gate, and Docker for a bypass profile", async () => {
   h.writeProfile("bypass", "harness: claude\ndescription: Bypass.\npermission_mode: bypass\n");
   await h.profiles.scan();
   await expect(
@@ -773,7 +773,7 @@ test("create without a profile: the only credential is written into agent.yaml",
   });
 });
 
-test("create without a profile: a local runtime still needs the factory's gate", async () => {
+test("create without a profile: a local runtime still needs the server's gate", async () => {
   h.defaults.allowLocal = false;
   try {
     await expect(

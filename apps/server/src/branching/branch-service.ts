@@ -53,8 +53,8 @@ export const compactThreshold = (window?: number): number =>
 export const NO_COMPLETED_TURN = "You can branch once this turn ends.";
 export const BRANCHING_OFF = "Branching isn't available for Codex agents yet.";
 export const ANCHOR_MISSING = "Couldn't find the parent's last completed turn in its session file.";
-const COPY_FAILED = "Couldn't copy the parent's session for the branch; check the factory log.";
-const SHUTTING_DOWN = "The factory is shutting down; start the branch after it restarts.";
+const COPY_FAILED = "Couldn't copy the parent's session for the branch; check the server log.";
+const SHUTTING_DOWN = "Brownie is shutting down; start the branch after it restarts.";
 
 /** Who asked for the branch: the agent calling `start_branch`, or the human of the Branch request. */
 export type Starter = { kind: "agent"; id: string } | { kind: "human"; id: string };
@@ -104,7 +104,7 @@ export class BranchService {
       runtimes: Pick<AgentRuntimes, "startedOf" | "load" | "byId">;
       router: Pick<Router, "persistPeerEvents" | "handOffRows" | "send">;
       actions: Pick<OrgActions, "chatRows">;
-      factoryHome: string;
+      brownieHome: string;
       log: RuntimeLog;
       publishPrincipal: PublishPrincipal;
       closing(): boolean;
@@ -282,7 +282,7 @@ export class BranchService {
     harness: HarnessId,
   ): Promise<Prepared["fork"] | undefined> {
     if (harness !== "claude") return undefined;
-    const workdir = agentWorkdir(this.d.factoryHome, parent.ref);
+    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
     const branchDir = this.d.harnesses.get(harness).processDir(workdir, branch.ref, false);
     const file = path.join(
       branchDir,
@@ -313,7 +313,7 @@ export class BranchService {
       ? await this.d.store.agentByIdSystem(i.agent.reportsTo)
       : undefined;
     if (!parent) return "unverifiable";
-    const workdir = agentWorkdir(this.d.factoryHome, parent.ref);
+    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
     const branchDir = this.d.harnesses.get(i.harness).processDir(workdir, i.agent.ref, false);
     const file = path.join(
       branchDir,
@@ -363,7 +363,7 @@ export class BranchService {
     const source = turn ? await this.d.store.agentByIdSystem(turn.agentId) : undefined;
     if (!source?.sessionId || !(source.id === parent.id || source.reportsTo === parent.id))
       return undefined;
-    const workdir = agentWorkdir(this.d.factoryHome, parent.ref);
+    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
     const dir = this.d.harnesses
       .get(harness)
       .processDir(workdir, source.ref, source.id === parent.id);
@@ -439,7 +439,7 @@ export class BranchService {
     harness: HarnessId,
   ): Promise<Prepared["fork"]> {
     const adapter = this.d.harnesses.get(harness);
-    const workdir = agentWorkdir(this.d.factoryHome, parent.ref);
+    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
     const safe = new SafeFs(workdir);
     const sourceDir = adapter.processDir(workdir, source.ref, source.id === parent.id);
     const branchDir = adapter.processDir(workdir, branch.ref, false);
@@ -470,7 +470,7 @@ export class BranchService {
       const last = lastCompletedTurn(text.toString("utf8"));
       if (!last || last.turnId !== anchor) return missing;
       await safe.writeFile(rel(workdir, path.join(branchDir, "sessions", found)), text);
-      // Memory: the factory runs Codex with its memories feature off (`--disable memories`), so there is no folder to
+      // Memory: Brownie runs Codex with its memories feature off (`--disable memories`), so there is no folder to
       // share (spec §5, checked in B2).
       return {
         ok: true,
@@ -564,7 +564,7 @@ export class BranchService {
   /**
    * B3 §8.1: the `branch_ended` row in the parent's Chat (spec §10, Q79), with no duplicates: the human who ended it;
    * the human who started it (its brief's sender); and when the parent ended it, every human whose message the parent
-   * received in its current loop. Nobody else, and no fallback. `by` null is the factory (the idle end). Never throws.
+   * received in its current loop. Nobody else, and no fallback. `by` null is Brownie (the idle end). Never throws.
    */
   recordEnded(
     branchId: string,
@@ -619,7 +619,7 @@ export class BranchService {
         humans,
         { verb, subjectKind: "agent", subject: branch.ref },
         by === null
-          ? { actor: { kind: "factory" } }
+          ? { actor: { kind: "system" } }
           : by.kind === "human"
             ? { actor: { kind: "human", name: await this.humanName(by.id) } }
             : { actor: { kind: "agent" }, turnOf: parentActed ? parentId : undefined },

@@ -26,7 +26,7 @@ async function setup(o: { docker?: boolean; allowLocal?: boolean } = {}) {
   if (o.docker === false) docker.down = new Error("Cannot connect to the Docker daemon");
   t = await makeTestApp({
     docker,
-    env: { FACTORY_ALLOW_LOCAL_RUNTIME: String(o.allowLocal ?? true) },
+    env: { BROWNIE_ALLOW_LOCAL_RUNTIME: String(o.allowLocal ?? true) },
   });
   const credId = randomUUID();
   await t.db.insert(schema.credentials).values({
@@ -72,7 +72,7 @@ describe("create", () => {
     expect(row).toMatchObject({ id: chiefOfStaffId(or.user.id), reportsTo: or.user.id });
     // Its config is built in: the runtime chosen at create, no kits, no profile.
     const yaml = parse(
-      readFileSync(path.join(agentConfigDir(app.factoryHome, agent.ref), "agent.yaml"), "utf8"),
+      readFileSync(path.join(agentConfigDir(app.brownieHome, agent.ref), "agent.yaml"), "utf8"),
     );
     expect(yaml).toMatchObject({ credential: "work", runtime: "docker", kits: [] });
     // Onboarding is done for the owner who started it, and for nobody else.
@@ -196,7 +196,7 @@ describe("a credential and harness that disagree", () => {
   });
 
   const mismatch = async (codexBin: string) => {
-    t = await makeTestApp({ env: { FACTORY_CODEX_BIN: codexBin } });
+    t = await makeTestApp({ env: { BROWNIE_CODEX_BIN: codexBin } });
     await addCredential(t, "work", "claude");
     const { cookie, user } = await t.signUpUser({ handle: "or" });
     const res = await start(t, cookie, { harness: "codex" });
@@ -251,7 +251,7 @@ describe("the runtime", () => {
       docker.down = new Error("Cannot connect to the Docker daemon");
       t = await makeTestApp({
         docker,
-        env: { FACTORY_ALLOW_LOCAL_RUNTIME: "true", FACTORY_CODEX_BIN: codex.bin },
+        env: { BROWNIE_ALLOW_LOCAL_RUNTIME: "true", BROWNIE_CODEX_BIN: codex.bin },
       });
       const credId = randomUUID();
       await t.db.insert(schema.credentials).values({

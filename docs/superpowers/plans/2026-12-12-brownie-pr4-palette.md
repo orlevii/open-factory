@@ -17,7 +17,7 @@
 - Never merge, force-push or `git stash`. Never run the full suite (`pnpm test`); run the named test files, a scoped typecheck (`pnpm --filter @brownie/web typecheck`) and lint (`pnpm lint`).
 - Token values are copied **verbatim** from the token table's "Value (CSS)" column. Never retype a colour from memory, the spec prose or the designer's earlier messages.
 - **Caramel #E8973F is never text or a focus ring on a light ground.** Light mode uses `--signal` #B96912 for marks and rings and `--signal-text` #894C14 for text.
-- The eyes appear in exactly three places: the logo, the working indicator and LoadingMark. Never as decoration.
+- The eyes appear in exactly three places: **the logo** (including its one-colour form, `SystemMark`, on system notices), the working indicator and LoadingMark. Never as decoration.
 - Scratch files, the checker, screenshots and the guide draft live only in `/tmp/<your-handle>/`. Delete there only, with absolute paths. No PNG, ICO or other binary is committed.
 - The machine is shared with the live server. Stop processes only by your own pid file or port. Never touch `/home/ubuntu/open-factory`, the main checkout, the live DB, the tmux session or live containers. **Nothing in the cutover guide is run on this host,** except the SQL rehearsal against your own :5505 Postgres.
 - GitHub text uses plain names only, with every `@handle` in backticks.
@@ -162,6 +162,8 @@
 
 ### Task 6: DESIGN.md amendments
 
+> **SystemMark (designer, 2026-12-13):** in the Session timeline section, "a quiet line with the factory mark" → "a quiet line with the one-colour Brownie mark (`SystemMark`, 16px, `currentColor`)". The "eyes in exactly three places" rule keeps three, with the first item "**the logo** (including its one-colour form, `SystemMark`, on system notices)". PR 3 built `SystemMark`.
+
 > **Frontmatter `components:` (designer must-fix):** every `{colors.X}` reference there (`graphite-ink` in button-primary, button-ghost, input, button-outline, nav-item-active and `avatar-ink`; `steel`, `plate-raised`, `steel-deep`, `sidebar-selected`, `signal`) is renamed to the new colour keys. The `working-tooth` component (6px × 12px) becomes `working-eyes` (10px × 4px; badge 7px × 3px). **Check after the edit:** a one-liner in `/tmp/<you>/` lists every `{colors.X}` in DESIGN.md and confirms each X is a key under `colors:`; expected: none dangling.
 
 **Files:**
@@ -201,6 +203,13 @@
 - [ ] **Step 4:** Send the contact sheet path to the tech-lead for the designer's review. Nothing goes into the repo.
 
 ### Task 8: Rehearse and write the cutover guide (the final task)
+
+> **Items from PR 2 (of-cto, 2026-12-13), to put in the guide:**
+> - Step 1 (read-only, on the live DB, before anything stops): `select type, count(*), pg_size_pretty(sum(pg_column_size(payload))) from session_events group by type order by 3 desc;` (sizes migration 0072's first-boot run; note the totals in the guide's output) and `select handle from principals where handle = 'brownie';` (must return no row: the handle is now reserved; if it returns one, rename that agent before cutover). **Check:** both outputs are recorded.
+> - Step 9: the uploads code now accepts only `.brownie/uploads/…`, so the folder `mv`, the `uploads.stored_path` SQL and the `info/exclude` swap are all required before the first boot (already in step 9; keep them).
+> - Step 11: list **all 37** `FACTORY_*` names plus the 3 `OPEN_FACTORY_*` names with their `BROWNIE_*` names, generated from `packages/shared/src/env-names.ts` and `config.ts` at the head. Say plainly that a leftover old name is **silently ignored** (only `BROWNIE_SECRET_KEY` is required), so a missed rename quietly falls back to a default. **Check:** `grep -E '^(OPEN_)?FACTORY_' .env` returns nothing.
+> - Step 13: old tool-call rows will show `mcp__brownie__update_factory_settings` and similar (the migration rewrites the server prefix but keeps `args.tool`, the bare name at the time). That's expected, not a failure.
+> - Step 14: `/settings/factory` bookmarks now 404 (no redirect); use `/settings/team`.
 
 > **Owner swap (of-cto, 2026-12-12):** the guide ends with spec §8 step 15, "Owner swap": the exact grep for every `orlevii` owner reference and the build-images-in-the-new-org-before-deploy note. Write it from the final code; don't run it.
 

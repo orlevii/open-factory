@@ -7,8 +7,8 @@ import { kitsQueryOptions } from "@/features/kits/api";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
-  factorySettingsQueryOptions,
   harnessesQueryOptions,
+  teamSettingsQueryOptions,
 } from "@/features/settings/api";
 import { clearDraft, clearInlineDrafts, hasDraft, resetDrafts } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState, openSheet } from "@/features/sheets/sheet-store";
@@ -70,12 +70,12 @@ const kitsRoute = {
   "GET /api/kits": () => json({ kits: ["default", "github", "design"].map(kitSummary) }),
 };
 
-/** The sheet suspends on credentials, profiles and factory settings: fetching them first takes the fixed wait out. */
+/** The sheet suspends on credentials, profiles and team settings: fetching them first takes the fixed wait out. */
 const warm = (qc: QueryClient, profile?: string) =>
   Promise.all([
     qc.prefetchQuery(credentialsQueryOptions),
     qc.prefetchQuery(profilesQueryOptions),
-    qc.prefetchQuery(factorySettingsQueryOptions),
+    qc.prefetchQuery(teamSettingsQueryOptions),
     qc.prefetchQuery(kitsQueryOptions),
     qc.prefetchQuery(harnessesQueryOptions),
     profile ? qc.prefetchQuery(profileQueryOptions(profile)) : undefined,
@@ -260,7 +260,7 @@ test("picking a profile adds its kits to the summary and fills the description, 
   );
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
-  // The fixture profile names local, which this factory disallows: the summary says Docker, so the body does too.
+  // The fixture profile names local, which this team disallows: the summary says Docker, so the body does too.
   expect(posts(api)[0]?.body).toEqual({
     handle: "team-lead",
     displayName: "Team Lead",
@@ -371,14 +371,14 @@ test("a manager passed by the opener is the Manager and is sent", async () => {
 
 // --- Runtime ---
 
-test("Local is aria-disabled when the factory disallows it, and pickable when it allows it", async () => {
-  const first = await open({ factory: { allowLocalRuntime: false } });
+test("Local is aria-disabled when the team disallows it, and pickable when it allows it", async () => {
+  const first = await open({ team: { allowLocalRuntime: false } });
   await openMore();
   expect(screen.getByRole("radio", { name: "Local" })).toHaveAttribute("aria-disabled", "true");
   act(() => closeSheet());
   first.unmount();
   clearDraft("new-agent");
-  await open({ factory: { allowLocalRuntime: true } });
+  await open({ team: { allowLocalRuntime: true } });
   await openMore();
   expect(screen.getByRole("radio", { name: "Local" })).not.toHaveAttribute("aria-disabled");
 });
@@ -675,7 +675,7 @@ test("the server's maySpawn field error lands on May spawn (R9)", async () => {
 
 test("the server's runtime field error lands on Runtime when it is shown, and on the outcome line when not (R9)", async () => {
   const first = await open({
-    factory: { allowLocalRuntime: true },
+    team: { allowLocalRuntime: true },
     extra: refuse({ code: "invalid_body", fields: { runtime: "Local runtime is disabled." } }),
   });
   await userEvent.type(displayName(), "dev");
@@ -686,7 +686,7 @@ test("the server's runtime field error lands on Runtime when it is shown, and on
   first.unmount();
   clearDraft("new-agent");
   await open({
-    factory: { allowLocalRuntime: false },
+    team: { allowLocalRuntime: false },
     extra: refuse({ code: "invalid_body", fields: { runtime: "Local runtime is disabled." } }),
   });
   await userEvent.type(displayName(), "dev2");
@@ -911,7 +911,7 @@ test("a profile prefill then typing is a draft, and keeps the profile (R4)", asy
 
 const RISK = /^Codex will run directly on this machine with full access\./;
 const ACK_LABEL =
-  "I understand this agent can read and change anything on this machine that the factory's user can.";
+  "I understand this agent can read and change anything on this machine that the user running Brownie can.";
 const ACK_ERROR = "Confirm that you understand before creating a local Codex agent.";
 const ackBox = () => screen.getByRole("checkbox", { name: ACK_LABEL });
 const harnessGroup = () => screen.getByRole("radiogroup", { name: "Harness" });
@@ -923,7 +923,7 @@ const bothHarnesses = { "GET /api/harnesses": () => json(harnessesBothBody) };
 /** Both harnesses installed, local allowed, a Claude credential and a Codex key. */
 const bothWorld = (over: World = {}): World => ({
   credentials: [credential("work"), codexKey()],
-  factory: { allowLocalRuntime: true },
+  team: { allowLocalRuntime: true },
   ...over,
   extra: { ...bothHarnesses, ...createdRoutes(), ...over.extra },
 });
@@ -1042,12 +1042,12 @@ test("creating from a local Codex profile preselects Local with the block open a
 });
 
 test("with local turned off, Local stays visible, aria-disabled, focusable and described", async () => {
-  await open(bothWorld({ factory: { allowLocalRuntime: false } }));
+  await open(bothWorld({ team: { allowLocalRuntime: false } }));
   await userEvent.click(radio("Codex"));
   await openMore();
   const local = radio("Local");
   expect(local).toHaveAttribute("aria-disabled", "true");
-  expect(local).toHaveAccessibleDescription(/Local is turned off for this factory\./);
+  expect(local).toHaveAccessibleDescription(/Local is turned off on this server\./);
   local.focus();
   expect(local).toHaveFocus();
   await userEvent.click(local);
@@ -1510,10 +1510,10 @@ test("a profile whose harness isn't installed keeps its harness on the locked pi
 });
 
 test("Runtime is Docker | Local with Image under Docker, its help, and the runtime note", async () => {
-  await open({ factory: { allowLocalRuntime: true } });
+  await open({ team: { allowLocalRuntime: true } });
   expect(radio("Docker")).toBeChecked();
   expect(screen.getByRole("textbox", { name: "Image" })).toHaveClass("font-mono");
-  expect(note("image")).toBe("Leave empty to use the factory image.");
+  expect(note("image")).toBe("Leave empty to use the default image.");
   expect(note("runtime")).toBe("Only people can change this later, in Configure.");
   await userEvent.click(radio("Local"));
   expect(screen.queryByRole("textbox", { name: "Image" })).toBeNull();
@@ -1526,7 +1526,7 @@ test("a malformed image is refused on blur with Not a valid image reference.", a
   expect(await screen.findByText("Not a valid image reference.")).toBeInTheDocument();
 });
 
-test("Local shows the risk block in place of Image; with local turned off, Local says Local is turned off for this factory.", async () => {
+test("Local shows the risk block in place of Image; with local turned off, Local says Local is turned off on this server.", async () => {
   const first = await open(bothWorld());
   await userEvent.click(radio("Codex"));
   await userEvent.click(radio("Local"));
@@ -1535,8 +1535,8 @@ test("Local shows the risk block in place of Image; with local turned off, Local
   act(() => closeSheet());
   first.unmount();
   clearDraft("new-agent");
-  await open(bothWorld({ factory: { allowLocalRuntime: false } }));
-  expect(radio("Local")).toHaveAccessibleDescription(/Local is turned off for this factory\./);
+  await open(bothWorld({ team: { allowLocalRuntime: false } }));
+  expect(radio("Local")).toHaveAccessibleDescription(/Local is turned off on this server\./);
 });
 
 test("a harness without a local runtime shows Runtime · Docker as a line, with Image under it", async () => {

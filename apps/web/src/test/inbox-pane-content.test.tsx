@@ -345,7 +345,7 @@ test("switching items shows skeletons, never the previous body", async () => {
 test("a notice shows its text and a link to the session, and has no composer", async () => {
   setup([
     item(1, {
-      from: { kind: "factory" },
+      from: { kind: "system" },
       about: "dev",
       preview: "Dev hit an error",
     }),
@@ -473,7 +473,7 @@ test("moving on cancels the request for the item passed over", async () => {
 const credential = (name: string, expiresAt: string, current: boolean, o: Over = {}) =>
   item(1, {
     kind: "credential",
-    from: { kind: "factory" },
+    from: { kind: "system" },
     credential: { name, expiresAt, current },
     link: { kind: "credential", name },
     preview: "stale stored body",

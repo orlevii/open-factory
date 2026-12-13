@@ -221,7 +221,7 @@ describe("row 18: a refusal names a hidden dependant by its label", () => {
       expect(res.json().error.code).toBe("kit_in_use");
       expectNoC(res.body, sees);
       expect(res.body.includes(LABEL)).toBe(!sees);
-      expect(existsSync(path.join(t.factoryHome, "kits", "acme"))).toBe(true);
+      expect(existsSync(path.join(t.brownieHome, "kits", "acme"))).toBe(true);
     },
   );
 
@@ -273,7 +273,7 @@ describe("row 18: a refusal names a hidden dependant by its label", () => {
     expect(res.json().error).toMatchObject({ agents: [], chiefsOfStaff: [LABEL] });
     expect(res.json().error.message).toContain(`Carried by: ${LABEL}.`);
     expectNoC(res.body, false);
-    expect(existsSync(path.join(t.factoryHome, "kits", "private"))).toBe(true);
+    expect(existsSync(path.join(t.brownieHome, "kits", "private"))).toBe(true);
   });
 });
 

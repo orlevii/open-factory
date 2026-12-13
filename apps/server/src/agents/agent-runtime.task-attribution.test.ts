@@ -31,7 +31,7 @@ async function sendTask(taskId: string) {
     toAgentId: h.agentId,
     body: "@or assigned you a task",
   });
-  await h.rt.deliver(row, { sender: "agent", fromLabel: "@factory", reason: "task_message" });
+  await h.rt.deliver(row, { sender: "agent", fromLabel: "@brownie", reason: "task_message" });
   return row;
 }
 /** The agent's turns in the order they opened (turn rows share a faked `started_at`). */
@@ -144,7 +144,7 @@ test("a task turn that takes in a report's fact mid-turn keeps its task", async 
     notice: "crashed",
     body: "halfway",
   });
-  await h.rt.deliver(update, { sender: "agent", fromLabel: "@factory", reason: "fact" });
+  await h.rt.deliver(update, { sender: "agent", fromLabel: "@brownie", reason: "fact" });
   await vi.advanceTimersByTimeAsync(0);
   await h.rt.settled();
   expect(h.driver.last.sent.at(-1)?.map((m) => m.kind)).toEqual(["system"]);

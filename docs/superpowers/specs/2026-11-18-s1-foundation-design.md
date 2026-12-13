@@ -16,7 +16,7 @@ Out of scope (from the roadmap): agents, harness, any domain tables beyond users
 
 ## 2. Acceptance criteria
 
-1. Fresh clone → `docker compose -f docker-compose.dev.yml up -d` → `cp .env.example .env` and set `FACTORY_SECRET_KEY` → `pnpm install && pnpm build && npm start` → open `http://localhost:3000` → sign up → land on the empty dashboard (Inbox + Agents panels) per `behavior/general.md`.
+1. Fresh clone → `docker compose -f docker-compose.dev.yml up -d` → `cp .env.example .env` and set `BROWNIE_SECRET_KEY` → `pnpm install && pnpm build && npm start` → open `http://localhost:3000` → sign up → land on the empty dashboard (Inbox + Agents panels) per `behavior/general.md`.
    (This rewords the roadmap AC "running `npm start`" to include install + build; see decision Q5.)
 2. A second user can sign up with a different email and handle. Both users see the same app; there are no roles.
 3. A duplicate handle (or email) is rejected with a clear form error.
@@ -67,8 +67,8 @@ Env vars only, parsed once at boot by one Zod schema (`apps/server/src/config.ts
 | Var                  | Required | Default                    | Notes                                                                                                                                                                                          |
 | -------------------- | -------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`       | yes      | —                          | Postgres URL                                                                                                                                                                                   |
-| `FACTORY_SECRET_KEY` | yes      | —                          | min 32 chars; root key, see below. The literal placeholder from `.env.example` (`change-me-to-a-random-string-of-32-chars-or-more`) is rejected with a hint to run `openssl rand -base64 32`   |
-| `FACTORY_HOME`       | no       | `~/brownie`           | non-empty string; leading `~` expanded, then `path.resolve`d to absolute. Existence is not checked and the directory is **not created in S1** (the first spec that writes there creates it)    |
+| `BROWNIE_SECRET_KEY` | yes      | —                          | min 32 chars; root key, see below. The literal placeholder from `.env.example` (`change-me-to-a-random-string-of-32-chars-or-more`) is rejected with a hint to run `openssl rand -base64 32`   |
+| `BROWNIE_HOME`       | no       | `~/brownie`           | non-empty string; leading `~` expanded, then `path.resolve`d to absolute. Existence is not checked and the directory is **not created in S1** (the first spec that writes there creates it)    |
 | `PUBLIC_URL`         | no       | `http://localhost:${PORT}` | must parse as an http(s) URL; its origin is used for better-auth base URL, trusted origins and the WS origin check. Users must open the app at exactly this origin (`127.0.0.1` ≠ `localhost`) |
 | `DEV_WEB_ORIGIN`     | no       | `http://localhost:5173`    | Vite dev server origin, trusted (better-auth + WS) only when `NODE_ENV !== "production"`                                                                                                       |
 | `PORT`               | no       | `3000`                     |                                                                                                                                                                                                |
@@ -78,7 +78,7 @@ Env vars only, parsed once at boot by one Zod schema (`apps/server/src/config.ts
 
 `DOCKER_HOST` is not read in S1.
 
-**Key derivation.** One helper (`apps/server/src/crypto/keys.ts`) derives purpose-specific subkeys from `FACTORY_SECRET_KEY` with HKDF-SHA256 (`node:crypto.hkdfSync`, fixed salt, `info` = purpose label, 32-byte output): `"better-auth"` (base64url-encoded and passed as better-auth's `secret` string) and `"secret-encryption"` (exported for later specs; unused in S1). Limitation, documented in the README: rotating `FACTORY_SECRET_KEY` invalidates all sessions and requires re-encrypting stored secrets.
+**Key derivation.** One helper (`apps/server/src/crypto/keys.ts`) derives purpose-specific subkeys from `BROWNIE_SECRET_KEY` with HKDF-SHA256 (`node:crypto.hkdfSync`, fixed salt, `info` = purpose label, 32-byte output): `"better-auth"` (base64url-encoded and passed as better-auth's `secret` string) and `"secret-encryption"` (exported for later specs; unused in S1). Limitation, documented in the README: rotating `BROWNIE_SECRET_KEY` invalidates all sessions and requires re-encrypting stored secrets.
 
 ## 5. Database (packages/db)
 
@@ -155,7 +155,7 @@ In production the server serves `apps/web/dist` via `@fastify/static`. `GET` req
 
 ### 7.7 Version and bundle mode
 
-Root `package.json` `version` (0.1.0) is the single source. esbuild `define` injects it as `__FACTORY_VERSION__` into the server and CLI bundles; dev (tsx) reads it from the root package.json. The server bundle also gets `__BUNDLED__ = true` via `define`; `index.ts` branches on it (bundled → migrations/web dist next to the bundle; source mode → `MIGRATIONS_DIR` exported by `@brownie/db`) instead of inferring the mode from file names.
+Root `package.json` `version` (0.1.0) is the single source. esbuild `define` injects it as `__BROWNIE_VERSION__` into the server and CLI bundles; dev (tsx) reads it from the root package.json. The server bundle also gets `__BUNDLED__ = true` via `define`; `index.ts` branches on it (bundled → migrations/web dist next to the bundle; source mode → `MIGRATIONS_DIR` exported by `@brownie/db`) instead of inferring the mode from file names.
 
 ## 8. Web (apps/web)
 
@@ -186,7 +186,7 @@ Root `package.json` `version` (0.1.0) is the single source. esbuild `define` inj
 
   ```
   docker compose -f docker-compose.dev.yml up -d
-  cp .env.example .env   # set FACTORY_SECRET_KEY
+  cp .env.example .env   # set BROWNIE_SECRET_KEY
   pnpm install && pnpm build && npm start
   ```
 
@@ -229,7 +229,7 @@ One job on `push` to `main` and on `pull_request`: Ubuntu, Node 24, pnpm via `pn
 3. `pnpm typecheck`
 4. `pnpm test` (with `DATABASE_URL` pointing at the service)
 5. `pnpm build`
-6. **CLI smoke:** start the built server in the background with a test `FACTORY_SECRET_KEY`, wait for `/api/status`, run `node apps/cli/dist/bwn.js status`, assert that the **server version line** (e.g. `Server version: 0.1.0`) matches the root `package.json` version (not just any occurrence, since the CLI version line contains it too).
+6. **CLI smoke:** start the built server in the background with a test `BROWNIE_SECRET_KEY`, wait for `/api/status`, run `node apps/cli/dist/bwn.js status`, assert that the **server version line** (e.g. `Server version: 0.1.0`) matches the root `package.json` version (not just any occurrence, since the CLI version line contains it too).
 
 ## 13. Error handling summary
 
@@ -247,7 +247,7 @@ One job on `push` to `main` and on `pull_request`: Ubuntu, Node 24, pnpm via `pn
 
 1. **Close open sign-up before v0.0.1 ships** (owner: S10). Once agents and credentials exist, open sign-up on a reachable server makes anyone an admin.
 2. **No password reset** in v0.0.1 (no mail transport) — recorded limitation.
-3. **Roadmap AC wording:** `docs/product/roadmap/v0.0.1/s01-foundation.md` AC should read "fresh clone → start Postgres → copy `.env.example` and set `FACTORY_SECRET_KEY` → install, build, `npm start`" (the product docs are not tracked in git; update the local copy).
+3. **Roadmap AC wording:** `docs/product/roadmap/v0.0.1/s01-foundation.md` AC should read "fresh clone → start Postgres → copy `.env.example` and set `BROWNIE_SECRET_KEY` → install, build, `npm start`" (the product docs are not tracked in git; update the local copy).
 
 Note: `fastify-type-provider-zod` lists `@fastify/swagger` and `openapi-types` as peers; expect pnpm peer warnings or auto-installs. That is not an OpenAPI feature (Q9 decided no OpenAPI).
 
@@ -258,6 +258,6 @@ Note: `fastify-type-provider-zod` lists `@fastify/swagger` and `openapi-types` a
 - Q8: esbuild bundles the server too; internal packages have no build step.
 - Q12: markdown components verified by tests only, not mounted on a route.
 - Q15: `bwn logout` included.
-- Q7 (sub-decision): single `FACTORY_SECRET_KEY` with HKDF subkeys.
+- Q7 (sub-decision): single `BROWNIE_SECRET_KEY` with HKDF subkeys.
 
 Full question/option/rationale log: the GitHub issue "S1 Foundation: design decisions".

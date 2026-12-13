@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { type FactoryMessage, renderEnvelopes } from "@brownie/harness";
+import { type BrownieMessage, renderEnvelopes } from "@brownie/harness";
 import type { Actor, ChatPage } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
@@ -317,11 +317,11 @@ test("a confirmed archive whose retry finds a branch the confirm didn't cover as
   expect((await archivedOf(pricing.id))?.archived_at).toEqual(expect.any(Number));
 });
 
-test("the factory's idle archive skips a branch whose spawned agent works, and ends nothing", async () => {
+test("Brownie's idle archive skips a branch whose spawned agent works, and ends nothing", async () => {
   const { branch } = await startBranch("pricing");
   const kid = await spawnedOf(branch.id, "cpo-pricing-kid");
   working(kid);
-  expect(await t.app.agents.archiveByFactory(branch.id)).toBe(false);
+  expect(await t.app.agents.archiveByServer(branch.id)).toBe(false);
   expect((await archivedOf(branch.id))?.archived_at).toBeNull();
   expect((await terminatedOf(kid))?.terminated_at).toBeNull();
 });
@@ -417,7 +417,7 @@ async function archivedBranch(name = "pricing") {
   return started;
 }
 /** The parent's newest process once it has been handed a message matching `pred`, and that message. */
-async function parentGot(pred: (m: FactoryMessage) => boolean) {
+async function parentGot(pred: (m: BrownieMessage) => boolean) {
   return vi.waitFor(() => {
     for (const p of [...driver.startsOf("cpo")].reverse()) {
       const m = p.sent.flat().find(pred);
@@ -702,7 +702,7 @@ test("unarchive resumes the same session and its first input says how long it wa
   expect(p.sent[0]).toEqual([
     expect.objectContaining({
       kind: "system",
-      fromKind: "factory",
+      fromKind: "system",
       body: "You were archived for 3 days. Files and tasks may have changed since: re-read the files before you decide.",
     }),
   ]);
@@ -1011,7 +1011,7 @@ test("a human deletes an archived branch: its own data and config dir go, every 
   // Its own: a loop hold with its parent, and a key file next to the owner's.
   const [lo, hi] = [branch.id, cpo.id].sort();
   await t.sql`insert into loop_holds (id, agent_a, agent_b, opened_at) values ('hold-1', ${lo ?? ""}, ${hi ?? ""}, now())`;
-  const keys = workspaceKeysDir(t.factoryHome, cpo.ref);
+  const keys = workspaceKeysDir(t.brownieHome, cpo.ref);
   writeFile(path.join(keys, `${branch.ref}.json`), "{}");
   writeFile(path.join(keys, `${cpo.ref}.json`), "{}");
   const workdir = t.seededWorkdir("cpo");

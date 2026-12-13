@@ -9,7 +9,7 @@ import { toCodexMcp } from "./mcp.ts";
 import { renderRules } from "./rules.ts";
 
 const SKILLS = path.join(".agents", "skills");
-/** What a workspace's `.codex/` may not hold: Codex would load it over the factory's config (spec §13.2). */
+/** What a workspace's `.codex/` may not hold: Codex would load it over Brownie's config (spec §13.2). */
 const PROJECT_CONFIG = ["config.toml", "hooks.json", "rules"];
 
 /** `<processDir>/AGENTS.md`: Codex's global instruction file, the analogue of Claude's `CLAUDE.md` in its config dir. */
@@ -96,7 +96,7 @@ async function placeCredentialFiles(
 
 /**
  * Codex's part of a workspace (spec §13.2), run at every start: the process's `CODEX_HOME` (`.codex-home/`, mode 0700) with a generated
- * `config.toml` and `rules/factory.rules`, its skills linked at `.agents/skills` (and `.codex-home/skills` emptied
+ * `config.toml` and `rules/brownie.rules`, its skills linked at `.agents/skills` (and `.codex-home/skills` emptied
  * but for `.system`), and a refusal of a workspace `.codex/` that would override them. The instructions file is
  * written by `Workspace` at `contextFile`. With `checkOnly` (a create's check) it only checks the skill links.
  * `auth.json` is the credential's (spec §8.1), not written here.
@@ -128,17 +128,17 @@ export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<Prep
   const perms = codexPermissions.read(doc);
   await safe.mkdirp(homeRel);
   await chmod(home, 0o700);
-  // Skills are scrubbed and relinked every start, so an agent can't plant one the factory never sees.
+  // Skills are scrubbed and relinked every start, so an agent can't plant one Brownie never sees.
   await safe.emptyDir(path.join(homeRel, "skills"), { keep: [".system"] });
-  // Nor can it plant a rule or a hook Codex would load beside the factory's own.
-  await safe.emptyDir(path.join(homeRel, "rules"), { keep: ["factory.rules"] });
+  // Nor can it plant a rule or a hook Codex would load beside Brownie's own.
+  await safe.emptyDir(path.join(homeRel, "rules"), { keep: ["brownie.rules"] });
   await rm(path.join(home, "hooks.json"), { recursive: true, force: true });
   await linkSkills(workdir, linked, opts);
   await safe.writeFile(
     path.join(homeRel, "config.toml"),
     renderConfigToml({ webSearch: perms.webSearch, mcp: mcp.tables }),
   );
-  await safe.writeFile(path.join(homeRel, "rules", "factory.rules"), renderRules(perms.forbidden));
+  await safe.writeFile(path.join(homeRel, "rules", "brownie.rules"), renderRules(perms.forbidden));
   await placeCredentialFiles(ctx, ctx.effective.config.runtime === "local");
   return prepared;
 }

@@ -2,7 +2,7 @@
 
 - **Task spec** (gitignored; read it in the main checkout): `docs/product/roadmap/v0.0.2/i5-skills-and-plugins.md`.
 - **Decision:** ADR 0024. Amends ADR 0017. Pre-release rules: ADR 0028 (no compatibility code, no data migration).
-- **Builds on:** I2 (overlay, merge, `validateEffective`, the change flow, ConfigForm, `FACTORY_ENV_NAMES`), I6 (`PathField`, `resolveHostFolder`), I4 (form errors) and U4 (sheets, drawers, peeks). I3 sits between I2 and I5 in the stack and is untouched, but its claude.ai sign-in is why §7.7 turns synced plugins off.
+- **Builds on:** I2 (overlay, merge, `validateEffective`, the change flow, ConfigForm, `BROWNIE_ENV_NAMES`), I6 (`PathField`, `resolveHostFolder`), I4 (form errors) and U4 (sheets, drawers, peeks). I3 sits between I2 and I5 in the stack and is untouched, but its claude.ai sign-in is why §7.7 turns synced plugins off.
 - **Consumers:** I7. Its `manage_org` tools read the Library and assign entries by name; they never write it (§11.1).
 - **Decision log:** the GitHub issue "I5: Skills and plugins — design".
   - Q1–Q21 and R1–R10 are the owner-proxy's (owner-i5) answers.
@@ -52,10 +52,10 @@ Each criterion names the PR that makes it true (§17).
    - "Find skills" shows "Found at a1b2c3d · main · …";
    - the source then reads "Pinned to a1b2c3d";
    - the checkout lands read-only in `state/library/github/<source>/<sha>/`.
-   Tests and evidence fetch from a local fixture repo through `FACTORY_GITHUB_URL`, never from the network.
+   Tests and evidence fetch from a local fixture repo through `BROWNIE_GITHUB_URL`, never from the network.
 3. (PR 1) "Check for updates" shows the newer commit and lists the skills it adds, removes or changes, without applying anything. The update view shows the date and subject, and a compare link for GitHub. "Update" repins, and agents using the source restart when idle with the line "skill x updated a1b2c3d → e4f5a6b". An update that would drop a skill in use is refused, and the refusal names its users.
 4. (PR 1) A local folder of skills is registered through `PathField`, with `~/` accepted. Edits inside a registered skill show live.
-   - The folder is refused if it is the home directory, an ancestor of it, or anything under `FACTORY_HOME`.
+   - The folder is refused if it is the home directory, an ancestor of it, or anything under `BROWNIE_HOME`.
    - At every start, a picked skill folder that has become a link, or holds `.claude-plugin/`, makes the skill "Unusable".
 5. (PR 1) A template picks skills in its Configuration form:
    - a persistent agent shows them read-only under "From template dev";
@@ -67,7 +67,7 @@ Each criterion names the PR that makes it true (§17).
 8. (PR 2) Adding a marketplace works like this:
    - it shows "Found acme at a1b2c3d" first, with its plugins and whether each can be pinned;
    - a name that is taken or reserved is refused at the preview;
-   - Skills keeps a read-only checkout at that commit (`state/library/marketplaces/acme/<sha>/`), and nothing runs Claude Code. Tests use a local fixture repo through `FACTORY_GITHUB_URL`.
+   - Skills keeps a read-only checkout at that commit (`state/library/marketplaces/acme/<sha>/`), and nothing runs Claude Code. Tests use a local fixture repo through `BROWNIE_GITHUB_URL`.
 9. (PR 2) Selecting a plugin for a template (including a host plugin, after Add its marketplace) writes `enabledPlugins["name@mkt"]: true` and `extraKnownMarketplaces[mkt]` with the registry's source and `ref` set to the commit Skills read (pinned by default). Both are visible in the raw tab. At the agent's first start Claude Code installs the plugin into the agent's plugins dir, and the plugin is listed in its `system/init` (fake Claude in tests).
 10. (PR 2) Create and spawn never install, and the factory never runs `claude plugin`. Spawning three agents from a template with a plugin: each `spawn_agent` returns without an install; at each agent's first start fake Claude's log shows one install into **that agent's** plugins dir; a restart with nothing changed installs nothing.
 11. (PR 2) The plugin peek lists everything that runs:
@@ -110,7 +110,7 @@ Today means the I3 branch as specified. The I2 rows describe I2's design, becaus
 
 | Area | Today (code, or the I2 design) | After I5 |
 |---|---|---|
-| Host Claude dir | `FACTORY_HOST_SKILLS_DIR` (`config.ts:80`, default `~/.claude/skills`), the README row, `.env.example`, 8 smoke scripts, `config.test.ts` | `FACTORY_HOST_CLAUDE_DIR` (default `~/.claude`). Skills are read from `<dir>/skills`, and host plugins from `<dir>/plugins` (read only). The old variable is deleted everywhere and never read, with no alias (Q11, ADR 0028); like S10's removed variables, it is named in the `REMOVED_ENV` boot warning ("FACTORY_HOST_SKILLS_DIR is no longer read; set FACTORY_HOST_CLAUDE_DIR to the Claude folder.") |
+| Host Claude dir | `BROWNIE_HOST_SKILLS_DIR` (`config.ts:80`, default `~/.claude/skills`), the README row, `.env.example`, 8 smoke scripts, `config.test.ts` | `BROWNIE_HOST_CLAUDE_DIR` (default `~/.claude`). Skills are read from `<dir>/skills`, and host plugins from `<dir>/plugins` (read only). The old variable is deleted everywhere and never read, with no alias (Q11, ADR 0028); like S10's removed variables, it is named in the `REMOVED_ENV` boot warning ("BROWNIE_HOST_SKILLS_DIR is no longer read; set BROWNIE_HOST_CLAUDE_DIR to the Claude folder.") |
 | Skill refs | `skills: [name]`, `hostSkillSchema`, resolved only against the host dir (`links.ts resolveHostSkills`; `validate.ts:158`) | Same field, resolved against the Library: host, folder, GitHub, plus the template's `skills/` (§5) |
 | Template-local skills | I2: linked live from `realpath(<tpl>/skills)/<name>`, with a mount exemption (I2 §6.4) | Unchanged, plus the `.claude-plugin/` refusal. Listed in the Library under "Template skills" |
 | Host skill list API | I2: `GET /api/host-skills` | Deleted in PR 1. Replaced by `GET /api/library/skills` |
@@ -211,7 +211,7 @@ Every skill visible to the factory has one **name**, its folder name.
 
 `LibraryIndex.skills()` reads everything live on every call, with no watcher (like templates):
 
-1. **Host.** The entries of `<FACTORY_HOST_CLAUDE_DIR>/skills` that are directories holding a `SKILL.md` and whose names match `HOST_SKILL_PATTERN`.
+1. **Host.** The entries of `<BROWNIE_HOST_CLAUDE_DIR>/skills` that are directories holding a `SKILL.md` and whose names match `HOST_SKILL_PATTERN`.
    - A top-level symlink is followed, as today, because the dir is the operator's own.
    - Other entries are skipped silently: `*.zip`, folders without `SKILL.md`.
 2. **Folder sources.** For each live source and each picked name, the skill is at `path/<name>`, or at `path` itself for a one-skill source (§6.1).
@@ -240,7 +240,7 @@ It is computed in JS from the `templates` and `agents` rows.
 - **Folder check.** `checkSkillFolder(real)` shares one forbidden-set function with `checkMounts` (§6.5), so the two can't drift. It refuses:
   - `/`;
   - the host home (both `$HOME` and the user-db home) and its ancestors;
-  - `FACTORY_HOME`, anything under it, and its ancestors;
+  - `BROWNIE_HOME`, anything under it, and its ancestors;
   - a Docker socket and its ancestors.
 
   The field note reads "This folder can't be shared with agents.", with the reason after it: "It's your home folder." or "It's inside the factory's folder."
@@ -259,7 +259,7 @@ It is computed in JS from the `templates` and `agents` rows.
 - **Path:** optional. Normalised; segments `.` and `..` are refused, and so is an absolute path.
 - **Branch:** optional. The git ref-format rules are implemented in TS: no `..`, `@{`, control characters, `~^:?*[\`, leading `-` or `.lock` suffix. `git check-ref-format --branch` isn't used, because it expands `@{-1}`.
 
-Anything else is refused with "Use owner/repo or a github.com URL.": other hosts, userinfo, `?`, `#`, SSH. The URL is `${FACTORY_GITHUB_URL}/${owner}/${repo}.git`. `FACTORY_GITHUB_URL` defaults to `https://github.com` and is an operator env var that tests and the evidence pass point at a fixture.
+Anything else is refused with "Use owner/repo or a github.com URL.": other hosts, userinfo, `?`, `#`, SSH. The URL is `${BROWNIE_GITHUB_URL}/${owner}/${repo}.git`. `BROWNIE_GITHUB_URL` defaults to `https://github.com` and is an operator env var that tests and the evidence pass point at a fixture.
 
 **Runner.** `runGit(args, { cwd })`:
 - an empty temp cwd;
@@ -270,7 +270,7 @@ Anything else is refused with "Use owner/repo or a github.com URL.": other hosts
 Every command starts with:
 
 ```
--c protocol.allow=never -c protocol.https.allow=always [-c protocol.file.allow=always  // only when FACTORY_GITHUB_URL is file:]
+-c protocol.allow=never -c protocol.https.allow=always [-c protocol.file.allow=always  // only when BROWNIE_GITHUB_URL is file:]
 -c core.symlinks=false -c core.hooksPath=/dev/null -c core.fsmonitor=false -c submodule.recurse=false
 -c fetch.recurseSubmodules=false -c credential.interactive=false
 ```
@@ -307,7 +307,7 @@ The only bound on the download itself is the operation's time budget, and the sp
 
 **Update view** (in the Source peek, §10.3):
 - the line "a1b2c3d → e4f5a6b · 2 days ago · <subject>";
-- a compare link, `https://github.com/<repo>/compare/<old>...<new>`, shown only when `FACTORY_GITHUB_URL` is the default;
+- a compare link, `https://github.com/<repo>/compare/<old>...<new>`, shown only when `BROWNIE_GITHUB_URL` is the default;
 - the changes to the picked skills, found by comparing `trees`:
   - "changed", with frontmatter `hooks` added or removed shown as `+`/`−` lines. A changed skill whose frontmatter hooks or executable files were added or changed is marked "Runs code changed" and listed first;
   - "removed";
@@ -333,14 +333,14 @@ The only bound on the download itself is the operation's time budget, and the sp
 
 `buildMounts` takes `skillPaths` (every resolved skill realpath, read-only) in place of `hostSkillPaths` (PR 1). In PR 2, `pluginsDir` becomes the agent's plugins dir, mounted **read-write**, and `declaredMarketplaceDirs` becomes the registered directory marketplaces of plugins in the closure.
 
-`checkMounts` keeps every refusal it has today, including the I2 template-skill exemption. It gains exactly two classes under `FACTORY_HOME`. Each uses parity targets and must sit at an exact location with every component `lstat`ed from `<FH>/state` down as a directory, never a link:
+`checkMounts` keeps every refusal it has today, including the I2 template-skill exemption. It gains exactly two classes under `BROWNIE_HOME`. Each uses parity targets and must sit at an exact location with every component `lstat`ed from `<FH>/state` down as a directory, never a link:
 
 1. **GitHub skill** (PR 1, read-only). `real` equals `join(realpath(<FH>/state/library/github), <id>, <sha>[, <name>])`.
 2. **This agent's plugins dir** (PR 2, **read-write**). `real` equals `realpath(<FH>/state/agents/<slug>/plugins)` for the agent being started, and no other agent's.
 
 Nothing else under `state/` is newly allowed. The refusal message becomes "… isn't this agent's workdir, a registered skill or this agent's plugins dir".
 
-**Tests** (default layout, with `FACTORY_HOME` under `HOME`):
+**Tests** (default layout, with `BROWNIE_HOME` under `HOME`):
 - a GitHub skill mounts;
 - `state/library/github` replaced by a link to `~/.ssh` is refused;
 - a `<sha>` dir replaced by a link to `state/agents/bob` is refused;
@@ -420,7 +420,7 @@ Measured on 2026-11-24 (main, G1 item 20, `brownie-base:dev`, Claude Code 2.1.32
    - `FORCE_AUTOUPDATE_PLUGINS=1` only when a declared marketplace is Latest, because the docs say `DISABLE_AUTOUPDATER` otherwise turns the plugin auto-update pass off too (a safeguard taken from the docs: G1 item 7 saw a clone reach the remote HEAD at the first restart with and without it, so it was not shown to be needed);
    - `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1` on every start that declares a plugin from a remote marketplace (G1 item 8, 2026-11-24, on 2.1.331: without it a remote marketplace is cloned and the session reaches `init` before the plugins install; they appear only later in a long session, never in a short one. With it the installs finish before `init`. A directory marketplace installs before `init` either way, G1 item 2).
 
-   These names, plus `CLAUDE_CODE_PLUGIN_SEED_DIR`, `CLAUDE_CODE_PLUGIN_DIRS` and `DISABLE_UPDATES`, join `FACTORY_ENV_NAMES` (`packages/shared/src/config.ts`), so no template, overlay, secret or project `env` can set them, and `buildAgentEnv` accepts them.
+   These names, plus `CLAUDE_CODE_PLUGIN_SEED_DIR`, `CLAUDE_CODE_PLUGIN_DIRS` and `DISABLE_UPDATES`, join `BROWNIE_ENV_NAMES` (`packages/shared/src/config.ts`), so no template, overlay, secret or project `env` can set them, and `buildAgentEnv` accepts them.
 5. **The factory-owned plugin keys** go as an inline JSON string, `--settings '<json>'`, built at each start (carried by `AgentRuntimeSpec.settingsJson`). The file never lands in the workdir or a mount, and holds no secrets. A copy is kept at `state/agents/<slug>/plugin-settings.json` for diagnosis only. Command-line settings outrank local, project and user settings (R11). `buildSettings` drops its plugin inputs. The keys:
    - `enabledPlugins`:
      - `true` for `closure`;
@@ -477,7 +477,7 @@ Measured on 2026-11-24 (main, G1 item 20, `brownie-base:dev`, Claude Code 2.1.32
 
 ### 7.6 Host plugins (Q7)
 
-- `HostPlugins.list()` reads `<FACTORY_HOST_CLAUDE_DIR>/plugins/installed_plugins.json` and `known_marketplaces.json` (`lstat`, size caps).
+- `HostPlugins.list()` reads `<BROWNIE_HOST_CLAUDE_DIR>/plugins/installed_plugins.json` and `known_marketplaces.json` (`lstat`, size caps).
   - Each distinct key is listed once, with the install whose `lastUpdated` is newest (versions may be hashes).
   - Contents are read from its `installPath`, which must be inside `realpath(<hostdir>/plugins/cache)` or a host directory marketplace. Otherwise the contents read "Can't show: outside the host's plugin folder."
 - **A key whose marketplace is registered** isn't listed under "On this host". Its Library peek adds "Also on this host (1.2.0)."
@@ -542,7 +542,7 @@ The result is cached in memory by checkout path, which is immutable per commit.
 - **Running commands** (every key the settings reference marks "Any file" and describes as running a command or executable, checked against the shipped version's settings reference):
   - `hooks`, `statusLine`, `fileSuggestion`;
   - `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper`.
-- **`env`:** any entry whose name `isFactoryEnvName` accepts (`FACTORY_ENV_NAMES` or the `BROWNIE_` prefix), so a project `env` can't redirect `CLAUDE_CODE_PLUGIN_CACHE_DIR` or change the auto-update rules.
+- **`env`:** any entry whose name `isFactoryEnvName` accepts (`BROWNIE_ENV_NAMES` or the `BROWNIE_` prefix), so a project `env` can't redirect `CLAUDE_CODE_PLUGIN_CACHE_DIR` or change the auto-update rules.
 
 Templates and overlays keep I2's rules (templates are trusted operator input; overlays refuse the factory keys). The start check (§7.3) refuses **every** key in this list in agent-writable project and local settings. The plan's first PR 1 task re-reads the shipped version's settings reference and updates the list, and a test pins it.
 
@@ -995,7 +995,7 @@ There is no change to the `agents` or `templates` columns.
 
 **Reset step**, stated in each PR and in the plan:
 - **Everywhere:** drop the database and recreate agents.
-- **PR 1:** rename `FACTORY_HOST_SKILLS_DIR` to `FACTORY_HOST_CLAUDE_DIR` in `.env` (pointing at the Claude dir, not its `skills/`). The old name is never read; boot warns once if it is still set.
+- **PR 1:** rename `BROWNIE_HOST_SKILLS_DIR` to `BROWNIE_HOST_CLAUDE_DIR` in `.env` (pointing at the Claude dir, not its `skills/`). The old name is never read; boot warns once if it is still set.
 - **PR 2:**
   - templates listing `plugins:` fail validation ("Unknown field."): move them to `enabledPlugins` in `settings.json`;
   - add their marketplaces in Skills, then pick the plugins again in each template (that writes the pins);
@@ -1074,7 +1074,7 @@ The plan's first PR 2 tasks turn this into scripts (`scripts/g1/run.sh`, `script
 
 **Server.** DB tests get their database through `makeTestApp`/`createTestDb` (a copy of a template migrated once, `createMigratedTestDatabase`) and run in CI (a `checks` job plus four test shards); where the local Postgres role is unavailable they run only there. All tests follow AGENTS.md "Testing standards": behaviour, not CSS classes or existence; look and layout are checked in the browser evidence.
 
-- **`git-fetch`,** against a fixture repo built in the test (`git init`, commits, a symlink, a gitlink, a 51 MB blob, a `.claude-plugin/` skill, a mismatched frontmatter) and served through `file://` with `FACTORY_GITHUB_URL`:
+- **`git-fetch`,** against a fixture repo built in the test (`git init`, commits, a symlink, a gitlink, a 51 MB blob, a `.claude-plugin/` skill, a mismatched frontmatter) and served through `file://` with `BROWNIE_GITHUB_URL`:
   - resolve: exact-match ls-remote (a decoy `refs/heads/x/refs/heads/main` is ignored) and the default branch's name;
   - fetch: HEAD equals the sha (a fake `git` returning another commit fails closed); a symlink arrives as a file; a gitlink as an empty dir; the 50 MB cap; a subpath escape is refused;
   - the checkout is read-only, and `trees` is recorded;
@@ -1087,7 +1087,7 @@ The plan's first PR 2 tasks turn this into scripts (`scripts/g1/run.sh`, `script
   - `usedBy`.
 - **Sources service:**
   - add refuses taken names and unusable skills;
-  - the folder forbidden set (`~`, an ancestor of home, under `FACTORY_HOME`);
+  - the folder forbidden set (`~`, an ancestor of home, under `BROWNIE_HOME`);
   - Find more;
   - update: refused when it drops a used skill, refused when it would empty the source, and "changed" comes from `trees`;
   - Undo inside the window, refused after it and after a name is taken; boot purge;
@@ -1101,7 +1101,7 @@ The plan's first PR 2 tasks turn this into scripts (`scripts/g1/run.sh`, `script
   - each skill message;
   - the template-local collision, for templates and overlays;
   - `enabledPlugins` cases: false, undeclared, unregistered, source mismatch, an overlay plugin from a non-template marketplace, a refused source kind, and `syncClaudeAiPlugins` in a template.
-- **Marketplaces,** against a fixture marketplace repo served through `file://` with `FACTORY_GITHUB_URL` (no Claude Code involved):
+- **Marketplaces,** against a fixture marketplace repo served through `file://` with `BROWNIE_GITHUB_URL` (no Claude Code involved):
   - the preview reads the catalog at the commit, with pinnable and refused reasons; a taken or reserved name is refused;
   - add moves the preview into a read-only checkout; a swept preview re-fetches (202), and boot removes a row left `adding`;
   - check and update move only the Library's commit, list the changed plugins by catalog entry and by tree, "Runs code changed" first, and change no declaration;
@@ -1169,7 +1169,7 @@ The plan's first PR 2 tasks turn this into scripts (`scripts/g1/run.sh`, `script
 - `library_changed` invalidation;
 - fix-link arrival.
 
-**Evidence pass** (the plan's last tasks). Real browser, Chromium and WebKit headless, through the U4 harness's `run.sh` lock, with fake Claude only. GitHub fetches go to a local fixture repo through `FACTORY_GITHUB_URL=file://…`. Covered: the three views, the peeks, the add sheets and the pickers, at 1440, 1024, 390 and 375px, and 390px at 200% text. Acceptance flows 1–6 run in PR 1, and flows 8–13 and 15 in PR 2 (fake Claude installs into a temp plugins dir; nothing is installed on the host).
+**Evidence pass** (the plan's last tasks). Real browser, Chromium and WebKit headless, through the U4 harness's `run.sh` lock, with fake Claude only. GitHub fetches go to a local fixture repo through `BROWNIE_GITHUB_URL=file://…`. Covered: the three views, the peeks, the add sheets and the pickers, at 1440, 1024, 390 and 375px, and 390px at 200% text. Acceptance flows 1–6 run in PR 1, and flows 8–13 and 15 in PR 2 (fake Claude installs into a temp plugins dir; nothing is installed on the host).
 
 **Worst-case fixture:**
 - a 40-skill GitHub source;
@@ -1213,7 +1213,7 @@ Three stacked PRs on I3's last branch, in a line: `i5/1-library-skills` → `i5/
 1. **`i5/1-library-skills`:**
    - §5, §6, §8 for skills, §9.1–§9.2 and §9.4–§9.6, §10 for skills (no view switch until PR 2), §11.1 (route tests), the §6.4 checks (`.claude/skills` plugin check and the `.claude-config/skills` scrub), the §7.3 step 3 checks (project and local settings against §7.10's `RESERVED_SETTINGS_KEYS`, frontmatter hooks on agent-written skills and subagents, and emptying `.claude-config/{agents,commands}`), and §7.10 itself;
    - PR 1 keeps I2's per-agent plugin install and its `pluginsDir` mount class. It adds only §6.5's GitHub-skill mount class (the read-write plugins-dir class comes in PR 2), and `Effective.library.plugins` is `{}`;
-   - `FACTORY_HOST_CLAUDE_DIR` across `config.ts`, `config.test.ts`, the README, `.env.example`, the 8 smoke scripts and the test helpers;
+   - `BROWNIE_HOST_CLAUDE_DIR` across `config.ts`, `config.test.ts`, the README, `.env.example`, the 8 smoke scripts and the test helpers;
    - `/api/host-skills` deleted;
    - DESIGN.md amendments 1, 2, 3 (SKILL.md and files), 4, 5 and 6.
 2. **`i5/2-plugins`.** Its implementation started after G1 (§13) ran.
@@ -1243,7 +1243,7 @@ Three stacked PRs on I3's last branch, in a line: `i5/1-library-skills` → `i5/
 - **Agent runtime:** the plugin env (`CLAUDE_CODE_PLUGIN_CACHE_DIR`, `DISABLE_AUTOUPDATER`, `FORCE_AUTOUPDATE_PLUGINS` for Latest), the reserved env names, the version floor, the `plugin_not_loaded` event and notice.
 - **Base image:** Claude Code pinned to 2.1.331 in `images/base/claude-code-version` (no release-age wait for this pin while pre-release), and the version label; plugin runtimes (`node`, `npx`, `uvx`, `bun` and whatever a plugin's hooks call) must be baked into an agent image; Brownie doesn't provide or test them.
 - **Issue #56** (plugin install cost): re-scope or close. Measured cold installs are about 2.5–4 s per plugin including the marketplace clone, about 0.3 s when installed (§7 note); heavy or native dependency trees are unmeasured.
-- **I6 path help:** the I5 fields now exist. The README replaces `FACTORY_HOST_SKILLS_DIR` with `FACTORY_HOST_CLAUDE_DIR`.
+- **I6 path help:** the I5 fields now exist. The README replaces `BROWNIE_HOST_SKILLS_DIR` with `BROWNIE_HOST_CLAUDE_DIR`.
 - **Factory MCP (I7 note):** Library tools are read-only, and `enabledPlugins` is a code-running key.
 
 ## 19. Reviews: what changed
@@ -1304,7 +1304,7 @@ Certainty is on a 1–5 scale. **Bold** marks the decisions for Or's review.
 | Q8 | git CLI, hardened; host credentials only; HEAD verified; no submodules or LFS; 50 MB cap; read-only | 4 |
 | Q9 | Superseded by P2 (Or): pinned by default; Latest is an explicit choice | – |
 | Q10 | Human repins that show a contents diff; one pin per marketplace per template; no GC | 4 |
-| Q11 | `FACTORY_HOST_CLAUDE_DIR` replaces `FACTORY_HOST_SKILLS_DIR` | 4 |
+| Q11 | `BROWNIE_HOST_CLAUDE_DIR` replaces `BROWNIE_HOST_SKILLS_DIR` | 4 |
 | Q12 | Three stacked PRs, each with its UI; the reset step and deletions land in the same PR | **3** |
 | Q13 | A Skills page with Skills, Plugins and Marketplaces views; peeks; create sheets | 4 |
 | Q14 | Row anatomy and states, "Not used", hooks first, zero kinds left out | 4 |

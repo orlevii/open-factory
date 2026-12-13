@@ -1,4 +1,4 @@
-import { isFactoryEnvName } from "@brownie/shared";
+import { isBrownieEnvName } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { deliverClaudeCredential } from "../harnesses/claude/credentials.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
@@ -14,7 +14,7 @@ const serverEnv = {
   TERM: "xterm",
   TMPDIR: "/tmp",
   DATABASE_URL: "postgres://secret",
-  FACTORY_SECRET_KEY: "s".repeat(40),
+  BROWNIE_SECRET_KEY: "s".repeat(40),
   ANTHROPIC_API_KEY: "server-own",
   CLAUDE_CODE_OAUTH_TOKEN: "server-own",
   CLAUDE_CONFIG_DIR: "/home/u/.claude",
@@ -58,7 +58,7 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
 
 test.each([
   ["PATH", "/usr/bin"],
-  ["CLAUDE_CODE_OAUTH_TOKEN", "factory-token"],
+  ["CLAUDE_CODE_OAUTH_TOKEN", "brownie-token"],
   ["CLAUDE_CONFIG_DIR", "/c"],
   ["GIT_AUTHOR_NAME", "a1"],
   ["BROWNIE_AGENT_TOKEN", "t"],
@@ -66,7 +66,7 @@ test.each([
   // a secret named like the other credential var is not a way to set two credentials
   ["ANTHROPIC_API_KEY", undefined],
   ["DISABLE_UPDATES", undefined],
-] as const)("a secret named %s can't override the factory's value", (name, expected) => {
+] as const)("a secret named %s can't override Brownie's value", (name, expected) => {
   for (const runtime of ["local", "docker"] as const) {
     const env = buildAgentEnv(
       serverEnv,
@@ -74,7 +74,7 @@ test.each([
         harnessEnv: { CLAUDE_CONFIG_DIR: "/c", DISABLE_AUTOUPDATER: "1" },
         handle: "a1",
         ref: "p3dh8vcn",
-        credential: cred("oauth_token", "factory-token"),
+        credential: cred("oauth_token", "brownie-token"),
         agentToken: "t",
         secrets: { [name]: "evil" },
         env: {},
@@ -88,7 +88,7 @@ test.each([
   }
 });
 
-test("a secret with a name the factory doesn't own is passed through", () => {
+test("a secret with a name Brownie doesn't own is passed through", () => {
   const env = buildAgentEnv(serverEnv, { ...extra, env: {}, secrets: { GH_TOKEN: "gh" } }, "local");
   expect(env.GH_TOKEN).toBe("gh");
 });
@@ -109,7 +109,7 @@ test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => 
   );
   expect(env.ANTHROPIC_API_KEY).toBe("k");
   expect(env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
-  for (const k of ["DATABASE_URL", "FACTORY_SECRET_KEY", "SSH_AUTH_SOCK", "RANDOM_NEW_VAR"])
+  for (const k of ["DATABASE_URL", "BROWNIE_SECRET_KEY", "SSH_AUTH_SOCK", "RANDOM_NEW_VAR"])
     expect(env).not.toHaveProperty(k);
 });
 
@@ -182,7 +182,7 @@ test.each(["local", "docker"] as const)("%s: server-only vars never leak", (rt) 
     {
       ...serverEnv,
       DATABASE_URL: "x",
-      FACTORY_SECRET_KEY: "y",
+      BROWNIE_SECRET_KEY: "y",
       ANTHROPIC_API_KEY: "z",
       CLAUDE_FOO: "w",
       RANDOM_VAR: "v",
@@ -192,7 +192,7 @@ test.each(["local", "docker"] as const)("%s: server-only vars never leak", (rt) 
   );
   for (const k of [
     "DATABASE_URL",
-    "FACTORY_SECRET_KEY",
+    "BROWNIE_SECRET_KEY",
     "CLAUDE_FOO",
     "RANDOM_VAR",
     "SSH_AUTH_SOCK",
@@ -227,7 +227,7 @@ test("docker: no host PATH/HOME/USER/SHELL; BROWNIE_URL set", () => {
 });
 
 test.each(["local", "docker"] as const)(
-  "%s: factory-owned and process-critical names in the yaml env are deleted, not passed on",
+  "%s: Brownie-owned and process-critical names in the yaml env are deleted, not passed on",
   (rt) => {
     const env = buildAgentEnv(
       serverEnv,
@@ -252,7 +252,7 @@ test.each(["local", "docker"] as const)(
 );
 
 test.each(["local", "docker"] as const)(
-  "%s: factory-owned and process-critical names among the secrets are deleted too (defence in depth)",
+  "%s: Brownie-owned and process-critical names among the secrets are deleted too (defence in depth)",
   (rt) => {
     const env = buildAgentEnv(
       serverEnv,
@@ -331,7 +331,7 @@ test("model and effort are omitted when the snapshot sets none", () => {
 test.each([
   ["oauth_token", "local"],
   ["api_key", "docker"],
-] as const)("every name the factory sets is a factory-owned name (%s, %s)", (kind, runtime) => {
+] as const)("every name Brownie sets is a Brownie-owned name (%s, %s)", (kind, runtime) => {
   const env = buildAgentEnv(
     serverEnv,
     {
@@ -347,9 +347,9 @@ test.each([
     runtime,
   );
   for (const k of ["CLAUDE_CONFIG_DIR", "GIT_AUTHOR_NAME", "BROWNIE_AGENT_TOKEN"])
-    expect(isFactoryEnvName(k), k).toBe(true);
+    expect(isBrownieEnvName(k), k).toBe(true);
   for (const k of Object.keys(env).filter((k) => k !== "GH_TOKEN" && !(k in serverEnv)))
-    expect(isFactoryEnvName(k), k).toBe(true);
+    expect(isBrownieEnvName(k), k).toBe(true);
 });
 
 test("a credential delivery's files never reach the env: the workspace prepare mounts or links them", () => {

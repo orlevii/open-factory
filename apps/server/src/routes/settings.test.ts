@@ -1,9 +1,9 @@
-import type { FactorySettingsDto, ServerMessage } from "@brownie/shared";
+import type { ServerMessage, TeamSettingsDto } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { makeTestApp, signUp } from "../test/helpers.ts";
 
-/** S10 §8.3, §13: the factory settings REST surface, human session only. */
+/** S10 §8.3, §13: the team settings REST surface, human session only. */
 let h: Awaited<ReturnType<typeof makeTestApp>>;
 let or: Awaited<ReturnType<typeof signUp>>;
 
@@ -16,7 +16,7 @@ afterEach(() => h.close());
 const call = (method: "GET" | "PATCH", payload?: object) =>
   h.app.inject({
     method,
-    url: "/api/settings/factory",
+    url: "/api/settings/team",
     headers: { cookie: or.cookie },
     ...(payload ? { payload } : {}),
   });
@@ -44,8 +44,8 @@ test("PATCH saves, publishes settings_changed and names the editor by handle", a
   expect(r.statusCode).toBe(200);
   expect(r.json()).toMatchObject({ warmWindowMinutes: 120, updatedBy: "@or" });
   expect(frames).toContainEqual({ type: "settings_changed" });
-  expect(h.app.factorySettings.warmWindowMinutes()).toBe(120);
-  const got = (await call("GET")).json() as FactorySettingsDto;
+  expect(h.app.teamSettings.warmWindowMinutes()).toBe(120);
+  const got = (await call("GET")).json() as TeamSettingsDto;
   expect(got).toMatchObject({ warmWindowMinutes: 120, updatedBy: "@or" });
   expect(typeof got.updatedAt).toBe("string");
 });
@@ -56,22 +56,22 @@ test("PATCH of one key keeps the other, and both survive a restart", async () =>
   const expected = { warmWindowMinutes: 120, loopGuardMessages: 5 };
   expect((await call("GET")).json()).toMatchObject(expected);
   const restarted = await h.reopen();
-  expect(restarted.app.factorySettings.get()).toMatchObject(expected);
+  expect(restarted.app.teamSettings.get()).toMatchObject(expected);
 });
 
 test("a stored row missing a key reads that key's default", async () => {
-  await h.sql`update factory_settings set settings = '{"warmWindowMinutes": 90}'::jsonb`;
+  await h.sql`update team_settings set settings = '{"warmWindowMinutes": 90}'::jsonb`;
   const restarted = await h.reopen();
-  expect(restarted.app.factorySettings.get()).toMatchObject({
+  expect(restarted.app.teamSettings.get()).toMatchObject({
     warmWindowMinutes: 90,
     loopGuardMessages: 10,
   });
 });
 
 test("a hand-edited invalid stored key reads its default and the app still boots", async () => {
-  await h.sql`update factory_settings set settings = '{"warmWindowMinutes": 0, "loopGuardMessages": 1}'::jsonb`;
+  await h.sql`update team_settings set settings = '{"warmWindowMinutes": 0, "loopGuardMessages": 1}'::jsonb`;
   const restarted = await h.reopen();
-  expect(restarted.app.factorySettings.get()).toMatchObject({
+  expect(restarted.app.teamSettings.get()).toMatchObject({
     warmWindowMinutes: 70,
     loopGuardMessages: 10,
   });
@@ -82,7 +82,7 @@ test("PATCH is strict: allowLocalRuntime, updatedBy or an unknown key is 400 inv
     expect(r.statusCode).toBe(400);
     expect(r.json().error.code).toBe("invalid_settings");
   }
-  expect(h.app.factorySettings.get().updatedAt).toBeNull();
+  expect(h.app.teamSettings.get().updatedAt).toBeNull();
 });
 
 test("PATCH out of bounds is 400 with the field message", async () => {
@@ -92,7 +92,7 @@ test("PATCH out of bounds is 400 with the field message", async () => {
     code: "invalid_settings",
     fields: { warmWindowMinutes: "Enter a whole number from 1 to 1440." },
   });
-  expect(h.app.factorySettings.warmWindowMinutes()).toBe(70);
+  expect(h.app.teamSettings.warmWindowMinutes()).toBe(70);
 });
 
 test.each([["2"], [null], [2.5]])(
@@ -116,7 +116,7 @@ test("an empty PATCH returns the settings without writing or publishing", async 
     expect(r.json()).toMatchObject({ warmWindowMinutes: 70, updatedAt: null, updatedBy: null });
   }
   expect(frames).not.toContainEqual({ type: "settings_changed" });
-  expect(h.app.factorySettings.get().updatedAt).toBeNull();
+  expect(h.app.teamSettings.get().updatedAt).toBeNull();
 });
 
 test.each([
@@ -125,7 +125,7 @@ test.each([
 ] as const)(
   "%s needs a human session: no auth and a live agent token both get 401",
   async (method, payload) => {
-    const url = "/api/settings/factory";
+    const url = "/api/settings/team";
     expect((await h.app.inject({ method, url, ...(payload ? { payload } : {}) })).statusCode).toBe(
       401,
     );
@@ -145,8 +145,8 @@ test("PATCH saves the loop guard limit and window, and the guard reads them on i
   const r = await call("PATCH", { loopGuardMessages: 4, loopGuardWindowMinutes: 3 });
   expect(r.statusCode).toBe(200);
   expect(r.json()).toMatchObject({ loopGuardMessages: 4, loopGuardWindowMinutes: 3 });
-  expect(h.app.factorySettings.loopGuardMessages()).toBe(4);
-  expect(h.app.factorySettings.loopGuardWindowMs()).toBe(180_000);
+  expect(h.app.teamSettings.loopGuardMessages()).toBe(4);
+  expect(h.app.teamSettings.loopGuardWindowMs()).toBe(180_000);
   expect((await call("GET")).json()).toMatchObject({
     loopGuardMessages: 4,
     loopGuardWindowMinutes: 3,
@@ -165,7 +165,7 @@ test.each([
     code: "invalid_settings",
     fields: { [field]: message },
   });
-  expect(h.app.factorySettings.get().updatedAt).toBeNull();
+  expect(h.app.teamSettings.get().updatedAt).toBeNull();
 });
 
 test("PATCH with an unknown key is refused with 400 invalid_settings", async () => {
@@ -173,5 +173,14 @@ test("PATCH with an unknown key is refused with 400 invalid_settings", async () 
   expect(r.statusCode).toBe(400);
   expect(r.json().error.code).toBe("invalid_settings");
   expect(r.json().error.fields.bogus).toBeTruthy();
-  expect(h.app.factorySettings.get().updatedAt).toBeNull();
+  expect(h.app.teamSettings.get().updatedAt).toBeNull();
+});
+
+test("the old /api/settings/factory path is gone", async () => {
+  const r = await h.app.inject({
+    method: "GET",
+    url: "/api/settings/factory",
+    headers: { cookie: or.cookie },
+  });
+  expect(r.statusCode).toBe(404);
 });

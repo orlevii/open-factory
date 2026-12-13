@@ -3,9 +3,9 @@
 // Needs Postgres (pnpm compose up -d), a real `claude` on the host PATH (credential verification runs there), the OAuth
 // token in ~/.brownie-spike/oauth-token and, for Docker agents (the default), Docker with the local image
 // brownie-base:dev and the CLI bundle (pnpm build). `--local` runs the agents on the host instead
-// (FACTORY_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a factory
+// (BROWNIE_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a Brownie
 // credential and is never printed: everything this script prints goes through `redact`.
-// Uses a throwaway database and a temp FACTORY_HOME; the human server and the agent listener listen on loopback
+// Uses a throwaway database and a temp BROWNIE_HOME; the human server and the agent listener listen on loopback
 // (Docker Desktop reaches loopback at host.docker.internal; on plain Linux the listener adds the bridge gateway).
 // Model: haiku.
 import { randomBytes } from "node:crypto";
@@ -91,9 +91,9 @@ async function soft<T>(name: string, fn: () => Promise<T>): Promise<T | undefine
 }
 
 // ---------- temp dirs ----------
-// realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths.
+// realpath: macOS tmpdir is a /var symlink; Brownie works with canonical paths.
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-tasks-")));
-const factoryHome = path.join(root, "home");
+const brownieHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");
 const WORD = `KESTREL-${randomBytes(3).toString("hex").toUpperCase()}`;
@@ -333,7 +333,7 @@ async function quiet(handles: Handle[]) {
 }
 
 function writeProfile(name: string, files: Record<string, string>) {
-  const dir = path.join(factoryHome, "profiles", name);
+  const dir = path.join(brownieHome, "profiles", name);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
@@ -381,7 +381,7 @@ async function signUp(handle: string, name: string, inviter?: { cookie: string }
 
 /** The five task tools every agent gets (spec §9). */
 const TASK_TOOLS = ["create_task", "update_task", "list_tasks", "get_task", "comment_task"].map(
-  (n) => `mcp__factory__${n}`,
+  (n) => `mcp__brownie__${n}`,
 );
 
 /** Step 7: no request to the agent listener carried an Origin header (an Origin gets 403). */
@@ -417,18 +417,18 @@ try {
   const config = loadConfig({
     ...process.env,
     DATABASE_URL: tdb.url,
-    FACTORY_SECRET_KEY: "s".repeat(40),
-    FACTORY_HOME: factoryHome,
-    FACTORY_HOST_CLAUDE_DIR: hostClaudeDir,
-    FACTORY_DEFAULT_IMAGE: IMAGE,
-    FACTORY_ALLOW_LOCAL_RUNTIME: LOCAL ? "true" : "false",
+    BROWNIE_SECRET_KEY: "s".repeat(40),
+    BROWNIE_HOME: brownieHome,
+    BROWNIE_HOST_CLAUDE_DIR: hostClaudeDir,
+    BROWNIE_DEFAULT_IMAGE: IMAGE,
+    BROWNIE_ALLOW_LOCAL_RUNTIME: LOCAL ? "true" : "false",
     HOST: "127.0.0.1",
     PORT: String(port),
-    FACTORY_AGENT_PORT: String(agentPort),
+    BROWNIE_AGENT_PORT: String(agentPort),
     NODE_ENV: "development",
   });
   say(
-    `mode: ${LOCAL ? "local agents (FACTORY_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku`,
+    `mode: ${LOCAL ? "local agents (BROWNIE_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku`,
   );
   await step("0. setup: prerequisites", async () => {
     mkdirSync(hostSkillsDir, { recursive: true });
@@ -554,15 +554,15 @@ try {
   const first = envelopes(await since("dev", devFrom))[0];
   const env = first?.envs.find((m) => m.kind === "task_assigned");
   check(
-    "2. AC 1: dev's first batch holds a task_assigned envelope from @factory with task T-1",
-    env?.taskKey === "T-1" && env.from === "@factory",
+    "2. AC 1: dev's first batch holds a task_assigned envelope from @brownie with task T-1",
+    env?.taskKey === "T-1" && env.from === "@brownie",
     first?.envs.map(envBrief).join(" ; "),
   );
   say(`    dev: ${toolTrace(turn)}`);
   check(
     "2. dev called get_task and comment_task, both with a result",
-    okCalls(turn, "mcp__factory__get_task").length > 0 &&
-      okCalls(turn, "mcp__factory__comment_task").length > 0,
+    okCalls(turn, "mcp__brownie__get_task").length > 0 &&
+      okCalls(turn, "mcp__brownie__comment_task").length > 0,
     toolTrace(turn),
   );
   const inbox = (await api("GET", "/api/inbox")).json() as {
@@ -643,7 +643,7 @@ try {
     env2?.from === "@or" && env2.taskKey === "T-1" && env2.commentId === c.comment.id,
     env2 ? envBrief(env2) : "no task_comment envelope",
   );
-  const done = okCalls(turn2, "mcp__factory__update_task").find(
+  const done = okCalls(turn2, "mcp__brownie__update_task").find(
     (x) => (x.event.input as { status?: string }).status === "done",
   );
   check("4. dev called update_task with status done", Boolean(done), toolTrace(turn2));
@@ -672,8 +672,8 @@ try {
   );
   if (unblocked) say(`    tester got: ${envBrief(unblocked)}`);
   check(
-    "5. the unblocked update is from @factory about T-2",
-    unblocked?.from === "@factory" && unblocked.taskKey === "T-2",
+    "5. the unblocked update is from @brownie about T-2",
+    unblocked?.from === "@brownie" && unblocked.taskKey === "T-2",
     unblocked ? envBrief(unblocked) : "none",
   );
   const t2After = (await api("GET", "/api/tasks/T-2")).json() as {

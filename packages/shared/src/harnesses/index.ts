@@ -30,9 +30,9 @@ export type HarnessCapabilities = {
   /** The harness's own command list in the composer. */
   slashCommands: boolean;
   interrupt: boolean;
-  /** Per-credential limit status the factory can pause on. */
+  /** Per-credential limit status Brownie can pause on. */
   rateLimitSignals: boolean;
-  /** The harness reports denials the factory can show and forward. */
+  /** The harness reports denials Brownie can show and forward. */
   permissionDenials: boolean;
   midTurnInput: "tool-boundary" | "steer";
   /** Turns the harness starts by itself (cron, task notification). */

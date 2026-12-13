@@ -486,12 +486,12 @@ describe("the route boundary", () => {
   });
 });
 
-describe("credentials under the factory's state folder", () => {
+describe("credentials under Brownie's state folder", () => {
   const FAKE = "sk-test-FAKE-credential-do-not-leak";
   const plant = () => {
     const ref = t.seededRef("ada");
     // A local Codex agent's key: its file in the workspace's keys/ under state/ (B1).
-    const real = path.join(t.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`);
+    const real = path.join(t.brownieHome, "state", "workspaces", ref, "keys", `${ref}.json`);
     mkdirSync(path.dirname(real), { recursive: true });
     writeFileSync(real, JSON.stringify({ OPENAI_API_KEY: FAKE }));
     const home = path.join(t.seededWorkdir("ada"), ".codex-home");
@@ -552,7 +552,7 @@ describe("a Docker Codex agent's key and the file browser", () => {
     const workdir = t.seededWorkdir("dcx");
     const home = path.join(workdir, ".codex-home");
     const delivery = deliverCodexKey({
-      stateDir: path.join(t.factoryHome, "state"),
+      stateDir: path.join(t.brownieHome, "state"),
       ownerRef: ref,
       ref,
       workdir,
@@ -595,7 +595,7 @@ describe("a Docker Codex agent's key and the file browser", () => {
     expect(readdirSync(path.join(workdir, ".bwn-keys"))).toEqual([]);
     expect(readFileSync(key, "utf8")).toContain(FAKE);
     expect(path.relative(workdir, key).startsWith("..")).toBe(true);
-    expect(key).toBe(path.join(t.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`));
+    expect(key).toBe(path.join(t.brownieHome, "state", "workspaces", ref, "keys", `${ref}.json`));
   });
 
   test("every operation on .codex-home/auth.json returns nothing of the key", async () => {
@@ -620,7 +620,7 @@ describe("a Docker Codex agent's key and the file browser", () => {
     const links: [string, string][] = [
       ["planted-key", key],
       ["planted-dir", path.dirname(key)],
-      ["planted-home", t.factoryHome],
+      ["planted-home", t.brownieHome],
       ["planted-rel", path.relative(workdir, key)],
     ];
     for (const [name, target] of links) {

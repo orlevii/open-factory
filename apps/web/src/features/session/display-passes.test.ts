@@ -153,7 +153,7 @@ test("two foldable calls form a group keyed by the first", () => {
   expect(childrenOf(g)).toBe(g.children);
 });
 
-test("failed, denied, factory, subagent and error rows end a run", () => {
+test("failed, denied, Brownie, subagent and error rows end a run", () => {
   const denial = {
     type: "permission_denied",
     callId: "tu6",
@@ -167,9 +167,9 @@ test("failed, denied, factory, subagent and error rows end a run", () => {
     call: toolCallEv({
       type: "tool_call",
       callId: "tu9",
-      name: "mcp__factory__send_message",
+      name: "mcp__brownie__send_message",
       input: {},
-      args: { op: "mcp", server: "factory", tool: "send_message", arguments: {} },
+      args: { op: "mcp", server: "brownie", tool: "send_message", arguments: {} },
     }),
     turnOpen: false,
     key: "9",

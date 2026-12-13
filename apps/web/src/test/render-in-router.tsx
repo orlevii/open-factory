@@ -26,7 +26,7 @@ export function renderInRouter(ui: ReactNode) {
       stub("/agents/$ref"),
       stub("/agents"),
       stub("/agents/new"),
-      stub("/settings/factory"),
+      stub("/settings/team"),
       stub("/settings/secrets"),
       stub("/profiles/$name"),
     ]),

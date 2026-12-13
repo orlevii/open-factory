@@ -200,7 +200,7 @@ test("project: ~ paths post unexpanded; Path has the help line and the find-path
   );
   const dialog = screen.getByRole("dialog", { name: "Add project" });
   const path = within(dialog).getByLabelText("Path");
-  expect(describedText(path)).toContain("A folder on the factory's machine, like ~/code/web.");
+  expect(describedText(path)).toContain("A folder on this server, like ~/code/web.");
   const find = within(dialog).getByRole("button", { name: "How do I find this path?" });
   expect(find.parentElement).toHaveTextContent("Path");
   await userEvent.type(within(dialog).getByLabelText("Name"), "web");

@@ -8,7 +8,7 @@
       "cwd": "/spike/work/agent2",
       "mcpServers": [
         {
-          "name": "factory",
+          "name": "brownie",
           "status": "connected"
         }
       ],

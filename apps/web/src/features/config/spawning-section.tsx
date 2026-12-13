@@ -17,7 +17,7 @@ import type { ComboOption } from "@/components/ui/combobox";
 import { UntrustedProse } from "@/components/untrusted-text";
 import { LocalFullAccessBadge, useFullAccess } from "@/features/agents/local-risk";
 import { profilesQueryOptions } from "@/features/profiles/api";
-import { credentialsQueryOptions, factorySettingsQueryOptions } from "@/features/settings/api";
+import { credentialsQueryOptions, teamSettingsQueryOptions } from "@/features/settings/api";
 import type { AddSlot } from "./config-list";
 import { consentNote } from "./consent-note";
 import { FIELD_PATHS } from "./fields";
@@ -163,7 +163,7 @@ export function SpawningSection() {
   const valid = useMemo(() => validOf(profiles, credentials), [profiles, credentials]);
   const { doc, effective } = useConfigScope().state;
   const own = readList(readAt(doc, FIELD_PATHS.maySpawn));
-  const allowLocal = useQuery(factorySettingsQueryOptions).data?.allowLocalRuntime !== false;
+  const allowLocal = useQuery(teamSettingsQueryOptions).data?.allowLocalRuntime !== false;
   const spawner = spawnerOf(doc.yaml, effective?.values.runtime, allowLocal);
   const fullAccess = useFullAccess();
   const picked = own.ok ? own.items : NONE;

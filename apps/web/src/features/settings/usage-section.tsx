@@ -183,7 +183,7 @@ function AgentsTable({
   chiefs,
 }: {
   agents: AgentUsageRow[];
-  /** Present when hidden Chiefs of Staff spent in the range: the rows plus this line make the factory's total. */
+  /** Present when hidden Chiefs of Staff spent in the range: the rows plus this line make the team's total. */
   chiefs?: ChiefsOfStaffUsage | undefined;
 }) {
   const [openSpawners, setOpenSpawners] = useState<ReadonlySet<string>>(new Set());
@@ -328,7 +328,7 @@ function CredentialsTable({ data }: { data: CredentialsUsage }) {
   );
 }
 
-/** The Usage page (spec §9): the factory's chart, agents and credentials for one range. */
+/** The Usage page (spec §9): the team's chart, agents and credentials for one range. */
 export function UsageSection({
   days,
   onDaysChange,

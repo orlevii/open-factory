@@ -29,9 +29,9 @@ test("output with no version counts as not installed", async () => {
 
 test("the notice names both versions or the install hint", () => {
   expect(agentBrowserNotice({}, "0.45.0")).toBe(
-    "agent-browser isn't installed; the factory expects 0.45.0. Install it with `npm i -g agent-browser@0.45.0`.",
+    "agent-browser isn't installed; Brownie expects 0.45.0. Install it with `npm i -g agent-browser@0.45.0`.",
   );
   expect(agentBrowserNotice({ found: "0.44.1" }, "0.45.0")).toBe(
-    "agent-browser 0.44.1 is installed; the factory expects 0.45.0. Install it with `npm i -g agent-browser@0.45.0`.",
+    "agent-browser 0.44.1 is installed; Brownie expects 0.45.0. Install it with `npm i -g agent-browser@0.45.0`.",
   );
 });

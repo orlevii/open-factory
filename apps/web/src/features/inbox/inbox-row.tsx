@@ -23,11 +23,11 @@ const previewOf = (markdown: string) => {
   return s.length > PREVIEW_MAX ? `${s.slice(0, PREVIEW_MAX)}…` : s;
 };
 
-/** The agent as a 16px chip (a hidden Chief of Staff as the attributed sender), "Factory" (about whom) or the human's
+/** The agent as a 16px chip (a hidden Chief of Staff as the attributed sender), "Brownie" (about whom) or the human's
  *  name: the first thing on line one. */
 function Sender({ item }: { item: InboxItem }) {
   const about = aboutOf(item);
-  // Design §10.4: a form request's row starts with its requester, not the factory that carried it.
+  // Design §10.4: a form request's row starts with its requester, not the system notice that carried it.
   const requester = requesterOf(item);
   if (requester)
     return requester.ownerLabel !== undefined ? (
@@ -35,10 +35,10 @@ function Sender({ item }: { item: InboxItem }) {
     ) : (
       <AgentChip agentRef={requester.ref} size={16} />
     );
-  if (item.from.kind === "factory")
+  if (item.from.kind === "system")
     return (
       <>
-        <span className="shrink-0">Factory</span>
+        <span className="shrink-0">Brownie</span>
         {about && (
           <span className="min-w-0 truncate text-muted-foreground">
             about{" "}
@@ -167,14 +167,14 @@ function labelOf(item: InboxItem, time: string, now: number): string {
   if (item.kind === "credential") {
     const { text } = credentialLine(item, new Date(now));
     const name = aboutOf(item) ?? "";
-    return `${unread}Factory, ${name} ${text.charAt(0).toLowerCase()}${text.slice(1)}, ${time}`;
+    return `${unread}Brownie, ${name} ${text.charAt(0).toLowerCase()}${text.slice(1)}, ${time}`;
   }
   const task = item.task ? `${item.task.key} ${item.task.title}` : "";
   if (item.kind === "mention") {
     return `${unread}${whoOf(item.from)} mentioned you on ${task}, ${time}`;
   }
   if (item.kind === "task_event")
-    return `${unread}Factory, ${item.fact === "cancelled" ? "cancelled" : "done"}, ${task}, ${time}`;
+    return `${unread}Brownie, ${item.fact === "cancelled" ? "cancelled" : "done"}, ${task}, ${time}`;
   const requester = requesterOf(item);
   if (item.form && requester) {
     const who =
@@ -183,8 +183,8 @@ function labelOf(item: InboxItem, time: string, now: number): string {
     return `${unread}${who}, ${line.charAt(0).toLowerCase()}${line.slice(1)}, ${time}`;
   }
   const who =
-    item.from.kind === "factory"
-      ? `Factory${item.about ? ` about ${aboutOf(item)}` : ""}`
+    item.from.kind === "system"
+      ? `Brownie${item.about ? ` about ${aboutOf(item)}` : ""}`
       : whoOf(item.from);
   const hold = item.loopHold ? `, ${item.loopHold.resumedAt ? "resumed" : "held"}` : "";
   const handoff = item.handoff ? `, ${HANDOFF_STATE_WORD[item.handoff.state].toLowerCase()}` : "";

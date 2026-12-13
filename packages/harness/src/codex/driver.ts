@@ -5,7 +5,7 @@ import type { HarnessDriver } from "../types.ts";
 import { CodexProcess } from "./process.ts";
 
 /**
- * `codex app-server` with every feature the factory doesn't use turned off. `config.toml` turns them off too; the flags
+ * `codex app-server` with every feature Brownie doesn't use turned off. `config.toml` turns them off too; the flags
  * hold even if that file is wrong (belt and braces, spec §13.2).
  */
 export const CODEX_APP_SERVER_ARGS: readonly string[] = [

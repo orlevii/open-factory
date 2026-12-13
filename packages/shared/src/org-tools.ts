@@ -67,7 +67,7 @@ export const createAgentToolSchema = z.strictObject({
   credential: ref
     .optional()
     .describe(
-      "A credential's name. Optional when the factory has exactly one credential; otherwise required.",
+      "A credential's name. Optional when the team has exactly one credential; otherwise required.",
     ),
   projects: z.array(ref).optional().describe("Project names (default: the profile's)"),
   kits: z
@@ -264,10 +264,10 @@ export const updateProjectToolSchema = createProjectToolSchema.describe(
 export const deleteProjectToolSchema = z.strictObject({ name: ref.describe("The project's name") });
 
 /**
- * The patch is judged by `patchFactorySettingsSchema` in the handler, so a bad value answers with the same range
+ * The patch is judged by `patchTeamSettingsSchema` in the handler, so a bad value answers with the same range
  * sentence the Settings page shows (a schema here would answer in the SDK's words).
  */
-export const updateFactorySettingsToolSchema = z.strictObject({
+export const updateTeamSettingsToolSchema = z.strictObject({
   patch: z
     .record(z.string(), z.unknown())
     .describe(

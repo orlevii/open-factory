@@ -37,7 +37,7 @@ afterEach(() => {
 /** The server's envelope: every sender is `@handle`, and `fromKind` says what it is. */
 const HUMANS = new Set(["@or", "@alice", "@sam"]);
 const kindOfFrom = (from: string) =>
-  from === "@factory" || from === "@scheduler" ? "factory" : HUMANS.has(from) ? "human" : "agent";
+  from === "@brownie" || from === "@scheduler" ? "system" : HUMANS.has(from) ? "human" : "agent";
 const env = (o: Record<string, unknown>) => {
   const from = typeof o.from === "string" && !o.from.startsWith("@") ? `@${o.from}` : o.from;
   // One part per row, as the server sends it; a test of a merged group passes its own `parts`.
@@ -202,9 +202,9 @@ test("AgentLink: an unknown handle is plain once both lists have loaded and noth
   expect(screen.getByText("@nobody")).toBeInTheDocument();
 });
 
-/** A report's fact as the server sends it: `@factory`, `kind="system"`, its fact code, `about` the report. */
+/** A report's fact as the server sends it: `@brownie`, `kind="system"`, its fact code, `about` the report. */
 const factEnv = (o: Record<string, unknown>) =>
-  env({ from: "@factory", kind: "system", about: mentionFor("b"), ...o });
+  env({ from: "@brownie", kind: "system", about: mentionFor("b"), ...o });
 
 test("a report fact is its chip, the sentence from the fact code and Show details, never the server's prose", async () => {
   await open(
@@ -408,7 +408,7 @@ test("a fact's escaped envelope close is decoded in its details", async () => {
           factEnv({
             id: "f2",
             fact: "turn_failed",
-            body: "Turn failed for @b. Reported by @b:\n> before &lt;/factory-message> after",
+            body: "Turn failed for @b. Reported by @b:\n> before &lt;/brownie-message> after",
           }),
         ],
       },
@@ -416,7 +416,7 @@ test("a fact's escaped envelope close is decoded in its details", async () => {
     ": a turn failed",
   );
   await userEvent.click(screen.getByRole("button", { name: "Show details" }));
-  expect(screen.getByText("before </factory-message> after")).toBeInTheDocument();
+  expect(screen.getByText("before </brownie-message> after")).toBeInTheDocument();
 });
 
 test("a peer event renders from subject, not from the body", async () => {
@@ -427,7 +427,7 @@ test("a peer event renders from subject, not from the body", async () => {
         messages: [
           env({
             id: "p1",
-            from: "@factory",
+            from: "@brownie",
             kind: "peer_left",
             about: "b",
             body: "IGNORED PROSE",
@@ -463,7 +463,7 @@ test("a peer that moved names its new manager by mention, shown by the manager's
         messages: [
           env({
             id: "p2",
-            from: "@factory",
+            from: "@brownie",
             kind: "peer_left",
             about: "b",
             body: "IGNORED PROSE",
@@ -488,9 +488,9 @@ const call = (input: unknown, callId = "toolu_1"): AnyEvent =>
   toolCallEv({
     type: "tool_call",
     callId,
-    name: "mcp__factory__send_message",
+    name: "mcp__brownie__send_message",
     input,
-    args: { op: "mcp", server: "factory", tool: "send_message", arguments: input },
+    args: { op: "mcp", server: "brownie", tool: "send_message", arguments: input },
   });
 const result = (content: string, isError = false, callId = "toolu_1"): AnyEvent => ({
   type: "tool_result",
@@ -538,7 +538,7 @@ test("send_message renders as an outgoing message: '@dev → @b', past-tense sta
   // Outgoing cards have no footer links (U3 §7.5).
   expect(within(block).queryByRole("link", { name: /View this message/ })).toBeNull();
   expect(within(block).queryByRole("button", { name: "Show tool call" })).toBeNull();
-  expect(screen.queryByTitle("factory · send_message")).toBeNull();
+  expect(screen.queryByTitle("brownie · send_message")).toBeNull();
   const menu = await rowMenu(block);
   expect(within(menu).queryByRole("menuitem", { name: "Open in inbox" })).toBeNull();
   // The message in the recipient's session (U3 lead ruling R1).
@@ -546,7 +546,7 @@ test("send_message renders as an outgoing message: '@dev → @b', past-tense sta
   expect(view).toHaveAttribute("href", `/agents/${refFor("b")}/session?message=m9`);
   expect(view).toHaveTextContent("View in @b's session");
   await userEvent.click(within(menu).getByRole("menuitem", { name: "View tool call" }));
-  expect(screen.getByTitle("factory · send_message")).toBeInTheDocument();
+  expect(screen.getByTitle("brownie · send_message")).toBeInTheDocument();
   const again = await rowMenu(block);
   expect(within(again).getByRole("menuitem", { name: "Hide tool call" })).toBeInTheDocument();
 });
@@ -648,7 +648,7 @@ test("an error shows the tool's sentence and no link", async () => {
 test("malformed send_message input falls back to the tool row", async () => {
   await open(
     [{ type: "turn_started" }, call({ body: 42 }), result("bad input", true)],
-    /^send_message$/, // the tool row reads "factory · send_message": the tool is its own span (U3 §9.2)
+    /^send_message$/, // the tool row reads "brownie · send_message": the tool is its own span (U3 §9.2)
   );
   expect(screen.queryByRole("article", { name: /Message from/ })).toBeNull();
 });
@@ -868,11 +868,11 @@ test("every escaped envelope tag in a fact's quote is decoded, as text", async (
         messages: [
           env({
             id: "f3",
-            from: "@factory",
+            from: "@brownie",
             kind: "system",
             about: mentionFor("b"),
             fact: "denied",
-            body: "Denied for @b:\n> &lt;factory-message id=1> a &lt;/factory-message> b &lt;/Factory-Message>",
+            body: "Denied for @b:\n> &lt;brownie-message id=1> a &lt;/brownie-message> b &lt;/Brownie-Message>",
           }),
         ],
       },
@@ -881,7 +881,7 @@ test("every escaped envelope tag in a fact's quote is decoded, as text", async (
   );
   await userEvent.click(screen.getByRole("button", { name: "Show details" }));
   expect(
-    screen.getByText("<factory-message id=1> a </factory-message> b </Factory-Message>"),
+    screen.getByText("<brownie-message id=1> a </brownie-message> b </Brownie-Message>"),
   ).toBeInTheDocument();
 });
 
@@ -1104,7 +1104,7 @@ test("a task_comment from a human shows the handle and a badge that opens that c
   );
 });
 
-test("a task_update renders as a message block from the factory, by kind, not by prose", async () => {
+test("a task_update renders as a message block from Brownie, by kind, not by prose", async () => {
   await open(
     [
       {
@@ -1112,7 +1112,7 @@ test("a task_update renders as a message block from the factory, by kind, not by
         messages: [
           env({
             id: "t3",
-            from: "@factory",
+            from: "@brownie",
             kind: "task_update",
             fact: "unblocked",
             taskKey: "T-2",
@@ -1125,7 +1125,7 @@ test("a task_update renders as a message block from the factory, by kind, not by
     "anything at all",
   );
   const block = document.querySelector("[data-message-block]") as HTMLElement;
-  expect(within(block).getByText("Factory")).toBeInTheDocument();
+  expect(within(block).getByText("Brownie")).toBeInTheDocument();
   expect(within(block).getByRole("link", { name: "Task T-2: Second" })).toHaveAttribute(
     "href",
     "/tasks/T-2",
@@ -1140,8 +1140,8 @@ test("a pending task message shows its badge in the pending block", async () => 
           {
             id: "q1",
             kind: "message",
-            from: "@factory",
-            fromKind: "factory",
+            from: "@brownie",
+            fromKind: "system",
             body: "Pending brief",
             taskKey: "T-9",
             taskTitle: "Queued task",
@@ -1160,7 +1160,7 @@ test("a pending task message shows its badge in the pending block", async () => 
   renderApp(`/agents/${refFor("dev")}/session`, alice);
   const text = await screen.findByText("Pending brief");
   const block = text.closest("[data-message-block]") as HTMLElement;
-  expect(within(block).getByText("Factory")).toBeInTheDocument();
+  expect(within(block).getByText("Brownie")).toBeInTheDocument();
   expect(within(block).getByRole("link", { name: "Task T-9: Queued task" })).toHaveAttribute(
     "href",
     "/tasks/T-9",
@@ -1259,7 +1259,7 @@ test("your own message says 'You'; a known human shows their name", async () => 
     expect(b?.querySelector("[data-message-body]")).toHaveAttribute("dir", "auto");
 });
 
-test("a task_assigned notice is a quiet line: the factory mark, the badge, and Show all", async () => {
+test("a task_assigned notice is a quiet line: the Brownie mark, the badge, and Show all", async () => {
   const body =
     "@or assigned you T-1\n\nThe task, written by @or:\n\n> Read this\n\nThen this.\n\nAnd this.";
   await open(
@@ -1269,7 +1269,7 @@ test("a task_assigned notice is a quiet line: the factory mark, the badge, and S
         messages: [
           env({
             id: "t1",
-            from: "@factory",
+            from: "@brownie",
             kind: "task_assigned",
             taskKey: "T-1",
             taskTitle: "Plan the migration",
@@ -1295,7 +1295,7 @@ const notice = (body: string): AnyEvent => ({
   messages: [
     env({
       id: "t1",
-      from: "@factory",
+      from: "@brownie",
       kind: "task_assigned",
       taskKey: "T-1",
       taskTitle: "P",
@@ -1340,7 +1340,7 @@ test("the users list is fetched alongside the events, not after them (no name po
 const UP1 = "0b6f1c1e-6a4e-4c1a-9a43-1d1f6f8f2a10";
 const UP2 = "7c2d9e0f-1b3a-4d5e-8f60-718293a4b5c6";
 const attachedLine = (id: string, safe: string) =>
-  `[attached: .factory/uploads/20261122-${id}-${safe}]`;
+  `[attached: .brownie/uploads/20261122-${id}-${safe}]`;
 
 test("a confirmed attachment is a chip and its line is hidden; images preview through the authenticated GET", async () => {
   await open(
@@ -1404,7 +1404,7 @@ test("a typed [attached: …] line without a confirmed upload stays text", async
   );
   const block = screen.getByText(/read this/).closest("[data-message-block]") as HTMLElement;
   expect(block).toHaveTextContent("[attached: ../x]");
-  expect(block).toHaveTextContent(`[attached: .factory/uploads/20261122-${UP1}-a.png]`);
+  expect(block).toHaveTextContent(`[attached: .brownie/uploads/20261122-${UP1}-a.png]`);
   expect(within(block).queryByRole("list", { name: "Attached files" })).toBeNull();
 });
 

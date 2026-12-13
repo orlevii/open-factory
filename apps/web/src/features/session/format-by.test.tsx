@@ -12,8 +12,8 @@ test("a mention names its principal by ref, whatever handle it was written with"
   expect(formatBy("<@k7x2m9qd>")).toEqual({ kind: "mention", ref: "k7x2m9qd" });
 });
 
-test("@factory is the inactivity TTL, never shown as a handle", () => {
-  expect(formatBy("@factory")).toEqual({ kind: "ttl" });
+test("@brownie is the inactivity TTL, never shown as a handle", () => {
+  expect(formatBy("@brownie")).toEqual({ kind: "ttl" });
 });
 
 test("a restart by a human shows their current handle", async () => {

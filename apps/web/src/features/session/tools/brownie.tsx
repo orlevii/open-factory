@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import { ScheduleBadge } from "@/features/schedules/schedule-badge";
 import { TaskBadge } from "@/features/tasks/task-badge";
-import { factoryArgs, type ToolRow } from "../rows";
+import { brownieArgs, type ToolRow } from "../rows";
 import { genericRenderer } from "./generic";
 
-/** The factory's task and schedule tools, by their tool name: their quiet line's label, and which badge. */
-const FACTORY_TOOLS = {
+/** Brownie's task and schedule tools, by their tool name: their quiet line's label, and which badge. */
+const BROWNIE_TOOLS = {
   create_task: { label: "Create task", badge: "task" },
   update_task: { label: "Update task", badge: "task" },
   get_task: { label: "Read task", badge: "task" },
@@ -16,12 +16,12 @@ const FACTORY_TOOLS = {
   cancel_schedule: { label: "Cancel schedule", badge: "schedule" },
 } as const satisfies Record<string, { label: string; badge: "task" | "schedule" | null }>;
 
-/** Whether this factory tool has its own quiet line (the others read as any MCP tool). */
-export const isListedFactoryTool = (tool: string) => Object.hasOwn(FACTORY_TOOLS, tool);
+/** Whether this Brownie tool has its own quiet line (the others read as any MCP tool). */
+export const isListedBrownieTool = (tool: string) => Object.hasOwn(BROWNIE_TOOLS, tool);
 
 function toolOf(tool: string): { label: string; badge: "task" | "schedule" | null } {
-  return Object.hasOwn(FACTORY_TOOLS, tool)
-    ? FACTORY_TOOLS[tool as keyof typeof FACTORY_TOOLS]
+  return Object.hasOwn(BROWNIE_TOOLS, tool)
+    ? BROWNIE_TOOLS[tool as keyof typeof BROWNIE_TOOLS]
     : { label: tool, badge: null };
 }
 
@@ -45,7 +45,7 @@ const KEY = { task: /^T-\d+$/i, schedule: /^S-\d+$/i } as const;
 /** The key the call is about: the input's `id` (a bare number reads as its T-/S- key), else the
  *  key the result names (a new task's `key`, a new schedule's `id`). */
 function keyOf(row: ToolRow, kind: "task" | "schedule"): string | undefined {
-  const fromInput = str(factoryArgs(row.call)?.id);
+  const fromInput = str(brownieArgs(row.call)?.id);
   const result = row.state === "failed" ? undefined : resultObject(row.result?.text);
   const raw = fromInput || str(result?.key) || str(result?.id);
   if (/^\d+$/.test(raw)) return `${kind === "task" ? "T" : "S"}-${raw}`;
@@ -54,11 +54,11 @@ function keyOf(row: ToolRow, kind: "task" | "schedule"): string | undefined {
 
 /** A quiet line: the action, muted, then the task's or schedule's badge (plain text: the row is a
  *  button), with a new task's title (spec §9.2). */
-function FactorySummary({ row }: { row: ToolRow }) {
+function BrownieSummary({ row }: { row: ToolRow }) {
   const tool = row.call.args.op === "mcp" ? row.call.args.tool : "";
   const { label, badge } = toolOf(tool);
   const key = useMemo(() => (badge ? keyOf(row, badge) : undefined), [badge, row]);
-  const title = tool === "create_task" ? str(factoryArgs(row.call)?.title) : "";
+  const title = tool === "create_task" ? str(brownieArgs(row.call)?.title) : "";
   return (
     <span className="flex min-w-0 flex-1 items-baseline gap-2">
       <span className="shrink-0 text-muted-foreground">{label}</span>
@@ -73,5 +73,5 @@ function FactorySummary({ row }: { row: ToolRow }) {
   );
 }
 
-/** The factory's task and schedule tools: a quiet line; the body stays the generic one. */
-export const factoryRenderer = { Summary: FactorySummary, Body: genericRenderer.Body };
+/** Brownie's task and schedule tools: a quiet line; the body stays the generic one. */
+export const brownieRenderer = { Summary: BrownieSummary, Body: genericRenderer.Body };

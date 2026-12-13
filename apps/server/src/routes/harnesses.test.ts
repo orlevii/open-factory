@@ -33,7 +33,7 @@ test("an installed harness is listed with its label, capabilities, credential ki
     runtimes: ["docker", "local"],
   });
   expect(claude.harnessCapabilities.crons).toBe(true);
-  // The test app's FACTORY_CODEX_BIN names a missing file: Codex is listed, not installed.
+  // The test app's BROWNIE_CODEX_BIN names a missing file: Codex is listed, not installed.
   expect(codex).toMatchObject({
     id: "codex",
     label: "Codex",
@@ -47,7 +47,7 @@ test("an installed harness is listed with its label, capabilities, credential ki
 });
 
 test("a harness whose binary doesn't run is reported not installed", async () => {
-  h = await makeTestApp({ env: { FACTORY_CLAUDE_BIN: "/nonexistent/claude" } });
+  h = await makeTestApp({ env: { BROWNIE_CLAUDE_BIN: "/nonexistent/claude" } });
   const { res, or } = await harnessesOf(h.app);
   expect(res.statusCode).toBe(200);
   expect(res.json().harnesses[0]).toMatchObject({ id: "claude", installed: false });

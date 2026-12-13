@@ -89,7 +89,7 @@ export class CodexDeviceLogin {
     private readonly d: {
       /** `config.harnessBins.codex.host`. */
       bin: string;
-      /** `<factoryHome>/state/codex-login`: each attempt gets a 0700 home under it. */
+      /** `<brownieHome>/state/codex-login`: each attempt gets a 0700 home under it. */
       loginDir: string;
       /** Task 2: reads and checks the file Codex wrote. */
       readAuthFile(file: string, owner: { uid: number }): Promise<AuthRead>;

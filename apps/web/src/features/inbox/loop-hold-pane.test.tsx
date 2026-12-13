@@ -52,7 +52,7 @@ const holdItem = (o: Partial<Hold> = {}) => ({
   messageId: "m-i1",
   kind: "notice",
   read: true,
-  from: { kind: "factory" },
+  from: { kind: "system" },
   about: "a",
   to: "@alice",
   preview: BODY,
@@ -263,7 +263,7 @@ test("navigating away mid-Resume and back shows the button until inbox_changed b
   await resumeButton("Resuming…");
   await user().click(screen.getByRole("link", { name: /From @dev/ }));
   await within(pane()).findByText("other item");
-  await user().click(screen.getByRole("link", { name: /From Factory about @a/ }));
+  await user().click(screen.getByRole("link", { name: /From Brownie about @a/ }));
   expect(await resumeButton()).not.toHaveAttribute("aria-disabled");
   items = [
     holdItem({

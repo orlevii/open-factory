@@ -86,10 +86,10 @@ function Sender({ item }: { item: InboxItem }) {
         size="sender"
       />
     );
-  if (item.from.kind === "factory")
+  if (item.from.kind === "system")
     return (
       <span className="truncate">
-        Factory
+        Brownie
         {about && (
           <span className="text-muted-foreground">
             {" "}
@@ -208,7 +208,7 @@ function useDwellRead(item: InboxItem | undefined) {
   }, [shown, unread, open]);
 }
 
-/** A factory notice: its text. It has no reply: the header's link opens the session at it. */
+/** A Brownie notice: its text. It has no reply: the header's link opens the session at it. */
 function NoticeContent({ item }: { item: InboxItem }) {
   return (
     <Body>
@@ -389,7 +389,7 @@ function TaskFact({ item, task }: { item: InboxItem; task: TaskDetail }) {
   const by =
     change?.type === "event"
       ? change.actor
-      : item.from.kind === "factory" || "private" in item.from
+      : item.from.kind === "system" || "private" in item.from
         ? undefined
         : item.from;
   const when = change?.at ?? item.createdAt;

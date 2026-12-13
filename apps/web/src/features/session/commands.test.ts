@@ -95,7 +95,7 @@ test("rows: `/name`, the argument hint, the description without its source tag, 
   expect(src.items("deploy")[0]?.detail).toBe("Ship the app to staging");
   expect(src.items("deploy")[0]?.group).toBe("Skills");
   expect(src.items("context")[0]?.group).toBe("Commands");
-  expect(src.items("compact")[0]?.group).toBe("Factory");
+  expect(src.items("compact")[0]?.group).toBe("Brownie");
 });
 
 test("accepting a row inserts `/name ` and puts the caret after it; nothing else", () => {
@@ -139,7 +139,7 @@ test("a denied first token is refused with the denylist's reason once it is comp
     refusal("/Model isn't available: the model and effort are set in Configure."),
   );
   expect(src.textNote?.("/resume\nmore")).toEqual(
-    refusal("/resume isn't available: the factory runs this agent's process."),
+    refusal("/resume isn't available: Brownie runs this agent's process."),
   );
   // Still being typed: nothing, until Enter.
   expect(src.textNote?.("/clear")).toBeUndefined();
@@ -201,7 +201,7 @@ test("a list that failed to load says so in the menu", async () => {
   vi.unstubAllGlobals();
 });
 
-test("browsing (`/` alone) groups the rows Skills, Commands, Factory, each headed once; a query ranks flat", () => {
+test("browsing (`/` alone) groups the rows Skills, Commands, Brownie, each headed once; a query ranks flat", () => {
   respond();
   const src = commandSource(qc, refFor("dev"));
   const all = src.items("");
@@ -211,12 +211,12 @@ test("browsing (`/` alone) groups the rows Skills, Commands, Factory, each heade
     "Commands",
     "Commands",
     "Commands",
-    "Factory",
+    "Brownie",
   ]);
   expect(all.filter((i) => i.heading).map((i) => [i.heading, i.id])).toEqual([
     ["Skills", "acme:lint-all"],
     ["Commands", "code-review"],
-    ["Factory", "compact"],
+    ["Brownie", "compact"],
   ]);
   expect(src.items("co").some((i) => i.heading)).toBe(false);
 });

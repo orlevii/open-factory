@@ -13,7 +13,7 @@ const PAGES = [
   { to: "/settings/secrets", title: "Secrets" },
   { to: "/settings/projects", title: "Projects" },
   { to: "/settings/users", title: "Users" },
-  { to: "/settings/factory", title: "Factory" },
+  { to: "/settings/team", title: "Team" },
 ] as const;
 
 export const Route = createFileRoute("/_app/settings")({ component: SettingsLayout });

@@ -154,7 +154,7 @@ test("Agents list: inline note priority, '3 running' before the radio pair, hidd
     agentSummary({
       handle: "a",
       displayName: "Disabled",
-      runtimeDisabled: "The local runtime is disabled on this factory.",
+      runtimeDisabled: "The local runtime is disabled on this server.",
       status: "rate_limited",
       rateLimitedUntil: until,
       background: { tasks: tasks(2), crons: 2 },

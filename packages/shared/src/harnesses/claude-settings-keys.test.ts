@@ -17,7 +17,7 @@ describe("reservedKeysIn", () => {
     expect(reservedKeysIn({ permissions: { allow: ["Bash(npm test)"] } })).toEqual([]);
   });
 
-  test("reports every reserved key, sorted, and the factory env names", () => {
+  test("reports every reserved key, sorted, and the Brownie env names", () => {
     expect(
       reservedKeysIn({
         hooks: {},
@@ -27,7 +27,7 @@ describe("reservedKeysIn", () => {
     ).toEqual(["env.BROWNIE_URL", "hooks", "permissions.defaultMode"]);
   });
 
-  test("reports an env name from the factory list", () => {
+  test("reports an env name from Brownie's list", () => {
     expect(reservedKeysIn({ env: { ANTHROPIC_API_KEY: "k", GH_TOKEN: "t" } })).toEqual([
       "env.ANTHROPIC_API_KEY",
     ]);

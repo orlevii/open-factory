@@ -18,9 +18,9 @@ afterEach(async () => {
 
 const MIN = 60_000;
 
-async function setup(factorySettings: { warmWindowMinutes?: number }) {
+async function setup(teamSettings: { warmWindowMinutes?: number }) {
   const driver = new FakeDriver();
-  t = await makeTestApp({ harnesses: { claude: { driver } }, factorySettings });
+  t = await makeTestApp({ harnesses: { claude: { driver } }, teamSettings });
   const app = t;
   const or = await signUp(app.app, { handle: "or" });
   const lead = await app.seedAgent({ handle: "lead" });
@@ -49,7 +49,7 @@ async function setup(factorySettings: { warmWindowMinutes?: number }) {
   const patch = async (payload: object) => {
     const r = await app.app.inject({
       method: "PATCH",
-      url: "/api/settings/factory",
+      url: "/api/settings/team",
       headers: { cookie: or.cookie },
       payload,
     });

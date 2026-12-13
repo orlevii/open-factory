@@ -389,7 +389,7 @@ No pitch or Don'ts change: the tree uses no orange except the focus ring, and no
 
 Per AGENTS.md, behaviour at the cheapest level that can fail:
 
-- Routes (real Postgres, real files in a temp FACTORY_HOME): list ordering, folders-first, link kinds and targets,
+- Routes (real Postgres, real files in a temp BROWNIE_HOME): list ordering, folders-first, link kinds and targets,
   broken links, the cap with `total`; read returning text, image, binary, SVG and HTML as download-only files, and the 1 MiB cap
   (exactly 1 MiB is text, one byte over is a `tooLarge` file; an empty file is empty text); raw headers for an image (inline, sniffed MIME) and for text,
   SVG and HTML (attachment, octet-stream, nosniff, the sandbox CSP); `?download=1`; save happy path, save with a stale

@@ -22,7 +22,7 @@ export type Inherited =
 
 /**
  * What a child may not run on, and what it takes from its spawner. The refusals: a local child of a Docker spawner, and
- * a local child when the factory disallows it (`runtimeRefusal`, which `spawnCheck` runs first). It takes the spawner's projects. Permissions aren't inherited: a child
+ * a local child when Brownie disallows it (`runtimeRefusal`, which `spawnCheck` runs first). It takes the spawner's projects. Permissions aren't inherited: a child
  * has exactly its profile's (spec §9.3). The one owner of the rule. `name` names the child in a refusal: "Profile
  * <name>" at a spawn, its mention at its start.
  */

@@ -42,8 +42,8 @@ const ORG_TOOLS = [
   "create_project",
   "update_project",
   "delete_project",
-  "get_factory_settings",
-  "update_factory_settings",
+  "get_team_settings",
+  "update_team_settings",
   "delete_credential",
   "add_skill_source",
   "update_skill_source",
@@ -62,7 +62,7 @@ const row = async (handle: string) => {
   return r;
 };
 const writeProfile = (name: string, extra = "") => {
-  const d = path.join(t.factoryHome, "profiles", name);
+  const d = path.join(t.brownieHome, "profiles", name);
   mkdirSync(d, { recursive: true });
   writeFileSync(
     path.join(d, "profile.yaml"),
@@ -95,8 +95,8 @@ const codex = createFakeCodex({ scenario: { onTurn: [] } });
 beforeAll(async () => {
   t = await makeTestApp({
     env: {
-      FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,
-      FACTORY_CODEX_BIN: codex.bin,
+      BROWNIE_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,
+      BROWNIE_CODEX_BIN: codex.bin,
     },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
@@ -198,7 +198,7 @@ test("a handler reached with a revoked caller row refuses with the sentence", as
     credentials: t.app.credentials,
     secrets: t.app.secrets,
     projects: t.app.projects,
-    settings: t.app.factorySettings,
+    settings: t.app.teamSettings,
     bus: t.app.bus,
   });
   let handler:
@@ -295,7 +295,7 @@ const runtimeOf = async (handle: string) =>
 const localProfile = (name: string, harness: string) => {
   writeProfile(name, "");
   writeFileSync(
-    path.join(t.factoryHome, "profiles", name, "profile.yaml"),
+    path.join(t.brownieHome, "profiles", name, "profile.yaml"),
     `description: The ${name} profile\nharness: ${harness}\nruntime: local\n`,
   );
 };
@@ -366,7 +366,7 @@ test.each([
     () => codexArgs(`off-${++n}`, { profile: "cx-loc", acknowledged_risk: "codex-local" }),
   ],
 ])(
-  "a Chief of Staff's local create_agent (%s) is refused while the factory turns local off",
+  "a Chief of Staff's local create_agent (%s) is refused while the server turns local off",
   async (_n, args) => {
     localProfile("loc", "claude");
     localProfile("cx-loc", "codex");
@@ -376,7 +376,7 @@ test.each([
     try {
       const a = args();
       const r = await call("chief-ok", "create_agent", a);
-      expect(r).toMatchObject({ err: true, text: "runtime: Local is off on this factory." });
+      expect(r).toMatchObject({ err: true, text: "runtime: Local is off on this server." });
       expect(await exists(a.handle.slice(1))).toBe(false);
     } finally {
       config.allowLocalRuntime = true;
@@ -384,7 +384,7 @@ test.each([
   },
 );
 
-test("a human's create from a profile that names local stays exempt while the factory turns local off", async () => {
+test("a human's create from a profile that names local stays exempt while the server turns local off", async () => {
   localProfile("loc", "claude");
   await t.app.profiles.scan();
   const config = t.app.config as { allowLocalRuntime: boolean };
@@ -773,7 +773,7 @@ test("a Chief of Staff's write_agent_file can't remove a deny rule, and nothing 
 test("write_agent_file on itself: a Chief of Staff can't set chief_of_staff in agent.yaml or touch its built-in settings.json", async () => {
   const ref = await t.refOf("hr-bot");
   // A Chief's settings.json is built in (locked for the save path), so seed it on disk.
-  writeFileSync(path.join(t.factoryHome, "agents", ref, "config", "settings.json"), DENY);
+  writeFileSync(path.join(t.brownieHome, "agents", ref, "config", "settings.json"), DENY);
   const before = (await filesOf("hr-bot")).files;
   const yaml = before["agent.yaml"];
   const escalate = await call("hr-bot", "write_agent_file", {
@@ -798,7 +798,7 @@ test("write_agent_file on itself: a Chief of Staff can't set chief_of_staff in a
 
 test("write_agent_file over a hand-broken settings.json is refused: only a human can repair it", async () => {
   const ref = await t.refOf("dev-1");
-  const file = path.join(t.factoryHome, "agents", ref, "config", "settings.json");
+  const file = path.join(t.brownieHome, "agents", ref, "config", "settings.json");
   writeFileSync(file, '{ "permissions": { "deny": ["Bash(rm:*)"] }, }');
   const before = (await filesOf("dev-1")).files;
   const r = await call("hr-bot", "write_agent_file", {
@@ -905,7 +905,7 @@ test("create_agent with only handle and reports_to creates a blank agent on dock
     reports_to: "@or",
   });
   expect(r.err, r.text).toBe(false);
-  for (const bad of [SECRET, TOKEN, t.factoryHome, homedir])
+  for (const bad of [SECRET, TOKEN, t.brownieHome, homedir])
     expect(r.text).not.toContain(String(bad));
   const created = await row("bare");
   expect(created.displayName).toBe("bare");
@@ -955,7 +955,7 @@ test("get_profile returns files with hashes, and a linked file as an error", asy
     hash: expect.any(String),
   });
   expect(r.json.files["mcp.json"]).toBeNull();
-  expect(r.text).not.toContain(t.factoryHome);
+  expect(r.text).not.toContain(t.brownieHome);
 });
 
 test("list_profiles lists name, display name, description and validity", async () => {
@@ -1049,7 +1049,7 @@ test("get_agent shows its own agent.yaml secrets as env, key and display name, n
 });
 
 test("get_agent shows a null display name when no secret row exists (the key is never echoed as a label)", async () => {
-  const file = path.join(t.factoryHome, "agents", await t.refOf("plain"), "config", "agent.yaml");
+  const file = path.join(t.brownieHome, "agents", await t.refOf("plain"), "config", "agent.yaml");
   const doc = parse(readFileSync(file, "utf8"));
   writeFileSync(file, stringify({ ...doc, secrets: { ...doc.secrets, OTHER_VAR: "no-row-key" } }));
   const r = await call("hr-bot", "get_agent", { target: "plain" });
@@ -1115,7 +1115,7 @@ test("no tool result holds a secret value, a credential token or a host path (AC
     expect(r.err, `${name} ${expectError ? "should have failed" : `failed: ${r.text}`}`).toBe(
       expectError,
     );
-    for (const bad of [SECRET, TOKEN, t.factoryHome, t.config.hostClaudeDir, homedir(), repo])
+    for (const bad of [SECRET, TOKEN, t.brownieHome, t.config.hostClaudeDir, homedir(), repo])
       expect(r.text, `${name} leaked ${bad}`).not.toContain(bad);
   }
   // A successful file write, and the read after it, with a secret reference in the file.
@@ -1129,7 +1129,7 @@ test("no tool result holds a secret value, a credential token or a host path (AC
   const after = await call("hr-bot", "get_agent", { target: "scan-1" });
   for (const r of [written, after]) {
     expect(r.err, r.text).toBe(false);
-    for (const bad of [SECRET, TOKEN, t.factoryHome, t.config.hostClaudeDir, homedir(), repo])
+    for (const bad of [SECRET, TOKEN, t.brownieHome, t.config.hostClaudeDir, homedir(), repo])
       expect(r.text, `leaked ${bad}`).not.toContain(bad);
   }
   expect(after.text).toContain(REF);
@@ -1146,7 +1146,7 @@ test("no tool result holds a secret value, a credential token or a host path (AC
     projects: ["site"],
   });
   expect(gone.err).toBe(true);
-  for (const bad of [t.factoryHome, homedir(), repo, tmpdir()])
+  for (const bad of [t.brownieHome, homedir(), repo, tmpdir()])
     expect(gone.text, `missing folder leaked ${bad}`).not.toContain(bad);
 });
 
@@ -1158,7 +1158,7 @@ test("create_agent refuses an unknown ref as the manager with the fix-it sentenc
   );
   expect(r.err).toBe(true);
   expect(r.text).toBe(
-    "<@zzzzzzzz> isn't anyone in this factory; list_peers shows each agent and human with their mention.",
+    "<@zzzzzzzz> isn't anyone on this team; list_peers shows each agent and human with their mention.",
   );
   expect(
     await t.sql`select 1 from agents where id = (select id from principals where handle = 'ghosted')`,
@@ -1188,8 +1188,8 @@ test.each([
   ["create_project", { name: "fresh", host_path: "/tmp" }],
   ["update_project", { name: "site", host_path: "/tmp" }],
   ["delete_project", { name: "site" }],
-  ["get_factory_settings", {}],
-  ["update_factory_settings", { patch: { warmWindowMinutes: 7 } }],
+  ["get_team_settings", {}],
+  ["update_team_settings", { patch: { warmWindowMinutes: 7 } }],
   ["delete_credential", { name: "openai" }],
   ["add_skill_source", { kind: "folder", path: "/tmp", skills: ["x"] }],
   ["update_skill_source", { id: "nope" }],
@@ -1202,7 +1202,7 @@ test.each([
     credentials: await t.sql`select name from credentials order by name`,
     secrets: await t.sql`select key, display_name from secrets order by key`,
     sources: await t.sql`select id from skill_sources order by id`,
-    settings: { ...t.app.factorySettings.get() },
+    settings: { ...t.app.teamSettings.get() },
   });
   const before = await snapshot();
   const r = await call("hr-bot", name, args);

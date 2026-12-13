@@ -14,7 +14,7 @@ beforeEach(async () => {
   clock = new Date("2026-11-20T10:00:00Z");
   h = await makeTestApp({
     harnesses: { claude: { driver: new FakeDriver() } },
-    env: { FACTORY_TIMEZONE: "Europe/Berlin" },
+    env: { BROWNIE_TIMEZONE: "Europe/Berlin" },
     clock: () => clock,
   });
   url = `http://127.0.0.1:${h.app.agentListener.port}`;
@@ -57,7 +57,7 @@ test("persistent agents list the three schedule tools; a spawned agent lists non
   expect(r.json.error ?? r.json.result?.isError).toBeTruthy();
 });
 
-test("schedule_message defaults to the caller, the factory zone and a note for a recurring self-schedule", async () => {
+test("schedule_message defaults to the caller, the team zone and a note for a recurring self-schedule", async () => {
   const r = await call("dev", "schedule_message", { body: "Weekly review", cron: "0 9 * * 1-5" });
   expect(r.json).toEqual({
     id: expect.stringMatching(/^S-\d+$/),
@@ -152,7 +152,7 @@ test("a schedule_message target given as an unknown mention is refused and creat
   });
   expect(r.err).toBe(true);
   expect(r.text).toBe(
-    "<@zzzzzzzz> isn't anyone in this factory; list_peers shows each agent and human with their mention.",
+    "<@zzzzzzzz> isn't anyone on this team; list_peers shows each agent and human with their mention.",
   );
   expect(await h.sql`select 1 from schedules`).toHaveLength(0);
 });

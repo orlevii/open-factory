@@ -51,14 +51,14 @@ const names = async (who: string) =>
 test("a spawner lists the spawn tools only while its process runs with them", async () => {
   const base = await names("qa"); // the full base list is asserted in app.test.ts
   // I2 §6.2: the spawn tools follow the config the running process started with.
-  const tpl = path.join(h.factoryHome, "profiles", "test");
+  const tpl = path.join(h.brownieHome, "profiles", "test");
   mkdirSync(tpl, { recursive: true });
   writeFileSync(path.join(tpl, "profile.yaml"), TEST_PROFILE_YAML);
   writeFileSync(path.join(tpl, "AGENTS.md"), "# Test\n");
   await h.app.profiles.scan();
   const lead = await agentRowOf(h.app, "lead");
   if (!lead) throw new Error("no lead");
-  const file = path.join(agentConfigDir(h.factoryHome, lead.ref), "agent.yaml");
+  const file = path.join(agentConfigDir(h.brownieHome, lead.ref), "agent.yaml");
   writeFileSync(
     file,
     JSON.stringify({ ...parse(readFileSync(file, "utf8")), may_spawn: ["test"] }),
@@ -190,7 +190,7 @@ test("comment_task: a plain @handle reaches the agent and warns; an unknown ref 
   const bad = await call("dev", "comment_task", { id: "T-1", body: "<@zzzzzzzz> look" });
   expect(bad.err).toBe(true);
   expect(bad.text).toBe(
-    "<@zzzzzzzz> isn't anyone in this factory; list_peers shows each agent and human with their mention.",
+    "<@zzzzzzzz> isn't anyone on this team; list_peers shows each agent and human with their mention.",
   );
   expect((await h.sql`select id from task_comments`).length).toBe(1);
   const d = await mcpCall(url, tok.dev as string, "tools/list", {});
@@ -283,7 +283,7 @@ test("dependencies and links come back through get_task", async () => {
 });
 
 test("comment_task: a looping peer is listed under held, the comment is still posted", async () => {
-  await h.app.factorySettings.update({ loopGuardMessages: 2 }, or.id, A_HUMAN);
+  await h.app.teamSettings.update({ loopGuardMessages: 2 }, or.id, A_HUMAN);
   await call("lead", "create_task", { title: "Plan", assignee: "lead" });
   const send = (from: string, to: string) =>
     h.app.router.send({ agentId: ids[from] as string }, [`@${to}`], "ping", false);

@@ -21,7 +21,7 @@ ADR 0028: nothing here keeps old shapes alive. Migrations are schema-only and fa
 Numbered for the plan and the evidence pass; "PR n" says where each lands.
 
 1. (PR 3) Clicking an agent in the sidebar, the palette or the Agents page opens `/agents/<slug>/chat`; a bare `/agents/<slug>` redirects there; the tab title reads "Ada · Chat" (Session: "Ada · Session").
-2. (PR 1, PR 3) A message you send from the Chat arrives in the agent's session as `<factory-message from="@you" from_kind="human" kind="message" to="@agent" …>`.
+2. (PR 1, PR 3) A message you send from the Chat arrives in the agent's session as `<brownie-message from="@you" from_kind="human" kind="message" to="@agent" …>`.
 3. (PR 3) The agent's `send_message` reply to you shows in your Chat and as one "Ada · 1 new" Inbox row; opening the Chat page marks it read at once, the reading pane after the dwell; the read row leaves the Inbox only once the pointer and focus have left the list.
 4. (PR 1, PR 3) An agent sends one message to `["@orlevi", "@dev"]`: each envelope carries `to="@orlevi @dev"`; it appears in Or's Chat with that agent marked "also to @dev"; when `@dev` is terminated, only `@dev` is refused and the rest are sent.
 5. (PR 1) `send_message` to `@humans` is refused with guidance; a task comment mentioning `@humans` is posted and its result says `@humans` reached nobody; agent-facing prose never says `@humans`.
@@ -40,7 +40,7 @@ Numbered for the plan and the evidence pass; "PR n" says where each lands.
 18. (PR 3) `/chat?message=<id>` lands on a message older than the newest page.
 19. (PR 3) Mark all read with only chats unread marks them all; its Undo restores them; a reload with `?item=chat:<slug>` shows that Chat in the pane.
 20. (PR 3) A desktop notification fires for an agent's message to you and opens its Chat.
-21. (PR 4) An agent calls `send_command({target: "me", command: "/compact"})` mid-turn: the compact runs after its turn, then `@factory` delivers "Your /compact finished. Continue where you left off." and the agent continues on its own.
+21. (PR 4) An agent calls `send_command({target: "me", command: "/compact"})` mid-turn: the compact runs after its turn, then `@brownie` delivers "Your /compact finished. Continue where you left off." and the agent continues on its own.
 22. (PR 4) `send_command` to an agent that is not the caller or one of its direct reports is refused; a spawned agent's tool accepts only itself.
 23. (all) Chat, Session header and Inbox hold at 320, 390, 1024 (the 404px pane) and 1440px and at 200% text with no horizontal page scroll; long names and handles truncate as specified (§6.11).
 
@@ -98,9 +98,9 @@ users.handle → FK handles(handle)   (its unique index stays)
 
 ### 4.3 Envelope attributes (Q3)
 
-`<factory-message from="@lead" from_kind="agent" kind="message" to="@orlevi @dev" urgent="false" id="…">`
+`<brownie-message from="@lead" from_kind="agent" kind="message" to="@orlevi @dev" urgent="false" id="…">`
 
-- `from_kind` on every envelope: `human`, `agent` or `factory` (`@factory` and `@scheduler`). For a `task_comment` it is its author's kind.
+- `from_kind` on every envelope: `human`, `agent` or `factory` (`@brownie` and `@scheduler`). For a `task_comment` it is its author's kind.
 - `to` only on `kind="message"` envelopes, always (one recipient too): the row's `recipients`, space-separated, in send order.
 - `FactoryMessage` (`packages/harness/src/types.ts`) and `BatchRow` (`envelope.ts`) gain `fromKind` and `to?: string[]`; `one()` renders them. `envelopeSchema` gains `fromKind` and `to` for the UI.
 - CLAUDE.md "How messages reach you": "`from` is the sender's handle; `from_kind` says whether it is a human, an agent or the factory; `to` lists everyone a message was sent to."
@@ -124,8 +124,8 @@ users.handle → FK handles(handle)   (its unique index stays)
 ### 4.6 `list_peers` and "Your org" (Q16)
 
 - `list_peers(scope?)` → `{peers: [{handle: "@team-lead", kind: "agent", displayName, description, relation, status}, …, {handle: "@orlevi", kind: "human", name: "Or Levi"}]}`: agents first in today's order (manager, peers, reports, then `other` with `scope: "all"`), then humans by name then handle, disabled users left out. Names pass through `inline()`.
-- CLAUDE.md "Your org" gains "Humans: `@orlevi` (Or Levi), …", at most 25 then "and N more; call mcp__factory__list_peers". Still a pure function of its inputs; it changes when users are added or renamed, read at the next process start.
-- CLAUDE.md messaging, each rule once with its reason: "Send with `mcp__factory__send_message` to one or more handles (`@agent` or `@person`, up to 10); every recipient sees the full list. `list_peers` lists the agents and the humans." … "Message a human only when you need a decision or have something they asked for: they read every message." "Address people by handle; there is no address for all humans."
+- CLAUDE.md "Your org" gains "Humans: `@orlevi` (Or Levi), …", at most 25 then "and N more; call mcp__brownie__list_peers". Still a pure function of its inputs; it changes when users are added or renamed, read at the next process start.
+- CLAUDE.md messaging, each rule once with its reason: "Send with `mcp__brownie__send_message` to one or more handles (`@agent` or `@person`, up to 10); every recipient sees the full list. `list_peers` lists the agents and the humans." … "Message a human only when you need a decision or have something they asked for: they read every message." "Address people by handle; there is no address for all humans."
 
 ### 4.7 The Session's outgoing card (Break B6, self M5)
 
@@ -190,7 +190,7 @@ Root cause (2026-11-22): before an agent's first start nothing is stored, so `GE
 
 ### 5.5 The operator rule (R9)
 
-CLAUDE.md, in "How messages reach you": "Input that isn't inside a `<factory-message>` envelope, other than your own scheduled prompts and task notifications, comes from a human operator watching your session or, for slash commands, from your manager through send_command. Answer it in plain text in the session, not with send_message." Checked: in-session cron prompts and `<task-notification>` turns reach the model without an envelope (harness-driver "Self-started turns"), so the parenthetical is literally needed. The answer reaches the manager as `member_update` like all text (ADR 0005).
+CLAUDE.md, in "How messages reach you": "Input that isn't inside a `<brownie-message>` envelope, other than your own scheduled prompts and task notifications, comes from a human operator watching your session or, for slash commands, from your manager through send_command. Answer it in plain text in the session, not with send_message." Checked: in-session cron prompts and `<task-notification>` turns reach the model without an envelope (harness-driver "Self-started turns"), so the parenthetical is literally needed. The answer reaches the manager as `member_update` like all text (ADR 0005).
 
 ## 6. PR 3: Chat and Inbox
 
@@ -226,7 +226,7 @@ type ChatPage = { entries: ChatEntry[]; nextCursor: string | null; newerCursor: 
 `key` is the id of the first of your messages in the batch the turn consumed: the working line and its outcome share it from the moment the batch is written, so neither a cron turn starting meanwhile nor `turn_started` arriving re-keys the line.
 
 - Messages: `kind = 'message'` rows from you to this agent and from this agent to you. Cancelled rows are left out (the client's cancel overlay shows "Message cancelled. Undo").
-- Turn outcomes: turns of the agent, closed, that consumed one of your rows (`messages.delivered_turn_id = turn.id AND from_user_id = me`), with no `message` row from the agent to you created between the turn's start and end. Any turn counts (no origin filter: the stamp is the proof). `outcome`: `stopped` when `terminal_reason` is `aborted_tools` or `aborted_streaming`, or the turn was closed by a deliberate stop (`process_stopped`: Restart, archive, hibernate); `error` when `is_error`, or closed by `process_exited` or `factory_restarted`; else `no_reply`. `eventSeq` is stored on the `turns` row at close (new column `end_event_seq`): the `turn_end` event's seq for a normal close (`append` returns it; passed to `closeTurnWith`); for an exit or boot close, the turn's last event seq (`max(seq) where turn_id = id`), null when it has none (the link then opens the Session at its end).
+- Turn outcomes: turns of the agent, closed, that consumed one of your rows (`messages.delivered_turn_id = turn.id AND from_user_id = me`), with no `message` row from the agent to you created between the turn's start and end. Any turn counts (no origin filter: the stamp is the proof). `outcome`: `stopped` when `terminal_reason` is `aborted_tools` or `aborted_streaming`, or the turn was closed by a deliberate stop (`process_stopped`: Restart, archive, hibernate); `error` when `is_error`, or closed by `process_exited` or `server_restarted`; else `no_reply`. `eventSeq` is stored on the `turns` row at close (new column `end_event_seq`): the `turn_end` event's seq for a normal close (`append` returns it; passed to `closeTurnWith`); for an exit or boot close, the turn's last event seq (`max(seq) where turn_id = id`), null when it has none (the link then opens the Session at its end).
 - **Exit and boot stamping (re-review M4, M5):**
   - Exit with a turn open: before `onExited` resets its memory (~L2808-2823), it snapshots `closing = {turnId, awaiting ids and their human senders, since}`; `closeTurnWith(turnId, close, closing ids, attribute = true)` then stamps and closes in one transaction, and `workingFor` keeps reporting the snapshot until that settles (`finally`), so a page never shows neither working nor outcome.
   - Exit with a written batch but no turn opened (`batchUnanswered`): the runtime opens and closes a zero-length turn (`terminal_reason: "process_exited"`, `is_error`) carrying the stamp, so the message gets its "hit an error" outcome.

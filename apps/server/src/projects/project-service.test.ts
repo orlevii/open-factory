@@ -28,9 +28,9 @@ beforeAll(async () => {
   t = await createTestDb();
   await seedTestUser(t.db, "or");
   home = mkdtempSync(path.join(tmpdir(), "bwn-proj-home-"));
-  const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
+  const configs = new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() });
   readModel = new ConfigReadModel({ db: t.db, configs });
-  kits = testKitIndex({ db: t.db, factoryHome: home, library: null as never, configs });
+  kits = testKitIndex({ db: t.db, brownieHome: home, library: null as never, configs });
   const runtimes = { requestRestart: async (id: string) => void restarts.push(id) };
   svc = new ProjectService({ db: t.db, runtimes: runtimes as never, readModel, kits });
   root = mkdtempSync(path.join(tmpdir(), "bwn-proj-"));

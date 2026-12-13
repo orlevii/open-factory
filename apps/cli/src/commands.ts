@@ -4,11 +4,11 @@ import { login } from "./commands/login.ts";
 import { logout } from "./commands/logout.ts";
 import { status } from "./commands/status.ts";
 
-declare const __FACTORY_VERSION__: string | undefined;
+declare const __BROWNIE_VERSION__: string | undefined;
 // Injected by esbuild in the bundle; read from the root package.json when running from source.
 export const CLI_VERSION: string =
-  typeof __FACTORY_VERSION__ === "string"
-    ? __FACTORY_VERSION__
+  typeof __BROWNIE_VERSION__ === "string"
+    ? __BROWNIE_VERSION__
     : (
         JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as {
           version: string;

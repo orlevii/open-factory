@@ -67,7 +67,7 @@ function interleave(chats: readonly ChatRow[], items: readonly InboxItem[], more
   return rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
-/** The Inbox: a plain list of links, one per unread chat and per item sent to a human (and factory
+/** The Inbox: a plain list of links, one per unread chat and per item sent to a human (and Brownie
  *  items), newest first. Arrow keys also move between rows; Tab reaches every row link as usual.
  *  With `onSelect` (the two-pane layout) a plain click, Enter or Space selects a row (push); an item is
  *  marked read at once, a chat by the pane after INBOX_DWELL_MS. `j`/`k` move the selection (replace).

@@ -5,7 +5,7 @@ type Subject = NonNullable<Envelope["subject"]>;
 export type PeerLeft = NonNullable<Subject["left"]>;
 /**
  * `by`: the actor's mention, `<@ref>`, when an agent caused the change (human-made changes carry none, spec I7 §8.2).
- * `left.to` and `left.by` are mentions too, or `@factory` for the idle TTL.
+ * `left.to` and `left.by` are mentions too, or `@brownie` for the idle TTL.
  */
 export type PeerBodyEvent =
   | { kind: "peer_joined"; by?: string }
@@ -57,10 +57,10 @@ export function restoredBody(ref: string, by: BranchRestorer | undefined): strin
   return by ? `${back}, restored by ${by.kind === "human" ? by.name : by.mention}.` : `${back}.`;
 }
 
-/** The idle TTL's `terminated_by` (S7 §10.3) is the `@factory` word; any other terminator is a mention. */
-const FACTORY = "@factory";
+/** The idle TTL's `terminated_by` (S7 §10.3) is the `@brownie` word; any other terminator is a mention. */
+const BROWNIE = "@brownie";
 const TTL_WORDS = "after 3 days without activity";
-const terminatedBy = (by: string): string => (by === FACTORY ? TTL_WORDS : `by ${by}`);
+const terminatedBy = (by: string): string => (by === BROWNIE ? TTL_WORDS : `by ${by}`);
 
 /** Anchored at the end: the display name before it is human text and may contain anything. */
 const LEFT =
@@ -74,13 +74,13 @@ const mentionIn = (text: string): string | undefined => {
 
 /**
  * How the subject left, read back from a `peer_left` body written by `peerBody`; undefined for any other text. The
- * principals come back as the mentions the body holds (`<@ref>`), or `@factory` for the idle TTL.
+ * principals come back as the mentions the body holds (`<@ref>`), or `@brownie` for the idle TTL.
  */
 export function peerLeftOf(body: string): PeerLeft | undefined {
   const m = LEFT.exec(body);
   if (!m) return undefined;
   if (m[1]) return { reason: "archived" };
-  if (m[4]) return { reason: "terminated", by: FACTORY };
+  if (m[4]) return { reason: "terminated", by: BROWNIE };
   if (m[3]) {
     const by = mentionIn(m[3]);
     return by ? { reason: "terminated", by } : undefined;

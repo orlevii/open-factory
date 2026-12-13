@@ -436,7 +436,7 @@ describe("a disabled owner's Chief of Staff", () => {
 
   beforeEach(async () => {
     fake = createFakeClaude({ scenario: "reply" });
-    c = await makeTestApp({ env: { FACTORY_CLAUDE_BIN: fake.bin } });
+    c = await makeTestApp({ env: { BROWNIE_CLAUDE_BIN: fake.bin } });
     admin = await signUp(c.app, { handle: "boss" });
     owner = await signUp(c.app, { handle: "pat" });
     const chief = await c.seedAgent({ handle: "pat-chief", reportsTo: owner.user.id });

@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - **No backward compatibility (ADR 0028, Or 2026-11-28):** no shims, aliases, fallbacks for old shapes, or flags. Delete the overlay, `mergeConfig`, `overlayVersion`, the template change flow, Reset persona, `can_spawn`, `agent_project_grants`, `agents.template`, `agents.config`, `agents.runtime`, and `PATCH runtime`. Schema changes ship as the **generated** migration only (`pnpm --filter @brownie/db generate`); no data migration.
-- **Reset step (PR body):** drop the database and delete `FACTORY_HOME/agents`.
+- **Reset step (PR body):** drop the database and delete `BROWNIE_HOME/agents`.
 - **Commits:** `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit …`, **no Co-Authored-By trailer**, one commit per task.
 - **Out of this PR:** kits (`kits:`, the `default` kit, sources "kit x", collisions), profiles (`profiles/`, `profile.yaml`, required description), `secrets: { ENV: key }` and secret display names, fast create without a template, Save as profile, Your account. Don't build any of it.
 - **Exact copy (spec):**
@@ -46,7 +46,7 @@
 The spike report is `docs/superpowers/reports/2026-11-29-claude-code-mid-turn-durability.md`. Its findings:
 - Resuming the same session keeps the context, and finished tool calls aren't re-run.
 - A resumed session does **not** continue a cut-off turn without new input.
-- Crash and shutdown already queue a nudge (`crash`, `factory_restarted`). The `apply_changes` path ("Restart now") records only `config_continue`/`restart_crons`, never "a turn was cut off". A mid-turn Restart now can therefore leave the agent idle with its work silently dropped.
+- Crash and shutdown already queue a nudge (`crash`, `server_restarted`). The `apply_changes` path ("Restart now") records only `config_continue`/`restart_crons`, never "a turn was cut off". A mid-turn Restart now can therefore leave the agent idle with its work silently dropped.
 
 Task 15b fixes that gap. Task 15 stays as written (§8.3).
 
@@ -104,11 +104,11 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
 
 **Interfaces:**
 - Produces:
-  - `FactorySettingsValues` gains `defaultModel?: Model`, `defaultEffort?: Effort`, `defaultRuntime: "docker"|"local"` (default `"docker"`), `defaultImage?: string` (unset = `FACTORY_DEFAULT_IMAGE`), `defaultCredential?: string` (credential name).
+  - `FactorySettingsValues` gains `defaultModel?: Model`, `defaultEffort?: Effort`, `defaultRuntime: "docker"|"local"` (default `"docker"`), `defaultImage?: string` (unset = `BROWNIE_DEFAULT_IMAGE`), `defaultCredential?: string` (credential name).
   - `type RunSettingKey = "model" | "effort" | "image" | "warmWindowMinutes" | "credential"`
-  - `resolveRunSettings(agent: AgentYaml, defaults: { model?, effort?, image: string, warmWindowMinutes: number, credential?: string }): { values: { model?, effort?, image: string, warmWindowMinutes: number, credential?: string, runtime }, sources: Record<RunSettingKey, "agent" | "factory"> }` — the agent's key wins; missing inherits; runtime always `"agent"` (fixed at creation, §7.1).
+  - `resolveRunSettings(agent: AgentYaml, defaults: { model?, effort?, image: string, warmWindowMinutes: number, credential?: string }): { values: { model?, effort?, image: string, warmWindowMinutes: number, credential?: string, runtime }, sources: Record<RunSettingKey, "agent" | "default"> }` — the agent's key wins; missing inherits; runtime always `"agent"` (fixed at creation, §7.1).
 
-- [ ] **Step 1: Failing tests:** `readFactorySettingsValues({})` has `defaultRuntime: "docker"` and no `defaultCredential`; a hand-edited `defaultRuntime: "bogus"` reads as `"docker"`. `resolveRunSettings({ runtime: "docker", model: "claude-opus-5-5" }, { model: "claude-sonnet-5-5", image: "img:1", warmWindowMinutes: 70, credential: "team" })` → model from agent, credential/image/warm from factory, `sources.model === "agent"`, `sources.credential === "factory"`.
+- [ ] **Step 1: Failing tests:** `readFactorySettingsValues({})` has `defaultRuntime: "docker"` and no `defaultCredential`; a hand-edited `defaultRuntime: "bogus"` reads as `"docker"`. `resolveRunSettings({ runtime: "docker", model: "claude-opus-5-5" }, { model: "claude-sonnet-5-5", image: "img:1", warmWindowMinutes: 70, credential: "team" })` → model from agent, credential/image/warm from factory, `sources.model === "agent"`, `sources.credential === "default"`.
 - [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** Run → PASS.
 - [ ] **Step 5:** Commit `feat(shared): factory defaults and the run-settings chain`.
 
@@ -174,18 +174,18 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
 
 **Files:**
 - Rewrite: `apps/server/src/agents/config-resolver.ts`
-- Create: `apps/server/src/agents/run-settings.ts` (server glue: reads `FactorySettings` + `FACTORY_DEFAULT_IMAGE`)
+- Create: `apps/server/src/agents/run-settings.ts` (server glue: reads `FactorySettings` + `BROWNIE_DEFAULT_IMAGE`)
 - Test: `apps/server/src/agents/config-resolver.test.ts` (rewrite)
 
 **Interfaces:**
 - Consumes: `AgentConfigStore.parsed`, `resolveRunSettings`, `FactorySettings.get()`.
 - Produces:
-  - `type Effective = { doc: ConfigDoc /* yaml part has run settings filled in */; config: AgentRunConfig; sources: Record<RunSettingKey, "agent"|"factory">; persona: string | null; library: Library }` where `AgentRunConfig = AgentYaml & { image: string; warmWindowMinutes: number; credential: string }`.
+  - `type Effective = { doc: ConfigDoc /* yaml part has run settings filled in */; config: AgentRunConfig; sources: Record<RunSettingKey, "agent"|"default">; persona: string | null; library: Library }` where `AgentRunConfig = AgentYaml & { image: string; warmWindowMinutes: number; credential: string }`.
   - `ConfigResolver.effective(agent: AgentRecord, spawner?: AgentRecord): Promise<Effective>` — for `kind === "ephemeral"` the credential and projects come from the spawner's effective config (§9), never from the child's yaml. Throws `AgentStartError` with the invalid-config copy (fix `"config"`) on parse issues, and `AgentStartError("No credential: set a default credential in Settings → Factory.", "config")` when none resolves.
   - `ConfigResolver.skillsOf` and `libraryOf(doc)` kept (reading `doc.yaml.skills`).
   - `effectiveHash(e: Effective): string` = `sha256(canonicalJson({ doc, persona, library }))` — used for "Changes apply at next start".
 
-- [ ] **Step 1: Failing tests:** an agent with no `model` gets the factory default and `sources.model === "factory"`; changing the factory default changes the next `effective`; an invalid `agent.yaml` throws the invalid-config message; a spawned agent's credential is its spawner's; no credential anywhere throws the no-credential message.
+- [ ] **Step 1: Failing tests:** an agent with no `model` gets the factory default and `sources.model === "default"`; changing the factory default changes the next `effective`; an invalid `agent.yaml` throws the invalid-config message; a spawned agent's credential is its spawner's; no credential anywhere throws the no-credential message.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
 - [ ] **Step 5:** Commit `feat(server): resolve effective config from files and factory defaults`.
 
@@ -264,7 +264,7 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
 - Produces:
   - `PrepareInput` loses `template`, gains nothing else; bundled skills come from `agents/<ref>/config/skills/<name>` checked by exact `realpath` like today's template-skill rule.
   - `buildClaudeMd` gains `persona: string | null`: rendered under `## Your role` right after the identity block; omitted when null. The workspace line becomes the notes line (Global Constraints). The "Your role and working style are in AGENTS.md." sentences change to point at the role section.
-  - `checkMounts` refuses any mount at or under `agents/<ref>/config` except the exact bundled skill folders, and any mount under `FACTORY_HOME/templates` or `FACTORY_HOME/state`.
+  - `checkMounts` refuses any mount at or under `agents/<ref>/config` except the exact bundled skill folders, and any mount under `BROWNIE_HOME/templates` or `BROWNIE_HOME/state`.
 
 - [ ] **Step 1: Failing tests:** `prepare` mounts `agents/<ref>/workspace` (rw) and never `agents/<ref>/config`; a mount of `config/` is refused by `checkMounts`; a link at `config/skills/x` is refused (Review Focus 4); `buildClaudeMd` with persona `"You review UI."` contains `## Your role\n\nYou review UI.` and the notes line; with `null` no role heading.
 - [ ] **Step 2–4:** FAIL → implement → PASS.
@@ -339,7 +339,7 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
 **Interfaces:**
 - Every stop path records `turnWasOpen` (from `live.turnOpen` / `openTurnId`) in the runtime journal *before* the stop. After the next start, any stop that cut a turn short queues one `turn_cut_off` notice and wakes the agent with it. This covers `apply_changes` with or without `wake`, crash, OOM, shutdown and a human "Restart now".
 - The fixed text (a constant, never interpolated with tool output): `You were restarted mid-turn; your last turn was cut off. Before repeating any action, check whether it already took effect, then continue.`
-- It replaces the cut-off part of `factory_restarted`/`crash` (one notice, not two). `config_continue` and `restart_crons` still follow when they apply.
+- It replaces the cut-off part of `server_restarted`/`crash` (one notice, not two). `config_continue` and `restart_crons` still follow when they apply.
 - Check that the notices after any restart say that background tasks and monitors didn't survive. If they don't, add one fixed line to the restart notice: `Your background tasks and monitors stopped with the restart; start again any you still need.` The agent must never believe a watch is still running.
 - Documented limit: a long-running non-ambient task (a dev server) holds a config restart indefinitely. The way out is Configure's status line plus Restart now, which nudges per this task. Ambient tasks (monitors) never hold a restart.
 - Stops send **SIGTERM first**, then SIGKILL after the existing grace period, and descendants are still reaped from the journal (local) and by container stop (docker). A SIGKILLed tool child can otherwise survive and finish (spike case B).
@@ -375,7 +375,7 @@ Task 15b fixes that gap. Task 15 stays as written (§8.3).
 **Interfaces:**
 - Produces:
   - `write_agent_file { target, file: AgentConfigFile, content, base_hash }` → `ConfigService.save` with the agent actor; result `{ hash, changes, restart }`.
-  - `get_agent`: identity, `files` (content + hash per file), `effective` (values + `sources` "agent"/"factory"), `issues`. No secret or credential values.
+  - `get_agent`: identity, `files` (content + hash per file), `effective` (values + `sources` "agent"/"default"), `issues`. No secret or credential values.
   - `update_agent { target, display_name?, description?, reports_to? }` only.
   - `create_agent { template, handle, reports_to, display_name, description, credential?, projects?, may_spawn? }`.
   - `list_org_resources` adds `default: true` on the default credential.
@@ -502,7 +502,7 @@ Spec §7.1a. Small: it replaces the "fixed for every actor" rule.
   - Title: `feat!: agent config on disk (kits PR 1)`
   - Summary of §17 row 1; "Stacked on #222 (spec)".
   - Done-whens as checked boxes, each with the test or smoke step that proves it.
-  - **Reset step:** drop the database and delete `FACTORY_HOME/agents`.
+  - **Reset step:** drop the database and delete `BROWNIE_HOME/agents`.
   - Breaking changes: the overlay, Reset persona, `can_spawn`, PATCH credential/projects/runtime, `update_agent.config` are gone.
   - Verification totals from Task 25.
   - **Its own section, "Restart durability (Task 15b)"** (CTO): the spike's finding (a resumed session doesn't continue a cut-off turn without input), the gap it fixes (a Restart now mid-turn silently dropped work), the fix (open-turn record on every stop path, the fixed cut-off notice, the monitors-stopped line, SIGTERM first with descendants reaped), its tests, and a link to `docs/superpowers/reports/2026-11-29-claude-code-mid-turn-durability.md`. Note that it fixes shared runtime plumbing and lives in this PR by the CTO's call.

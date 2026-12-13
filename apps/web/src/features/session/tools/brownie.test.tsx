@@ -9,11 +9,11 @@ test("create_task: a quiet line with the new task's badge and title", () => {
   render(
     <RowHarness
       row={toolRow(
-        "mcp__factory__create_task",
+        "mcp__brownie__create_task",
         { title: "Review config change" },
         {
           op: "mcp",
-          server: "factory",
+          server: "brownie",
           tool: "create_task",
           arguments: { title: "Review config change" },
         },
@@ -30,11 +30,11 @@ test("create_task while running: no key yet, the title alone", () => {
   render(
     <RowHarness
       row={toolRow(
-        "mcp__factory__create_task",
+        "mcp__brownie__create_task",
         { title: "Review config change" },
         {
           op: "mcp",
-          server: "factory",
+          server: "brownie",
           tool: "create_task",
           arguments: { title: "Review config change" },
         },
@@ -48,11 +48,11 @@ test("update_task: the key from the input", () => {
   render(
     <RowHarness
       row={toolRow(
-        "mcp__factory__update_task",
+        "mcp__brownie__update_task",
         { id: "T-42", status: "done" },
         {
           op: "mcp",
-          server: "factory",
+          server: "brownie",
           tool: "update_task",
           arguments: { id: "T-42", status: "done" },
         },
@@ -67,11 +67,11 @@ test("comment_task with a bare number reads as its T- key", () => {
   render(
     <RowHarness
       row={toolRow(
-        "mcp__factory__comment_task",
+        "mcp__brownie__comment_task",
         { id: "42", body: "Done" },
         {
           op: "mcp",
-          server: "factory",
+          server: "brownie",
           tool: "comment_task",
           arguments: { id: "42", body: "Done" },
         },
@@ -86,11 +86,11 @@ test("schedule_message: the S- key from the result", () => {
   render(
     <RowHarness
       row={toolRow(
-        "mcp__factory__schedule_message",
+        "mcp__brownie__schedule_message",
         { body: "Standup", cron: "0 9 * * 1-5" },
         {
           op: "mcp",
-          server: "factory",
+          server: "brownie",
           tool: "schedule_message",
           arguments: { body: "Standup", cron: "0 9 * * 1-5" },
         },
@@ -106,9 +106,9 @@ test("cancel_schedule: the key from the input", () => {
   render(
     <RowHarness
       row={toolRow(
-        "mcp__factory__cancel_schedule",
+        "mcp__brownie__cancel_schedule",
         { id: "S-3" },
-        { op: "mcp", server: "factory", tool: "cancel_schedule", arguments: { id: "S-3" } },
+        { op: "mcp", server: "brownie", tool: "cancel_schedule", arguments: { id: "S-3" } },
         { text: "{}" },
       )}
     />,
@@ -121,9 +121,9 @@ test("list_tasks: the quiet line alone; the body stays the generic one", () => {
     <RowHarness
       open
       row={toolRow(
-        "mcp__factory__list_tasks",
+        "mcp__brownie__list_tasks",
         { status: "todo" },
-        { op: "mcp", server: "factory", tool: "list_tasks", arguments: { status: "todo" } },
+        { op: "mcp", server: "brownie", tool: "list_tasks", arguments: { status: "todo" } },
         { text: '{"tasks":[]}' },
       )}
     />,
@@ -136,9 +136,9 @@ test("a result that is not JSON never throws", () => {
   render(
     <RowHarness
       row={toolRow(
-        "mcp__factory__create_task",
+        "mcp__brownie__create_task",
         { title: "x" },
-        { op: "mcp", server: "factory", tool: "create_task", arguments: { title: "x" } },
+        { op: "mcp", server: "brownie", tool: "create_task", arguments: { title: "x" } },
         { text: "ok: delivered" },
       )}
     />,

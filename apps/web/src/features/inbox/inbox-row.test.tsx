@@ -39,7 +39,7 @@ const item = (resumedAt: string | null) => ({
   messageId: "m1",
   kind: "notice",
   read: true,
-  from: { kind: "factory" },
+  from: { kind: "system" },
   about: "a",
   to: "@alice",
   preview: "@a and @b exchanged 22 messages in 3 minutes; further messages between them are held.",
@@ -58,7 +58,7 @@ test("a hold row says Held, then Resumed once inbox_changed brings resumedAt", a
     "GET /api/inbox/unread-count": () => json({ count: 0, byAgent: {} }),
   });
   renderApp("/inbox", alice);
-  const link = await screen.findByRole("link", { name: /From Factory about @a/ });
+  const link = await screen.findByRole("link", { name: /From Brownie about @a/ });
   expect(link).toHaveAccessibleName(/held/);
   expect(link).toHaveTextContent("Held");
   current = item(new Date().toISOString());
@@ -92,7 +92,7 @@ const formItem = (form: Partial<FormInfo> = {}, read = (form.state ?? "open") !=
   messageId: "m1",
   kind: "notice",
   read,
-  from: { kind: "factory" },
+  from: { kind: "system" },
   about: "dev",
   to: "@alice",
   preview: `<@${refFor("dev")}> asked you for some details.`,

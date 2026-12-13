@@ -157,7 +157,7 @@
           d="M58 216 L58 122.08 L86 105.92 L86 138.25 L142 105.92 L142 138.25 L198 105.92 L198 216 L226 216 L226 57.42 L170 89.75 L170 57.42 L114 89.75 L114 57.42 L30 105.92 L30 216 Z"
         />
       </svg>
-      <h1>Can't reach your factory</h1>
+      <h1>Can't reach Brownie</h1>
       <p>Check your connection. Open Factory needs to be online to show your agents and messages.</p>
       <button type="button" id="retry"><span class="spinner" aria-hidden="true"></span><span id="label">Retry</span></button>
       <div role="status" id="status"></div>
@@ -176,7 +176,7 @@
           label.textContent = "Retrying…";
           status.textContent = "";
           try {
-            // Any answer below 500 means the factory is reachable; the app takes it from there.
+            // Any answer below 500 means Brownie is reachable; the app takes it from there.
             const response = await fetch("/", { cache: "no-store" });
             if (response.status < 500) {
               location.reload();

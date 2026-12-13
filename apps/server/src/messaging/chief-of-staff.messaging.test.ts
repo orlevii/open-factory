@@ -21,7 +21,7 @@ const C_NAME = "Ors Private Aide";
 beforeAll(async () => {
   t = await makeTestApp({
     harnesses: { claude: { driver: new FakeDriver() } },
-    env: { FACTORY_AGENT_PORT: "0" },
+    env: { BROWNIE_AGENT_PORT: "0" },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
   const o = await t.signUpUser({ handle: "or", name: "Or Levi" });

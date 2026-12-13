@@ -85,8 +85,8 @@ describe("prepareCodexWorkspace", () => {
     expect(lstatSync(home()).mode & 0o777).toBe(0o700);
     const toml = readFileSync(path.join(home(), "config.toml"), "utf8");
     expect(toml).toContain('web_search = "disabled"');
-    expect(toml).toContain("[mcp_servers.factory]");
-    expect(readFileSync(path.join(home(), "rules", "factory.rules"), "utf8")).toBe(
+    expect(toml).toContain("[mcp_servers.brownie]");
+    expect(readFileSync(path.join(home(), "rules", "brownie.rules"), "utf8")).toBe(
       'prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")\n',
     );
     expect(readFileSync(path.join(workdir, "AGENTS.md"), "utf8")).toBe("my notes");
@@ -96,7 +96,7 @@ describe("prepareCodexWorkspace", () => {
     const settings = { web_search: "disabled", forbidden_commands: [["rm", "-rf"], ["sudo"]] };
     const read = () => ({
       toml: readFileSync(path.join(home(), "config.toml"), "utf8"),
-      rules: readFileSync(path.join(home(), "rules", "factory.rules"), "utf8"),
+      rules: readFileSync(path.join(home(), "rules", "brownie.rules"), "utf8"),
     });
     await prepareCodexWorkspace(ctx({ settings, runtime: "docker" }));
     const docker = read();
@@ -142,12 +142,13 @@ describe("prepareCodexWorkspace", () => {
     expect(readdirSync(path.join(workdir, ".agents", "skills"))).toEqual(["review"]);
   });
 
-  it("empties .codex-home/rules but for factory.rules, and removes a planted hooks.json, at every start", async () => {
+  it("empties .codex-home/rules but for brownie.rules, and removes a planted hooks.json, at every start", async () => {
     mkdirSync(path.join(home(), "rules"), { recursive: true });
     writeFileSync(path.join(home(), "rules", "planted.rules"), "x");
+    writeFileSync(path.join(home(), "rules", "factory.rules"), "old");
     writeFileSync(path.join(home(), "hooks.json"), "{}");
     await prepareCodexWorkspace(ctx());
-    expect(readdirSync(path.join(home(), "rules"))).toEqual(["factory.rules"]);
+    expect(readdirSync(path.join(home(), "rules"))).toEqual(["brownie.rules"]);
     expect(existsSync(path.join(home(), "hooks.json"))).toBe(false);
   });
 

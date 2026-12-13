@@ -1,6 +1,6 @@
 // Live workspace check for S4 (spec §18.4). Not part of `pnpm test`.
 // Needs Postgres (pnpm compose up -d), a real `claude` on PATH and CLAUDE_CODE_OAUTH_TOKEN in the env.
-// Uses a throwaway database, a temp FACTORY_HOME and a temp host skills dir; never touches ~/.claude
+// Uses a throwaway database, a temp BROWNIE_HOME and a temp host skills dir; never touches ~/.claude
 // or ~/brownie. Builds everything through buildApp (logger off) and drives AgentService,
 // CredentialService, ProjectService and the runtimes directly. Model: haiku. Never prints the token.
 import { execFileSync } from "node:child_process";
@@ -66,7 +66,7 @@ class StopRun extends Error {}
 // ---------- temp dirs ----------
 // realpath: macOS tmpdir is a /var symlink and Claude reports the resolved cwd.
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-ws-")));
-const factoryHome = path.join(root, "home");
+const brownieHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");
 const repoDir = path.join(root, "smoke-repo");
@@ -207,7 +207,7 @@ const toolTrace = (es: AnyEvent[]) =>
 const brief = (s: string) => redact(s).replace(/\s+/g, " ").slice(0, 300);
 
 function writeProfile(name: string, files: Record<string, string>) {
-  const dir = path.join(factoryHome, "profiles", name);
+  const dir = path.join(brownieHome, "profiles", name);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
@@ -228,9 +228,9 @@ try {
   const config = loadConfig({
     ...process.env,
     DATABASE_URL: tdb.url,
-    FACTORY_SECRET_KEY: "s".repeat(40),
-    FACTORY_HOME: factoryHome,
-    FACTORY_HOST_CLAUDE_DIR: hostClaudeDir,
+    BROWNIE_SECRET_KEY: "s".repeat(40),
+    BROWNIE_HOME: brownieHome,
+    BROWNIE_HOST_CLAUDE_DIR: hostClaudeDir,
   });
   app = await buildApp(config, {
     db: conn.db,
@@ -418,7 +418,7 @@ try {
       : [],
   );
   const viaLink = path.join(
-    agentWorkdir(factoryHome, refFor("smoke-alpha")),
+    agentWorkdir(brownieHome, refFor("smoke-alpha")),
     "projects",
     "smoke-repo",
   );
@@ -495,7 +495,7 @@ try {
 
   // 7. Config dirs.
   const dirs = ["smoke-alpha", "smoke-beta"].map((s) =>
-    claudeConfigDir(agentWorkdir(factoryHome, refFor(s))),
+    claudeConfigDir(agentWorkdir(brownieHome, refFor(s))),
   );
   const [aDir = "", bDir = ""] = dirs;
   console.log(redact(`  CLAUDE_CONFIG_DIR smoke-alpha: ${aDir}`));
@@ -506,7 +506,7 @@ try {
   const bDeny: string[] = bSettings.permissions?.deny ?? [];
   // Env lives in agent.yaml (copied from the profile) and reaches the process only, never settings.json (spec §7.5).
   const [aYaml = "", bYaml = ""] = ["smoke-alpha", "smoke-beta"].map((s) =>
-    readFileSync(path.join(agentConfigDir(factoryHome, refFor(s)), "agent.yaml"), "utf8"),
+    readFileSync(path.join(agentConfigDir(brownieHome, refFor(s)), "agent.yaml"), "utf8"),
   );
   check(
     "7. separate config dirs with their own settings (alpha deny rules, beta BETA_MARK in its own agent.yaml)",
@@ -522,8 +522,8 @@ try {
   );
   check(
     "7. each session ran in its own working directory",
-    inits.get("smoke-alpha")?.cwd === agentWorkdir(factoryHome, refFor("smoke-alpha")) &&
-      inits.get("smoke-beta")?.cwd === agentWorkdir(factoryHome, refFor("smoke-beta")),
+    inits.get("smoke-alpha")?.cwd === agentWorkdir(brownieHome, refFor("smoke-alpha")) &&
+      inits.get("smoke-beta")?.cwd === agentWorkdir(brownieHome, refFor("smoke-beta")),
     `cwds: ${inits.get("smoke-alpha")?.cwd}, ${inits.get("smoke-beta")?.cwd}`,
   );
 } catch (err) {

@@ -14,7 +14,7 @@ const err = (reply: FastifyReply, status: number, code: string, message: string)
   reply.code(status).send({ error: { code, message } });
 const TOO_LARGE = "The file is larger than 20 MB.";
 const UNSAFE_WORKSPACE =
-  "The agent's .factory folder is a link or isn't a folder; the factory won't write through it.";
+  "The agent's .brownie folder is a link or isn't a folder; Brownie won't write through it.";
 const WORKSPACE_GONE = "This agent's workspace no longer exists.";
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;

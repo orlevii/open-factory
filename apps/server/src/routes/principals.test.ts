@@ -65,7 +65,7 @@ test("GET /api/principals lists every agent and human with the state a chip show
 test("an agent's avatar is its own config/avatar.svg, the same version its summary carries", async () => {
   await h.seedAgent({ handle: "dev" });
   const ref = h.seededRef("dev");
-  writeFileSync(path.join(agentConfigDir(h.factoryHome, ref), "avatar.svg"), "<svg/>");
+  writeFileSync(path.join(agentConfigDir(h.brownieHome, ref), "avatar.svg"), "<svg/>");
   const summary = (await get(`/api/agents/${ref}`)).json() as { agent: { avatarVersion: string } };
   expect(summary.agent.avatarVersion).toEqual(expect.any(String));
   const [dev] = await list(`/api/principals?refs=${ref}`);

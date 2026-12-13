@@ -61,7 +61,7 @@ Access, the size and sha256 check, `gone` and `changed` are all unchanged.
 
 ### 3.4 Agent side
 
-Unchanged. The file is stored at `.factory/uploads/<yyyymmdd>-<id>-<safe>` with its extension kept by `safeUploadName`, and the agent's body gets the same `[attached: <path>]` line, with no hint about the kind.
+Unchanged. The file is stored at `.brownie/uploads/<yyyymmdd>-<id>-<safe>` with its extension kept by `safeUploadName`, and the agent's body gets the same `[attached: <path>]` line, with no hint about the kind.
 
 ### 3.5 Web
 

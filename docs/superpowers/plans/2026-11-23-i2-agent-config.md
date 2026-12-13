@@ -26,7 +26,7 @@
   - value ≤ 32 KB;
   - ≤ 200 items per list;
   - ≤ 50 MCP servers.
-- **`FACTORY_ENV_NAMES`:** `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, plus the prefix `BROWNIE_`.
+- **`BROWNIE_ENV_NAMES`:** `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, plus the prefix `BROWNIE_`.
 - **I5 owns the `enabledPlugins` rule (S1).** I2 keeps it a warning: it is ignored and derived from `plugins`. Only `permissions.defaultMode` becomes an error.
 - **I7 inputs (spec §19).** These are recorded, not built:
   - the `agent` caller policy for `validateEffective`: deny rules add-only, and a default-deny key list (`hooks`, `apiKeyHelper`, `additionalDirectories`, `statusLine`-style commands; unknown keys refused until allowed);
@@ -63,7 +63,7 @@ Commands used throughout:
 
 | File | Purpose |
 |---|---|
-| `config.ts` (new) | `templateYamlShape`, `overlayTemplateSchema`, `agentOverlaySchema`, `AgentOverlay`, `ConfigDoc`, limits, `FACTORY_ENV_NAMES` re-export |
+| `config.ts` (new) | `templateYamlShape`, `overlayTemplateSchema`, `agentOverlaySchema`, `AgentOverlay`, `ConfigDoc`, limits, `BROWNIE_ENV_NAMES` re-export |
 | `config-merge.ts` (new) | `mergeConfig`, `canonicalJson`, `overlayVersion` |
 | `config-changes.ts` (new) | `describeChanges`, `summarizeChanges` |
 | `models.ts` (new) | `MODEL_ALIASES`, `MODEL_IDS`, `modelSchema` |
@@ -90,7 +90,7 @@ Commands used throughout:
 | `agents/config-resolver.ts` (new) | `ConfigResolver.effective(agent)` |
 | `agents/config-changes.ts` (new) | `ConfigChanges` (template change, overlay save) |
 | `agents/start.ts` | Uses the resolver; `deriveInheritance` takes the stricter config; `nextImage` check |
-| `agents/runtime-spec.ts` | `FACTORY_ENV_NAMES` |
+| `agents/runtime-spec.ts` | `BROWNIE_ENV_NAMES` |
 | `agents/agent-runtime.ts` | `started`, `pendingChanges`, `requestRestart({changes, wake})`, passive `config_changed`, the batch hold |
 | `agents/runtimes.ts` | `requestRestart(id, opts)`, `recordConfigNotice`, `nextImage`, `refOf` |
 | `agents/event-store.ts` | `createNotice` merge mode |
@@ -137,7 +137,7 @@ Implements spec §5.1 and §10 (schemas only).
   - `type ConfigDoc = { template: Record<string, unknown>; settings: Record<string, unknown>; mcp: { mcpServers: Record<string, unknown> } }`;
   - `OVERLAY_LIMITS = { bytes: 256*1024, item: 1000, value: 32*1024, listItems: 200, mcpServers: 50 }`;
   - `ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/`;
-  - `FACTORY_ENV_NAMES: readonly string[]` and `isFactoryEnvName(name): boolean` (true for the listed names and any `BROWNIE_*`);
+  - `BROWNIE_ENV_NAMES: readonly string[]` and `isFactoryEnvName(name): boolean` (true for the listed names and any `BROWNIE_*`);
   - `MODEL_ALIASES`, `MODEL_IDS`, `modelSchema`.
 
 - [ ] **Step 1: Write failing tests** in `config.test.ts`:
@@ -357,7 +357,7 @@ Implements spec §5.3.
 
 **Files:**
 - Modify: `apps/server/src/templates/validate.ts`, `validate.test.ts`
-- Modify: `apps/server/src/agents/runtime-spec.ts` (import `FACTORY_ENV_NAMES` / `isFactoryEnvName` from shared; `buildAgentEnv` asserts that the names it sets are in the list)
+- Modify: `apps/server/src/agents/runtime-spec.ts` (import `BROWNIE_ENV_NAMES` / `isFactoryEnvName` from shared; `buildAgentEnv` asserts that the names it sets are in the list)
 
 **Interfaces:**
 - Produces:
@@ -471,17 +471,17 @@ Implements spec §6.4.
   - a non-link entry with a template skill's name fails with "…isn't a link to the template skill; move it away.";
   - a symlinked entry is refused;
   - a symlinked `skills/` pointing into `state/agents/bob` is refused, both by `resolveTemplateSkills` and by `checkMounts`;
-  - a real skill folder under `FACTORY_HOME/templates/t/skills/x` is allowed as a ro mount;
-  - all of these run with the **default layout** (`FACTORY_HOME` = `<HOME>/brownie`):
+  - a real skill folder under `BROWNIE_HOME/templates/t/skills/x` is allowed as a ro mount;
+  - all of these run with the **default layout** (`BROWNIE_HOME` = `<HOME>/brownie`):
     - a real template skill mounts;
     - a skill entry symlinked to `~/.ssh` is refused, by `resolveTemplateSkills` (validation) and by `checkMounts` (start);
     - a skill entry symlinked to `state/agents/bob` is refused at both stages;
     - a `skills/` folder symlinked to `~/.ssh` is refused at both stages;
     - a `skills/` folder symlinked to `state/agents/bob` is refused at both stages;
-  - the host home itself, `FACTORY_HOME/state`, every agent workdir and their ancestors stay refused;
+  - the host home itself, `BROWNIE_HOME/state`, every agent workdir and their ancestors stay refused;
   - nothing else under the host home is newly allowed.
 - [ ] **Step 2: Run** `pnpm vitest run apps/server/src/workspace/links.test.ts apps/server/src/workspace/mounts.test.ts` → FAIL.
-- [ ] **Step 3: Implement** as spec §6.4. In `checkMounts`, the new class applies only when the source equals `join(realpath(templatesDir/<tpl>/skills), name)`, `lstat` of the entry and of `skills/` show directories, and the source is not the home directory itself, not at or under `FACTORY_HOME/state` or any agent workdir, and not an ancestor of any of these. Being under the host home is not a refusal reason here: the default `FACTORY_HOME` lives there.
+- [ ] **Step 3: Implement** as spec §6.4. In `checkMounts`, the new class applies only when the source equals `join(realpath(templatesDir/<tpl>/skills), name)`, `lstat` of the entry and of `skills/` show directories, and the source is not the home directory itself, not at or under `BROWNIE_HOME/state` or any agent workdir, and not an ancestor of any of these. Being under the host home is not a refusal reason here: the default `BROWNIE_HOME` lives there.
 - [ ] **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit.** `feat(server): link template-local skills live`
 

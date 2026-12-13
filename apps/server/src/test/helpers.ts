@@ -15,7 +15,7 @@ import type { Vault } from "../crypto/vault.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { FakePushSender } from "../push/sender.ts";
-import type { FactorySettingsValues } from "../settings/factory-settings.ts";
+import type { TeamSettingsValues } from "../settings/team-settings.ts";
 import { hashToken } from "../users/invites.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir, claudeConfigDir } from "../workspace/paths.ts";
@@ -24,7 +24,7 @@ import { refOfHandle, seedTestPrincipal, testManagerUserId, testRef } from "./pr
 export const TEST_ORIGIN = "http://localhost:3000";
 
 /** The version floor runs `claude --version` before a local start, so a test app never relies on a `claude` on PATH
- *  (CI has none): `FACTORY_CLAUDE_BIN` is the fake's wrapper unless a test sets its own. One per process. */
+ *  (CI has none): `BROWNIE_CLAUDE_BIN` is the fake's wrapper unless a test sets its own. One per process. */
 let versionClaudeBin: string | undefined;
 const versionOnlyClaude = () => {
   versionClaudeBin ??= createFakeClaude({ scenario: "reply" }).bin;
@@ -54,8 +54,8 @@ export interface TestAppOptions {
   signInSpawn?: AppDeps["signInSpawn"];
   /** Tests only: stands in for reading the auth file a Codex sign-in wrote. */
   codexReadAuth?: AppDeps["codexReadAuth"];
-  /** Written to the `factory_settings` row before the first boot only, not on `reopen()` (S10 §8.1). */
-  factorySettings?: Partial<FactorySettingsValues>;
+  /** Written to the `team_settings` row before the first boot only, not on `reopen()` (S10 §8.1). */
+  teamSettings?: Partial<TeamSettingsValues>;
   /** Stands in for the Web Push service; a recording `FakePushSender` answering 201 when absent. */
   pushSender?: AppDeps["pushSender"];
 }
@@ -80,28 +80,28 @@ export const testPasswordHasher: PasswordHasher = {
 
 export async function makeTestApp(opts: TestAppOptions = {}) {
   const tdb = await createMigratedTestDatabase();
-  const factoryHome = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-home-")));
+  const brownieHome = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-home-")));
   const hostClaudeDir = mkdtempSync(path.join(tmpdir(), "bwn-claude-"));
   mkdirSync(path.join(hostClaudeDir, "skills"));
   const build = async (o: TestAppOptions) => {
     const config = loadConfig({
       DATABASE_URL: tdb.url,
-      FACTORY_SECRET_KEY: "t".repeat(40),
+      BROWNIE_SECRET_KEY: "t".repeat(40),
       PORT: "3000",
       LOG_LEVEL: "silent",
-      FACTORY_HOME: factoryHome,
-      FACTORY_HOST_CLAUDE_DIR: hostClaudeDir,
-      FACTORY_ALLOW_LOCAL_RUNTIME: "true",
+      BROWNIE_HOME: brownieHome,
+      BROWNIE_HOST_CLAUDE_DIR: hostClaudeDir,
+      BROWNIE_ALLOW_LOCAL_RUNTIME: "true",
       // Every app binds a real agent listener: let the OS pick the port so test files can run in parallel.
-      FACTORY_AGENT_PORT: "0",
-      FACTORY_CLAUDE_BIN: versionOnlyClaude(),
+      BROWNIE_AGENT_PORT: "0",
+      BROWNIE_CLAUDE_BIN: versionOnlyClaude(),
       // Never the host's own `codex`: Codex is not installed unless a test points this at a fake.
-      FACTORY_CODEX_BIN: path.join(factoryHome, "no-codex", "codex"),
+      BROWNIE_CODEX_BIN: path.join(brownieHome, "no-codex", "codex"),
       ...o.env,
     });
     const { db, sql, close: closeDb } = createDb(tdb.url);
-    if (o.factorySettings && Object.keys(o.factorySettings).length > 0) {
-      await db.update(schema.factorySettings).set({ settings: o.factorySettings });
+    if (o.teamSettings && Object.keys(o.teamSettings).length > 0) {
+      await db.update(schema.teamSettings).set({ settings: o.teamSettings });
     }
     const app = await buildApp(config, {
       db,
@@ -134,7 +134,7 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
   const seededRefs = new Map<string, string>();
   return {
     ...first,
-    factoryHome,
+    brownieHome,
     /** Where host skills are read from: `<config.hostClaudeDir>/skills`. */
     hostSkillsDir: hostSkillsDirOf(first.config),
     seedAgent: async (o?: SeedAgentOptions) => {
@@ -147,7 +147,7 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
         },
         o,
       );
-      seeded.set(row.handle, agentWorkdir(factoryHome, testRef(row.id)));
+      seeded.set(row.handle, agentWorkdir(brownieHome, testRef(row.id)));
       seededRefs.set(row.handle, testRef(row.id));
       return row;
     },
@@ -166,9 +166,9 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
     signUpUser: (input?: Partial<SignUpInput>) => signUp(first.app, input),
     /** The ref of the agent or person with this handle: what routes and services address an agent by. */
     refOf: (handle: string) => refOfHandle(first.db, handle),
-    /** A second app on the same DB and FACTORY_HOME (the first should be closed first). */
-    /** Reopens over the same database; `factorySettings` is not re-applied (a PATCH before the restart persists). */
-    async reopen(o: TestAppOptions = { ...opts, factorySettings: undefined }) {
+    /** A second app on the same DB and BROWNIE_HOME (the first should be closed first). */
+    /** Reopens over the same database; `teamSettings` is not re-applied (a PATCH before the restart persists). */
+    async reopen(o: TestAppOptions = { ...opts, teamSettings: undefined }) {
       const next = await build(o);
       opened.push(next);
       return next;
@@ -239,16 +239,16 @@ export async function seedTestAgent(
     credential: credentialName,
     ...opts.yaml,
   });
-  const configs = new AgentConfigStore({ factoryHome: app.config.factoryHome, lock: app.lock });
+  const configs = new AgentConfigStore({ brownieHome: app.config.brownieHome, lock: app.lock });
   await configs.create(principal.ref, { "agent.yaml": yaml, "AGENTS.md": "# Test agent\n" });
-  mkdirSync(claudeConfigDir(agentWorkdir(app.config.factoryHome, principal.ref)), {
+  mkdirSync(claudeConfigDir(agentWorkdir(app.config.brownieHome, principal.ref)), {
     recursive: true,
   });
   return { ...row, handle, ref: principal.ref };
 }
 
 /**
- * An invite token for the next sign-up when the factory already has users (S10 §9.3), inserted directly
+ * An invite token for the next sign-up when Brownie already has users (S10 §9.3), inserted directly
  * (hashed, created by any user, far-future expiry so fake clocks don't expire it); undefined with zero users.
  */
 export async function testInvite(app: FastifyInstance): Promise<string | undefined> {

@@ -8,7 +8,7 @@
       "cwd": "/spike/work",
       "mcpServers": [
         {
-          "name": "factory",
+          "name": "brownie",
           "status": "connected"
         }
       ],
@@ -38,7 +38,7 @@
       "callId": "toolu_01TY6ZyNdUc8acTfZKw5b1ot",
       "input": {
         "max_results": 5,
-        "query": "select:mcp__factory__whoami"
+        "query": "select:mcp__brownie__whoami"
       },
       "itemKey": "msg_011ChCNJp5UG9NUtHbbfLXXY:0",
       "name": "ToolSearch",
@@ -53,7 +53,7 @@
     "event": {
       "callId": "toolu_01TY6ZyNdUc8acTfZKw5b1ot",
       "isError": false,
-      "text": "[tool_reference mcp__factory__whoami]",
+      "text": "[tool_reference mcp__brownie__whoami]",
       "type": "tool_result"
     },
     "seq": 4,
@@ -79,13 +79,13 @@
       "args": {
         "arguments": {},
         "op": "mcp",
-        "server": "factory",
+        "server": "brownie",
         "tool": "whoami"
       },
       "callId": "toolu_011URUsDvshcXJpkwA5ADcxy",
       "input": {},
       "itemKey": "msg_011ChCNJt7K7xEzDEcS4Km9W:0",
-      "name": "mcp__factory__whoami",
+      "name": "mcp__brownie__whoami",
       "type": "tool_call"
     },
     "seq": 6,

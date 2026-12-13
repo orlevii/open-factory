@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { emptyDoc, FACTORY_ENV_NAMES } from "@brownie/shared";
+import { BROWNIE_ENV_NAMES, emptyDoc } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import {
@@ -132,12 +132,12 @@ test.each([
     /^settings\.json can't hold "env": set environment in profile\.yaml\.$/,
   ],
   [
-    "factory env in secrets",
+    "Brownie env in secrets",
     {
       "profile.yaml":
         "harness: claude\ndescription: Leads.\ndisplay_name: X\nsecrets:\n  BROWNIE_X: github-token\n",
     },
-    /^Reserved by the factory\.$/,
+    /^Reserved by Brownie\.$/,
   ],
   [
     "a missing secret key, at write",
@@ -148,7 +148,7 @@ test.each([
     /^No such secret\.$/,
   ],
   ["mcp without mcpServers", { "mcp.json": "{}" }, /mcpServers/],
-  ["reserved mcp server", { "mcp.json": '{"mcpServers":{"factory":{}}}' }, /factory/],
+  ["reserved mcp server", { "mcp.json": '{"mcpServers":{"brownie":{}}}' }, /brownie/],
   ["reserved files entry", { "files/CLAUDE.md": "x" }, /files\/CLAUDE\.md/],
 ])("error: %s", async (_n, files, re) => {
   const dir = dirWith(
@@ -250,6 +250,25 @@ test("reserved files entries match case-insensitively", async () => {
   expect(r.issues.map((i) => i.message)).toContainEqual(expect.stringMatching(/files\/claude\.md/));
 });
 
+test("a profile file named .brownie is reserved; .factory is an ordinary file", async () => {
+  const reserved = await validateProfile(
+    dirWith({ ...base, "files/.brownie": "x" }),
+    "tech-lead",
+    ctx,
+  );
+  expect(reserved.issues.map((i) => i.message)).toContainEqual(
+    expect.stringMatching(/files\/\.brownie/),
+  );
+  const ordinary = await validateProfile(
+    dirWith({ ...base, "files/.factory": "x" }),
+    "tech-lead",
+    ctx,
+  );
+  expect(ordinary.issues.map((i) => i.message)).not.toContainEqual(
+    expect.stringMatching(/files\/\.factory/),
+  );
+});
+
 test("gate off: validator warns on runtime: local", async () => {
   const r = await validateProfile(dirWith(base), "tech-lead", {
     ...ctx,
@@ -259,7 +278,7 @@ test("gate off: validator warns on runtime: local", async () => {
     {
       severity: "warning",
       file: "profile.yaml",
-      message: "The local runtime is disabled on this factory.",
+      message: "The local runtime is disabled on this server.",
       line: 4,
       path: "profile.runtime",
     },
@@ -353,6 +372,17 @@ test("the real skill folders come back sorted, as bundledSkills", async () => {
   expect((await validateProfile(dirWith(base), "tech-lead", ctx)).bundledSkills).toEqual([]);
 });
 
+test("an MCP server named brownie is refused as reserved; one named factory is accepted", async () => {
+  const errorsOf = async (mcp: string) =>
+    (await validateProfile(dirWith({ ...base, "mcp.json": mcp }), "tech-lead", ctx)).issues
+      .filter((i) => i.severity === "error")
+      .map((i) => i.message);
+  expect(await errorsOf('{"mcpServers":{"brownie":{"command":"x"}}}')).toEqual([
+    'The MCP server name "brownie" is reserved.',
+  ]);
+  expect(await errorsOf('{"mcpServers":{"factory":{"command":"x"}}}')).toEqual([]);
+});
+
 const baseDoc = () => ({
   ...emptyDoc(),
   yaml: { harness: "claude", description: "Dev.", display_name: "Dev", runtime: "local" },
@@ -362,11 +392,11 @@ test("validateEffective roots paths at profile., settings. and mcp.", () => {
   const doc = {
     yaml: { harness: "claude", description: "Dev.", display_name: "Dev", skills: ["nope"] },
     settings: { permissions: { defaultMode: "x" } },
-    mcp: { mcpServers: { factory: {} } },
+    mcp: { mcpServers: { brownie: {} } },
   };
   return validateEffective(doc, ctx).then((issues) => {
     expect(issues.map((i) => i.path).sort()).toEqual([
-      "mcp.mcpServers.factory",
+      "mcp.mcpServers.brownie",
       "profile.skills.0",
       "settings.permissions.defaultMode",
     ]);
@@ -425,18 +455,18 @@ test("validateEffective never echoes an env name that fails the name rule", asyn
   expect(JSON.stringify(issues)).not.toContain("sk-ant");
 });
 
-// Claude Code's update switches are the factory's. No profile can set them (a project's own settings `env` is refused
-// at the start: workspace/agent-folders.test.ts runs every name in FACTORY_ENV_NAMES).
+// Claude Code's update switches are Brownie's. No profile can set them (a project's own settings `env` is refused
+// at the start: workspace/agent-folders.test.ts runs every name in BROWNIE_ENV_NAMES).
 test.each(["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"])(
-  "%s is a factory env name no profile can set",
+  "%s is a Brownie env name no profile can set",
   async (name) => {
-    expect(FACTORY_ENV_NAMES).toContain(name);
+    expect(BROWNIE_ENV_NAMES).toContain(name);
     const issues = await validateEffective(
       { ...baseDoc(), yaml: { ...baseDoc().yaml, env: { [name]: "1" } } },
       ctx,
     );
     expect(issues).toEqual([
-      expect.objectContaining({ severity: "error", message: `${name} is set by the factory.` }),
+      expect.objectContaining({ severity: "error", message: `${name} is set by Brownie.` }),
     ]);
   },
 );
@@ -456,7 +486,7 @@ test("tier 1 covers process-critical names in env and MCP server env", async () 
     ["profile.env.PATH", "PATH can't be set in a configuration."],
     ["profile.env.LD_PRELOAD", "LD_PRELOAD can't be set in a configuration."],
     ["mcp.mcpServers.gh.env.HOME", "HOME can't be set in a configuration."],
-    ["mcp.mcpServers.gh.env.CODEX_HOME", "CODEX_HOME is set by the factory."],
+    ["mcp.mcpServers.gh.env.CODEX_HOME", "CODEX_HOME is set by Brownie."],
   ]);
 });
 
@@ -465,7 +495,7 @@ test("a malformed secrets: name is the schema's issue alone, not also a tier-1 o
     { ...baseDoc(), yaml: { ...baseDoc().yaml, secrets: { "my-key": "github-token" } } },
     ctx,
   );
-  expect(issues.map((i) => i.message)).not.toContain("Reserved by the factory.");
+  expect(issues.map((i) => i.message)).not.toContain("Reserved by Brownie.");
 });
 
 test("schema issues are rooted like the semantic ones; a name key is an unknown field", async () => {
@@ -494,7 +524,7 @@ describe("secrets: ENV: key assignments on profile.yaml", () => {
     });
 
   test.each(["CLAUDE_CONFIG_DIR", "PATH", "HOME", "LD_PRELOAD"])(
-    "%s is Reserved by the factory. at its path, in both modes",
+    "%s is Reserved by Brownie. at its path, in both modes",
     async (name) => {
       for (const mode of ["write", "scan"] as const) {
         const r = await validateProfile(withSecrets(`  ${name}: github-token\n`), "tech-lead", {
@@ -506,7 +536,7 @@ describe("secrets: ENV: key assignments on profile.yaml", () => {
             severity: "error",
             file: "profile.yaml",
             path: `profile.secrets.${name}`,
-            message: "Reserved by the factory.",
+            message: "Reserved by Brownie.",
           }),
         ]);
       }

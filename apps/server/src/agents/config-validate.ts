@@ -67,7 +67,7 @@ export type ConfigWrite = {
    * (Or §18a item 3, `KitIndex.carriedLocally`). The caller computes it for an agent actor; an agent may not add one.
    */
   localKits: Set<string>;
-  /** The factory's local-runtime gate (`config.allowLocalRuntime`), read live: a human may not switch an agent to local while it is off. */
+  /** Brownie's local-runtime gate (`config.allowLocalRuntime`), read live: a human may not switch an agent to local while it is off. */
   localRuntimeAllowed: boolean;
   /** The `acknowledgedRisk` the write carries (spec §13.1); never stored. */
   acknowledgedRisk?: string | undefined;
@@ -171,7 +171,7 @@ export const credentialHarnessIssue = (
 /**
  * The one validator of a config write (spec §10.2), for every actor and every path (web form, raw editor, REST, org
  * tool, create). In order: the fixed harness, the schema, `settings.json` without `env`, env tier 1 (§7.4), references, the fixed runtime
- * (an agent actor can't change it; a human can, to local only while the factory allows it), then for an agent actor the I7 policy and the local-runtime rule. Any issue refuses
+ * (an agent actor can't change it; a human can, to local only while Brownie allows it), then for an agent actor the I7 policy and the local-runtime rule. Any issue refuses
  * the whole write. Pure; messages carry names, never values.
  */
 export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
@@ -209,7 +209,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   const yaml = i.after.yaml;
 
   // 2. settings.json may not hold env: env has one home, the yaml (§7.3). Nor an agent's permissions.defaultMode: the
-  // factory sets it from permission_mode (profiles check it in validateProfile).
+  // Brownie sets it from permission_mode (profiles check it in validateProfile).
   if (settingsEnvRefused(i.after.settings))
     issue(
       "settings.json",
@@ -218,11 +218,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
     );
   const permissions = i.after.settings.permissions;
   if (i.target === "agent" && isRec(permissions) && permissions.defaultMode !== undefined)
-    issue(
-      "settings.json",
-      "permissions.defaultMode is set by the factory.",
-      "permissions.defaultMode",
-    );
+    issue("settings.json", "permissions.defaultMode is set by Brownie.", "permissions.defaultMode");
 
   // 2b. An effort the model doesn't support (spec §13.6).
   if (parsed.data.effort !== undefined && i.efforts) {
@@ -303,7 +299,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   // Bypass mode is for Docker only (the sandbox is what makes it safe): no actor may write both.
   if (i.target === "agent" && afterRuntime === "local" && yaml.permission_mode === "bypass")
     issue(yamlFile, FIELD_MSG.bypassNeedsDocker, "permission_mode");
-  // A human switching an existing agent to local: only while the factory allows local (a create is judged by its own
+  // A human switching an existing agent to local: only while Brownie allows local (a create is judged by its own
   // path, which exempts a profile that itself names local).
   const existing = i.target === "agent" && (i.beforeRuntime !== undefined || i.before !== null);
   if (
@@ -314,7 +310,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
     !i.localRuntimeAllowed
   )
     issue(yamlFile, FIELD_MSG.localDisabled, "runtime");
-  // A human's local Codex create or switch needs the acknowledgement (spec §13.1). Off on this factory is refused above.
+  // A human's local Codex create or switch needs the acknowledgement (spec §13.1). Off on this server is refused above.
   else if (actsAsHuman(i.actor)) {
     const risk = localRiskIssue({
       file: yamlFile,

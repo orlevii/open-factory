@@ -10,7 +10,7 @@ type ReconcileLog = {
 /**
  * Boot reconcile (spec §4.6), for every container labelled `browser-of`, after the takeover reconcile and before any
  * agent wakes:
- * - the agent unknown to this factory: left alone, like agent containers (another factory on the same Docker host may
+ * - the agent unknown to this server: left alone, like agent containers (another server on the same Docker host may
  *   own it);
  * - the agent terminated or archived, or its Browser setting off: graceful close (if running), then remove. The profile
  *   is never deleted here (only `deleteWorkspace` does);
@@ -19,7 +19,7 @@ type ReconcileLog = {
  * - otherwise (every agent is hibernated at boot): graceful close, then stopped.
  *
  * Agents are reconciled in parallel; one agent's failure is logged and never stops the others or the boot. Unreachable
- * Docker is logged too: a factory without Docker has no browsers.
+ * Docker is logged too: a server without Docker has no browsers.
  */
 export async function reconcileBrowsers(d: {
   docker: DockerClient;

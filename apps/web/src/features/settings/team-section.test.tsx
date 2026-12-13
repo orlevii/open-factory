@@ -1,18 +1,18 @@
-import type { FactorySettingsDto } from "@brownie/shared";
+import type { TeamSettingsDto } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { factorySettingsQueryOptions } from "@/features/settings/api";
+import { teamSettingsQueryOptions } from "@/features/settings/api";
 import { json, mockApi } from "@/test/mock-api";
-import { FactorySection } from "./factory-section";
+import { TeamSection } from "./team-section";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
-const settings = (o: Partial<FactorySettingsDto> = {}): FactorySettingsDto => ({
+const settings = (o: Partial<TeamSettingsDto> = {}): TeamSettingsDto => ({
   warmWindowMinutes: 70,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
@@ -22,17 +22,17 @@ const settings = (o: Partial<FactorySettingsDto> = {}): FactorySettingsDto => ({
   ...o,
 });
 
-function renderSection(s: FactorySettingsDto) {
+function renderSection(s: TeamSettingsDto) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
-  qc.setQueryData(factorySettingsQueryOptions.queryKey, s);
+  qc.setQueryData(teamSettingsQueryOptions.queryKey, s);
   render(
     <QueryClientProvider client={qc}>
-      <FactorySection />
+      <TeamSection />
     </QueryClientProvider>,
   );
 }
 
-test("Settings → Factory shows no agent defaults", () => {
+test("Settings → Team shows no agent defaults", () => {
   mockApi({});
   renderSection(settings());
   expect(screen.queryByRole("group", { name: "Defaults for agents" })).toBeNull();
@@ -47,7 +47,7 @@ test("Settings → Factory shows no agent defaults", () => {
 
 test("saving sends only the changed operating settings", async () => {
   const api = mockApi({
-    "PATCH /api/settings/factory": () => json(settings({ warmWindowMinutes: 90 })),
+    "PATCH /api/settings/team": () => json(settings({ warmWindowMinutes: 90 })),
   });
   renderSection(settings());
   const warm = screen.getByRole("spinbutton", { name: "Warm window" });

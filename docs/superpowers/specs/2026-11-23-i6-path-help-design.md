@@ -48,7 +48,7 @@ Default CI (`pnpm test`, `pnpm typecheck`, `pnpm lint`) unless marked manual.
 | Piece | Where | Today |
 |---|---|---|
 | Server check | `apps/server/src/projects/project-service.ts:110` `resolveFolder` | `path.isAbsolute` else `FieldError("hostPath", "Enter an absolute path.")`; `realpath` + `isDirectory` else "No folder at …" (I4: "No folder at this path."); returns the realpath, which `create`/`update` store and compare. |
-| `~` expansion | `apps/server/src/config.ts:114` `expandHome` (private) | `~` and `~/…` → `os.homedir()`, then `path.resolve`; used for `FACTORY_HOME` and `FACTORY_HOST_SKILLS_DIR`. |
+| `~` expansion | `apps/server/src/config.ts:114` `expandHome` (private) | `~` and `~/…` → `os.homedir()`, then `path.resolve`; used for `BROWNIE_HOME` and `BROWNIE_HOST_SKILLS_DIR`. |
 | Home dir | `os.homedir()` of the server process | Same in both agent runtimes: the factory server always runs as a host process (Docker runs only agent containers, which receive host paths as mounts). If the factory itself runs in a container (README), the home and hostname are the container's, which is also where its paths resolve. `workspace/mounts.ts` reads `os.userInfo().homedir` on purpose and is untouched. |
 | Callers | `routes/projects.ts` (POST, PATCH) → `ProjectService.create/update`; smoke scripts | No CLI command or MCP tool creates or edits projects. |
 | Web check | `features/settings/forms/shared.tsx` `checkPath`, `PATH_HELP` | Empty → "Enter a path."; not starting with `/` → "Enter an absolute path."; help "Absolute path to a folder on this machine, usually a git repository." |
@@ -75,7 +75,7 @@ export async function resolveHostFolder(field: string, input: string, home = os.
 // 4. return the realpath
 ```
 
-- `config.ts` deletes its private `expandHome` (which today also calls `path.resolve`), imports the new one, and wraps both call sites (`FACTORY_HOME`, `FACTORY_HOST_SKILLS_DIR`) in `path.resolve(expandHome(...))`, since env values may be relative to the working directory, which host-path fields never are. `config.test.ts`'s `~/x/../y` case keeps passing.
+- `config.ts` deletes its private `expandHome` (which today also calls `path.resolve`), imports the new one, and wraps both call sites (`BROWNIE_HOME`, `BROWNIE_HOST_SKILLS_DIR`) in `path.resolve(expandHome(...))`, since env values may be relative to the working directory, which host-path fields never are. `config.test.ts`'s `~/x/../y` case keeps passing.
 - `ProjectService.resolveFolder` is deleted; `create` and `update` call `resolveHostFolder("hostPath", b.hostPath)`. The stored value stays the realpath, so `~` is never stored (Q4). `update`'s "same folder" short-circuit compares realpaths, so `~/web` for a project already at `/Users/or/web` is a no-op, as before.
 - `ProjectService` does not take a home; its tests stub `HOME` (`vi.stubEnv("HOME", tmp)`; `os.homedir()` reads `$HOME` first on POSIX). The `home` parameter is for `host-path.test.ts`.
 - `~user/…` fails `isHostPathShape` and gets "Start with / or ~/." (Q4).

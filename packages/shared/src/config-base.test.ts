@@ -8,7 +8,7 @@ import {
   secretsMapSchema,
   strict,
 } from "./config-base.ts";
-import { isFactoryEnvName } from "./env-names.ts";
+import { isBrownieEnvName } from "./env-names.ts";
 import { MSG } from "./messages.ts";
 import { MODEL_MSG } from "./models.ts";
 
@@ -17,11 +17,11 @@ describe("config-base", () => {
     for (const m of [...Object.values(CONFIG_MSG), ...Object.values(MODEL_MSG)])
       expect(m.length).toBeLessThanOrEqual(40);
   });
-  it("isFactoryEnvName", () => {
-    expect(isFactoryEnvName("CLAUDE_CONFIG_DIR")).toBe(true);
-    expect(isFactoryEnvName("BROWNIE_URL")).toBe(true);
-    expect(isFactoryEnvName("GH_TOKEN")).toBe(false);
-    expect(isFactoryEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
+  it("isBrownieEnvName", () => {
+    expect(isBrownieEnvName("CLAUDE_CONFIG_DIR")).toBe(true);
+    expect(isBrownieEnvName("BROWNIE_URL")).toBe(true);
+    expect(isBrownieEnvName("GH_TOKEN")).toBe(false);
+    expect(isBrownieEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
   });
   describe("strict", () => {
     const s = strict({ a: z.string().optional() });

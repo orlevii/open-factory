@@ -75,7 +75,7 @@ const as = (method: "POST" | "PUT", path: string, payload?: object) =>
 const decline = (id: string, payload: object = {}) =>
   as("POST", `/api/form-requests/${id}/decline`, payload);
 const yamlFile = (who: string) =>
-  `${agentConfigDir(h.app.config.factoryHome, refs[who] as string)}/agent.yaml`;
+  `${agentConfigDir(h.app.config.brownieHome, refs[who] as string)}/agent.yaml`;
 const rowOf = async (id: string) =>
   (
     await h.sql<
@@ -189,7 +189,7 @@ test("turning it on with no open request writes nothing", async () => {
   );
 });
 
-test("an on-switch by the factory (no actor) resolves the request with no resolved_by", async () => {
+test("an on-switch by Brownie (no actor) resolves the request with no resolved_by", async () => {
   const id = await askAccess();
   await h.app.forms.resolveAlreadyOn(ids.dev as string, "browser", null);
   expect(await rowOf(id)).toMatchObject({
@@ -258,14 +258,14 @@ const viewOf = async (id: string) =>
   ).json().request;
 
 // Spec §5.6: who turned the setting on, named on the resolved entry; a Chief of Staff's write names its owner.
-test("an already_on request names who turned it on: the human, the factory as null, a Chief of Staff as its owner", async () => {
+test("an already_on request names who turned it on: the human, Brownie as null, a Chief of Staff as its owner", async () => {
   const byHuman = await askAccess("dev");
   expect((await configureOn("dev", "browser")).statusCode).toBe(200);
   expect((await viewOf(byHuman)).resolvedBy).toEqual({ ref: samRef, handle: "sam", name: "Sam" });
 
-  const byFactory = await askAccess("dev2");
+  const bySystem = await askAccess("dev2");
   await h.app.forms.resolveAlreadyOn(ids.dev2 as string, "browser", null);
-  expect((await viewOf(byFactory)).resolvedBy).toBeNull();
+  expect((await viewOf(bySystem)).resolvedBy).toBeNull();
 
   const cos = await h.seedAgent({ handle: "cos", reportsTo: sam.user.id });
   await h.sql`update agents set chief_of_staff = true where id = ${cos.id}`;

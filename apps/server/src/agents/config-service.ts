@@ -149,7 +149,7 @@ export class ConfigService {
       policy: Pick<PolicyInputs, "profileRuntimes">;
       /** Valid kits (references) and the local-runtime rule for an agent adding a kit (Or §18a item 3). */
       kits: Pick<KitIndex, "validNames" | "indexedValidNames" | "locallyCarried">;
-      /** The factory's local-runtime gate, read live: a human may not switch an agent to local while it is off. */
+      /** Brownie's local-runtime gate, read live: a human may not switch an agent to local while it is off. */
       localRuntimeAllowed: () => boolean;
       runtimes: ConfigRuntimes;
       configChanges: Pick<ConfigChanges, "configSaved" | "checkRestart" | "currentOf">;
@@ -160,7 +160,7 @@ export class ConfigService {
       harnesses?: Pick<HarnessRegistry, "get">;
       /** A secret's value by key, for the proxy password's value rule (browser spec §9); without it none is checked. */
       secretValue?: (key: string) => Promise<string | undefined>;
-      /** Whether this factory can run the browser (browser spec §4.5); without it every setup counts as able. */
+      /** Whether this server can run the browser (browser spec §4.5); without it every setup counts as able. */
       browserSupport?: () => Promise<{ ok: true } | { ok: false; reason: BrowserUnsupported }>;
       /** Whether this host's Docker lists Sysbox (spec §4): a warning on `docker.enabled` when absent, and `host` in the config. */
       sysbox: () => Promise<SysboxSupport>;
@@ -171,7 +171,7 @@ export class ConfigService {
 
   /**
    * Browser spec §8.7: a warning on `browser.enabled` while the setting is on and this setup can't run the browser
-   * (rootless or remote Docker, or a factory running as root). Saving it on stays allowed; a failed check is no issue.
+   * (rootless or remote Docker, or a server running as root). Saving it on stays allowed; a failed check is no issue.
    */
   private async browserSupportIssue(doc: ConfigDoc): Promise<ProfileIssue | null> {
     const b = doc.yaml.browser;
@@ -394,7 +394,7 @@ export class ConfigService {
   }
 
   /**
-   * "restarting": a restart is pending (a factory write asked for it); its changes are the lines the restart applies,
+   * "restarting": a restart is pending (a Brownie write asked for it); its changes are the lines the restart applies,
    * as the runtime holds them. "next_start": a process runs on an effective config that differs from the current one
    * (a hand edit on the host, which never requests a restart); its changes are `describeChanges(started, current)`.
    * No status, no changes.

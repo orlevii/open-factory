@@ -66,7 +66,7 @@ web: Templates · Agents (tree, new, edit) · Settings (projects, credentials, s
   ▼
 routes/{templates,agents,projects,credentials,secrets}.ts
   │
-  ├─ TemplateIndex (scan FACTORY_HOME/templates/*, validate, upsert `templates`)
+  ├─ TemplateIndex (scan BROWNIE_HOME/templates/*, validate, upsert `templates`)
   ├─ AgentService (create, edit, resync, archive, unarchive; DB + Workspace)
   │     └─ Workspace (materialize at create/resync; prepare at every start)
   │           ├─ generators: buildSettings, buildMcpJson, buildClaudeMd (pure)
@@ -92,21 +92,21 @@ routes/{templates,agents,projects,credentials,secrets}.ts
 
 Removed or replaced:
 - `apps/server/src/agents/seed-dev.ts`, `apps/server/scripts/seed-dev-agent.ts` and the `seed:dev-agent` script.
-- `resolveClaudeToken`, and `CLAUDE_CODE_OAUTH_TOKEN` / `FACTORY_DEV_MODEL` from `config.ts`, `.env.example` and the README's env table and run steps (the README's "run an agent" steps become: add a credential, create a template, create an agent).
+- `resolveClaudeToken`, and `CLAUDE_CODE_OAUTH_TOKEN` / `BROWNIE_DEV_MODEL` from `config.ts`, `.env.example` and the README's env table and run steps (the README's "run an agent" steps become: add a credential, create a template, create an agent).
 - `apps/server/scripts/smoke-harness.ts` builds its agent with the new test helper instead of `seedDevAgent`, and takes the model from the template snapshot.
-- `makeTestApp().seed` in `apps/server/src/test/helpers.ts`, which every server test uses, is replaced by `seedTestAgent(app, opts?)`: it inserts a credential (a dummy value, sealed), an agent row with a minimal `runtime: local` snapshot, and a minimal workdir (`AGENTS.md`, `.claude-config/`, `.factory/template/*`), without plugin installs or the template index.
+- `makeTestApp().seed` in `apps/server/src/test/helpers.ts`, which every server test uses, is replaced by `seedTestAgent(app, opts?)`: it inserts a credential (a dummy value, sealed), an agent row with a minimal `runtime: local` snapshot, and a minimal workdir (`AGENTS.md`, `.claude-config/`, `.brownie/template/*`), without plugin installs or the template index.
 - The S3 session copy that tells the user to run `pnpm seed:dev-agent --reset-session` (`apps/web/src/features/session/timeline-row.tsx`) now says: "To start a new session: stop the server, run `pnpm agent:reset-session <slug>`, then start it again."
 
 Added: **`pnpm agent:reset-session <slug>`** (`apps/server/scripts/reset-session.ts`), the interim recovery from a failed resume ("No conversation found"). It generalizes S3's `--reset-session`: it refuses with "Stop the server first" if `GET <PUBLIC_URL>/api/status` answers; otherwise it clears the agent's `session_id`, sets `hibernated` and appends `session_reset{by:"reset-session script"}`. Its help text calls it interim; S5 (#19) replaces it with an automatic or UI path.
 
-New config: `FACTORY_HOST_SKILLS_DIR` (default `~/.claude/skills`, expanded like `FACTORY_HOME`), so tests use a temp dir.
+New config: `BROWNIE_HOST_SKILLS_DIR` (default `~/.claude/skills`, expanded like `BROWNIE_HOME`), so tests use a temp dir.
 
 ## 5. Templates
 
 ### 5.1 Folder layout
 
 ```
-FACTORY_HOME/templates/<name>/
+BROWNIE_HOME/templates/<name>/
 ├── template.yaml   required
 ├── AGENTS.md       required
 ├── settings.json   optional: Claude Code settings (permissions, hooks, env, autoMode, extraKnownMarketplaces)
@@ -115,7 +115,7 @@ FACTORY_HOME/templates/<name>/
 └── files/…         optional: seeded into the working dir root
 ```
 
-A template is any directory directly under `templates/` that contains a `template.yaml`. Entries whose name starts with `.` are ignored. `FACTORY_HOME/templates/` is created at boot if missing.
+A template is any directory directly under `templates/` that contains a `template.yaml`. Entries whose name starts with `.` are ignored. `BROWNIE_HOME/templates/` is created at boot if missing.
 
 ### 5.2 `template.yaml` schema (`templateYamlSchema`, strict: unknown keys are errors)
 
@@ -202,7 +202,7 @@ Body: `{template, slug, displayName, description, reportsTo: slug|null, credenti
 
 Steps, in one request (the UI shows "Creating…"; plugin installs can take a while, and the route timeout is 5 minutes):
 1. Rescan the template. It must exist and have no errors.
-2. Validate the body (§6.1), including a slug already in the DB (`409 slug_taken`). Then **claim the folder** with a non-recursive `mkdir FACTORY_HOME/agents/<slug>`: `EEXIST` means `409 folder_exists` ("A folder already exists at <path>. Move it away or pick another slug."), which also covers the folder an old S3 `dev` agent left behind. `FACTORY_HOME/agents/` is created at boot. Concurrent creates of the same slug are serialized by an in-process per-slug lock held across steps 2–4, so the second create sees `slug_taken`, not a misleading `folder_exists`. A unique violation on insert (another server process) also maps to `409 slug_taken`. Rollback (below) only ever removes a folder **this request** created.
+2. Validate the body (§6.1), including a slug already in the DB (`409 slug_taken`). Then **claim the folder** with a non-recursive `mkdir BROWNIE_HOME/agents/<slug>`: `EEXIST` means `409 folder_exists` ("A folder already exists at <path>. Move it away or pick another slug."), which also covers the folder an old S3 `dev` agent left behind. `BROWNIE_HOME/agents/` is created at boot. Concurrent creates of the same slug are serialized by an in-process per-slug lock held across steps 2–4, so the second create sees `slug_taken`, not a misleading `folder_exists`. A unique violation on insert (another server process) also maps to `409 slug_taken`. Rollback (below) only ever removes a folder **this request** created.
 3. `Workspace.materialize` (§8.1). On any failure the agent folder is removed recursively and the error is returned. Plugin failures include the CLI's last stderr lines.
 4. One DB transaction inserts the `agents` row (with the config snapshot) and its `agent_project_grants`. If it fails, the folder is removed.
 5. Return `201 {agent: AgentSummary}`.
@@ -221,7 +221,7 @@ After every mutation (create, edit, re-sync, archive, unarchive) `AgentService` 
 2. `Workspace.resync` (§8.2), holding the agent's **workspace lock** (§8.3) through step 3: back up the differing files, overwrite the template-owned files, install the listed plugins.
 3. Update the snapshot and the `runtime` column. If `grants_overridden` is false, recompute the grants from the new `projects`.
 4. Call `requestRestart`.
-5. Return `200 {agent, backupDir?}`. The UI says "Re-synced. Previous files saved in .factory/resync/<ts>." when a backup was made.
+5. Return `200 {agent, backupDir?}`. The UI says "Re-synced. Previous files saved in .brownie/resync/<ts>." when a backup was made.
 
 A plugin install failure returns `502 plugin_install_failed` with stderr. Files already copied stay (the backup covers them), there's no rollback, and the snapshot isn't updated.
 
@@ -259,14 +259,14 @@ agent_project_grants
 
 - `agents.template` is the template name as text, not a foreign key: templates can be deleted, and the agent keeps its snapshot.
 - `runtime` is copied out of `config` because S5 and the UI filter on it.
-- **Clean cutover for S3 data** (v0.0.1 is unreleased; the only rows are seeded dev agents): the migration **deletes every existing `agents` row** before adding the NOT NULL columns. `drizzle-kit generate` emits `ADD COLUMN … NOT NULL` without a default, so the generated SQL is hand-edited to start with `DELETE FROM agents;` (a comment says why), and a migration test runs it against a DB holding an S3 agent with events. Their `session_events`, `turns` and `messages` cascade. The PR's rollout notes say so and mention that `FACTORY_HOME/agents/dev/` stays on disk until removed by hand. There's no code path for template-less agents.
+- **Clean cutover for S3 data** (v0.0.1 is unreleased; the only rows are seeded dev agents): the migration **deletes every existing `agents` row** before adding the NOT NULL columns. `drizzle-kit generate` emits `ADD COLUMN … NOT NULL` without a default, so the generated SQL is hand-edited to start with `DELETE FROM agents;` (a comment says why), and a migration test runs it against a DB holding an S3 agent with events. Their `session_events`, `turns` and `messages` cascade. The PR's rollout notes say so and mention that `BROWNIE_HOME/agents/dev/` stays on disk until removed by hand. There's no code path for template-less agents.
 
 ## 8. Workspace (`apps/server/src/workspace/`)
 
 ### 8.1 Layout and materialization (create)
 
 ```
-FACTORY_HOME/agents/<slug>/            = process cwd (never moves: resume requires the same cwd)
+BROWNIE_HOME/agents/<slug>/            = process cwd (never moves: resume requires the same cwd)
 ├── AGENTS.md                          copied from the template; agent-owned
 ├── .claude/skills/<local>/            copied from the template's skills/ (when local_skills)
 ├── .claude/skills/<host> -> <hostSkillsDir>/<host>   symlink, recreated at every start
@@ -275,15 +275,15 @@ FACTORY_HOME/agents/<slug>/            = process cwd (never moves: resume requir
 │   ├── settings.json                  rebuilt at every start (§9.1)
 │   └── plugins/ …, projects/ …        plugin install output; the session JSONL
 ├── .mcp.json                          rebuilt at every start (§9.2)
-├── .factory/template/settings.json    the agent's copy of the template's settings.json ({} when absent)
-├── .factory/template/mcp.json         the agent's copy of the template's mcp.json ({"mcpServers":{}} when absent)
-├── .factory/resync/<timestamp>/       re-sync backups, never pruned
+├── .brownie/template/settings.json    the agent's copy of the template's settings.json ({} when absent)
+├── .brownie/template/mcp.json         the agent's copy of the template's mcp.json ({"mcpServers":{}} when absent)
+├── .brownie/resync/<timestamp>/       re-sync backups, never pruned
 ├── projects/<name> -> <host path>     symlink per grant, reconciled at every start
 └── … files/ contents from the template
 ```
 
 `materialize(agent, template)`:
-1. Create the workdir and copy `AGENTS.md`, `skills/*` (when `local_skills`), `files/**` (keeping modes; template symlinks are copied as symlinks) and the two `.factory/template/*` files.
+1. Create the workdir and copy `AGENTS.md`, `skills/*` (when `local_skills`), `files/**` (keeping modes; template symlinks are copied as symlinks) and the two `.brownie/template/*` files.
 2. Create `.claude-config/`.
 3. `installPlugins` (§8.4).
 4. Run `prepare` once in check-only mode, so a broken host skill or project fails creation, not the first message (§16).
@@ -292,8 +292,8 @@ It builds in place at the final path, never in a staging dir that's then renamed
 
 ### 8.2 Re-sync
 
-`resync(agent, template)` computes what the template would write: `AGENTS.md`, each `skills/<name>/**`, each `files/**` path, and the two `.factory/template/*` files.
-- **Backup.** Every existing target whose bytes differ is copied first to `.factory/resync/<UTC timestamp, e.g. 2026-11-19T10-22-31Z (dashes, no colons)>/<same relative path>`. Identical files aren't backed up, and nothing is backed up when nothing differs.
+`resync(agent, template)` computes what the template would write: `AGENTS.md`, each `skills/<name>/**`, each `files/**` path, and the two `.brownie/template/*` files.
+- **Backup.** Every existing target whose bytes differ is copied first to `.brownie/resync/<UTC timestamp, e.g. 2026-11-19T10-22-31Z (dashes, no colons)>/<same relative path>`. Identical files aren't backed up, and nothing is backed up when nothing differs.
 - **Overwrite.** It then overwrites. Entries that exist in the workdir but not in the template (agent-made skills or files) are **left alone**: re-sync never deletes.
 - **Plugins.** It runs `installPlugins` for the new list. Plugins dropped from the list stop loading, because `settings.json` keeps only the listed ones in `enabledPlugins` (§9.1, V8). Their files stay in the config dir.
 
@@ -313,7 +313,7 @@ Failures go through S3's start-failure path: `error{source:"spawn"}`, `errored` 
 2. Then run `claude plugin install <name@marketplace>` for each plugin.
 
 - **Source argument.** The source is the CLI argument form of the settings entry: a directory path, a git URL, or `owner/repo` for GitHub.
-- **Process.** Commands run with `FACTORY_CLAUDE_BIN`, cwd the workdir, and an env of exactly `PATH`, `HOME` and `CLAUDE_CONFIG_DIR`. No credential is needed (V9). Each has a 120 s timeout, and the whole install has a **240 s budget**, so a create or re-sync request always answers before Node's default 300 s `requestTimeout`. Exceeding the budget is a `plugin_install_failed` ("Plugin install took longer than 4 minutes."). The CLI output is passed through a redactor (URL credentials `https://user:pass@` and anything token-shaped) before it is returned or logged. Exit code ≠ 0 is a failure, carrying the last 20 stderr/stdout lines.
+- **Process.** Commands run with `BROWNIE_CLAUDE_BIN`, cwd the workdir, and an env of exactly `PATH`, `HOME` and `CLAUDE_CONFIG_DIR`. No credential is needed (V9). Each has a 120 s timeout, and the whole install has a **240 s budget**, so a create or re-sync request always answers before Node's default 300 s `requestTimeout`. Exceeding the budget is a `plugin_install_failed` ("Plugin install took longer than 4 minutes."). The CLI output is passed through a redactor (URL credentials `https://user:pass@` and anything token-shaped) before it is returned or logged. Exit code ≠ 0 is a failure, carrying the last 20 stderr/stdout lines.
 - **Idempotent.** Both commands are idempotent (V9: re-add and re-install exit 0).
 - **When.** Only at creation and re-sync, never at start: plugins are third-party code, and updating them is an explicit human act.
 
@@ -332,7 +332,7 @@ The S5 CLI bundle mount is added by S5. Carried on `AgentRuntimeSpec.mounts` and
 ### 9.1 `settings.json` (`buildSettings`, pure, rebuilt at every start)
 
 Inputs:
-- `tpl`: the parsed `.factory/template/settings.json`;
+- `tpl`: the parsed `.brownie/template/settings.json`;
 - `prev`: the existing config-dir `settings.json` (`{}` if absent or unparseable, which is logged);
 - the snapshot;
 - the grants;
@@ -350,15 +350,15 @@ Output:
   3. "The git remotes configured in the granted project repositories are trusted source control for this agent's branches and pull requests."
 
   A list is written only when it has entries beyond `"$defaults"`, except environment, which always has the factory entries. Setting a list without `"$defaults"` would replace Claude's defaults, including the default `hard_deny` Data Exfiltration rule (V6, V7). Templates can only add to Claude's rules, never replace them (decision Q23). The template docs say it once: "autoMode lists extend Claude's defaults; they can't replace them."
-- **`claudeMdExcludes`** (factory-owned, V10): the absolute paths of `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md` and `AGENTS.md` in **every ancestor directory** of the workdir up to `/`, plus the workdir's own `CLAUDE.md` and `CLAUDE.local.md`, appended to any template entries. Without it, a `~/CLAUDE.md` or `FACTORY_HOME/CLAUDE.md` loads into every agent **and stops the built-in agents-md plugin from loading the agent's `AGENTS.md`** (its persona); an ancestor `AGENTS.md` loads too. Nothing under `./projects/` is excluded: a repo's own `CLAUDE.md` carries its conventions and loads when the agent works there. `AGENTS.md` is where the agent keeps its own notes, and the CLAUDE.md protocol (§10) says so.
+- **`claudeMdExcludes`** (factory-owned, V10): the absolute paths of `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md` and `AGENTS.md` in **every ancestor directory** of the workdir up to `/`, plus the workdir's own `CLAUDE.md` and `CLAUDE.local.md`, appended to any template entries. Without it, a `~/CLAUDE.md` or `BROWNIE_HOME/CLAUDE.md` loads into every agent **and stops the built-in agents-md plugin from loading the agent's `AGENTS.md`** (its persona); an ancestor `AGENTS.md` loads too. Nothing under `./projects/` is excluded: a repo's own `CLAUDE.md` carries its conventions and loads when the agent works there. `AGENTS.md` is where the agent keeps its own notes, and the CLAUDE.md protocol (§10) says so.
 - Everything else the agent may have added to its `settings.json` is dropped at the next start.
 - **Template settings are trusted operator input** and apply as written (hooks, `env`, permission rules, extra `additionalDirectories`), except for what the factory owns: `defaultMode`, the `"$defaults"` rule for `autoMode` lists, the appended project paths and `claudeMdExcludes`. The template docs (README) say this once, so nobody mistakes the template folder for an untrusted boundary. Template rules and factory keys are re-asserted every time.
 
-**Caveat (stated in the CLAUDE.md docs and the PR).** In the local runtime the agent runs as the host user and can edit `.factory/template/settings.json`, so the re-assertion protects against drift, not against a hostile local agent. That trust decision is S5's `allow_local_runtime` gate and the Unsandboxed badge.
+**Caveat (stated in the CLAUDE.md docs and the PR).** In the local runtime the agent runs as the host user and can edit `.brownie/template/settings.json`, so the re-assertion protects against drift, not against a hostile local agent. That trust decision is S5's `allow_local_runtime` gate and the Unsandboxed badge.
 
 ### 9.2 `.mcp.json` (`buildMcpJson`, pure, rebuilt at every start)
 
-`{"mcpServers": {...tpl.mcpServers}}` from `.factory/template/mcp.json`. S6 adds the `factory` server here. It loads headless without `enableAllProjectMcpServers` (V1). The factory does **not** pass `--mcp-config`/`--strict-mcp-config`, because strict mode drops plugin-provided MCP servers (V2; closes #25).
+`{"mcpServers": {...tpl.mcpServers}}` from `.brownie/template/mcp.json`. S6 adds the `factory` server here. It loads headless without `enableAllProjectMcpServers` (V1). The factory does **not** pass `--mcp-config`/`--strict-mcp-config`, because strict mode drops plugin-provided MCP servers (V2; closes #25).
 
 ## 10. Global CLAUDE.md (`buildClaudeMd`, pure)
 
@@ -375,7 +375,7 @@ You are @<slug> (<display name>), a persistent agent in a Brownie: a team of Cla
 - Template: <template>
 
 ## How messages reach you
-Every message arrives in a `<factory-message from="…" kind="…" urgent="…" id="…">` envelope. `from` is the sender (`@handle` for a human). Several envelopes in one turn are separate messages, in order. Urgent messages interrupted what you were doing, so read them first.
+Every message arrives in a `<brownie-message from="…" kind="…" urgent="…" id="…">` envelope. `from` is the sender (`@handle` for a human). Several envelopes in one turn are separate messages, in order. Urgent messages interrupted what you were doing, so read them first.
 
 Your whole session is visible to the humans who run this factory, so work in the open: say what you are doing and why.
 
@@ -394,7 +394,7 @@ Snapshot tests assert the structure (sections present or absent per input: manag
 
 ### 11.1 Encryption (`Vault`)
 
-- **Algorithm.** AES-256-GCM with the existing HKDF subkey `deriveKey(FACTORY_SECRET_KEY, "secret-encryption")`.
+- **Algorithm.** AES-256-GCM with the existing HKDF subkey `deriveKey(BROWNIE_SECRET_KEY, "secret-encryption")`.
 - **Blob layout.** `[version 0x01][12-byte random nonce][ciphertext][16-byte tag]`.
 - **AAD.** `"<table>:<row id>"`, so a ciphertext can't be moved between rows. The version byte is the seam for key rotation, which is out of scope.
 - **Never exposed.** Values are never returned by any API, logged, or put in an event or error. Code never logs a runtime spec or an env object. The logger keeps S3's redact paths (`*.CLAUDE_CODE_OAUTH_TOKEN`, `*.env.CLAUDE_CODE_OAUTH_TOKEN`, `*.*.CLAUDE_CODE_OAUTH_TOKEN`) minus `config.claudeToken`, and adds the same three shapes for `ANTHROPIC_API_KEY`, plus `*.value`, `*.*.value`, `*.token` and `*.env`. A logger test asserts that a credential value, a secret value and a plugin stderr containing `https://user:pass@host` never appear in the output.
@@ -440,7 +440,7 @@ S3's allowlist, unchanged: `PATH`, `HOME`, `USER`, `SHELL`, `LANG`, `LC_ALL`, `L
 - `GIT_AUTHOR_NAME`, `GIT_COMMITTER_NAME` = `<slug>`;
 - `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL` = `<slug>@brownie.local`.
 
-Nothing is spread from `process.env`. A test asserts that `DATABASE_URL`, `FACTORY_SECRET_KEY`, the server's own `ANTHROPIC_*` / `CLAUDE_*` and an unknown var never reach an agent or a verification run, and that two agents with different credentials get their own values. In the local runtime `HOME` is the host user's, so the host's `~/.gitconfig` and git credential helpers apply (only the name and email are overridden). `SSH_AUTH_SOCK` is deliberately **not** passed (decision R4): the host's ssh-agent would hand every local agent all of the host's keys. Agents push over HTTPS with a token secret (e.g. `GH_TOKEN`), an explicit per-template grant. Both points are documented.
+Nothing is spread from `process.env`. A test asserts that `DATABASE_URL`, `BROWNIE_SECRET_KEY`, the server's own `ANTHROPIC_*` / `CLAUDE_*` and an unknown var never reach an agent or a verification run, and that two agents with different credentials get their own values. In the local runtime `HOME` is the host user's, so the host's `~/.gitconfig` and git credential helpers apply (only the name and email are overridden). `SSH_AUTH_SOCK` is deliberately **not** passed (decision R4): the host's ssh-agent would hand every local agent all of the host's keys. Agents push over HTTPS with a token secret (e.g. `GH_TOKEN`), an explicit per-template grant. Both points are documented.
 
 ### 12.2 `AgentRuntimeSpec` (packages/harness, extended)
 
@@ -459,7 +459,7 @@ interface AgentRuntimeSpec {
 
 ### 12.3 `buildRuntimeSpec(agent, ctx)`
 
-This is where the snapshot's model, effort and permission mode, the env, the mounts and the runtime are assembled. `FACTORY_DEV_MODEL` is gone.
+This is where the snapshot's model, effort and permission mode, the env, the mounts and the runtime are assembled. `BROWNIE_DEV_MODEL` is gone.
 
 ### 12.4 Docker agents
 
@@ -544,7 +544,7 @@ Field-level validation errors use `400 {error:{code:"validation_error", message,
 | Verification can't reach Claude | "Couldn't reach Claude to verify. Try again."; nothing stored. |
 | Template file changed on disk during an edit | `409 changed_on_disk`; the UI offers Reload. |
 | Archive with active reports / unarchive under an archived manager | `409` naming them. |
-| `FACTORY_SECRET_KEY` changed | `open()` fails the GCM tag check; the start fails with "Can't decrypt credential x. Was FACTORY_SECRET_KEY changed?". Rotation is out of scope. |
+| `BROWNIE_SECRET_KEY` changed | `open()` fails the GCM tag check; the start fails with "Can't decrypt credential x. Was BROWNIE_SECRET_KEY changed?". Rotation is out of scope. |
 
 ## 17. UI (summary; details in the UI design doc)
 
@@ -584,7 +584,7 @@ No automated test calls a live model or the network.
   - `error-invalid-oauth-token` yields `error{code:"authentication_failed", status:401}`.
 - Args for `bypass`.
 
-### 18.3 Server (real Postgres, temp `FACTORY_HOME`, temp host skills dir, fake `claude`)
+### 18.3 Server (real Postgres, temp `BROWNIE_HOME`, temp host skills dir, fake `claude`)
 
 - **Fake `claude` extensions.** `plugin marketplace add|install` subcommands (they record their args and write `enabledPlugins` / `extraKnownMarketplaces` like the real CLI; one scenario fails with exit 1), and a scenario that replays `error-invalid-oauth-token`.
 - **Create:** the full layout on disk, the DB rows, rollback on a plugin failure and on a DB failure, an existing-folder refusal, an invalid template, missing credential or project.
@@ -656,7 +656,7 @@ Traces scrubbed with S0's `spikes/scrub.mjs` and added to `packages/harness/fixt
 ## 22. Decisions needing Or's call (owner-proxy certainty 3/5)
 
 - **Q4 template delete:** delete with a confirmation dialog, not a `.trash` folder and Undo. Fallback: no delete in S4.
-- **Q5 re-sync:** immediate, with a backup of differing files to `.factory/resync/<ts>/` (never pruned), and no in-app undo.
+- **Q5 re-sync:** immediate, with a backup of differing files to `.brownie/resync/<ts>/` (never pruned), and no in-app undo.
 - **Q6 `settings.json`:** fully rebuilt at every start from the template copy, plus the carried plugin keys and the factory keys. Agent-added keys don't survive.
 - **Q8 grants:** a `grants_overridden` flag; re-sync follows the template only when not overridden.
 - **Q9 apply-restart:** a graceful restart when idle (no turn, no background tasks), resuming the session; `requestRestart` is the S5 seam.

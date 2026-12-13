@@ -24,10 +24,10 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { users } from "./auth.ts";
-import { credentials } from "./factory.ts";
 import { principals } from "./principals.ts";
 import { schedules } from "./schedules.ts";
 import { tasks } from "./tasks.ts";
+import { credentials } from "./team.ts";
 
 /** Snapshot of live runtime state, taken every 10 s, used to reap leftovers and report lost work. */
 export type RuntimeJournal = {
@@ -42,7 +42,7 @@ export type RuntimeJournal = {
   crons: { cronId: string; humanSchedule: string }[];
   /**
    * Task 15b: written before a stop that cuts the open turn short (an interrupted turn's row is already closed), so a
-   * boot after a factory crash still sends the one `turn_cut_off` nudge. Cleared by the exit that sends it.
+   * boot after a Brownie crash still sends the one `turn_cut_off` nudge. Cleared by the exit that sends it.
    */
   turnWasOpen?: true;
   /** Task 15b: an ambient task was live; the restart's notice says it stopped. */
@@ -95,12 +95,12 @@ export const agents = pgTable(
     rateLimitNoticeOwed: boolean("rate_limit_notice_owed").notNull().default(false),
     /**
      * T-11 §6.7 (Q7): the Docker inside fallback the agent was last told of ("no_sysbox", "unknown", "no_engine" or
-     * "failed"); null after a start that wasn't one. Read at each start, so a factory restart never tells it twice.
+     * "failed"); null after a start that wasn't one. Read at each start, so a Brownie restart never tells it twice.
      */
     dockerInsideNotified: text("docker_inside_notified"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     /**
-     * B3 Q71, Q113: who archived it (an agent or a human); null when the factory did (a branch's idle end) and on rows
+     * B3 Q71, Q113: who archived it (an agent or a human); null when Brownie did (a branch's idle end) and on rows
      * archived before this column. Cleared on unarchive.
      */
     archivedBy: text("archived_by").references(() => principals.id),
@@ -112,7 +112,7 @@ export const agents = pgTable(
      */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     terminatedAt: timestamp("terminated_at", { withTimezone: true }),
-    /** Who ended it: the spawner or a human; null when the factory did (the idle TTL). */
+    /** Who ended it: the spawner or a human; null when Brownie did (the idle TTL). */
     terminatedBy: text("terminated_by").references(() => principals.id),
     /**
      * The human's private Chief of Staff: one per owner (`reports_to`), always persistent. Its powers and its
@@ -249,7 +249,7 @@ export const messages = pgTable(
   {
     id: text("id").primaryKey(),
     kind: text("kind").notNull().default("message"),
-    // The sender principal (an agent or a human); null = the factory, a notice or a scheduled firing.
+    // The sender principal (an agent or a human); null = Brownie, a notice or a scheduled firing.
     fromId: text("from_id").references(() => principals.id),
     notice: text("notice"),
     subjectAgentId: text("subject_agent_id").references((): AnyPgColumn => agents.id),
@@ -365,7 +365,7 @@ export const handoffRequests = pgTable(
     /** Browser spec §11: when a request to the same person last updated it in place; restarts the 24 h expiry. */
     updatedAt: timestamp("updated_at", { withTimezone: true }),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
-    /** The principal who resolved it (the replacing agent, the human who handed back); null for the factory. */
+    /** The principal who resolved it (the replacing agent, the human who handed back); null for Brownie. */
     resolvedBy: text("resolved_by").references(() => principals.id),
     resolution: text("resolution"),
   },
@@ -422,7 +422,7 @@ export const formRequests = pgTable(
     }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
-    /** The principal who resolved it (the addressee, or the human who ended the requester); null for the factory. */
+    /** The principal who resolved it (the addressee, or the human who ended the requester); null for Brownie. */
     resolvedBy: text("resolved_by").references(() => principals.id),
   },
   (t) => [
@@ -503,7 +503,7 @@ export const inboxItems = pgTable(
 export type InboxItemRow = typeof inboxItems.$inferSelect;
 
 /**
- * U3 §13.5: a file a human uploaded into an agent's workspace (`.factory/uploads/<stored>`). `message_id` is null until
+ * U3 §13.5: a file a human uploaded into an agent's workspace (`.brownie/uploads/<stored>`). `message_id` is null until
  * the message carrying it is sent; an unsent row older than 24 hours is swept with its file.
  */
 export const uploads = pgTable(
@@ -516,7 +516,7 @@ export const uploads = pgTable(
     uploaderId: text("uploader_id")
       .notNull()
       .references(() => users.id),
-    /** Relative to the agent's workdir: `.factory/uploads/<yyyymmdd>-<id>-<safe>`. */
+    /** Relative to the agent's workdir: `.brownie/uploads/<yyyymmdd>-<id>-<safe>`. */
     storedPath: text("stored_path").notNull(),
     originalName: text("original_name").notNull(),
     kind: text("kind").notNull().$type<"image" | "text" | "file">(),

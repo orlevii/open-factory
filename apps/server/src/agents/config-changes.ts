@@ -95,7 +95,7 @@ export interface ConfigChangeAgents {
   kitsOf(agent: AgentRecord): Promise<string[] | undefined>;
 }
 
-/** The factory's own fan-out of a config change (which agents restart): it reads every agent, as the system. */
+/** Brownie's own fan-out of a config change (which agents restart): it reads every agent, as the system. */
 export function dbConfigChangeAgents(
   db: Db,
   resolver: Pick<ConfigResolver, "effective">,
@@ -224,7 +224,7 @@ export class ConfigChanges {
   ) {}
 
   /**
-   * An agent's config was saved through the factory (the caller wrote the files): `before` and `after` are its effective
+   * An agent's config was saved through Brownie (the caller wrote the files): `before` and `after` are its effective
    * configs (`before` null when the old files didn't resolve: there is no event or notice, only the restart check;
    * `after` null when the new ones don't: nothing to restart into, the write is only recorded, from `docs`).
    * Returns once the event is written or queued; the notice and the restart are scheduled, never awaited.

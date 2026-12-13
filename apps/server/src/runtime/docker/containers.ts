@@ -30,7 +30,7 @@ export const DOCKER_ENGINE_LABEL = "io.brownie.docker-engine";
 /** Written by the entrypoint when dockerd doesn't come up; the container is ready all the same (T-11 proxy C1). */
 export const DOCKER_FAILED_MARKER = "/run/brownie/docker-failed";
 /**
- * Every exec the factory runs as root names its binary by absolute path and brings its own PATH. The image's PATH
+ * Every exec Brownie runs as root names its binary by absolute path and brings its own PATH. The image's PATH
  * starts with tool folders the agent can write, so a name looked up there could be the agent's file.
  */
 export const ROOT_EXEC_ENV = ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"];
@@ -46,7 +46,7 @@ const LIST_BOUND_MS = 10_000;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export const ROOT_REFUSED = "The factory runs as root; Docker agents need a non-root host user.";
+export const ROOT_REFUSED = "Brownie runs as root; Docker agents need a non-root host user.";
 
 /** The image went missing after the pull check (removed meanwhile): the next wake must check and pull again. */
 export class ImageMissingError extends AgentStartError {
@@ -142,7 +142,7 @@ export class ContainerManager {
    */
   execUser(): string {
     if (this.uid === undefined || this.gid === undefined)
-      throw new Error("The factory's host uid and gid are unknown.");
+      throw new Error("Brownie's host uid and gid are unknown.");
     return `${this.uid}:${this.gid}`;
   }
 
@@ -167,7 +167,7 @@ export class ContainerManager {
   }
 
   /**
-   * A factory-owned folder private to the agent's state: made 0700 when missing, and an existing one is set to 0700 too
+   * A Brownie-owned folder private to the agent's state: made 0700 when missing, and an existing one is set to 0700 too
    * (`mkdir`'s mode applies only to a folder it creates). Best effort: a failed chmod is logged and the start goes on.
    */
   private async privateDir(dir: string): Promise<void> {
@@ -182,7 +182,7 @@ export class ContainerManager {
    * with `checkMounts` (the only source of the container's mounts): once to compute the spec hash and again
    * immediately before the create and before the start, including when a stopped container is reused, because bind
    * sources resolve again at every container start. The Docker inside mode (absent: `off`) and its data folder are
-   * not mounts: they are factory-owned, so they never pass `checkMounts`.
+   * not mounts: they are Brownie-owned, so they never pass `checkMounts`.
    */
   async ensure(i: {
     agentId: string;
@@ -190,7 +190,7 @@ export class ContainerManager {
     image: string;
     mounts: Mount[];
     mountCheck: MountCheckContext;
-    /** The agent's factory-owned tools folder, created 0700 before a create and bound read-write. */
+    /** The agent's Brownie-owned tools folder, created 0700 before a create and bound read-write. */
     toolsDir: string;
     dockerInside?: DockerInsideMode;
     dockerDataDir?: string;
@@ -203,7 +203,7 @@ export class ContainerManager {
   }): Promise<EnsureResult> {
     const dockerInside = i.dockerInside ?? "off";
     const { uid, gid } = this;
-    // The server's own ids too, so an injected non-root id never hides a factory running as root (spec §11.1).
+    // The server's own ids too, so an injected non-root id never hides Brownie running as root (spec §11.1).
     const root = [uid, gid, process.getuid?.(), process.getgid?.()].includes(0);
     if (uid === undefined || gid === undefined || root) throw new AgentStartError(ROOT_REFUSED);
 
@@ -246,7 +246,7 @@ export class ContainerManager {
       action = "recreated";
     }
 
-    // The tools folder is factory-owned: private to the agent's state, 0700. Made before every start, a reused container
+    // The tools folder is Brownie-owned: private to the agent's state, 0700. Made before every start, a reused container
     // included: a bind source that is missing would be created by Docker as root.
     await this.privateDir(i.toolsDir);
 
@@ -257,7 +257,7 @@ export class ContainerManager {
       running = existing.running;
     } else {
       const mounts = await recheck();
-      // The data folder is factory-owned and private to the agent's state: 0700, before the inner root can write to it.
+      // The data folder is Brownie-owned and private to the agent's state: 0700, before the inner root can write to it.
       if (dockerInside === "on" && i.dockerDataDir) await this.privateDir(i.dockerDataDir);
       id = await this.docker.create(
         createOptions({
@@ -382,14 +382,14 @@ export class ContainerManager {
   }
 
   /**
-   * The agent's container by name, only when its agent-id label says it is this agent's: the factory never starts,
+   * The agent's container by name, only when its agent-id label says it is this agent's: Brownie never starts,
    * stops or removes a container it didn't create.
    */
   private async ours(agentId: string, ref: string): Promise<ContainerInfo | undefined> {
     const name = containerName(ref);
     const c = await this.docker.findContainer(name);
     if (c && c.labels[LABEL_AGENT_ID] !== agentId)
-      throw new AgentStartError(`A container named ${name} exists that the factory didn't create.`);
+      throw new AgentStartError(`A container named ${name} exists that Brownie didn't create.`);
     return c;
   }
 

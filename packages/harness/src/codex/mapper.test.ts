@@ -845,7 +845,7 @@ describe("notices (spec §10.1, §13.3)", () => {
     ]);
     expect(unmapped).toEqual(["thread/goal/updated"]);
     // MCP startup statuses are kept for the session start, not shown as notices.
-    expect(m.mcpServers()).toEqual([{ name: "factory", status: "ready" }]);
+    expect(m.mcpServers()).toEqual([{ name: "brownie", status: "ready" }]);
   });
 
   test.each(Object.keys(CODEX_IGNORED))("ignored: %s maps to nothing", (method) => {
@@ -1118,7 +1118,7 @@ describe("live (spec §10.4)", () => {
         itemStarted({
           type: "mcpToolCall",
           id: "mcp-1",
-          server: "factory",
+          server: "brownie",
           environmentId: null,
           tool: "send_message",
           status: "inProgress",
@@ -1149,7 +1149,7 @@ describe("live (spec §10.4)", () => {
         callId: "mcp-1",
         op: "mcp",
         name: "mcpToolCall",
-        target: "factory · send_message",
+        target: "brownie · send_message",
         line: 3,
       },
     ]);
@@ -1169,7 +1169,7 @@ describe("other items", () => {
     const mcp = {
       type: "mcpToolCall",
       id: "mcp-1",
-      server: "factory",
+      server: "brownie",
       environmentId: null,
       tool: "send_message",
       status: "inProgress",
@@ -1227,7 +1227,7 @@ describe("other items", () => {
     expect(ofType(events, "tool_call").map((c) => [c.name, c.args])).toEqual([
       [
         "mcpToolCall",
-        { op: "mcp", server: "factory", tool: "send_message", arguments: { to: "x" } },
+        { op: "mcp", server: "brownie", tool: "send_message", arguments: { to: "x" } },
       ],
       ["webSearch", { op: "web", query: "codex" }],
       ["imageView", { op: "read", path: "/w/shot.png" }],

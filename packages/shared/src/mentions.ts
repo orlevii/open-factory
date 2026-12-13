@@ -230,4 +230,4 @@ export const plainMentionWarning = (w: MentionWarning): string =>
   `Plain mention detected: @${w.written.replace(/^<?@/, "").replace(/(?:\|[^>]*)?>$/, "")} was resolved to <@${w.ref}|${w.handle}>. Mention as <@ref|handle>.`;
 
 export const unknownRefError = (ref: string): string =>
-  `<@${ref}> isn't anyone in this factory; list_peers shows each agent and human with their mention.`;
+  `<@${ref}> isn't anyone on this team; list_peers shows each agent and human with their mention.`;

@@ -994,7 +994,7 @@ test("the rejected rate-limit fixture maps to rate_limited", () => {
 test("session_started carries the MCP connection results (fixture mcp-http-env-header)", () => {
   const { events } = mapFixture("mcp-http-env-header");
   const s = events.find((e) => e.type === "session_started");
-  expect(s).toMatchObject({ mcpServers: [{ name: "factory", status: "connected" }] });
+  expect(s).toMatchObject({ mcpServers: [{ name: "brownie", status: "connected" }] });
 });
 
 // Spec §9.1 (Q16): per-op detail on tool_result, built from `tool_use_result` and bounded.
@@ -1014,9 +1014,9 @@ describe("tool_result.detail", () => {
     return out[0] as Extract<HarnessEvent, { type: "tool_result" }>;
   };
 
-  test("Edit detail from factory-mcp-and-project-symlink-edits: hunks, no originalFile", () => {
+  test("Edit detail from brownie-mcp-and-project-symlink-edits: hunks, no originalFile", () => {
     const out = mapFixtureLine(
-      "factory-mcp-and-project-symlink-edits",
+      "brownie-mcp-and-project-symlink-edits",
       (l) => l.tool_use_result?.structuredPatch,
     );
     const detail = toolResult(out).detail;
@@ -1098,9 +1098,9 @@ describe("tool_result.detail", () => {
     expect(r?.detail).toMatchObject({ op: "shell", stderr: "boom" });
   });
 
-  test("text Read from factory-mcp-and-project-symlink-edits: numbered lines and range", () => {
+  test("text Read from brownie-mcp-and-project-symlink-edits: numbered lines and range", () => {
     const out = mapFixtureLine(
-      "factory-mcp-and-project-symlink-edits",
+      "brownie-mcp-and-project-symlink-edits",
       (l) => l.tool_use_result?.type === "text",
     );
     const r = toolResult(out);

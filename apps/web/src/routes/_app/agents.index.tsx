@@ -98,7 +98,7 @@ function AgentsPage() {
   );
 }
 
-/** A fresh factory starts here: the sheet itself sets up whatever is missing (no gate page, Q4). */
+/** A fresh team starts here: the sheet itself sets up whatever is missing (no gate page, Q4). */
 function EmptyAgents() {
   return (
     <div className="grid justify-items-start gap-3">

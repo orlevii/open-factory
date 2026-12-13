@@ -27,7 +27,7 @@ test("success: env is minimal, haiku, temp dir removed", async () => {
       HOME: "/h",
       DATABASE_URL: "x",
       ANTHROPIC_API_KEY: "server",
-      FACTORY_SECRET_KEY: "k",
+      BROWNIE_SECRET_KEY: "k",
       SSH_AUTH_SOCK: "/s",
     },
   });

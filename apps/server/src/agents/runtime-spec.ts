@@ -1,5 +1,5 @@
 import type { AgentRuntimeSpec, Mount } from "@brownie/harness";
-import { isFactoryEnvName, isReservedEnvName } from "@brownie/shared";
+import { isBrownieEnvName, isReservedEnvName } from "@brownie/shared";
 import type { CredentialDelivery } from "../harnesses/types.ts";
 import type { AgentRunConfig } from "./config-resolver.ts";
 
@@ -16,7 +16,7 @@ export const ENV_ALLOWLIST = [
   "TMPDIR",
 ] as const;
 
-/** The complete child env: the allowlist, plus what the factory sets for this agent. */
+/** The complete child env: the allowlist, plus what Brownie sets for this agent. */
 export function buildAgentEnv(
   serverEnv: NodeJS.ProcessEnv,
   extra: {
@@ -30,8 +30,8 @@ export function buildAgentEnv(
     /** The resolved secret values by env name. Tier-1 names are dropped here too, never passed on. */
     secrets: Record<string, string>;
     /**
-     * The agent.yaml `env:` (effective config). Lowest precedence: a secret of the same name wins over it, and what the
-     * factory sets wins over both. Tier-1 names (factory-owned, process-critical) are dropped, never passed on.
+     * The agent.yaml `env:` (effective config). Lowest precedence: a secret of the same name wins over it, and what
+     * Brownie sets wins over both. Tier-1 names (Brownie-owned, process-critical) are dropped, never passed on.
      */
     env: Record<string, string>;
     agentUrl?: string;
@@ -41,15 +41,15 @@ export function buildAgentEnv(
   },
   runtime: "local" | "docker",
 ): Record<string, string> {
-  // The resolver already refuses a yaml env or secrets entry with a tier-1 name; dropping them here too keeps a name the
-  // factory owns (BROWNIE_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
+  // The resolver already refuses a yaml env or secrets entry with a tier-1 name; dropping them here too keeps a name
+  // Brownie owns (BROWNIE_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
   const allowed = (m: Record<string, string>) =>
     Object.fromEntries(Object.entries(m).filter(([k]) => !isReservedEnvName(k)));
   // Env only here: a credential's files were written by its adapter and are mounted (Docker) or linked (local) by
   // the workspace prepare, so they never reach the process env.
   const yamlEnv = allowed(extra.env);
   const secretEnv = allowed(extra.secrets);
-  // The yaml env, then secrets, go in first so nothing a user names can override what the factory sets below.
+  // The yaml env, then secrets, go in first so nothing a user names can override what Brownie sets below.
   const env: Record<string, string> = { ...yamlEnv, ...secretEnv };
   // A container gets none of the host's env: the image supplies its own PATH and HOME.
   for (const k of ENV_ALLOWLIST) {
@@ -82,9 +82,9 @@ export function buildAgentEnv(
       !(k in secretEnv) &&
       !(k in yamlEnv) &&
       !(ENV_ALLOWLIST as readonly string[]).includes(k) &&
-      !isFactoryEnvName(k)
+      !isBrownieEnvName(k)
     )
-      throw new Error(`buildAgentEnv set ${k}, which is not in FACTORY_ENV_NAMES.`);
+      throw new Error(`buildAgentEnv set ${k}, which is not in BROWNIE_ENV_NAMES.`);
   return env;
 }
 

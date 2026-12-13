@@ -17,10 +17,10 @@ import { type Refusal, type Sniffed, Sniffer } from "./sniff.ts";
 
 /** U3 §13.5: the per-route size cap (D4), enforced while streaming. */
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
-export const UPLOADS_DIR = ".factory/uploads";
-const DIRS = [".factory", UPLOADS_DIR] as const;
+export const UPLOADS_DIR = ".brownie/uploads";
+const DIRS = [".brownie", UPLOADS_DIR] as const;
 const STORED = /^[A-Za-z0-9._-]+$/;
-const STORED_REL = /^\.factory\/uploads\/[A-Za-z0-9._-]+$/;
+const STORED_REL = /^\.brownie\/uploads\/[A-Za-z0-9._-]+$/;
 
 export class UploadTooLargeError extends Error {
   constructor(readonly limit: number) {
@@ -66,10 +66,10 @@ const sameInode = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino;
  * Uploads in an agent's workdir (U3 §13.5). The workdir is agent-writable (a Docker agent's mount is read-write and
  * the agent may run during an upload), so every step assumes the agent may plant or swap links:
  * - the workdir is resolved with `realpath` and must not itself be a link;
- * - `.factory` and `.factory/uploads` are `lstat`ed on every call (through `SafeFs`) and refused when they are links;
+ * - `.brownie` and `.brownie/uploads` are `lstat`ed on every call (through `SafeFs`) and refused when they are links;
  * - Node has no `openat`, so the walk and the open are separate syscalls. Every create is therefore verified after it
  *   happens and **before any byte is written**: the open fd's dev/ino must equal `lstat` of the path, and the parent's
- *   realpath must equal `<workdir>/.factory/uploads` exactly. Bytes go through that verified fd, so content can't land
+ *   realpath must equal `<workdir>/.brownie/uploads` exactly. Bytes go through that verified fd, so content can't land
  *   anywhere else; the final name made by `link()` (which never replaces or follows an entry) is verified the same way;
  * - reads open with `O_NOFOLLOW`, need a regular single-link file of the row's size and sha256, and read at most that
  *   many bytes.
@@ -87,7 +87,7 @@ export class UploadStore {
   }
 
   /**
-   * The store over the workdir's real path: its parent is resolved with `realpath` (a symlinked FACTORY_HOME is fine),
+   * The store over the workdir's real path: its parent is resolved with `realpath` (a symlinked BROWNIE_HOME is fine),
    * the workdir entry itself must be a real folder. Nothing is created here; a missing workdir throws ENOENT.
    */
   static async open(workdir: string, hooks: StoreHooks = {}): Promise<UploadStore> {
@@ -107,10 +107,10 @@ export class UploadStore {
     if (lst && sameInode(lst, fst) && parent === this.uploadsAbs) return;
     // Only ever unlink the very inode we created (reached through whatever the path resolves to now).
     if (lst && sameInode(lst, fst)) await unlink(abs).catch(() => {});
-    throw new UnsafePathError(path.join(this.root, ".factory"));
+    throw new UnsafePathError(path.join(this.root, ".brownie"));
   }
 
-  /** Creates `.factory/uploads/` (0755) one level at a time, refusing any link on the way, verifying each folder. */
+  /** Creates `.brownie/uploads/` (0755) one level at a time, refusing any link on the way, verifying each folder. */
   async ensureDir(): Promise<void> {
     for (const rel of DIRS) {
       const abs = path.join(this.root, rel);
@@ -149,7 +149,7 @@ export class UploadStore {
 
   /**
    * Streams `source` into a fresh temp file, counting bytes (over `limit` throws `UploadTooLargeError`), hashing and
-   * sniffing as it goes, then links it into place as `.factory/uploads/<storedName>`. A refused type returns the
+   * sniffing as it goes, then links it into place as `.brownie/uploads/<storedName>`. A refused type returns the
    * refusal. On any failure the temp file is deleted; a swapped folder throws `UnsafePathError` before any byte is
    * written (and again after the link).
    */
@@ -193,7 +193,7 @@ export class UploadStore {
       } catch (err) {
         if (code(err) === "EEXIST") throw new UploadExistsError(rel);
         if (code(err) === "ENOENT" || code(err) === "ENOTDIR")
-          throw new UnsafePathError(path.join(this.root, ".factory"));
+          throw new UnsafePathError(path.join(this.root, ".brownie"));
         throw err;
       }
       await this.verifyPlaced(finalAbs, fst);
@@ -246,8 +246,8 @@ export class UploadStore {
   }
 
   /**
-   * Housekeeping (review M2): regular files in `.factory/uploads/` that no row references — an upload's file older than
-   * `orphanBefore` whose id isn't in `known`, and a `.tmp-*` older than `tmpBefore`. Names the factory didn't make are
+   * Housekeeping (review M2): regular files in `.brownie/uploads/` that no row references — an upload's file older than
+   * `orphanBefore` whose id isn't in `known`, and a `.tmp-*` older than `tmpBefore`. Names Brownie didn't make are
    * left alone; links and folders are never touched. Returns how many were deleted.
    */
   async sweepFiles(o: {
@@ -293,7 +293,7 @@ export class UploadStore {
     const abs = path.join(this.root, rel);
     await this.hooks.beforeUnlink?.(abs);
     if ((await realpath(path.dirname(abs)).catch(() => undefined)) !== this.uploadsAbs)
-      throw new UnsafePathError(path.join(this.root, ".factory"));
+      throw new UnsafePathError(path.join(this.root, ".brownie"));
     const now = await lstat(abs).catch(() => undefined);
     if (!now) return false;
     if (!sameInode(now, seen)) throw new UnsafePathError(abs);

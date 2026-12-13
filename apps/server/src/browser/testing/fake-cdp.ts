@@ -18,7 +18,7 @@ export type FakeTarget = {
 
 export type FakeCdpBrowser = {
   readonly port: number;
-  /** The forwarder token it accepts. Tests set it to what the factory wrote (a new one per start). */
+  /** The forwarder token it accepts. Tests set it to what Brownie wrote (a new one per start). */
   token: string;
   readonly browserId: string;
   /** When false, `/json/version` answers 502, as nginx does before Chromium listens. */
@@ -69,7 +69,7 @@ const VERSION = "158.0.7000.0";
 /**
  * A browser behind the forwarder, in memory: `/json/version` with the token check, and the browser WebSocket speaking
  * enough `Target.*`, `Emulation.*`, `Network.setUserAgentOverride`, `Fetch.*`, `Browser.*`, `Page.*`, `Input.*` and
- * `Runtime.evaluate` for the factory's controller. Every call is recorded.
+ * `Runtime.evaluate` for Brownie's controller. Every call is recorded.
  */
 export async function createFakeCdpBrowser(): Promise<FakeCdpBrowser> {
   const browserId = randomUUID();

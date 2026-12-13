@@ -16,7 +16,7 @@ export type VerifyResult =
   | { ok: true }
   | { ok: false; kind: "rejected" | "unreachable"; message: string };
 
-/** A credential as the factory stores it: its kind (per harness) and its decrypted value. */
+/** A credential as Brownie stores it: its kind (per harness) and its decrypted value. */
 /** `value` is absent for a ChatGPT sign-in: its tokens live in the account's auth.json, not the database. */
 /** `accountKey` names a ChatGPT account (`state/credentials/codex/<key>/auth.json`); such a credential has no `value`. */
 export type ResolvedCredential = { kind: string; value?: string; accountKey?: string };
@@ -97,7 +97,7 @@ export type InstructionLines = {
   notes?: readonly string[];
 };
 
-/** One harness (spec §6.2): everything the factory does differently per harness lives behind this. */
+/** One harness (spec §6.2): everything Brownie does differently per harness lives behind this. */
 export interface HarnessAdapter {
   id: HarnessId;
   /** "Claude Code": plain muted text in the UI. */
@@ -105,9 +105,9 @@ export interface HarnessAdapter {
   binary: {
     /** The executable's name: what `/proc/<pid>/comm` must read before terminate signals a pid. */
     name: "claude" | "codex";
-    /** The path on the host (`FACTORY_CLAUDE_BIN`, `FACTORY_CODEX_BIN`). */
+    /** The path on the host (`BROWNIE_CLAUDE_BIN`, `BROWNIE_CODEX_BIN`). */
     host: string;
-    /** The path in the image (`FACTORY_DOCKER_CLAUDE_BIN`, `FACTORY_DOCKER_CODEX_BIN`). */
+    /** The path in the image (`BROWNIE_DOCKER_CLAUDE_BIN`, `BROWNIE_DOCKER_CODEX_BIN`). */
     docker: string;
     /** The image label that carries the harness's version. */
     imageLabel: "io.brownie.claude.version" | "io.brownie.codex.version";

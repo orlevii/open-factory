@@ -103,7 +103,7 @@ describe("startHostPty with a spawn spy", () => {
         PATH: "/usr/bin",
         LANG: "en_US.UTF-8",
         DATABASE_URL: "postgres://x",
-        FACTORY_SECRET_KEY: "k",
+        BROWNIE_SECRET_KEY: "k",
         GH_TOKEN: "g",
         CLAUDE_CODE_OAUTH_TOKEN: "t",
       },

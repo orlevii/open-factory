@@ -27,7 +27,7 @@ const isFactCode = (notice: string | null | undefined): notice is FactCode =>
   (FACT_CODES as readonly string[]).includes(notice ?? "");
 
 /**
- * A fact row (spec §9.1): a `system` row from `@factory` whose notice is a fact code, about a subject other than its
+ * A fact row (spec §9.1): a `system` row from `@brownie` whose notice is a fact code, about a subject other than its
  * recipient. A notice about the recipient itself is not a fact.
  */
 export function isFactRow(row: {
@@ -78,7 +78,7 @@ export type MessageAttachment = z.infer<typeof messageAttachmentSchema>;
 export const envelopeSchema = z.object({
   id: z.string(),
   from: z.string(),
-  fromKind: z.enum(["human", "agent", "factory"]),
+  fromKind: z.enum(["human", "agent", "system"]),
   kind: z.enum(MESSAGE_KINDS),
   to: z.array(z.string()).optional(),
   urgent: z.boolean(),
@@ -115,7 +115,7 @@ export const envelopeSchema = z.object({
 });
 export type Envelope = z.infer<typeof envelopeSchema>;
 
-/** `notice` is a factory notice (an agent errored, ...); `credential` is a factory fact about a credential; a chat message is the Chat's, never an item (I1 §6.7). */
+/** `notice` is a Brownie notice (an agent errored, ...); `credential` is a Brownie fact about a credential; a chat message is the Chat's, never an item (I1 §6.7). */
 export const INBOX_KINDS = ["notice", "mention", "task_event", "credential"] as const;
 export const loopHoldSchema = z.object({
   id: z.string(),
@@ -146,7 +146,7 @@ export const handoffInfoSchema = z.object({
   id: z.string(),
   reason: z.string(),
   state: z.enum(["open", "handed_back", "replaced", "ended", "expired"]),
-  /** Who resolved it; absent while open and for the factory's own resolutions (a restart, an idle hand-back). */
+  /** Who resolved it; absent while open and for Brownie's own resolutions (a restart, an idle hand-back). */
   resolvedBy: z.object({ ref: z.string(), handle: z.string() }).optional(),
   /** When it was resolved; the request time while open. */
   at: z.string(),
@@ -180,7 +180,7 @@ export const inboxItemSchema = z.object({
   messageId: z.string(),
   kind: z.enum(INBOX_KINDS),
   read: z.boolean(),
-  /** An agent or a human by principal; `factory` for the factory's own items. */
+  /** An agent or a human by principal; `system` for Brownie's own items. */
   from: z.union([
     z.object({
       kind: z.enum(["agent", "human"]),
@@ -189,7 +189,7 @@ export const inboxItemSchema = z.object({
       /** B4 Q117: a deleted branch; `handle` is then its stored display name, which the web marks. */
       deleted: z.literal(true).optional(),
     }),
-    z.object({ kind: z.literal("factory") }),
+    z.object({ kind: z.literal("system") }),
     /** Vis §5: a Chief of Staff the viewer can't see: the ref and the owner label, never a handle or name. */
     z.strictObject({
       kind: z.literal("agent"),
@@ -209,7 +209,7 @@ export const inboxItemSchema = z.object({
   urgent: z.boolean(),
   createdAt: z.string(),
   /**
-   * B4 Q117, Q132: the item's agent (its sender, or the subject of a factory notice; `about` is then its stored name)
+   * B4 Q117, Q132: the item's agent (its sender, or the subject of a Brownie notice; `about` is then its stored name)
    * is a deleted branch. A session link then opens `parentRef`'s Chat; with no `parentRef` (a parent the viewer can't
    * see) the row has no link. Never a 404.
    */
@@ -217,7 +217,7 @@ export const inboxItemSchema = z.object({
   parentRef: z.string().optional(),
   /** The task a mention or task event is about, with its current title. */
   task: z.object({ key: z.string(), title: z.string() }).optional(),
-  /** An @factory notice's type (`agent_errored`, `loop_held`, ...), so the UI never parses the preview. */
+  /** An @brownie notice's type (`agent_errored`, `loop_held`, ...), so the UI never parses the preview. */
   notice: z.string().optional(),
   /** A task event's notice, so the UI never parses the preview. */
   fact: z.enum(["done", "cancelled"]).optional(),
@@ -258,7 +258,7 @@ export const messageLookupSchema = z.object({
   id: z.string(),
   kind: z.enum(MESSAGE_KINDS),
   from: z.string(),
-  fromKind: z.enum(["human", "agent", "factory"]),
+  fromKind: z.enum(["human", "agent", "system"]),
   to: z.string(),
   state: z.enum(["pending", "loop_held", "delivered", "rejected", "cancelled"]),
   recipientEvent: eventRefSchema.optional(),

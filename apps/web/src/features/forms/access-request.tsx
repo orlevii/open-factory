@@ -382,7 +382,7 @@ function AccessEntry({
     by = (
       <p className={cn(LINE, "pl-5")}>
         Turned on by{" "}
-        {who === undefined || who === null ? "the factory" : who.ref === self ? "you" : who.name}
+        {who === undefined || who === null ? "Brownie" : who.ref === self ? "you" : who.name}
       </p>
     );
   }

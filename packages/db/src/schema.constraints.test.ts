@@ -31,11 +31,11 @@ test("an agent row inserts with no credential", async () => {
   });
 });
 
-test("factory_settings is a seeded singleton", async () => {
-  const rows = await sql`select * from factory_settings`;
+test("team_settings is a seeded singleton", async () => {
+  const rows = await sql`select * from team_settings`;
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ id: 1, settings: {} });
-  await expect(sql`insert into factory_settings (id) values (2)`).rejects.toMatchObject({
+  await expect(sql`insert into team_settings (id) values (2)`).rejects.toMatchObject({
     code: "23514",
   });
 });

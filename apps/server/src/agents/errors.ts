@@ -30,7 +30,7 @@ export function secretStartError(kind: "missing" | "undecryptable", env: string)
   return new AgentStartError(
     kind === "missing"
       ? `Secret for ${env} isn't set. Add it in Settings → Secrets.`
-      : `Can't decrypt the secret for ${env}. Was FACTORY_SECRET_KEY changed?`,
+      : `Can't decrypt the secret for ${env}. Was BROWNIE_SECRET_KEY changed?`,
     "secrets",
   );
 }

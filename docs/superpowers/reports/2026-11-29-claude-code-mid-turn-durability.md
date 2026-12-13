@@ -56,7 +56,7 @@ Raw transcripts are under `/tmp/spike/cfg/projects/-tmp-spike-work/*.jsonl`. The
 
 ## 3. Factory vs what Claude Code needs
 - **Crash.** `recordCrash` adds a `crash` notice (`"Your previous process stopped unexpectedly (signal X) during a turn…"`), then `beginAttempt("crash_recovery")` wakes the agent with it. The notice goes in as a user message, which is the nudge Claude Code needs. This matches the spike.
-- **Shutdown.** `recordLostWork` adds a `factory_restarted` notice (`"…Check the state of that work and continue where you left off."`), only when `turnWasOpen || anyLost`. `boot_resume` wakes the agent.
+- **Shutdown.** `recordLostWork` adds a `server_restarted` notice (`"…Check the state of that work and continue where you left off."`), only when `turnWasOpen || anyLost`. `boot_resume` wakes the agent.
 - **Apply-changes restart ("Restart now" or idle-gated).** Reading `recordLostWork` (not run), `reason === "apply_changes"` adds only `config_continue` (when `wake`) or `restart_crons`. Neither mentions a cut-off turn, and nothing records "a turn was open". **Unverified:** whether another path covers this. If a mid-turn "Restart now" has no deliverable, the agent may sit idle with the interrupted turn closed by `"No response requested."`, and the work is silently dropped. This is the main gap for §8.3.
 - **Re-run risk.** The factory's own notices don't tell the agent that tool outcomes may be unknown. Claude Code adds that text itself only in the SIGKILL case.
 

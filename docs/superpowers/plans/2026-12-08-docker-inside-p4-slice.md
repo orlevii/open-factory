@@ -9,7 +9,7 @@ Refreshed by the tech lead on 2026-12-08 against `origin/feat/docker-inside-3` a
 - **No image build**, local or otherwise. Nothing in PR 4 needs one.
 
 ## Ports and the local server
-- Postgres **5484**, server **3184**, `FACTORY_HOME=/tmp/docker-inside-home-p4`. Pin `DATABASE_URL` on every command; the main checkout's `.env` points at the live :5432.
+- Postgres **5484**, server **3184**, `BROWNIE_HOME=/tmp/docker-inside-home-p4`. Pin `DATABASE_URL` on every command; the main checkout's `.env` points at the live :5432.
 - Never touch :3000, :3001 or :5432. Stop your server by its own pid file or port. **Never `pkill -f` by pattern** (a PR 3 implementer did once; it is a rule breach).
 - This host has no Sysbox. To screenshot the `present` states, use the server's test seam for the Sysbox probe or a web-level fixture. Never install Sysbox, and never change or restart the host's Docker.
 

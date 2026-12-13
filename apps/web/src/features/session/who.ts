@@ -2,7 +2,7 @@ import { scanMentions } from "@brownie/shared/mentions";
 
 const LABEL = /\|([^>]+)>$/;
 
-/** A principal as the factory writes it in an envelope or a tool result: `<@ref|handle>` (the label as it was
+/** A principal as Brownie writes it in an envelope or a tool result: `<@ref|handle>` (the label as it was
  *  when the text was written; the ref is what counts). Anything else is a plain `@handle`, a bare handle or a word. */
 export type Who = { ref: string; handle: string | undefined };
 

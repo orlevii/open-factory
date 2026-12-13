@@ -8,7 +8,7 @@ export type SpawnRefusal =
 
 type Runtime = "docker" | "local";
 
-/** The runtime refusals alone: a local child of a Docker spawner, and a local child the factory disallows. */
+/** The runtime refusals alone: a local child of a Docker spawner, and a local child the server disallows. */
 export function runtimeRefusal(i: {
   spawnerRuntime: Runtime;
   profile: { name: string; runtime: Runtime };
@@ -46,7 +46,7 @@ export function agentText(r: SpawnRefusal, subject = `Profile ${r.profile}`): st
     case "local_under_docker":
       return `${subject} runs locally, outside the sandbox you run in, so you can't spawn it.`;
     case "local_disallowed":
-      return `${subject} needs the local runtime, which this factory doesn't allow.`;
+      return `${subject} needs the local runtime, which this server doesn't allow.`;
     case "no_credential":
       return `${subject} has no credential for ${HARNESSES[r.harness].label}. Set one on the profile.`;
   }

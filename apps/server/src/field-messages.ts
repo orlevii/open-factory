@@ -14,6 +14,6 @@ export const FIELD_MSG = {
   tokenRejected: "Claude rejected this token.",
   apiKeyRejected: "Claude rejected this API key.",
   claudeUnreachable: "Couldn't reach Claude. Try again.",
-  localDisabled: "Local is off on this factory.",
+  localDisabled: "Local is off on this server.",
   bypassNeedsDocker: "Bypass mode needs Docker.",
 } as const;

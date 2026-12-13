@@ -6,7 +6,7 @@ export type AuthField = "name" | "handle" | "email" | "password";
 /** Sentinel code for "the request never got a real answer from the server". */
 export const NETWORK_ERROR = "NETWORK_ERROR";
 export const FIRST_USER_MESSAGE =
-  "You're the first user of this factory. You'll invite everyone else from Settings → Users.";
+  "You're the first person on this team. You'll invite everyone else from Settings → Users.";
 
 /** Maps better-auth error codes to a form field (spec §7.4). Anything unknown is form-level. */
 export function mapAuthError(

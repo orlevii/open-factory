@@ -40,7 +40,7 @@ const holds: BrowserHolds = {
 function manager() {
   return new BrowserManager({
     docker,
-    config: { factoryHome: home, browserImage: IMAGE, factoryTimezone: "Europe/Paris" },
+    config: { brownieHome: home, browserImage: IMAGE, teamTimezone: "Europe/Paris" },
     uid: 1000,
     gid: 1000,
     holds,
@@ -165,7 +165,7 @@ describe("reconcileBrowsers (spec §4.6)", () => {
     ["running", true],
     ["stopped", false],
   ])(
-    "an agent unknown to this factory: its %s browser is left alone (another factory on the host may own it)",
+    "an agent unknown to this server: its %s browser is left alone (another server on the host may own it)",
     async (_n, running) => {
       const a = await seed("a1", { running, state: "unknown" });
 

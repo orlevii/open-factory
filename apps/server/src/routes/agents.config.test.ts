@@ -259,7 +259,7 @@ describe("GET /api/agents/:ref/avatar.svg", () => {
   const avatarUrl = async (handle = "dev") => `/api/agents/${await t.refOf(handle)}/avatar.svg`;
 
   test("serves the agent's config/avatar.svg locked down, with its version as the ETag", async () => {
-    const file = path.join(agentConfigDir(t.factoryHome, await t.refOf("dev")), "avatar.svg");
+    const file = path.join(agentConfigDir(t.brownieHome, await t.refOf("dev")), "avatar.svg");
     writeFileSync(file, SVG);
     try {
       const r = await call("GET", await avatarUrl());

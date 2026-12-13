@@ -93,7 +93,7 @@ function make(
     readModel: undefined as never,
     store,
     hostClaudeDir: claude,
-    factoryHome: home,
+    brownieHome: home,
     profiles: () => port,
     checkingSince: o.checkingSince,
   });
@@ -388,7 +388,7 @@ test("a skill listed by a kit, a profile and agents names them all; a bundled sk
       ],
     },
     hostClaudeDir: claude,
-    factoryHome: home,
+    brownieHome: home,
     profiles: () => ({
       names: async () => ["dev"],
       bundledSkillsOf: async () => ["x"],
@@ -591,7 +591,7 @@ test("detail and skillDir find a row as the listing builds it, in every group", 
       agents: async () => [{ ref: "r-ada", handle: "ada", skills: ["plain", "ghost"] }],
     },
     hostClaudeDir: claude,
-    factoryHome: home,
+    brownieHome: home,
     profiles: () => ({
       names: async () => ["dev"],
       bundledSkillsOf: async (p) => (p === "dev" ? ["mine"] : []),

@@ -26,7 +26,7 @@ const capabilitiesMatch: Same<
 > = true;
 void capabilitiesMatch;
 
-/** `GET /api/harnesses`: the harnesses the factory knows and whether each is installed on this server (spec §6.2). */
+/** `GET /api/harnesses`: the harnesses Brownie knows and whether each is installed on this server (spec §6.2). */
 export const harnessListSchema = z.object({
   harnesses: z.array(
     z.object({

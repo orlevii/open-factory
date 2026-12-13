@@ -171,7 +171,7 @@ describe("validateConfigWrite", () => {
         severity: "error",
         file: "settings.json",
         path: "permissions.defaultMode",
-        message: "permissions.defaultMode is set by the factory.",
+        message: "permissions.defaultMode is set by Brownie.",
       },
     ]);
   });
@@ -182,23 +182,23 @@ describe("validateConfigWrite", () => {
         severity: "error",
         file: "agent.yaml",
         path: "env.CLAUDE_CONFIG_DIR",
-        message: "CLAUDE_CONFIG_DIR is set by the factory.",
+        message: "CLAUDE_CONFIG_DIR is set by Brownie.",
       },
     ]);
   });
 
-  test("AGENT_BROWSER_CDP and AGENT_BROWSER_CDP_HEADERS are set by the factory, in env and secrets", () => {
+  test("AGENT_BROWSER_CDP and AGENT_BROWSER_CDP_HEADERS are set by Brownie, in env and secrets", () => {
     for (const name of ["AGENT_BROWSER_CDP", "AGENT_BROWSER_CDP_HEADERS"]) {
       expect(check(doc({ env: { [name]: "x" } }))).toEqual([
         {
           severity: "error",
           file: "agent.yaml",
           path: `env.${name}`,
-          message: `${name} is set by the factory.`,
+          message: `${name} is set by Brownie.`,
         },
       ]);
       expect(messages(doc({ secrets: { [name]: "github-token" } }))).toEqual([
-        "Reserved by the factory.",
+        "Reserved by Brownie.",
       ]);
     }
   });
@@ -316,7 +316,7 @@ describe("validateConfigWrite", () => {
             severity: "error",
             file: "agent.yaml",
             path: `secrets.${name}`,
-            message: "Reserved by the factory.",
+            message: "Reserved by Brownie.",
           },
         ]);
       },
@@ -328,7 +328,7 @@ describe("validateConfigWrite", () => {
           severity: "error",
           file: "agent.yaml",
           path: "secrets.PATH",
-          message: "Reserved by the factory.",
+          message: "Reserved by Brownie.",
         },
       ]);
     });
@@ -414,7 +414,7 @@ describe("validateConfigWrite", () => {
           localRuntimeAllowed: true,
         }).map((i) => [i.path, i.message]);
       expect(p({ CLAUDE_CONFIG_DIR: "github-token" })).toEqual([
-        ["secrets.CLAUDE_CONFIG_DIR", "Reserved by the factory."],
+        ["secrets.CLAUDE_CONFIG_DIR", "Reserved by Brownie."],
       ]);
       expect(p({ HTTPS_PROXY: "github-token" })).toEqual([]);
       expect(p({ HTTPS_PROXY: "github-token" }, agent)).toContainEqual([
@@ -425,14 +425,14 @@ describe("validateConfigWrite", () => {
     });
   });
 
-  test("a human may change the runtime (Task 27), to docker or to local while the factory allows it", () => {
+  test("a human may change the runtime (Task 27), to docker or to local while the server allows it", () => {
     expect(messages(doc({ runtime: "local" }))).toEqual([]);
     expect(messages(doc({ runtime: "docker" }), { before: doc({ runtime: "local" }) })).toEqual([]);
   });
 
-  test("a human switching to local while the factory doesn't allow it is refused; docker and an unchanged local are fine", () => {
+  test("a human switching to local while the server doesn't allow it is refused; docker and an unchanged local are fine", () => {
     expect(messages(doc({ runtime: "local" }), { localRuntimeAllowed: false })).toEqual([
-      "Local is off on this factory.",
+      "Local is off on this server.",
     ]);
     expect(
       messages(doc({ runtime: "docker" }), {
@@ -760,7 +760,7 @@ describe("local Codex (spec §13.1)", () => {
       }),
     ).toContain("Only a human can run Codex locally.");
   });
-  test("local turned off by the factory is refused as today, with no second sentence", () => {
+  test("local turned off on the server is refused as today, with no second sentence", () => {
     expect(
       messages(codex({ runtime: "local" }), { before: codex(), localRuntimeAllowed: false }),
     ).toEqual([FIELD_MSG.localDisabled]);

@@ -17,7 +17,7 @@ description: keep me
 
 let h: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
-const dir = () => path.join(h.factoryHome, "profiles/dev");
+const dir = () => path.join(h.brownieHome, "profiles/dev");
 const file = (f: string) => path.join(dir(), f);
 const read = (f: string) => readFileSync(file(f), "utf8");
 const frames: ServerMessage[] = [];
@@ -177,7 +177,7 @@ test("an invalid mcp.json in the doc is a 400 and profile.yaml stays untouched",
   const before = read("profile.yaml");
   const r = await put((d) => {
     d.yaml.effort = "high";
-    d.mcp.mcpServers = { factory: { command: "node", args: [SECRET], env: { K: SECRET } } };
+    d.mcp.mcpServers = { brownie: { command: "node", args: [SECRET], env: { K: SECRET } } };
   });
   expect(r.statusCode).toBe(400);
   expect(r.json().error.code).toBe("invalid_config");
@@ -199,7 +199,7 @@ test("validation never echoes a secret value, key or url", async () => {
   });
   await leaks((d) => {
     d.mcp.mcpServers = {
-      factory: {
+      brownie: {
         command: SECRET,
         args: [SECRET],
         url: `https://x.example/${SECRET}`,

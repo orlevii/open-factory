@@ -6,7 +6,7 @@ import { z } from "zod";
 import { formatTime } from "./format";
 import { useLongPressRegion } from "./long-press-region";
 import { ClampedMarkdown } from "./message-block";
-import { factoryArgs, type Row } from "./rows";
+import { brownieArgs, type Row } from "./rows";
 import { type Party, type PartyKind, SpeakerLine, useSpeakers } from "./speaker-line";
 import { denialText, ToolCallRow } from "./tool-call-row";
 import { parseWho, whoName } from "./who";
@@ -113,7 +113,7 @@ export function OutgoingMessage({
   onToggleCall(): void;
   rowProps: Record<string, unknown>;
 }) {
-  const input = factoryArgs(row.call) as { to: string[]; body: string; urgent?: unknown };
+  const input = brownieArgs(row.call) as { to: string[]; body: string; urgent?: unknown };
   const sent = parseSendResults(row.result);
   const parties = partiesOf(row, input.to);
   const failed = row.result?.isError === true;

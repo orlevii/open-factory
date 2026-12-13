@@ -2,7 +2,7 @@ import { canonicalJson } from "../config-merge.ts";
 import type { ProfileIssue } from "../profiles.ts";
 import type { HarnessMeta, PermissionPolicy } from "./index.ts";
 
-/** Claude Code (spec §6.2): what the factory knows of it without running it. */
+/** Claude Code (spec §6.2): what Brownie knows of it without running it. */
 export const CLAUDE_HARNESS: HarnessMeta = {
   id: "claude",
   label: "Claude Code",

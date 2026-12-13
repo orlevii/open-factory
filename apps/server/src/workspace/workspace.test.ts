@@ -81,7 +81,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
   const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "bwn.js");
   writeFileSync(cliBundle, "//");
   const ws = new Workspace({
-    factoryHome: home,
+    brownieHome: home,
     library: hostOnlyLibrary(claude, home),
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
@@ -93,8 +93,8 @@ function setup(fakeEnv: Record<string, string> = {}) {
     doc: { yaml: {}, settings: tplSettings, mcp: tplMcp },
     config,
     sources: {
-      warmWindowMinutes: "factory",
-      image: "factory",
+      warmWindowMinutes: "default",
+      image: "default",
     },
     persona: "# Lead\n",
     library: { skills: {} },
@@ -165,7 +165,7 @@ test("seedWorkspace then prepare: the full layout", async () => {
   expect(JSON.parse(readFileSync(path.join(wd, ".mcp.json"), "utf8"))).toEqual({
     mcpServers: {
       x: { command: "x" },
-      factory: {
+      brownie: {
         type: "http",
         url: "http://127.0.0.1:3001/mcp",
         headers: { Authorization: "Bearer ${BROWNIE_AGENT_TOKEN}" },
@@ -275,15 +275,15 @@ test("prepare writes the effective settings and mcp (the capabilities' MCP serve
   const s = JSON.parse(readFileSync(path.join(wd, ".claude-config/settings.json"), "utf8"));
   expect(s.permissions.deny).toEqual(["Bash(curl:*)", "Bash(rm:*)", "SendMessage", "ListAgents"]);
   const mcp = JSON.parse(readFileSync(path.join(wd, ".mcp.json"), "utf8"));
-  expect(Object.keys(mcp.mcpServers)).toEqual(["extra", "x", "factory"]);
+  expect(Object.keys(mcp.mcpServers)).toEqual(["extra", "x", "brownie"]);
 });
 
-test(".mcp.json gets the factory server with an env-expanded header and no secret", async () => {
+test(".mcp.json gets the brownie server with an env-expanded header and no secret", async () => {
   const { ws, tpl, seed, prep } = setup();
   await ws.seedWorkspace("lead", tpl, seed);
   await ws.prepare({ ...prep, mcpUrl: "http://host.docker.internal:3001/mcp" });
   const raw = readFileSync(path.join(ws.workdir("lead"), ".mcp.json"), "utf8");
-  expect(JSON.parse(raw).mcpServers.factory).toEqual({
+  expect(JSON.parse(raw).mcpServers.brownie).toEqual({
     type: "http",
     url: "http://host.docker.internal:3001/mcp",
     headers: { Authorization: "Bearer ${BROWNIE_AGENT_TOKEN}" },
@@ -528,12 +528,12 @@ function deletionSetup() {
   const dockerData = new DockerData({
     docker,
     containers: new ContainerManager({ docker, log, imageLabels: testImageLabels }),
-    factoryHome: home,
+    brownieHome: home,
     image: "img",
     log,
   });
   const ws = new Workspace({
-    factoryHome: home,
+    brownieHome: home,
     library: hostOnlyLibrary(claude, home),
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle: path.join(home, "bwn.js"),
@@ -630,7 +630,7 @@ test.skipIf(process.getuid?.() === 0)(
   async () => {
     const { ws, docker, agent } = deletionSetup();
     const { wd, state } = agent("leftover", false);
-    // What inner root left in the workdir: a subfolder the factory user can't empty.
+    // What inner root left in the workdir: a subfolder the server user can't empty.
     const stuck = path.join(wd, "root-owned");
     mkdirSync(stuck);
     writeFileSync(path.join(stuck, "f"), "x");
@@ -672,7 +672,7 @@ test.skipIf(process.getuid?.() === 0)(
     const installs = path.join(tools, "installs", "node");
     mkdirSync(installs, { recursive: true });
     writeFileSync(path.join(installs, "node"), "x");
-    // What a Sysbox-mapped install leaves: a subfolder the factory user can't empty.
+    // What a Sysbox-mapped install leaves: a subfolder the server user can't empty.
     chmodSync(installs, 0o500);
     docker.helperRun = (opts) => {
       for (const bind of opts.HostConfig?.Binds ?? []) {

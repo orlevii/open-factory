@@ -24,7 +24,7 @@
 - **Commits:** `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit -m "…"`, **no Co-Authored-By trailer**. Check with `git log -1 --format='%an <%ae>%n%B'` → `Or Levi <orlevi128@gmail.com>`, no trailer. Never push. One commit per task unless a step says otherwise.
 - **No backward compatibility (ADR 0028):** replace and delete; no shims, aliases or fallbacks. `AUTO_PREVIEW_BYTES` is replaced by `MAX_TEXT_BYTES`, not aliased.
 - **Plain names only** in code, comments, commits and the PR (no factory mentions).
-- **Never** ports 3000/3001/5432 or the real `FACTORY_HOME`. Dev server: `PORT=3144` (agent port 3145), `FACTORY_HOME=/tmp/files-home`.
+- **Never** ports 3000/3001/5432 or the real `BROWNIE_HOME`. Dev server: `PORT=3144` (agent port 3145), `BROWNIE_HOME=/tmp/files-home`.
 - **The boundary (§4):** only `apps/server/src/files/` follows links. `workspace/safe-fs.ts`, `workspace/links.ts`, `kits/kit-index.ts`, `profiles/profile-index.ts` write paths and every MCP tool are **not modified**. Their tests must pass unchanged.
 - **Values:** `MAX_TEXT_BYTES = 1_048_576` (bytes on disk, shared). `MAX_LIST_ENTRIES = 1000` (server, `apps/server/src/files/workspace-files.ts`). Hash is `fileHash` (sha-256 hex) from `apps/server/src/profiles/profile-index.ts`. Images: whatever `uploads/sniff.ts` says (no thresholds copied).
 - **Error codes:** 400 `invalid_path`; 401 (no session); 404 `agent_not_found` / `workspace_deleted` / `path_not_found`; 409 `changed_on_disk` with `currentHash` (the code the profile editor already handles); 413 (body over cap); 422 `fs_error` / `not_a_folder` / `not_a_file` / `not_a_regular_file`.
@@ -132,7 +132,7 @@ AGENTS.md ("# Agent\n"), notes/todo.md, notes/crlf.txt ("a\r\nb"), .claude-confi
 pic.png (a valid 2×3 PNG; reuse the PNG builder from apps/server/src/uploads/sniff.test.ts if exported, else a 67-byte literal),
 bin.dat (bytes 0..255), page.html ("<html><body>x</body></html>"), big.txt (MAX_TEXT_BYTES+1 bytes of "a"),
 exact.txt (MAX_TEXT_BYTES bytes of "a"), empty.txt (""), many/ (1,005 empty files f0000..f1004),
-outside -> <a mkdtemp folder outside FACTORY_HOME holding secret.txt> (symlink), gone -> ./nope (broken symlink), loop -> . (symlink)
+outside -> <a mkdtemp folder outside BROWNIE_HOME holding secret.txt> (symlink), gone -> ./nope (broken symlink), loop -> . (symlink)
 ```
 
 List algorithm (§6.3): `readdir(dir, { withFileTypes: true })`; for symlink dirents only, `stat` to learn folder/file/broken; sort folders first, then by name with `a < b ? -1 : a > b ? 1 : 0` (code-unit order: dotfiles first, locale-independent); `total = all.length`; cut to `MAX_LIST_ENTRIES`; only then `lstat` (size, mtime) and `readlink` the kept entries, in parallel (`Promise.all`). `linkTarget` on the listing itself when the folder's own walked path is a link (`lstat` the folder). A file path → 422 `not_a_folder`.

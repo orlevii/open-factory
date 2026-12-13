@@ -21,7 +21,7 @@ const scenario = (s: FakeCodexScenario) =>
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
 beforeAll(async () => {
-  t = await makeTestApp({ env: { FACTORY_CODEX_BIN: fake.bin } });
+  t = await makeTestApp({ env: { BROWNIE_CODEX_BIN: fake.bin } });
   cookie = (await t.signUpUser({ handle: "or" })).cookie;
 });
 afterAll(async () => {
@@ -68,7 +68,7 @@ const statusOf = async (ref: string) =>
   (await t.app.inject({ method: "GET", url: `/api/agents/${ref}`, headers: { cookie } })).json()
     .agent.status;
 
-test("the harness list reports Codex installed when FACTORY_CODEX_BIN answers", async () => {
+test("the harness list reports Codex installed when BROWNIE_CODEX_BIN answers", async () => {
   const res = await t.app.inject({ method: "GET", url: "/api/harnesses", headers: { cookie } });
   expect(
     res.json().harnesses.map((h: { id: string; installed: boolean }) => [h.id, h.installed]),
@@ -93,7 +93,7 @@ test("a message: message_in, turn_started, assistant_text, turn_end; session_id 
   expect(seen.indexOf("message_in")).toBeLessThan(seen.indexOf("turn_started"));
   expect(seen.indexOf("turn_started")).toBeLessThan(seen.indexOf("assistant_text"));
   expect(seen.indexOf("assistant_text")).toBeLessThan(seen.indexOf("turn_end"));
-  // No startup status reported: the factory MCP check doesn't fire.
+  // No startup status reported: the Brownie MCP check doesn't fire.
   expect(seen).not.toContain("mcp_unavailable");
   const started = (await events(a.id)).find((e) => e.type === "session_started");
   expect(started).toMatchObject({ harness: "codex", harnessVersion: "0.172.0" });
@@ -105,7 +105,7 @@ test("a message: message_in, turn_started, assistant_text, turn_end; session_id 
   expect(threadStart).toMatchObject({ approvalPolicy: "never", sandbox: "danger-full-access" });
   expect(threadStart).not.toHaveProperty("model");
   const turn = rpcs("turn/start")[0]?.params as { input: { text: string }[] }; // the second is the end-of-loop reminder
-  expect(turn.input[0]?.text).toMatch(/^<factory-message from=.*>\nhello\n<\/factory-message>$/);
+  expect(turn.input[0]?.text).toMatch(/^<brownie-message from=.*>\nhello\n<\/brownie-message>$/);
   // The key reached Codex only as the mounted file: never in its env.
   const start = fake
     .log()
@@ -208,7 +208,7 @@ test("a message during a compaction is held, and delivered after it", async () =
   expect(seen.indexOf("turn_end", compacted)).toBeLessThan(seen.lastIndexOf("message_in"));
 });
 
-test("mcp_unavailable when Codex reports the factory MCP server failed at startup", async () => {
+test("mcp_unavailable when Codex reports the Brownie MCP server failed at startup", async () => {
   scenario({
     onTurn: [
       {
@@ -216,7 +216,7 @@ test("mcp_unavailable when Codex reports the factory MCP server failed at startu
           method: "mcpServer/startupStatus/updated",
           params: {
             threadId: "$THREAD",
-            name: "factory",
+            name: "brownie",
             environmentId: null,
             status: "failed",
             error: "connection refused",
@@ -318,9 +318,9 @@ describe("through the routes", () => {
   });
 });
 
-describe("FACTORY_CODEX_BIN pointing at a missing file", () => {
+describe("BROWNIE_CODEX_BIN pointing at a missing file", () => {
   test("the harness list reports Codex unavailable, and a Codex create is refused", async () => {
-    // The test default: FACTORY_CODEX_BIN names a file that doesn't exist.
+    // The test default: BROWNIE_CODEX_BIN names a file that doesn't exist.
     const w = await makeTestApp();
     try {
       const c = (await w.signUpUser({ handle: "or" })).cookie;

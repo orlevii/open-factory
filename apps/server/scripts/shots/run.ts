@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
-// `pnpm shots <capture-file>`: starts the real app (server + web build) on its own port, a throwaway FACTORY_HOME and
+// `pnpm shots <capture-file>`: starts the real app (server + web build) on its own port, a throwaway BROWNIE_HOME and
 // database, with the fake claude/codex from the tests, seeds it through the API, then screenshots every capture entry
-// in light/dark x 1280/375. See docs/shots.md. Never touches :5432, :3000/:3001 or the real FACTORY_HOME.
+// in light/dark x 1280/375. See docs/shots.md. Never touches :5432, :3000/:3001 or the real BROWNIE_HOME.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
@@ -79,7 +79,7 @@ if (!adminUrl) {
 }
 if (new URL(adminUrl).port === "5432" || new URL(adminUrl).port === "") {
   console.error(
-    "SHOTS_DATABASE_URL points at port 5432 (the live factory's); use a throwaway Postgres.",
+    "SHOTS_DATABASE_URL points at port 5432 (the live Brownie's); use a throwaway Postgres.",
   );
   process.exit(2);
 }
@@ -189,22 +189,22 @@ async function main() {
 
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "",
-    // The real HOME stays: shims like pyenv (the sign-in needs python3) resolve through it. State is isolated by FACTORY_HOME and the dirs below.
+    // The real HOME stays: shims like pyenv (the sign-in needs python3) resolve through it. State is isolated by BROWNIE_HOME and the dirs below.
     HOME: process.env.HOME ?? home,
     TZ: "UTC",
     NODE_ENV: "production",
     DATABASE_URL: dbUrl,
-    FACTORY_SECRET_KEY: randomBytes(32).toString("base64"),
-    FACTORY_HOME: path.join(home, "factory"),
+    BROWNIE_SECRET_KEY: randomBytes(32).toString("base64"),
+    BROWNIE_HOME: path.join(home, "brownie"),
     PORT: String(port),
-    FACTORY_AGENT_PORT: String(agentPort),
+    BROWNIE_AGENT_PORT: String(agentPort),
     PUBLIC_URL: base,
-    FACTORY_ALLOW_LOCAL_RUNTIME: "true",
+    BROWNIE_ALLOW_LOCAL_RUNTIME: "true",
     // An image that is never pulled: Docker "can't say", so the host fakes alone decide a harness is installed.
-    FACTORY_DEFAULT_IMAGE: "shots-no-such-image:none",
-    FACTORY_CLAUDE_BIN: claude.bin,
-    FACTORY_CODEX_BIN: codex.bin,
-    FACTORY_HOST_CLAUDE_DIR: path.join(home, "claude-host"),
+    BROWNIE_DEFAULT_IMAGE: "shots-no-such-image:none",
+    BROWNIE_CLAUDE_BIN: claude.bin,
+    BROWNIE_CODEX_BIN: codex.bin,
+    BROWNIE_HOST_CLAUDE_DIR: path.join(home, "claude-host"),
     LOG_LEVEL: process.env.SHOTS_LOG_LEVEL ?? "warn",
     SHOTS_TIME_SCALE: String(scale),
     SHOTS_TIME_EPOCH: String(epoch),

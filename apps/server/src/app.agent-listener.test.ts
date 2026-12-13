@@ -12,7 +12,7 @@ afterEach(async () => {
 
 const mcpUrlOf = (cwd: string) => {
   const mcpJson = JSON.parse(readFileSync(path.join(cwd, ".mcp.json"), "utf8"));
-  return new URL(mcpJson.mcpServers.factory.url);
+  return new URL(mcpJson.mcpServers.brownie.url);
 };
 
 test("spec §5.3: a boot wake starts the agent with .mcp.json pointing at an agent listener that is already listening", async () => {
@@ -26,7 +26,7 @@ test("spec §5.3: a boot wake starts the agent with .mcp.json pointing at an age
   const probe = new FakeDriver();
   const seenAtStart: { port: number; status: number }[] = [];
   const start = probe.start.bind(probe);
-  // FACTORY_AGENT_PORT=0: had the listener not been bound before reconciliation, .mcp.json would carry port 0. The
+  // BROWNIE_AGENT_PORT=0: had the listener not been bound before reconciliation, .mcp.json would carry port 0. The
   // probe is sent from the moment Claude would connect.
   const pending: Promise<void>[] = [];
   probe.start = (spec, opts) => {

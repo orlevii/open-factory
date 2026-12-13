@@ -59,13 +59,13 @@ A fake app-server replays the spike's recorded traffic. The base image gains a p
   - Permissions note: `Codex runs without approval prompts. Its limits are its container and the rules below.`; help `Blocks any command that starts with an entry. A guard against mistakes, not a security boundary.`; empty `No forbidden commands.`
   - Create and Configure:
     - Local Codex risk block, checkbox labels, submit errors, badge `Local · full access`, local Permissions note and consent sentence: verbatim from spec §17.1a.
-    - Local turned off: today's pattern (Local `aria-disabled`, focusable, described: `Disabled on this factory: set FACTORY_ALLOW_LOCAL_RUNTIME on the server`), on Create and Configure.
+    - Local turned off: today's pattern (Local `aria-disabled`, focusable, described: `Disabled on this factory: set BROWNIE_ALLOW_LOCAL_RUNTIME on the server`), on Create and Configure.
     - Org-tool refusal: `Only a human can run Codex locally.`; server refusal without acknowledgement: `Running Codex locally needs your explicit acknowledgement.`
     - Fixed-rows note: `Fixed at creation.`
     - Reset announcement: `Credential, model and effort were reset.`
     - Model placeholder: `Codex default (gpt-6.2-sol)`, falling back to `Codex default`.
   - Composer: `Raw input to Codex · / for compact`, `Goes to Codex as typed.`, `No commands for Codex. Send a message instead.`
-- **Host limits:** one heavy job at a time (full suite, build, browser, image build). Test Postgres on port **5445**, never :5432. Never ports 3000/3001, never the real `FACTORY_HOME`.
+- **Host limits:** one heavy job at a time (full suite, build, browser, image build). Test Postgres on port **5445**, never :5432. Never ports 3000/3001, never the real `BROWNIE_HOME`.
 - **Paid calls only in Task 15, and only after of-cto's OK.** Model `gpt-6-luna`, effort `low`, key from the factory secret `OPENAI_API_KEY`, never printed.
 - **Tests:** AGENTS.md standards. Mock only boundaries (the fake Codex process, Docker, `fetch` to api.openai.com, the clock). `pnpm vitest run <path>` per task; `pnpm test:fast` before the last commit of each task touching several packages.
 
@@ -108,7 +108,7 @@ If a name differs in the merged PR 2/3 code, use the merged name. The behaviour 
 **Interfaces:**
 - Produces: types imported as `import type { ServerNotification, ClientRequest, ThreadItem, … } from "./protocol/index.ts"`, and `v2` types from `./protocol/v2/index.ts`.
 
-- [ ] **Step 1:** Write `codex-protocol.mjs`. It reads `images/base/codex-version`, checks that `$FACTORY_CODEX_BIN --version` (default `codex`) prints `codex-cli <version>` and exits 1 naming both versions otherwise, then runs `codex app-server generate-ts --out <tmp>` and replaces `src/codex/protocol/` with the output. With `--check`, it diffs instead and exits 1 on any difference.
+- [ ] **Step 1:** Write `codex-protocol.mjs`. It reads `images/base/codex-version`, checks that `$BROWNIE_CODEX_BIN --version` (default `codex`) prints `codex-cli <version>` and exits 1 naming both versions otherwise, then runs `codex app-server generate-ts --out <tmp>` and replaces `src/codex/protocol/` with the output. With `--check`, it diffs instead and exits 1 on any difference.
 - [ ] **Step 2:** Run `pnpm --filter @brownie/harness codex:protocol`. Expected: about 98 root and 703 `v2/` files written, and `pnpm --filter @brownie/harness typecheck` passes. Exclude `src/codex/protocol/` from Biome lint.
 - [ ] **Step 3:** Add a CI job that installs `@openai/codex@$(cat images/base/codex-version)` and runs `codex:protocol --check`.
 - [ ] **Step 4:** Run `node packages/harness/scripts/codex-protocol.mjs --check` locally. Expected: exit 0. Change one generated file and run it again. Expected: exit 1. Revert.
@@ -200,7 +200,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
   - steer rejected with `activeTurnNotSteerable` → the input is held, then sent as `turn/start` right after that turn's `turn/completed`. `input_accepted` comes after.
   - `control("interrupt")` → `turn/interrupt {threadId, turnId}`. `control("compact")` → `thread/compact/start {threadId}`.
   - server request `item/tool/requestUserInput` → answered with the exact text, plus a `notice` "Codex asked a question. It was answered automatically: no one can answer here.". `item/commandExecution/requestApproval` → `{decision:"decline"}` + notice. Unknown → JSON-RPC error `-32601` "not supported by this host" + notice.
-  - `stop()` closes stdin, then SIGTERM after the grace (`stop(opts)` as the Claude process does), and emits `exited {expected:true}`. A spawn ENOENT → `error {source:"spawn", message:"Codex not found: set FACTORY_CODEX_BIN or put codex on PATH"}`.
+  - `stop()` closes stdin, then SIGTERM after the grace (`stop(opts)` as the Claude process does), and emits `exited {expected:true}`. A spawn ENOENT → `error {source:"spawn", message:"Codex not found: set BROWNIE_CODEX_BIN or put codex on PATH"}`.
   - `commands()` resolves `[{name:"compact", …}]` (factory command only).
 - [ ] **Step 2:** Run `pnpm vitest run packages/harness/src/codex/process.test.ts`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Spawn args: `app-server --disable plugins --disable remote_plugin --disable apps --disable goals --disable image_generation --disable browser_use --disable computer_use --disable memories` (belt-and-braces with `config.toml`). The line format is a JSON object per line, never with `"jsonrpc"`. A non-JSON stdout line goes to a warn log only.
@@ -247,7 +247,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
   - http: `headers:{Authorization:"Bearer ${TOK}"}` → `bearer_token_env_var:"TOK"`. `headers:{"X-Key":"${K}"}` → `env_http_headers:{"X-Key":"K"}`. `headers:{"X-Key":"pre-${K}"}` → refused.
   - factory: `{url, bearer_token_env_var:"BROWNIE_AGENT_TOKEN"}`, always present.
   - `renderConfigToml` output parsed back with a TOML parser equals the Global Constraints object exactly (approval, sandbox, store, history, shell policy, features, web_search, mcp). A value-like secret never appears: render with env containing `sk-test-SECRET` and assert the string is absent.
-  - `renderRules([["git","push","--force"],["rm","-rf","/"]])` → two `prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")` lines with JSON-quoted tokens. A token with `"` and `\` is escaped. Check with `codex execpolicy check --rules <file> git push --force` → `"decision":"forbidden"` (free, local) in a test gated on `FACTORY_CODEX_BIN` being present.
+  - `renderRules([["git","push","--force"],["rm","-rf","/"]])` → two `prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")` lines with JSON-quoted tokens. A token with `"` and `\` is escaped. Check with `codex execpolicy check --rules <file> git push --force` → `"decision":"forbidden"` (free, local) in a test gated on `BROWNIE_CODEX_BIN` being present.
 - [ ] **Step 2:** Run `pnpm vitest run apps/server/src/harnesses/codex`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Add a TOML writer dependency only if the repo has none (`smol-toml`, already common). Pin it.
 - [ ] **Step 4:** Run the same command. Expected: PASS.
@@ -326,12 +326,12 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
 ### Task 10: Register the adapter; Docker and runtime wiring; the assembled start
 
 **Files:**
-- Modify: `apps/server/src/harnesses/registry.ts`, `apps/server/src/app.ts` (`FACTORY_CODEX_BIN`, default `codex`), `apps/server/src/config.ts`, `apps/server/src/runtime/docker/exec-transport.ts` (comm name from `adapter.binary.name`, which is `codex`), the config validator (harness-owned files, local refusal), `apps/server/src/mcp/tools/send-command.ts`
+- Modify: `apps/server/src/harnesses/registry.ts`, `apps/server/src/app.ts` (`BROWNIE_CODEX_BIN`, default `codex`), `apps/server/src/config.ts`, `apps/server/src/runtime/docker/exec-transport.ts` (comm name from `adapter.binary.name`, which is `codex`), the config validator (harness-owned files, local refusal), `apps/server/src/mcp/tools/send-command.ts`
 - Test: `apps/server/src/harnesses/codex/codex.assembled.test.ts`, `apps/server/src/runtime/docker/exec-transport.test.ts`
 
 **Interfaces:**
 - Consumes: Tasks 3–9.
-- Produces: `codexAdapter: HarnessAdapter`, registered under `"codex"`. It's available when `FACTORY_CODEX_BIN --version` succeeds at boot and the image label `io.brownie.codex.version` is present.
+- Produces: `codexAdapter: HarnessAdapter`, registered under `"codex"`. It's available when `BROWNIE_CODEX_BIN --version` succeeds at boot and the image label `io.brownie.codex.version` is present.
 
 - [ ] **Step 1: Write the failing tests:**
   - assembled (real Postgres, fake Codex through the local transport, as the Claude assembled tests do):
@@ -344,7 +344,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
   - writes refused: a human's Codex `runtime: local` create or change without `acknowledged_risk: "codex-local"` → `Running Codex locally needs your explicit acknowledgement.`; with it → accepted, and a later edit that keeps `local` doesn't need it again; any agent actor's local write → `Only a human can run Codex locally.`; a `settings.json` in a Codex config → `Codex agents don't use settings.json. Their permissions are in codex.toml.`; `permission_mode` on a Codex yaml → "Unknown field."; an agent actor removing a forbidden command → the `loosens` issue.
   - `send_command` to a Codex agent with `/model x` → `Codex has no slash commands; send a message instead.`; `/compact` is accepted.
   - exec-transport: terminate refuses a pid whose comm isn't the adapter's binary name, and accepts `codex`.
-  - the harness list reports `codex` as unavailable, and Create offers no Codex, when `FACTORY_CODEX_BIN` points at a missing file.
+  - the harness list reports `codex` as unavailable, and Create offers no Codex, when `BROWNIE_CODEX_BIN` points at a missing file.
 - [ ] **Step 2:** Run `pnpm vitest run apps/server/src/harnesses/codex/codex.assembled.test.ts apps/server/src/runtime/docker/exec-transport.test.ts`. Expected: FAIL.
 - [ ] **Step 3:** Implement the wiring. No harness branching in `agent-runtime.ts`: everything goes through `adapter` and `capabilities`.
 - [ ] **Step 4:** Run the same command, then `pnpm test:fast`. Expected: PASS.
@@ -455,7 +455,7 @@ The factory MCP server links a `send_message` to the calling tool row through Cl
 - [ ] **Step 1:** Ask of-cto for the OK, stating what's checked and the expected spend: about 8 turns on `gpt-6-luna` at effort `low`, under $0.05.
 - [ ] **Step 2:** Set up:
   - Postgres 18 on port 5445 (`docker run -d --name t8-pg -p 5445:5432 -e POSTGRES_PASSWORD=… postgres:18`);
-  - a throwaway `FACTORY_HOME=/tmp/t8-e2e/home`;
+  - a throwaway `BROWNIE_HOME=/tmp/t8-e2e/home`;
   - the server on a free port that isn't 3000/3001;
   - the image from Task 11;
   - a Codex API-key credential created from the factory secret `OPENAI_API_KEY` through the API (never echoed).
@@ -467,13 +467,13 @@ The factory MCP server links a `send_message` to the calling tool row through Cl
   - (e) a restart → the next message continues the same thread (`agents.session_id` unchanged, earlier context recalled);
   - (f) an interrupt during `sleep 20` → the interrupted marker and an idle agent.
 - [ ] **Step 4:** Save the server-side traffic for this run as scrubbed fixtures, and `grep -E 'sk-[A-Za-z0-9_-]{8,}'` must find nothing. Stop and delete the throwaway home, the DB container and the agent container.
-- [ ] **Step 4b: Real Claude Code session in the same factory** (free with the OAuth token, no of-cto OK needed). Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.brownie-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `FACTORY_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Create a Claude Code agent next to the Codex one, send a hello and one shell command, and check that its Session view is unchanged. Note it in the PR body.
+- [ ] **Step 4b: Real Claude Code session in the same factory** (free with the OAuth token, no of-cto OK needed). Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.brownie-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `BROWNIE_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Create a Claude Code agent next to the Codex one, send a hello and one shell command, and check that its Session view is unchanged. Note it in the PR body.
 - [ ] **Step 5: Commit** `test(harness): Codex end-to-end fixtures from the real run`. Report the token usage to of-cto.
 
 ### Task 16: Docs
 
 **Files:**
-- Modify: `README.md` (Codex: install `codex` on the host (needed for local agents, the model list and sign-in), `FACTORY_CODEX_BIN`, Docker or local, with the local risk stated plainly, API key recommended), `DESIGN.md` (amendments 1–8 of spec §17.8, including amendment 3, Risk acknowledgements), `AGENTS.md` (the fake Codex next to the fake Claude in "Mock only boundaries")
+- Modify: `README.md` (Codex: install `codex` on the host (needed for local agents, the model list and sign-in), `BROWNIE_CODEX_BIN`, Docker or local, with the local risk stated plainly, API key recommended), `DESIGN.md` (amendments 1–8 of spec §17.8, including amendment 3, Risk acknowledgements), `AGENTS.md` (the fake Codex next to the fake Claude in "Mock only boundaries")
 
 - [ ] **Step 1:** Write the three doc changes in the spec's words. In the PR description, a note for the CPO: ADR 0007 (Codex via app-server), 0010 (Codex credentials), 0011 (Codex full access in its container, forbidden rules, the denial finding from Task 14) and 0018 (Codex in the base image).
 - [ ] **Step 2:** Run `pnpm test:fast`. Expected: PASS.

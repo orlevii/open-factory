@@ -2,7 +2,7 @@ import { Cron } from "croner";
 import { MSG } from "./messages.ts";
 
 // The only module that imports croner. The server and the web both go through here, so the
-// factory has one validator and one version of the occurrence math.
+// codebase has one validator and one version of the occurrence math.
 
 const FIVE_FIELDS = MSG.cronFields;
 const TOKENS = MSG.cronTokens;
@@ -74,7 +74,7 @@ export function isValidZone(zone: string): boolean {
 }
 
 /** The server's resolved zone, or UTC when the runtime cannot tell. */
-export function factoryZoneDefault(): string {
+export function teamZoneDefault(): string {
   const z = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   return z && isValidZone(z) ? z : "UTC";
 }

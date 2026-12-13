@@ -96,7 +96,7 @@ export const IGNORED: ReadonlyMap<string, string> = new Map([
   ["system/task_updated", "superseded by task_notification"],
   ["system/informational", "CLI chatter with no session content"],
   ["system/session_state_changed", "status comes from turns"],
-  ["system/hook_*", "the factory installs no hooks"],
+  ["system/hook_*", "Brownie installs no hooks"],
   ["control_response", "answers to our own requests"],
   ["tool_progress", "progress ticks of a running tool: no session content"],
   ["keep_alive", "a heartbeat: no session content"],

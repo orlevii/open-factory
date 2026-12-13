@@ -5,14 +5,14 @@ import { isHostPathShape, MSG } from "@brownie/shared";
 import { FieldError } from "./errors.ts";
 import { FIELD_MSG } from "./field-messages.ts";
 
-/** `~` and `~/…` → the factory user's home (`os.homedir()`, which honours $HOME like the shell). No resolve:
+/** `~` and `~/…` → the server user's home (`os.homedir()`, which honours $HOME like the shell). No resolve:
  *  a host-path field must reject a relative path, not resolve it against the server's cwd. */
 export function expandHome(p: string, home = os.homedir()): string {
   if (p === "~") return home;
   return p.startsWith("~/") ? path.join(home, p.slice(2)) : p;
 }
 
-/** The realpath of an existing folder on the factory's machine, or a FieldError on `field`. */
+/** The realpath of an existing folder on the server's machine, or a FieldError on `field`. */
 export async function resolveHostFolder(
   field: string,
   input: string,

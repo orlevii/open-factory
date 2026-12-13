@@ -268,7 +268,7 @@ const renderSecret = (o: ComboOption) =>
   );
 
 /**
- * The password: a factory secret, picked by name (never a value), with "New secret" creating one inline (Forms →
+ * The password: a team secret, picked by name (never a value), with "New secret" creating one inline (Forms →
  * prerequisite). The value's @ / quote / space rule is the server's, at save, on this field.
  */
 function PasswordField() {

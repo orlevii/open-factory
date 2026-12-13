@@ -69,7 +69,7 @@ export type ConfigDraft<R = unknown> = {
      * and what it overrides. Null where there is none (a kit's own form, files that don't parse).
      */
     capabilities: CapabilityView | null;
-    /** The factory host's facts (Sysbox, for the Docker inside setting); absent where a form has none. */
+    /** The host's facts (Sysbox, for the Docker inside setting); absent where a form has none. */
     host?: AgentConfigResponse["host"];
   };
   actions: {

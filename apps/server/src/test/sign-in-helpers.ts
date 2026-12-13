@@ -11,7 +11,7 @@ export {
 /**
  * A test app whose `claude` is the fake CLI (I3: `setup-token` prints the synthetic sign-in screen; the
  * `reply` scenario verifies any token), with every sign-in spawn recorded, and one signed-up user.
- * The real `claude` never runs: FACTORY_CLAUDE_BIN is the fake's wrapper.
+ * The real `claude` never runs: BROWNIE_CLAUDE_BIN is the fake's wrapper.
  */
 export async function appWithFakeClaude(
   o: Pick<TestAppOptions, "logLevel" | "logStream"> & {
@@ -27,7 +27,7 @@ export async function appWithFakeClaude(
     return (inner as (...args: Parameters<typeof spawn>) => ReturnType<typeof spawn>)(...a);
   }) as typeof spawn;
   const t = await makeTestApp({
-    env: { FACTORY_CLAUDE_BIN: fake.bin },
+    env: { BROWNIE_CLAUDE_BIN: fake.bin },
     signInSpawn,
     ...(o.logLevel ? { logLevel: o.logLevel } : {}),
     ...(o.logStream ? { logStream: o.logStream } : {}),

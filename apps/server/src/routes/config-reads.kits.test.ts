@@ -19,7 +19,7 @@ beforeAll(async () => {
       .statusCode,
   ).toBe(201);
   writeFileSync(
-    path.join(h.factoryHome, "profiles/dev/profile.yaml"),
+    path.join(h.brownieHome, "profiles/dev/profile.yaml"),
     "harness: claude\ndescription: D.\nkits: [acme]\n",
   );
   await h.seedAgent({ handle: "ada", yaml: { kits: ["acme"] } });
@@ -46,7 +46,7 @@ test("reading a profile and an agent's config never re-indexes every kit", async
 });
 
 test("writes check a kit as it is on disk now: one broken by hand is refused before any scan saw it", async () => {
-  writeFileSync(path.join(h.factoryHome, "kits/acme/kit.yaml"), "description: [not, a, string]\n");
+  writeFileSync(path.join(h.brownieHome, "kits/acme/kit.yaml"), "description: [not, a, string]\n");
   const cfg = (await call("GET", "/api/profiles/dev/config")).json();
   const r = await call("PUT", "/api/profiles/dev/config", {
     doc: { ...cfg.doc, yaml: { ...cfg.doc.yaml, description: "Edited." } },

@@ -163,7 +163,7 @@ const ConfigHeader = memo(function ConfigHeader({
 }) {
   const handle = useHandle(agentRef);
   // A terminated agent's configuration is gone: nothing to save. A profile from a Chief of Staff would carry none of
-  // what makes it one (its role and locks are the factory's, not its files).
+  // what makes it one (its role and locks are Brownie's, not its files).
   const canSave =
     agent !== undefined && !isTerminated(agent) && !agent.chiefOfStaff && agent.kind !== "branch";
   return (

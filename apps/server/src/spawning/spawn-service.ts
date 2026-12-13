@@ -75,7 +75,7 @@ type Copy = {
 type Granted = Extract<Inherited, { ok: true }>;
 type Refused = { ok: false; message: string };
 
-const SHUTTING_DOWN = "The factory is shutting down; spawn again after it restarts.";
+const SHUTTING_DOWN = "Brownie is shutting down; spawn again after it restarts.";
 const CANT_SPAWN = "You can't spawn agents.";
 const cantSpawn = (profile: string) => `You can't spawn profile ${profile}.`;
 const missingOrInvalid = (profile: string) =>
@@ -326,11 +326,11 @@ export class SpawnService {
           { err, agent: handle },
           "a spawned agent's folder already exists; leaving it",
         );
-        return fail(`Setting up @${handle} failed; ask your manager to check the factory log.`);
+        return fail(`Setting up @${handle} failed; ask your manager to check the server log.`);
       }
       if (err instanceof WorkspaceError || err instanceof FieldError) return fail(err.message);
       this.d.log.error({ err, agent: handle }, "materializing a spawned agent failed");
-      return fail(`Setting up @${handle} failed; ask your manager to check the factory log.`);
+      return fail(`Setting up @${handle} failed; ask your manager to check the server log.`);
     }
   }
 
@@ -431,7 +431,7 @@ export class SpawnService {
     } catch (err) {
       await this.discard(refOf(newId));
       this.d.log.error({ err, agent: handle }, "inserting a spawned agent failed");
-      return fail(`Setting up @${handle} failed; ask your manager to check the factory log.`);
+      return fail(`Setting up @${handle} failed; ask your manager to check the server log.`);
     }
     if (out === "taken") {
       // The folder is named by this spawn's own ref, so it is ours whoever won the handle.

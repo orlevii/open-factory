@@ -146,7 +146,7 @@ export const GO_TO: readonly GoToItem[] = [
   { id: "settings-secrets", label: "Settings: Secrets", to: "/settings/secrets" },
   { id: "settings-projects", label: "Settings: Projects", to: "/settings/projects" },
   { id: "settings-users", label: "Settings: Users", to: "/settings/users" },
-  { id: "settings-factory", label: "Settings: Factory", to: "/settings/factory" },
+  { id: "settings-team", label: "Settings: Team", to: "/settings/team" },
 ];
 
 export type ActionKind =

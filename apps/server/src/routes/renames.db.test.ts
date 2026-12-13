@@ -14,7 +14,7 @@ let frames: ServerMessage[];
 beforeEach(async () => {
   h = await makeTestApp();
   or = await signUp(h.app, { handle: "or" });
-  const dir = path.join(h.factoryHome, "profiles/lead");
+  const dir = path.join(h.brownieHome, "profiles/lead");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     path.join(dir, "profile.yaml"),
@@ -93,7 +93,7 @@ test("renaming an agent to a person's handle is 409", async () => {
 });
 
 test.each([
-  ["me", "Reserved for the factory"],
+  ["me", "Reserved for Brownie"],
   ["a", "Use 2 to 40 characters"],
   ["Has_Caps", "Use lowercase letters, numbers and hyphens"],
   ["-lead", "Start and end with a letter or number"],

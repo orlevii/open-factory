@@ -23,7 +23,7 @@ const keysOf = (y: AgentYaml): string[] => [
 ];
 
 /**
- * A secret's value by key, for the factory's own use (the browser's proxy password, written only to proxy.conf);
+ * A secret's value by key, for Brownie's own use (the browser's proxy password, written only to proxy.conf);
  * undefined when there is no such secret. Never log it.
  */
 export async function secretValue(db: Db, vault: Vault, key: string): Promise<string | undefined> {

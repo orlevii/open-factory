@@ -9,7 +9,7 @@ import {
 } from "./config-base.ts";
 import { hostSkillSchema, nameSchema } from "./names.ts";
 
-/** The files a kit folder holds that the factory reads (spec §5). */
+/** The files a kit folder holds that Brownie reads (spec §5). */
 export const KIT_FILES = ["kit.yaml", "mcp.json"] as const;
 export type KitFile = (typeof KIT_FILES)[number];
 

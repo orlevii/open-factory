@@ -36,14 +36,14 @@ const tmp = (p: string) => realpathSync(mkdtempSync(path.join(os.tmpdir(), p)));
 const AGENT = "0123456789abcdef-agent";
 const IMAGE = "brownie-base:dev";
 let ctx: MountCheckContext;
-const tools = () => path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "tools");
+const tools = () => path.join(ctx.brownieHome, "state", "agents", "p3dh8vcn", "tools");
 let mounts: Mount[];
 let docker: FakeDockerClient;
 let mgr: ContainerManager;
 
 beforeEach(() => {
-  const factoryHome = tmp("bwn-t23-home-");
-  const workdir = path.join(factoryHome, "agents", "lead");
+  const brownieHome = tmp("bwn-t23-home-");
+  const workdir = path.join(brownieHome, "agents", "lead");
   mkdirSync(workdir, { recursive: true });
   const cliBundle = path.join(tmp("bwn-t23-cli-"), "bwn.js");
   writeFileSync(cliBundle, "");
@@ -52,10 +52,10 @@ beforeEach(() => {
     grantedPaths: [],
     skillPaths: [],
     bundledSkillPaths: [],
-    configDir: path.join(factoryHome, "agents/a/config"),
+    configDir: path.join(brownieHome, "agents/a/config"),
     kits: [],
     cliBundle,
-    factoryHome,
+    brownieHome,
     home: tmp("bwn-t23-userhome-"),
     dockerSockets: ["/var/run/docker.sock"],
   };
@@ -236,7 +236,7 @@ test("the Docker inside probe is a root exec with an absolute binary and a syste
     id: "sha256:img1",
     labels: { "io.brownie.claude.version": "2.1.327", [DOCKER_ENGINE_LABEL]: "27.0.1" },
   });
-  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  const dataDir = path.join(ctx.brownieHome, "state", "agents", "p3dh8vcn", "docker");
   await mgr.ensure({
     agentId: AGENT,
     ref: "p3dh8vcn",
@@ -504,7 +504,7 @@ test("root host user is refused, even when non-root ids are injected", async () 
           mountCheck: ctx,
           toolsDir: tools(),
         }),
-      ).rejects.toThrow("The factory runs as root; Docker agents need a non-root host user.");
+      ).rejects.toThrow("Brownie runs as root; Docker agents need a non-root host user.");
       await expect(
         new ContainerManager({ docker, log, imageLabels: testImageLabels }).ensure({
           agentId: AGENT,
@@ -514,7 +514,7 @@ test("root host user is refused, even when non-root ids are injected", async () 
           mountCheck: ctx,
           toolsDir: tools(),
         }),
-      ).rejects.toThrow("The factory runs as root; Docker agents need a non-root host user.");
+      ).rejects.toThrow("Brownie runs as root; Docker agents need a non-root host user.");
     } finally {
       spy.mockRestore();
     }
@@ -600,7 +600,7 @@ test("a ready check the daemon never answers can't outlast the 30 s deadline", a
   expect((err as Error).message).toContain("still booting");
 });
 
-test("a container with the agent's name that the factory didn't create is never reused, stopped or removed", async () => {
+test("a container with the agent's name that Brownie didn't create is never reused, stopped or removed", async () => {
   const name = containerName("p3dh8vcn");
   const foreign: Record<string, string>[] = [{}, { "io.brownie.agent-id": "someone-else" }];
   for (const labels of foreign) {
@@ -612,7 +612,7 @@ test("a container with the agent's name that the factory didn't create is never 
       opts: {},
     });
     docker.calls = [];
-    const msg = `A container named ${name} exists that the factory didn't create.`;
+    const msg = `A container named ${name} exists that Brownie didn't create.`;
     await expect(
       mgr.ensure({
         agentId: AGENT,
@@ -750,7 +750,7 @@ test("fake ensureNetwork never recreates, wait resolves on stop or times out, in
 // ---------- Docker inside (T-11 spec §6.5, §6.7): the start mode in the container spec ----------
 
 test("turning the setting on re-creates the container (hash differs)", async () => {
-  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  const dataDir = path.join(ctx.brownieHome, "state", "agents", "p3dh8vcn", "docker");
   const first = await mgr.ensure({
     agentId: AGENT,
     ref: "p3dh8vcn",
@@ -801,7 +801,7 @@ test("turning the setting on re-creates the container (hash differs)", async () 
 });
 
 test("on: the data folder is created 0700 before the create", async () => {
-  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  const dataDir = path.join(ctx.brownieHome, "state", "agents", "p3dh8vcn", "docker");
   let modeAtCreate: number | undefined;
   const create = docker.create.bind(docker);
   docker.create = async (opts) => {
@@ -825,7 +825,7 @@ test.each([
   ["the data folder", "docker"],
   ["the tools folder", "tools"],
 ])("on: %s that already exists with a looser mode is tightened to 0700", async (_, which) => {
-  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  const dataDir = path.join(ctx.brownieHome, "state", "agents", "p3dh8vcn", "docker");
   const dir = which === "docker" ? dataDir : tools();
   mkdirSync(dir, { recursive: true, mode: 0o755 });
   chmodSync(dir, 0o755);
@@ -908,7 +908,7 @@ test("unavailable:unknown: no runtime, no data bind, DOCKER_INSIDE=unavailable:u
 const readyWaitCase = async (dockerInside: boolean, seconds: number) => {
   fakeClock();
   docker.ready = () => false;
-  const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
+  const dataDir = path.join(ctx.brownieHome, "state", "agents", "p3dh8vcn", "docker");
   const p = mgr.ensure({
     agentId: AGENT,
     ref: "p3dh8vcn",

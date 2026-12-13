@@ -21,7 +21,7 @@ const oneSegment = (ref: string) =>
   Boolean(ref) && ref === path.basename(ref) && !ref.startsWith(".");
 
 /**
- * One process's key file (spec §8.1, B1): `<FACTORY_HOME>/state/workspaces/<ownerRef>/keys/<ref>.json`, outside the
+ * One process's key file (spec §8.1, B1): `<BROWNIE_HOME>/state/workspaces/<ownerRef>/keys/<ref>.json`, outside the
  * workspace, mode 0600. The owner's `keys/` folder is mounted once, read-only, for every process of the workspace.
  */
 export const codexKeyFile = (stateDir: string, ownerRef: string, ref: string) => {
@@ -93,7 +93,7 @@ export function deliverCodexAccount(i: {
   codexHome: string;
   accountKey: string;
 }): CredentialDelivery {
-  const accounts = new ChatgptAccounts({ factoryHome: path.dirname(i.stateDir) });
+  const accounts = new ChatgptAccounts({ brownieHome: path.dirname(i.stateDir) });
   const hostPath = accounts.pathOf(i.accountKey);
   // Missing now (the credential's sign-in was removed or never stored): fail early with the fixed, id-free message.
   try {
@@ -154,7 +154,7 @@ function realDirs(base: string, parts: string[]): boolean {
  * Stop empties this process's key file in place (a container may still hold the mount); terminate and archive remove
  * it. The other files in the owner's `keys/` (the workspace's other processes) are never touched. Either way a regular
  * file at this process's `CODEX_HOME/auth.json` is emptied too: real Codex may replace the link there by a file that
- * holds the key (the workspace sits next to `state/`, under the factory home).
+ * holds the key (the workspace sits next to `state/`, under the Brownie home).
  */
 export async function releaseCodexKey(
   stateDir: string,

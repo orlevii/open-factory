@@ -104,7 +104,7 @@ export function rowGap(row: Row, prev: Row | undefined): string {
  *  span the full column instead, with the ⋯ inside their own padding. */
 export const ROW_GUTTER = "pr-8";
 
-/** A card (U3 §7.1): an envelope that crossed a session boundary. A factory notice is a quiet line. */
+/** A card (U3 §7.1): an envelope that crossed a session boundary. A Brownie notice is a quiet line. */
 export function isCard(row: Row): boolean {
   if (
     row.kind === "outgoing" ||

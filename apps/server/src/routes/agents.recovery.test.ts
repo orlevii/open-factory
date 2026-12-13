@@ -7,7 +7,7 @@ import { testRef, UNKNOWN_REF } from "../test/principals.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
-/** The signed-in human's mention: the factory-written texts and control events name it that way. */
+/** The signed-in human's mention: Brownie-written texts and control events name it that way. */
 let orMention = "";
 let orAgentMention = "";
 const driver = new FakeDriver();
@@ -73,7 +73,7 @@ test("restart: an errored agent gets the restart notice first, control event, on
   expect(procsOf(rt)).toHaveLength(before + 1); // one attempt
   const p = lastProc(rt);
   expect(p.sent[0]?.map((m) => [m.from, m.body])).toEqual([
-    ["@factory", `Restarted by ${orAgentMention} after an error.`],
+    ["@brownie", `Restarted by ${orAgentMention} after an error.`],
     [orAgentMention, "hi"],
   ]);
   const evs = await events(rt);
@@ -126,7 +126,7 @@ test("restart with the local runtime gate off: 409 runtime_disabled", async () =
   expect(rt.live().runtimeDisabled).toBeUndefined();
   config.allowLocalRuntime = false;
   try {
-    expect(rt.live().runtimeDisabled).toBe("The local runtime is disabled on this factory.");
+    expect(rt.live().runtimeDisabled).toBe("The local runtime is disabled on this server.");
     const r = await post(`/api/agents/${await t.refOf(handle)}/restart`);
     expect(r.statusCode).toBe(409);
     expect(r.json().error.code).toBe("runtime_disabled");
@@ -184,7 +184,7 @@ test("restart of stop_failed releases its slot and the restart's wake follows; a
   });
   const p2 = lastProc(rt);
   expect(p2.sent[0]?.[0]).toMatchObject({
-    from: "@factory",
+    from: "@brownie",
     body: `Restarted by ${orAgentMention} after an error. These crons were stopped: every 5 minutes.`,
   });
   p2.emit(ev.session(), ev.turn(), ev.end());
@@ -295,7 +295,7 @@ test("restart with the failed start's process left: force stop, and its exit mak
   });
   expect(evs.map((e) => e.type)).not.toContain("background_work_lost"); // nothing was live
   expect(lastProc(rt).sent[0]?.map((m) => [m.from, m.body])).toEqual([
-    ["@factory", `Restarted by ${orAgentMention} after an error.`],
+    ["@brownie", `Restarted by ${orAgentMention} after an error.`],
     [orAgentMention, "hi"],
   ]);
   lastProc(rt).emit(ev.session(), ev.turn(), ev.end());

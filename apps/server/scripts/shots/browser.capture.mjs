@@ -352,7 +352,7 @@ export default {
       browserShot(
         `view-unsupported-${reason}`,
         (now) => [{ type: "browser", state: "unsupported", reason }, watching(now)],
-        { waitFor: "This factory can't run the browser" },
+        { waitFor: "This server can't run the browser" },
       ),
     ),
     browserShot("view-awake-viewer-1-tab", (now) => [...awake(ONE_TAB), watching(now)], {

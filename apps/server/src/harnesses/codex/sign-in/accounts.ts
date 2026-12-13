@@ -23,8 +23,8 @@ export function isAccountId(id: string): boolean {
 export class ChatgptAccounts {
   private readonly root: string;
 
-  constructor(d: { factoryHome: string }) {
-    this.root = path.join(d.factoryHome, "state", "credentials", "codex");
+  constructor(d: { brownieHome: string }) {
+    this.root = path.join(d.brownieHome, "state", "credentials", "codex");
   }
 
   private dirOf(accountId: string): string {

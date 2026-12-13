@@ -110,7 +110,7 @@ type SubjectForm =
   | "sourceId"
   | "taskKey"
   | "scheduleKey"
-  | "factory"
+  | "team"
   | "none";
 
 type ToolAction = {
@@ -153,7 +153,7 @@ export const TOOL_ACTIONS: Readonly<Record<string, ToolAction>> = {
   rename_secret: act("secret_renamed", "secret", "secretKey", "key"),
   delete_secret: act("secret_deleted", "secret", "secretKey", "key"),
   delete_credential: act("credential_removed", "credential", "name", "name"),
-  update_factory_settings: act("settings_changed", "settings", "factory"),
+  update_team_settings: act("settings_changed", "settings", "team"),
   // A create with an assignee is two actions, created then assigned (TaskService.run's order). An empty one names
   // nobody, so it isn't an assignment.
   create_task: act(
@@ -386,7 +386,7 @@ export class OrgActions {
     args: Record<string, unknown>,
     arg: string,
   ): Promise<string> {
-    if (form === "factory") return "factory";
+    if (form === "team") return "team";
     if (form === "none") return "";
     const v = args[arg];
     const raw = typeof v === "string" ? v.trim() : "";

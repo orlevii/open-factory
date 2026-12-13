@@ -108,11 +108,11 @@ export const actionPartsSchema = z.object({
 export type ActionParts = z.infer<typeof actionPartsSchema>;
 
 /**
- * Who acted, on a branch's rows in its parent's Chat (B2 §10, Q80): a human (with the name), an agent, or the factory
+ * Who acted, on a branch's rows in its parent's Chat (B2 §10, Q80): a human (with the name), an agent, or Brownie
  * (the idle end). The web picks the row's wording from it; a Chief of Staff's rows carry none.
  */
 export const chatActionActorSchema = z.object({
-  kind: z.enum(["human", "agent", "factory"]),
+  kind: z.enum(["human", "agent", "system"]),
   name: z.string().optional(),
 });
 export type ChatActionActor = z.infer<typeof chatActionActorSchema>;

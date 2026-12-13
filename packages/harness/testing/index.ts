@@ -27,7 +27,7 @@ export type FakeLogEntry =
   | { kind: "exit"; code: number };
 
 export interface FakeClaude {
-  /** An executable to pass as the spec's bin / FACTORY_CLAUDE_BIN. */
+  /** An executable to pass as the spec's bin / BROWNIE_CLAUDE_BIN. */
   bin: string;
   dir: string;
   stateDir: string;
@@ -90,7 +90,7 @@ export const fakeClaudeIn = (workdir: string) => {
 };
 
 export interface WorkdirFakeClaude {
-  /** The fake's path, for `FACTORY_DOCKER_CLAUDE_BIN`: the same inside the container (path parity). */
+  /** The fake's path, for `BROWNIE_DOCKER_CLAUDE_BIN`: the same inside the container (path parity). */
   bin: string;
   /** `FAKE_CLAUDE_DIR`: the fake's log and session state. */
   dir: string;

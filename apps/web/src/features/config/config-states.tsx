@@ -37,7 +37,7 @@ export type RenameStatus = {
 /**
  * The status region under the header (spec §13.3, §13.3a), in the note-slot style: one polite live region holding the
  * rename line ("@dev is now @builder · Undo") after a save that renamed the agent, then the restart state:
- * "Restarting when idle." after a factory write (passive), "Changes apply at next start" with Restart after a hand
+ * "Restarting when idle." after a Brownie write (passive), "Changes apply at next start" with Restart after a hand
  * edit on the host. After a successful Undo it reads "Handle is @dev again.". An archived agent's page reads "Unarchive
  * to change it" there, with Unarchive (spec §13.3a). The region is always mounted and changes only with its lines, so
  * each is announced once. Restart, Unarchive and "What changed" are its siblings, never inside. `reserve` (an editable

@@ -33,14 +33,14 @@ describe("blockerLine", () => {
     [
       "browser_unsupported",
       "rootless",
-      "This factory can't run browsers because its Docker runs rootless.",
+      "This server can't run browsers because its Docker runs rootless.",
     ],
     [
       "browser_unsupported",
       "remote",
-      "This factory can't run browsers because its Docker is remote.",
+      "This server can't run browsers because its Docker is remote.",
     ],
-    ["browser_unsupported", "root", "This factory can't run browsers because it runs as root."],
+    ["browser_unsupported", "root", "This server can't run browsers because it runs as root."],
     ["no_sysbox", undefined, "This host has no Sysbox, so Docker inside can't run."],
     ["local", undefined, "@dev runs on this machine and already has Docker."],
   ] as const)("the %s blocker reads as the spec says", (blocker, unsupported, line) => {

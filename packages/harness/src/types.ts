@@ -30,10 +30,10 @@ export interface AgentRuntimeSpec {
   docker?: { containerId: string; bin: string };
 }
 
-export interface FactoryMessage {
+export interface BrownieMessage {
   id: string;
   from: string;
-  fromKind: "human" | "agent" | "factory";
+  fromKind: "human" | "agent" | "system";
   kind: MessageKind;
   /** The recipients of a `kind: "message"`, as mentions; rendered as the envelope's `to`. */
   to?: string[];
@@ -75,7 +75,7 @@ export interface ExitInfo {
 export interface HarnessProcess {
   readonly pid: number | undefined;
   /** One user turn. Resolves on the write callback; rejects with ProcessNotRunningError or the write error. */
-  send(messages: FactoryMessage[]): Promise<void>;
+  send(messages: BrownieMessage[]): Promise<void>;
   control(cmd: "compact" | "clear" | "interrupt" | "stop_task", arg?: string): Promise<void>;
   /**
    * U3 §13.3: the command list from this process's `initialize`; undefined on an error or after 5 s. Never blocks a

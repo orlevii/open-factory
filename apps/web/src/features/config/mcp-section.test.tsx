@@ -206,10 +206,10 @@ test("the editor refuses a missing command, the reserved name and a bad env name
   const onValue = vi.fn();
   render(<Form start={{}} onValue={onValue} />);
   await userEvent.click(screen.getByRole("button", { name: CONFIG_COPY.addServer }));
-  await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "factory");
+  await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "brownie");
   await userEvent.click(within(dialog()).getByRole("button", { name: CONFIG_COPY.addServer }));
   expect(document.getElementById("field-mcp-name-error")).toHaveTextContent(
-    CONFIG_FIELD_MSG.factoryServer,
+    CONFIG_FIELD_MSG.brownieServer,
   );
   expect(document.getElementById("field-mcp-command-error")).toHaveTextContent(
     CONFIG_FIELD_MSG.enterCommand,

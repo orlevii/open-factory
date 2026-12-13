@@ -10,7 +10,7 @@ import type { DriverLog } from "../process-support.ts";
 import { localTransport } from "../transport/local.ts";
 import {
   type AgentRuntimeSpec,
-  type FactoryMessage,
+  type BrownieMessage,
   type HarnessStartOptions,
   ProcessNotRunningError,
 } from "../types.ts";
@@ -70,7 +70,7 @@ function lines(
 const withClient = (clientId: string) => (l: string) =>
   l.replace('"clientId":null', `"clientId":${JSON.stringify(clientId)}`);
 
-const human = (id: string, body: string): FactoryMessage => ({
+const human = (id: string, body: string): BrownieMessage => ({
   id,
   from: "@or",
   fromKind: "human",
@@ -259,7 +259,7 @@ test("a fresh start: initialize, initialized, thread/start; session_started wait
     cwd: "/workspace",
     harness: "codex",
     harnessVersion: "0.172.0",
-    mcpServers: [{ name: "factory", status: "connected" }],
+    mcpServers: [{ name: "brownie", status: "connected" }],
   });
   expect(types(events)).toEqual([
     "session_started",
@@ -669,7 +669,7 @@ test("stop sends SIGTERM after the grace when stdin close isn't enough", async (
   expect(p.stop()).toBe(stopping);
 });
 
-test("a missing binary is a spawn error naming FACTORY_CODEX_BIN, then exited", async () => {
+test("a missing binary is a spawn error naming BROWNIE_CODEX_BIN, then exited", async () => {
   const server = new Server();
   const { p, events, drained } = start(server);
   server.t.exitWith(null, null, { code: "ENOENT", message: "spawn codex ENOENT" });
@@ -678,14 +678,14 @@ test("a missing binary is a spawn error naming FACTORY_CODEX_BIN, then exited", 
     {
       type: "error",
       source: "spawn",
-      message: "Codex not found: set FACTORY_CODEX_BIN or put codex on PATH",
+      message: "Codex not found: set BROWNIE_CODEX_BIN or put codex on PATH",
     },
     expect.objectContaining({ type: "exited", expected: false }),
   ]);
   await expect(p.send([human("m1", "hi")])).rejects.toBeInstanceOf(ProcessNotRunningError);
 });
 
-test("commands() lists the factory's compact only", async () => {
+test("commands() lists Brownie's compact only", async () => {
   const server = new Server();
   const { p } = start(server);
   const commands = await p.commands();

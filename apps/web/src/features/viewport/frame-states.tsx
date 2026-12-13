@@ -124,16 +124,16 @@ export function UnreachableFrame() {
 export const UNSUPPORTED_REASON: Record<BrowserUnsupported, string> = {
   rootless: "Docker runs rootless here.",
   remote: "Docker runs on another computer.",
-  root: "The factory runs as root.",
+  root: "Brownie runs as root.",
 };
 
-/** Unsupported: this factory can't run the browser; Take over is held. */
+/** Unsupported: this server can't run the browser; Take over is held. */
 export function UnsupportedFrame() {
   const { state } = useViewport();
   const reason = state.browser.reason;
   return (
     <FrameLines>
-      <InkTitle>This factory can't run the browser</InkTitle>
+      <InkTitle>This server can't run the browser</InkTitle>
       {reason && <Hint>{UNSUPPORTED_REASON[reason]}</Hint>}
     </FrameLines>
   );

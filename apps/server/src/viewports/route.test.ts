@@ -31,7 +31,7 @@ beforeAll(async () => {
     docker,
   });
   docker.images.set(t.app.config.browserImage, { id: "sha256:browser", labels: {} });
-  // A started browser container publishes its agent's fake browser, which accepts the token the factory wrote.
+  // A started browser container publishes its agent's fake browser, which accepts the token Brownie wrote.
   docker.portFor = (c) => {
     const b = browsers.get(c.labels[LABEL_BROWSER_OF] ?? "");
     const run = c.opts.HostConfig?.Mounts?.find((m) => m.Target === "/run/browser")?.Source;

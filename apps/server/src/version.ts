@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
-declare const __FACTORY_VERSION__: string | undefined;
-declare const __FACTORY_IMAGE_TAG__: string | undefined;
+declare const __BROWNIE_VERSION__: string | undefined;
+declare const __BROWNIE_IMAGE_TAG__: string | undefined;
 
 function readRootVersion(): string {
   const pkg = JSON.parse(
@@ -11,12 +11,12 @@ function readRootVersion(): string {
 }
 
 /** Injected by esbuild in the bundle; read from the root package.json when running from source. */
-export const FACTORY_VERSION: string =
-  typeof __FACTORY_VERSION__ === "string" ? __FACTORY_VERSION__ : readRootVersion();
+export const BROWNIE_VERSION: string =
+  typeof __BROWNIE_VERSION__ === "string" ? __BROWNIE_VERSION__ : readRootVersion();
 
 /**
- * The tag of the factory's own images (`base`, `browser`): the version when the bundle was built at that version's
+ * The tag of Brownie's own images (`base`, `browser`): the version when the bundle was built at that version's
  * release tag, `main` for any other build and when running from source.
  */
-export const FACTORY_IMAGE_TAG: string =
-  typeof __FACTORY_IMAGE_TAG__ === "string" ? __FACTORY_IMAGE_TAG__ : "main";
+export const BROWNIE_IMAGE_TAG: string =
+  typeof __BROWNIE_IMAGE_TAG__ === "string" ? __BROWNIE_IMAGE_TAG__ : "main";

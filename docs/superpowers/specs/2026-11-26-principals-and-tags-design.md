@@ -73,7 +73,7 @@ The plan confirms the exact tables by reading `packages/db/src/schema/`, and any
 
 **Other stored principal references** move to ids or mentions too:
 - `messages.recipients` (a text[] of `@handle`) → `recipient_ids` (principal ids)
-- `messages.re[].from` holds `<@ref>`, or the reserved `@scheduler` / `@factory`
+- `messages.re[].from` holds `<@ref>`, or the reserved `@scheduler` / `@brownie`
 - `skill_sources.added_by` (text) → `added_by_id` → principals
 - session-event payloads that name who did something (`spawned`, control events) hold `<@ref>`
 
@@ -113,7 +113,7 @@ A server helper, `principals.resolveText(db, text, { writer })`, wraps scan → 
 
 ### 4.4 Agents and the server
 
-**Envelopes** (`packages/harness/src/envelope.ts`) write principals as mentions in attributes, unescaped: `from="<@k7x2m9qd|ceo-agent>"`, `to="<@…|a> <@…|b>"`, `re_from`, `by`, `about`. A mention only contains `[0-9a-z@|<>-]` from validated refs and handles, so it can't open a `factory-message` tag. `@factory` and `@scheduler` stay reserved words, not principals. `from_kind` stays. Bodies are rendered with `renderMentions(…, "agent")` at delivery, so every new delivery carries current handles.
+**Envelopes** (`packages/harness/src/envelope.ts`) write principals as mentions in attributes, unescaped: `from="<@k7x2m9qd|ceo-agent>"`, `to="<@…|a> <@…|b>"`, `re_from`, `by`, `about`. A mention only contains `[0-9a-z@|<>-]` from validated refs and handles, so it can't open a `brownie-message` tag. `@brownie` and `@scheduler` stay reserved words, not principals. `from_kind` stays. Bodies are rendered with `renderMentions(…, "agent")` at delivery, so every new delivery carries current handles.
 
 **Rendered for agents with `"agent"` style:**
 
@@ -124,7 +124,7 @@ A server helper, `principals.resolveText(db, text, { writer })`, wraps scan → 
 - `terminated_by` and `description_by` in tool results
 - spawn results
 
-**Text the factory writes** names principals by mention, so it never goes stale: peer joined/left bodies, forwarded facts, restart notices, the loop-guard notice and task message bodies store `<@ref>` (`@factory` and `@scheduler` stay words). Code that reads such a body back parses its mentions.
+**Text the factory writes** names principals by mention, so it never goes stale: peer joined/left bodies, forwarded facts, restart notices, the loop-guard notice and task message bodies store `<@ref>` (`@brownie` and `@scheduler` stay words). Code that reads such a body back parses its mentions.
 
 **Sanitising.** `inline()` (which strips `<` and `>` from descriptions and titles) and the envelope's `attr()` keep only the two exact mention shapes, `<@ref>` and `<@ref|handle>`, defined once in `mentions.ts`. Everything else is stripped or escaped as today.
 
@@ -277,7 +277,7 @@ UI work follows DESIGN.md, the `impeccable` skill and Emil Kowalski's skills (em
 - **Caps:** messages have no mention cap; the 64 KB body limit applies. Task comments reach at most 50 mentioned principals.
 - **An agent's own session output** may contain mentions. The raw Session view renders them as chips through the same `Markdown` component.
 - **A rename that races a send** can't misroute: the send resolved refs, not names.
-- **Reserved words** are refused as handles at the schema, so `@factory`, `@scheduler` and `@unknown` never resolve as a plain mention.
+- **Reserved words** are refused as handles at the schema, so `@brownie`, `@scheduler` and `@unknown` never resolve as a plain mention.
 
 ### 4.7 Testing
 

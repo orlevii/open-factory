@@ -16,7 +16,7 @@ const { agents } = schema;
 
 /**
  * Termination (S7 §8): the one path for `terminate_agent` (`by` = the spawner), the UI route (`by` = the human)
- * and the reaper (`by` = null, the factory). Latch first, then one transaction, so nothing can write to or start the agent
+ * and the reaper (`by` = null, Brownie). Latch first, then one transaction, so nothing can write to or start the agent
  * between the commit and the latch.
  */
 export class TerminateService implements TerminatePort {
@@ -90,8 +90,8 @@ export class TerminateService implements TerminatePort {
     if (rt.agent.kind !== "ephemeral")
       throw new ApiError(409, "not_ephemeral", "Only spawned agents can be terminated.");
     if (!o.latched) rt.markTerminated({ committed: false });
-    // The terminator as the `terminated` event and the peer notices write it: a mention, or `@factory` for the TTL.
-    const terminator = by ? mentionOf(by.ref) : "@factory";
+    // The terminator as the `terminated` event and the peer notices write it: a mention, or `@brownie` for the TTL.
+    const terminator = by ? mentionOf(by.ref) : "@brownie";
     let peerRows: PendingRow[] = [];
     let rejectedFor: string[] = [];
     let already: boolean;

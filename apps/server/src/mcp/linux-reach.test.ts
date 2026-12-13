@@ -8,7 +8,7 @@ import { startAgentListener } from "./listener.ts";
 import { AgentTokens } from "./tokens.ts";
 
 // Spec §17.4: only the Linux CI job (`linux-reach`) sets this; Docker Desktop's networking differs.
-const run = process.env.FACTORY_LINUX_REACH_TEST === "1" ? test : test.skip;
+const run = process.env.BROWNIE_LINUX_REACH_TEST === "1" ? test : test.skip;
 // busybox:1.37, the linux multi-arch index digest, pinned (verified with `docker buildx imagetools inspect busybox:1.37`).
 const IMAGE = "busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec";
 

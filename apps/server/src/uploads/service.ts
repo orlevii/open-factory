@@ -11,7 +11,7 @@ import { type AgentRecord, agentRecords } from "../principals/principal-store.ts
 import { SYSTEM } from "../principals/viewer.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
-import { excludeFactoryDir } from "./git-exclude.ts";
+import { excludeBrownieDir } from "./git-exclude.ts";
 import { storedUploadName } from "./names.ts";
 import { type Refusal, type Sniffed, sniffType } from "./sniff.ts";
 import { type StoreHooks, UploadStore } from "./store.ts";
@@ -67,7 +67,7 @@ export class UploadAgentEndedError extends Error {
 
 export interface UploadServiceDeps {
   db: Db;
-  factoryHome: string;
+  brownieHome: string;
   /** The workspace lock: a terminated agent's workspace is deleted under it. */
   lock: KeyedMutex;
   log: RuntimeLog;
@@ -103,13 +103,13 @@ export class UploadService {
     return ownerRef(this.d.db, a);
   }
   private async workdir(agentId: string) {
-    return agentWorkdir(this.d.factoryHome, await this.ref(agentId));
+    return agentWorkdir(this.d.brownieHome, await this.ref(agentId));
   }
 
   /**
-   * Streams `source` into the agent's `.factory/uploads/`, then records the row. An empty file returns the refusal;
+   * Streams `source` into the agent's `.brownie/uploads/`, then records the row. An empty file returns the refusal;
    * over the cap throws `UploadTooLargeError`; an agent that ended meanwhile loses the file and throws
-   * `UploadAgentEndedError`. On the first upload (and idempotently after), `.factory/` goes into `info/exclude`.
+   * `UploadAgentEndedError`. On the first upload (and idempotently after), `.brownie/` goes into `info/exclude`.
    */
   async create(
     agent: AgentRecord,
@@ -199,7 +199,7 @@ export class UploadService {
       throw err;
     }
     await this.exclude(agent, store.root).catch((err: unknown) =>
-      this.d.log.warn({ err, agent: agent.handle }, "adding .factory/ to info/exclude failed"),
+      this.d.log.warn({ err, agent: agent.handle }, "adding .brownie/ to info/exclude failed"),
     );
     return uploadInfo(row);
   }
@@ -213,7 +213,7 @@ export class UploadService {
   private async exclude(agent: AgentRecord, workdir: string) {
     const owner = agent.kind === "ephemeral" ? await activeSpawnerOf(this.d.db, agent) : agent;
     const grants = await projectsNamed(this.d.db, await this.boundingProjects(owner));
-    const outcome = await excludeFactoryDir(workdir, [workdir, ...grants.map((g) => g.hostPath)]);
+    const outcome = await excludeBrownieDir(workdir, [workdir, ...grants.map((g) => g.hostPath)]);
     if (outcome === "refused")
       this.d.log.warn(
         { agent: agent.handle },

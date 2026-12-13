@@ -21,7 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(state, { recursive: true, force: true }));
 
-/** `<FACTORY_HOME>/state`, the factory home inside the test's own folder. */
+/** `<BROWNIE_HOME>/state`, the Brownie home inside the test's own folder. */
 const st = () => path.join(state, "fh", "state");
 const file = () => path.join(st(), "workspaces", "r1", "keys", "r1.json");
 const deliver = (key: string) =>
@@ -173,11 +173,11 @@ test("a link in place of the keys folder is refused, and nothing is written thro
 });
 
 test("release empties a regular auth.json in the workspace (Codex replaced the link), leaves a link alone, for stop and remove", async () => {
-  // The workspace sits at <factoryHome>/agents/<ref>/workspace, the state dir at <factoryHome>/state.
-  const factoryHome = path.join(state, "fh");
-  const stateDir = path.join(factoryHome, "state");
+  // The workspace sits at <brownieHome>/agents/<ref>/workspace, the state dir at <brownieHome>/state.
+  const brownieHome = path.join(state, "fh");
+  const stateDir = path.join(brownieHome, "state");
   mkdirSync(path.join(stateDir, "agents", "r1"), { recursive: true });
-  const ws = path.join(factoryHome, "agents", "r1", "workspace", ".codex-home");
+  const ws = path.join(brownieHome, "agents", "r1", "workspace", ".codex-home");
   mkdirSync(ws, { recursive: true });
   for (const how of ["stop", "remove"] as const) {
     writeFileSync(path.join(ws, "auth.json"), '{"OPENAI_API_KEY":"sk-leaked"}');
@@ -194,13 +194,13 @@ test("release empties a regular auth.json in the workspace (Codex replaced the l
 });
 
 test("release never follows a symlinked .codex-home or workspace into another directory", async () => {
-  const factoryHome = path.join(state, "fh");
-  const stateDir = path.join(factoryHome, "state");
+  const brownieHome = path.join(state, "fh");
+  const stateDir = path.join(brownieHome, "state");
   mkdirSync(path.join(stateDir, "agents", "r1"), { recursive: true });
   const victim = path.join(state, "victim");
   mkdirSync(victim, { recursive: true });
   writeFileSync(path.join(victim, "auth.json"), "sk-test-FAKE");
-  const wsDir = path.join(factoryHome, "agents", "r1", "workspace");
+  const wsDir = path.join(brownieHome, "agents", "r1", "workspace");
   mkdirSync(wsDir, { recursive: true });
   symlinkSync(victim, path.join(wsDir, ".codex-home"));
   await releaseCodexKey(stateDir, "r1", "r1", "stop");
@@ -215,14 +215,14 @@ test("release never follows a symlinked .codex-home or workspace into another di
   expect(readFileSync(path.join(other, ".codex-home", "auth.json"), "utf8")).toBe("sk-test-FAKE");
 });
 
-/** An account file under `<factoryHome>/state/credentials/codex/<id>/auth.json`, the state dir at `<factoryHome>/state`. */
+/** An account file under `<brownieHome>/state/credentials/codex/<id>/auth.json`, the state dir at `<brownieHome>/state`. */
 function accountFixture(id = "acct-1") {
-  const factoryHome = path.join(state, "fh");
-  const stateDir = path.join(factoryHome, "state");
+  const brownieHome = path.join(state, "fh");
+  const stateDir = path.join(brownieHome, "state");
   const account = path.join(stateDir, "credentials", "codex", id, "auth.json");
   mkdirSync(path.dirname(account), { recursive: true });
   writeFileSync(account, '{"tokens":{"account_id":"acct-1"}}');
-  return { factoryHome, stateDir, account };
+  return { brownieHome, stateDir, account };
 }
 
 test("a chatgpt credential mounts its one account file read-write onto the agent's auth.json", () => {
@@ -263,8 +263,8 @@ test("a chatgpt delivery whose account file is missing fails with the fixed mess
 });
 
 test("release leaves the shared account file untouched when the workspace auth.json links to it (local runtime), for stop and remove", async () => {
-  const { factoryHome, stateDir, account } = accountFixture();
-  const ws = path.join(factoryHome, "agents", "r1", "workspace", ".codex-home");
+  const { brownieHome, stateDir, account } = accountFixture();
+  const ws = path.join(brownieHome, "agents", "r1", "workspace", ".codex-home");
   mkdirSync(ws, { recursive: true });
   symlinkSync(account, path.join(ws, "auth.json"));
   const before = readFileSync(account);

@@ -107,7 +107,7 @@ test("two schedulers firing one schedule: one fires, the other skips it (SKIP LO
       store: h.app.store,
       schedules: new ScheduleStore(),
       loopGuard: new LoopGuard({
-        settings: h.app.factorySettings,
+        settings: h.app.teamSettings,
         store: h.app.store,
         inbox: h.app.inbox,
         runtimes: h.app.runtimes,

@@ -13,10 +13,10 @@ import { RuntimeRiskContext } from "./runtime-risk";
 import type { RawTarget } from "./scope";
 
 let off = () => {};
-let factory: Record<string, unknown>;
+let teamSettings: Record<string, unknown>;
 beforeEach(() => {
   off = installInputModality();
-  factory = {
+  teamSettings = {
     warmWindowMinutes: 70,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
@@ -25,7 +25,7 @@ beforeEach(() => {
     updatedBy: null,
   };
   mockApi({
-    "GET /api/settings/factory": () => json(factory),
+    "GET /api/settings/team": () => json(teamSettings),
     "GET /api/harnesses/claude/models": () =>
       json({ models: ["opus", "sonnet", "haiku"].map((id) => ({ id })) }),
     "GET /api/credentials": () =>
@@ -65,7 +65,7 @@ const EFFECTIVE: NonNullable<AgentConfigResponse["effective"]> = {
     credential: "team-max",
     runtime: "docker",
   },
-  sources: { warmWindowMinutes: "factory", image: "factory" },
+  sources: { warmWindowMinutes: "default", image: "default" },
 };
 
 function show(
@@ -109,7 +109,7 @@ test("an unset model reads Claude Code default, with no default link or Override
   expect(within(model).getByRole("combobox", { name: "Model" })).toHaveTextContent(
     RUN_SETTINGS_COPY.claudeDefault,
   );
-  expect(screen.queryByRole("link", { name: "Factory default for model" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Team default for model" })).toBeNull();
   for (const k of ["model", "effort", "credential", "image"] as const)
     expect(
       within(row(LABELS[k])).queryByRole("button", { name: /Override|Use default/ }),
@@ -186,19 +186,19 @@ test("the credential picker lists only the agent's harness's credentials", async
   ]);
 });
 
-test("an inherited warm window shows the factory's value, 'Factory setting' linked to Settings, and Override", async () => {
+test("an inherited warm window shows the team's value, 'Team setting' linked to Settings, and Override", async () => {
   show();
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   const warm = row("Warm window");
   expect(await within(warm).findByText("70 minutes")).toBeInTheDocument();
-  expect(within(warm).getByRole("link", { name: "Factory setting" })).toHaveAttribute(
+  expect(within(warm).getByRole("link", { name: "Team setting" })).toHaveAttribute(
     "href",
-    "/settings/factory",
+    "/settings/team",
   );
   expect(within(warm).getByRole("button", { name: "Override warm window" })).toBeInTheDocument();
 });
 
-test("Override writes the factory's warm window into agent.yaml; 'Use default' removes the key and refocuses Override", async () => {
+test("Override writes the team's warm window into agent.yaml; 'Use default' removes the key and refocuses Override", async () => {
   const onYaml = vi.fn();
   show({ onYaml });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
@@ -260,8 +260,8 @@ test("switching to Local takes Bypass back to Auto: bypass needs Docker", async 
   });
 });
 
-test("Local is unavailable, with the reason, while the factory refuses it", async () => {
-  factory.allowLocalRuntime = false;
+test("Local is unavailable, with the reason, while the team refuses it", async () => {
+  teamSettings.allowLocalRuntime = false;
   const onYaml = vi.fn();
   show({ onYaml });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
@@ -270,7 +270,7 @@ test("Local is unavailable, with the reason, while the factory refuses it", asyn
   expect(local).toHaveAttribute("aria-disabled", "true");
   await userEvent.click(local);
   expect(onYaml).not.toHaveBeenCalled();
-  expect(screen.getByText(/FACTORY_ALLOW_LOCAL_RUNTIME/)).toBeInTheDocument();
+  expect(screen.getByText(/BROWNIE_ALLOW_LOCAL_RUNTIME/)).toBeInTheDocument();
 });
 
 test("a read-only config (a spawned agent) shows the runtime and no Change", async () => {
@@ -396,7 +396,7 @@ const codexModels = {
 };
 const withCodexModels = (route: () => Response | Promise<Response>) =>
   mockApi({
-    "GET /api/settings/factory": () => json(factory),
+    "GET /api/settings/team": () => json(teamSettings),
     "GET /api/credentials": () => json({ credentials: [] }),
     "GET /api/harnesses/codex/models": route,
   });
@@ -472,14 +472,14 @@ const HARNESS_LIST = {
 };
 const withHarnesses = () =>
   mockApi({
-    "GET /api/settings/factory": () => json(factory),
+    "GET /api/settings/team": () => json(teamSettings),
     "GET /api/credentials": () => json({ credentials: [] }),
     "GET /api/harnesses": () => json(HARNESS_LIST),
     "GET /api/harnesses/codex/models": () => json({ models: [] }),
   });
 const block = () => document.querySelector("[data-local-risk]");
 const ACK =
-  "I understand this agent can read and change anything on this machine that the factory's user can.";
+  "I understand this agent can read and change anything on this machine that the user running Brownie can.";
 
 async function pickLocal() {
   await userEvent.click(await screen.findByRole("button", { name: "Change runtime" }));
@@ -561,7 +561,7 @@ test("the profile editor's block names the profile's agents", async () => {
   await pickLocal();
   expect(
     screen.getByRole("checkbox", {
-      name: "I understand agents from this profile can read and change anything on this machine that the factory's user can.",
+      name: "I understand agents from this profile can read and change anything on this machine that the user running Brownie can.",
     }),
   ).toBeInTheDocument();
 });

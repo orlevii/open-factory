@@ -491,7 +491,7 @@ test("create takes a model and an effort into agent.yaml, and refuses an effort 
   });
   expect(ok.statusCode).toBe(201);
   const yaml = readFileSync(
-    path.join(agentConfigDir(t.factoryHome, ok.json().agent.ref), "agent.yaml"),
+    path.join(agentConfigDir(t.brownieHome, ok.json().agent.ref), "agent.yaml"),
     "utf8",
   );
   expect(yaml).toMatch(/^model: opus$/m);
@@ -512,7 +512,7 @@ const addClaudeCredential = async (name: string) => {
 };
 /** A profile that sets its own model, effort, image and description, written where the profiles are read. */
 const seedTunedProfile = () => {
-  const dir = path.join(t.factoryHome, "profiles/tuned");
+  const dir = path.join(t.brownieHome, "profiles/tuned");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     path.join(dir, "profile.yaml"),
@@ -521,7 +521,7 @@ const seedTunedProfile = () => {
   writeFileSync(path.join(dir, "AGENTS.md"), "# Tuned\n");
 };
 const agentYamlOf = (ref: string) =>
-  readFileSync(path.join(agentConfigDir(t.factoryHome, ref), "agent.yaml"), "utf8");
+  readFileSync(path.join(agentConfigDir(t.brownieHome, ref), "agent.yaml"), "utf8");
 
 test("create writes the image into agent.yaml", async () => {
   const credential = await addClaudeCredential("image-key");
@@ -616,7 +616,7 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
       const version = (await call("GET", `/api/agents/${ref}/config`)).json().identity.version;
       return call("PUT", `/api/agents/${ref}/configure`, { identity: { ...identity, version } });
     };
-    const tdir = path.join(t2.factoryHome, "profiles/lead");
+    const tdir = path.join(t2.brownieHome, "profiles/lead");
     mkdirSync(tdir, { recursive: true });
     writeFileSync(
       path.join(tdir, "profile.yaml"),
@@ -764,7 +764,7 @@ describe("S7: terminate, workspace pin, the ended list, summary fields", () => {
     await s.sql`insert into agents (id, display_name, kind, reports_to)
       select ${id}, 'Kid', 'ephemeral', id
       from agents where id = ${bossId}`;
-    mkdirSync(path.join(s.factoryHome, "agents", handle), { recursive: true });
+    mkdirSync(path.join(s.brownieHome, "agents", handle), { recursive: true });
   };
 
   test("terminate: 200 with the terminated summary, idempotent; 409 not_ephemeral; 404", async () => {
@@ -1440,7 +1440,7 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
 
   test("stale when agent.yaml's skills changed after the list was stored", async () => {
     // A hand edit of agent.yaml (seeded as JSON, which is YAML) adds a skill.
-    const file = path.join(agentConfigDir(s.factoryHome, s.seededRef("dev")), "agent.yaml");
+    const file = path.join(agentConfigDir(s.brownieHome, s.seededRef("dev")), "agent.yaml");
     const yaml = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
     writeFileSync(file, JSON.stringify({ ...yaml, skills: ["research", "triage"] }));
     const body = (await get()).json();
@@ -1654,7 +1654,7 @@ describe("GET /api/agents/:ref/docker-usage (T-11 spec §6.6)", () => {
 
   test("an agent with a Docker data folder gets the bytes the helper measured", async () => {
     const ref = d.seededRef("dev");
-    const dir = dockerDataDir(d.factoryHome, ref);
+    const dir = dockerDataDir(d.brownieHome, ref);
     mkdirSync(dir, { recursive: true });
     dockerClient.helperRun = () => ({ stdout: "4096\t/d\n" });
 
@@ -1676,9 +1676,9 @@ describe("GET /api/agents/:ref/docker-usage (T-11 spec §6.6)", () => {
       d.app.inject({ method: "GET", url: `/api/agents/${r}/tools-usage`, headers });
     expect((await tools(ref)).json()).toEqual({ folder: false });
 
-    mkdirSync(toolsDir(d.factoryHome, ref), { recursive: true });
+    mkdirSync(toolsDir(d.brownieHome, ref), { recursive: true });
     dockerClient.helperRun = (opts) => {
-      expect(opts.HostConfig?.Binds).toEqual([`${toolsDir(d.factoryHome, ref)}:/d:ro`]);
+      expect(opts.HostConfig?.Binds).toEqual([`${toolsDir(d.brownieHome, ref)}:/d:ro`]);
       expect(opts.HostConfig?.NetworkMode).toBe("none");
       return { stdout: "2048\t/d\n" };
     };

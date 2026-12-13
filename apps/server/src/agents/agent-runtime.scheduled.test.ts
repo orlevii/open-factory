@@ -97,7 +97,7 @@ test("a scheduled row wakes a hibernated agent with reason scheduled and renders
   expect(item).toMatchObject({
     kind: "message",
     from: "@scheduler",
-    fromKind: "factory",
+    fromKind: "system",
     firings: 3,
     late: true,
   });
@@ -154,14 +154,14 @@ test("the queue after init() carries the schedule fields, and messageLookup too"
     scheduleKey: row.scheduleKey,
     firings: 2,
     from: "@scheduler",
-    fromKind: "factory",
+    fromKind: "system",
   });
   expect(q?.dueAt).toBe("2026-11-23T08:00:00.000Z");
   const look = await store.messageLookup(row.id, SYSTEM);
   expect(look).toMatchObject({
     kind: "scheduled",
     from: "@scheduler",
-    fromKind: "factory",
+    fromKind: "system",
     scheduleKey: row.scheduleKey,
     firings: 2,
     dueAt: "2026-11-23T08:00:00.000Z",

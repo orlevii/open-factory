@@ -1,7 +1,7 @@
 import { statusSchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type postgres from "postgres";
-import { FACTORY_VERSION } from "../version.ts";
+import { BROWNIE_VERSION } from "../version.ts";
 
 export const statusRoutes: FastifyPluginAsyncZod<{ sql: postgres.Sql }> = async (app, { sql }) => {
   app.get("/api/status", { schema: { response: { 200: statusSchema } } }, async () => {
@@ -11,6 +11,6 @@ export const statusRoutes: FastifyPluginAsyncZod<{ sql: postgres.Sql }> = async 
     } catch {
       db = "error";
     }
-    return { version: FACTORY_VERSION, db };
+    return { version: BROWNIE_VERSION, db };
   });
 };

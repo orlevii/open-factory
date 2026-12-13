@@ -139,7 +139,7 @@ describe("CodexDeviceLogin", () => {
         "apps",
       ],
     });
-    // The wrapper adds FAKE_CODEX_* and the shell adds PWD; nothing else from the factory's env gets through.
+    // The wrapper adds FAKE_CODEX_* and the shell adds PWD; nothing else from Brownie's env gets through.
     const env = (start as { env: Record<string, string> }).env;
     expect(
       Object.keys(env)

@@ -256,7 +256,7 @@ export function dockerTransport(d: {
     /**
      * cat this process's own pid file, parse it strictly, require comm == the harness binary, then signal the process
      * group it leads (the harness and its shells, never the container) as agent. Argv only.
-     * Trust boundary: the pid file and comm are agent-controlled. A forged value can only make the factory signal a
+     * Trust boundary: the pid file and comm are agent-controlled. A forged value can only make Brownie signal a
      * group led by another harness-named `agent` process in this same container (own pid namespace, no root), which
      * the agent could signal itself; the stop then falls back as before. Each process reads only its own file.
      * `live()` turns false once the bound has passed, so a late-answering daemon gets no further exec.

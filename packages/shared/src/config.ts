@@ -51,7 +51,7 @@ export const profileConfigResponseSchema = z.object({
   hashes: configHashesSchema,
   issues: z.array(profileIssueSchema),
   bundledSkills: z.array(z.string()),
-  /** The factory host's facts (Sysbox, for the Docker inside setting). */
+  /** The server host's facts (Sysbox, for the Docker inside setting). */
   host: hostFactsSchema,
 });
 export type ProfileConfigResponse = z.infer<typeof profileConfigResponseSchema>;

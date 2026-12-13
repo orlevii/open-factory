@@ -80,16 +80,16 @@ const isRealDir = async (p: string) =>
  * Review Focus 4, at the start itself: the effective map's bundled skill winners (spec §7.2), each re-checked now
  * rather than trusting the scan that found it. The folder holding it (`agents/<ref>/config` for the agent's own,
  * `kits/<kit>` for a kit's), its `skills/` and the skill folder must each be a real folder (`lstat`), and the realpath
- * of each must be exactly `realpath(FACTORY_HOME)/…/skills/<name>`, the `dir` the resolver recorded. Anything else
+ * of each must be exactly `realpath(BROWNIE_HOME)/…/skills/<name>`, the `dir` the resolver recorded. Anything else
  * (a link swapped in for the skill, for `skills/` or for the kit, a removed folder) fails the start before anything
  * is linked or mounted: the agent's own in Configure, a kit's with the constant kit copy.
  */
 export async function resolveBundledSkills(
-  factoryHome: string,
+  brownieHome: string,
   ref: string,
   winners: { name: string; dir: string; source: LayerSource }[],
 ): Promise<BundledSkill[]> {
-  const home = await canon(factoryHome);
+  const home = await canon(brownieHome);
   const out: BundledSkill[] = [];
   for (const w of winners) {
     const own = w.source.kind === "own";
@@ -97,7 +97,7 @@ export async function resolveBundledSkills(
     const refuse = () => (own ? notAFolder(`config/skills/${w.name}`) : kitChanged());
     if (w.name !== path.basename(w.name) || w.name.startsWith(".")) throw refuse();
     if (!own && (kit !== path.basename(kit) || kit.startsWith("."))) throw refuse();
-    const holder = own ? agentConfigDir(factoryHome, ref) : kitDir(factoryHome, kit);
+    const holder = own ? agentConfigDir(brownieHome, ref) : kitDir(brownieHome, kit);
     const expected = own ? agentConfigDir(home, ref) : kitDir(home, kit);
     const root = path.join(holder, "skills");
     const at = path.join(root, w.name);

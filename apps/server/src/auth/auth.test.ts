@@ -40,7 +40,7 @@ describe("sign-up and /api/me", () => {
     expect(viaCookie.json()).toEqual(user);
   });
 
-  test("/api/me without a session is 401 in the factory error shape", async () => {
+  test("/api/me without a session is 401 in the Brownie error shape", async () => {
     const res = await t.app.inject({ method: "GET", url: "/api/me" });
     expect(res.statusCode).toBe(401);
     expect(res.json()).toEqual({ error: { code: "unauthorized", message: "Not signed in" } });

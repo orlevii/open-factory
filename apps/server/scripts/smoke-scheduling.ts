@@ -8,10 +8,10 @@
 // Needs Postgres (pnpm compose up -d), a real `claude` on the host PATH (credential verification runs there), the OAuth
 // token in ~/.brownie-spike/oauth-token and, for Docker agents (the default), Docker with the local image
 // brownie-base:dev and the CLI bundle (pnpm build). `--local` runs the agents on the host instead
-// (FACTORY_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a factory
+// (BROWNIE_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a Brownie
 // credential and is never printed: everything this script prints goes through `redact`.
 // It drives only real REST routes (signed in as @or) and the real MCP endpoint (through the agents): no service calls,
-// no test hooks, no bypass of limits. A throwaway database and a temp FACTORY_HOME; the profile sets
+// no test hooks, no bypass of limits. A throwaway database and a temp BROWNIE_HOME; the profile sets
 // `warm_window_minutes: 1` (normal configuration). Model: haiku. Org: `ceo` (can spawn) and `dev` (both top level).
 import { randomBytes } from "node:crypto";
 import {
@@ -90,9 +90,9 @@ async function step<T>(name: string, fn: () => Promise<T>): Promise<T> {
 }
 
 // ---------- temp dirs ----------
-// realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths.
+// realpath: macOS tmpdir is a /var symlink; Brownie works with canonical paths.
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-sched-")));
-const factoryHome = path.join(root, "home");
+const brownieHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");
 const WORD = `KESTREL-${randomBytes(3).toString("hex").toUpperCase()}`;
@@ -332,7 +332,7 @@ async function quiet(handles: Handle[]) {
 }
 
 function writeProfile(name: string, files: Record<string, string>) {
-  const dir = path.join(factoryHome, "profiles", name);
+  const dir = path.join(brownieHome, "profiles", name);
   for (const [rel, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     writeFileSync(path.join(dir, rel), content);
@@ -382,7 +382,7 @@ async function signUp(handle: string, name: string, inviter?: { cookie: string }
 
 /** The three schedule tools a persistent agent gets (spec §9). */
 const SCHEDULE_TOOLS = ["schedule_message", "list_schedules", "cancel_schedule"].map(
-  (n) => `mcp__factory__${n}`,
+  (n) => `mcp__brownie__${n}`,
 );
 
 /** Step 7: no request to the agent listener carried an Origin header (an Origin gets 403). */
@@ -417,15 +417,15 @@ function makeConfig(ports: { port: number; agentPort: number }) {
   return loadConfig({
     ...process.env,
     DATABASE_URL: tdb.url,
-    FACTORY_SECRET_KEY: "s".repeat(40),
-    FACTORY_HOME: factoryHome,
-    FACTORY_HOST_CLAUDE_DIR: hostClaudeDir,
-    FACTORY_DEFAULT_IMAGE: IMAGE,
-    FACTORY_ALLOW_LOCAL_RUNTIME: LOCAL ? "true" : "false",
-    FACTORY_TIMEZONE: "Europe/Berlin",
+    BROWNIE_SECRET_KEY: "s".repeat(40),
+    BROWNIE_HOME: brownieHome,
+    BROWNIE_HOST_CLAUDE_DIR: hostClaudeDir,
+    BROWNIE_DEFAULT_IMAGE: IMAGE,
+    BROWNIE_ALLOW_LOCAL_RUNTIME: LOCAL ? "true" : "false",
+    BROWNIE_TIMEZONE: "Europe/Berlin",
     HOST: "127.0.0.1",
     PORT: String(ports.port),
-    FACTORY_AGENT_PORT: String(ports.agentPort),
+    BROWNIE_AGENT_PORT: String(ports.agentPort),
     NODE_ENV: "development",
   });
 }
@@ -447,7 +447,7 @@ try {
   await migrate(tdb.url, MIGRATIONS_DIR);
   const config = makeConfig(ports);
   say(
-    `mode: ${LOCAL ? "local agents (FACTORY_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku; phases ${[...PHASES].join(",")}`,
+    `mode: ${LOCAL ? "local agents (BROWNIE_ALLOW_LOCAL_RUNTIME=true)" : `Docker agents on ${IMAGE}`}; model haiku; phases ${[...PHASES].join(",")}`,
   );
   await step("0. setup: prerequisites", async () => {
     mkdirSync(hostSkillsDir, { recursive: true });
@@ -555,7 +555,7 @@ try {
           target: "ceo",
           at,
           timezone: "UTC",
-          body: `Do these two things with the factory tools, in order. 1) Call mcp__factory__list_schedules. 2) Call mcp__factory__schedule_message twice, to yourself: once with cron "0 9 * * 1-5" and body "weekly ${WORD}", once with at ${new Date(Date.now() + 40 * 60_000).toISOString().slice(0, 16)} (UTC; timezone "UTC") and body "once ${WORD}". Then say DONE.`,
+          body: `Do these two things with the Brownie tools, in order. 1) Call mcp__brownie__list_schedules. 2) Call mcp__brownie__schedule_message twice, to yourself: once with cron "0 9 * * 1-5" and body "weekly ${WORD}", once with at ${new Date(Date.now() + 40 * 60_000).toISOString().slice(0, 16)} (UTC; timezone "UTC") and body "once ${WORD}". Then say DONE.`,
         });
         if (r.statusCode !== 201) throw new Error(`${r.statusCode} ${brief(r.body)}`);
         return (r.json() as { schedule: { key: string; nextRunAt: string } }).schedule;
@@ -608,20 +608,20 @@ try {
     say(`    ceo: ${toolTrace(turn)}`);
     check(
       "2. V4: ceo acted on the body: list_schedules once, schedule_message twice (one cron, one at), all with results",
-      okCalls(turn, "mcp__factory__list_schedules").length >= 1 &&
-        okCalls(turn, "mcp__factory__schedule_message").length === 2 &&
-        okCalls(turn, "mcp__factory__schedule_message").some(
+      okCalls(turn, "mcp__brownie__list_schedules").length >= 1 &&
+        okCalls(turn, "mcp__brownie__schedule_message").length === 2 &&
+        okCalls(turn, "mcp__brownie__schedule_message").some(
           (c) => (c.event.input as { cron?: string }).cron === "0 9 * * 1-5",
         ) &&
-        okCalls(turn, "mcp__factory__schedule_message").some((c) =>
+        okCalls(turn, "mcp__brownie__schedule_message").some((c) =>
           Boolean((c.event.input as { at?: string }).at),
         ),
       toolTrace(turn),
     );
     check(
       "2. V4: ceo did not try to recreate the fired one-shot (no third schedule_message)",
-      calls(turn, "mcp__factory__schedule_message").length === 2,
-      `schedule_message calls: ${calls(turn, "mcp__factory__schedule_message").length}`,
+      calls(turn, "mcp__brownie__schedule_message").length === 2,
+      `schedule_message calls: ${calls(turn, "mcp__brownie__schedule_message").length}`,
     );
     const listed = (await api("GET", `/api/schedules?target=${refFor("ceo")}`)).json() as {
       schedules: {
@@ -646,7 +646,7 @@ try {
     const ask = await step("2. @or asks ceo to spawn a kid (POST /api/messages)", async () => {
       const r = await api("POST", "/api/messages", {
         to: ["ceo"],
-        body: `You must call mcp__factory__spawn_agent now, exactly once, with ${spawnArgs}. No other tool.`,
+        body: `You must call mcp__brownie__spawn_agent now, exactly once, with ${spawnArgs}. No other tool.`,
         urgent: false,
       });
       if (r.statusCode !== 202) throw new Error(`${r.statusCode} ${brief(r.body)}`);
@@ -664,8 +664,8 @@ try {
     check(
       "2. the spawned kid lists none of the three schedule tools",
       SCHEDULE_TOOLS.every((t) => !kid.tools.includes(t)) &&
-        kid.tools.some((t) => t.includes("mcp__factory__")),
-      `kid ${kid.handle} tools with the factory prefix: ${kid.tools.filter((t) => t.includes("mcp__factory__")).join(", ")}`,
+        kid.tools.some((t) => t.includes("mcp__brownie__")),
+      `kid ${kid.handle} tools with the Brownie prefix: ${kid.tools.filter((t) => t.includes("mcp__brownie__")).join(", ")}`,
     );
     await step("2. ceo and the kid go quiet", async () => {
       await quiet(["ceo"]);
@@ -728,12 +728,12 @@ try {
       () =>
         tell(
           "ceo",
-          `Do these in order. 1) Call mcp__factory__schedule_message with {"body": "later ${WORD}", "at": "${later}", "timezone": "UTC"}. 2) Call mcp__factory__schedule_message with {"body": "too often", "cron": "*/5 * * * *"}. 3) Call mcp__factory__cancel_schedule with the id returned by step 1. Then say DONE.`,
+          `Do these in order. 1) Call mcp__brownie__schedule_message with {"body": "later ${WORD}", "at": "${later}", "timezone": "UTC"}. 2) Call mcp__brownie__schedule_message with {"body": "too often", "cron": "*/5 * * * *"}. 3) Call mcp__brownie__cancel_schedule with the id returned by step 1. Then say DONE.`,
         ),
     );
     const t2 = await step("4. ceo's turn ends", () => turnOf("ceo", id2, from2));
     say(`    ceo: ${toolTrace(t2)}`);
-    const sm = calls(t2, "mcp__factory__schedule_message");
+    const sm = calls(t2, "mcp__brownie__schedule_message");
     const floor = sm.find((c) => (c.event.input as { cron?: string }).cron === "*/5 * * * *");
     const floorRes = floor ? resultOf(t2, floor) : undefined;
     check(
@@ -744,7 +744,7 @@ try {
     );
     check(
       "4. cancel_schedule succeeded",
-      okCalls(t2, "mcp__factory__cancel_schedule").length === 1,
+      okCalls(t2, "mcp__brownie__cancel_schedule").length === 1,
       toolTrace(t2),
     );
     const after = (await api("GET", `/api/schedules?target=${refFor("ceo")}`)).json() as {
@@ -863,7 +863,7 @@ try {
     await step("7. ceo's turn ends", () => turnOf("ceo", ask3, from3));
     const first = envelopes(await since("ceo", from3))[0];
     check(
-      "7. the first batch starts with the crons_stopped notice from @factory, then @or's message",
+      "7. the first batch starts with the crons_stopped notice from @brownie, then @or's message",
       first?.envs[0]?.kind === "system" &&
         first.envs[0].body.includes("stopped your crons") &&
         first.envs[1]?.id === ask3,

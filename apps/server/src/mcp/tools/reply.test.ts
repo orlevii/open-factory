@@ -24,7 +24,7 @@ let sentBy: (from: string, to: string) => Promise<string>;
 beforeEach(async () => {
   t = await makeTestApp({
     harnesses: { claude: { driver: new FakeDriver() } },
-    env: { FACTORY_AGENT_PORT: "0" },
+    env: { BROWNIE_AGENT_PORT: "0" },
   });
   url = `http://127.0.0.1:${t.app.agentListener.port}`;
   const o = await t.signUpUser({ handle: "or", name: "Or Levi" });
@@ -151,7 +151,7 @@ describe("vis row 10: reply", () => {
   );
 
   test("a held reply's note names the Chief of Staff by its owner label only", async () => {
-    await t.app.factorySettings.update({ loopGuardMessages: 2 }, ownerId, A_HUMAN);
+    await t.app.teamSettings.update({ loopGuardMessages: 2 }, ownerId, A_HUMAN);
     await sentBy("c", "or-dev");
     await sentBy("c", "or-dev");
     let held: { to: string; note: string; status: string } | undefined;
@@ -186,7 +186,7 @@ describe("a reply to a Chief of Staff of a disabled owner", () => {
     const fake = createFakeClaude({ scenario: "reply" });
     const starts = () =>
       fake.log().filter((e) => e.kind === "start" && !e.argv.includes("--version"));
-    const c = await makeTestApp({ env: { FACTORY_CLAUDE_BIN: fake.bin, FACTORY_AGENT_PORT: "0" } });
+    const c = await makeTestApp({ env: { BROWNIE_CLAUDE_BIN: fake.bin, BROWNIE_AGENT_PORT: "0" } });
     t = c;
     const admin = await c.signUpUser({ handle: "boss", name: "Boss" });
     const owner = await c.signUpUser({ handle: "pat", name: "Pat" });

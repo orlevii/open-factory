@@ -30,7 +30,7 @@ const FIELDS: readonly Field[] = ["email", "password"];
 function SignIn() {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  // The "Sign up" link shows only while the factory has no users yet (invite-only afterwards).
+  // The "Sign up" link shows only while the team has no users yet (invite-only afterwards).
   const bootstrap = useQuery(signUpStateQueryOptions()).data?.bootstrap === true;
   const [values, setValues] = useState({ email: "", password: "" });
   const o = useOutcome();

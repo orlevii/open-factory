@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/popover";
 import { hostQueryOptions } from "@/lib/host";
 
-/** "How do I find this path?" for a field that takes a path on the factory's machine (spec §5.3). */
+/** "How do I find this path?" for a field that takes a path on this server (spec §5.3). */
 export function PathHelp() {
   const [open, setOpen] = useState(false);
   // Tab has nowhere to go in a popover with no controls: close it. Radix's non-modal close refocuses
@@ -60,11 +60,11 @@ function PathHelpContent() {
       <PopoverDescription className="text-muted-foreground">
         {host ? (
           <>
-            Paths are on <strong className={CODE}>{host.hostname}</strong>, the factory's machine.{" "}
+            Paths are on <strong className={CODE}>{host.hostname}</strong>, this server.{" "}
             <code className="font-mono">~</code> means <code className={CODE}>{host.home}</code>.
           </>
         ) : (
-          "Paths are on the factory's machine."
+          "Paths are on this server."
         )}
       </PopoverDescription>
       {host ? (

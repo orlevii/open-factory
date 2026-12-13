@@ -1,8 +1,8 @@
-import type { FactorySettingsDto, ServerMessage } from "@brownie/shared";
+import type { ServerMessage, TeamSettingsDto } from "@brownie/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { factorySettingsQueryOptions } from "@/features/settings/api";
+import { teamSettingsQueryOptions } from "@/features/settings/api";
 import type { WsOptions } from "@/lib/ws";
 import { type Handler, json, mockApi } from "@/test/mock-api";
 import { alice, renderApp } from "@/test/render-app";
@@ -25,7 +25,7 @@ afterEach(() => {
 
 const frame = (m: ServerMessage) => act(() => h.opts?.onMessage?.(m));
 
-const settings = (o: Partial<FactorySettingsDto> = {}): FactorySettingsDto => ({
+const settings = (o: Partial<TeamSettingsDto> = {}): TeamSettingsDto => ({
   warmWindowMinutes: 70,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
@@ -60,9 +60,9 @@ function world(extra: Record<string, Handler> = {}, initial = settings()) {
         },
       }),
     "GET /api/agents?": () => json({ agents: [], more: false, running: { count: 2 } }),
-    "GET /api/settings/factory": () => json(state.settings),
-    "PATCH /api/settings/factory": (body) => {
-      state.settings = { ...state.settings, ...(body as Partial<FactorySettingsDto>) };
+    "GET /api/settings/team": () => json(state.settings),
+    "PATCH /api/settings/team": (body) => {
+      state.settings = { ...state.settings, ...(body as Partial<TeamSettingsDto>) };
       return json(state.settings);
     },
     ...extra,
@@ -70,9 +70,9 @@ function world(extra: Record<string, Handler> = {}, initial = settings()) {
   return { api, state };
 }
 
-const factory = () => screen.findByRole("region", { name: "Factory" });
+const team = () => screen.findByRole("region", { name: "Team" });
 const field = async (label: string) =>
-  within(await factory()).findByLabelText<HTMLInputElement>(label);
+  within(await team()).findByLabelText<HTMLInputElement>(label);
 
 const WARM_HINT =
   "How long an idle agent stays running before it hibernates (1–1440 min). Agents and profiles can set their own with warm_window_minutes.";
@@ -82,29 +82,29 @@ const WINDOW_HINT =
   "How far back the limit counts. A human message to either agent starts a new window (1–1440 min).";
 test("the warm window field carries its hint and suffix, with the loaded value", async () => {
   world();
-  renderApp("/settings/factory", alice);
+  renderApp("/settings/team", alice);
   const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   expect(warm).toHaveAccessibleDescription(WARM_HINT);
-  expect(within(await factory()).getAllByText("min")).toHaveLength(2);
+  expect(within(await team()).getAllByText("min")).toHaveLength(2);
 });
 
 test("the loop guard fields carry their labels, suffixes and hints, with the loaded values", async () => {
   world();
-  renderApp("/settings/factory", alice);
+  renderApp("/settings/team", alice);
   const limit = await field("Loop guard limit");
   const window = await field("Loop guard window");
   await waitFor(() => expect(limit).toHaveValue(10));
   expect(window).toHaveValue(10);
   expect(limit).toHaveAccessibleDescription(LIMIT_HINT);
   expect(window).toHaveAccessibleDescription(WINDOW_HINT);
-  expect(within(await factory()).getByText("messages")).toBeInTheDocument();
+  expect(within(await team()).getByText("messages")).toBeInTheDocument();
 });
 
 test("the loop guard window validates on blur with the shared bounds sentence", async () => {
   world();
   const user = userEvent.setup();
-  renderApp("/settings/factory", alice);
+  renderApp("/settings/team", alice);
   const window = await field("Loop guard window");
   await waitFor(() => expect(window).toHaveValue(10));
   await user.clear(window);
@@ -121,15 +121,15 @@ test.each([
   "the local runtime row (allowLocalRuntime %s) reads %s, read-only with how to change it",
   async (allowed, label) => {
     world({}, settings({ allowLocalRuntime: allowed }));
-    renderApp("/settings/factory", alice);
-    const region = await factory();
+    renderApp("/settings/team", alice);
+    const region = await team();
     expect(await within(region).findByText(`Local runtime: ${label}`)).toBeInTheDocument();
     expect(
       within(region).getByText(
         (_, el) =>
           el?.tagName === "P" &&
           el.textContent ===
-            "Set FACTORY_ALLOW_LOCAL_RUNTIME on the server and restart to change it.",
+            "Set BROWNIE_ALLOW_LOCAL_RUNTIME on the server and restart to change it.",
       ),
     ).toBeInTheDocument();
   },
@@ -138,7 +138,7 @@ test.each([
 test("blur validates the warm window; editing clears the error", async () => {
   world();
   const user = userEvent.setup();
-  renderApp("/settings/factory", alice);
+  renderApp("/settings/team", alice);
   const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
@@ -155,7 +155,7 @@ test("blur validates the warm window; editing clears the error", async () => {
 test("Save validates first and focuses the invalid field without sending", async () => {
   const { api } = world();
   const user = userEvent.setup();
-  renderApp("/settings/factory", alice);
+  renderApp("/settings/team", alice);
   const limit = await field("Loop guard limit");
   await waitFor(() => expect(limit).toHaveValue(10));
   await user.clear(limit);
@@ -169,7 +169,7 @@ test("Save validates first and focuses the invalid field without sending", async
 test("Save sends only the changed fields and shows Saved.", async () => {
   const { api } = world();
   const user = userEvent.setup();
-  renderApp("/settings/factory", alice);
+  renderApp("/settings/team", alice);
   const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
@@ -185,7 +185,7 @@ test("Save sends only the changed fields and shows Saved.", async () => {
   // Our own save's frame is not a conflict.
   await frame({ type: "settings_changed" });
   await waitFor(() =>
-    expect(api.calls.filter((c) => c.url === "/api/settings/factory").length).toBeGreaterThan(2),
+    expect(api.calls.filter((c) => c.url === "/api/settings/team").length).toBeGreaterThan(2),
   );
   expect(screen.queryByText("These settings were changed elsewhere.")).not.toBeInTheDocument();
   // Editing again clears the outcome.
@@ -195,10 +195,10 @@ test("Save sends only the changed fields and shows Saved.", async () => {
 
 test("a failed save says so in an alert", async () => {
   world({
-    "PATCH /api/settings/factory": () => json({ error: { code: "boom", message: "x" } }, 500),
+    "PATCH /api/settings/team": () => json({ error: { code: "boom", message: "x" } }, 500),
   });
   const user = userEvent.setup();
-  renderApp("/settings/factory", alice);
+  renderApp("/settings/team", alice);
   const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
@@ -209,7 +209,7 @@ test("a failed save says so in an alert", async () => {
 
 test("a server 400 maps to its field", async () => {
   world({
-    "PATCH /api/settings/factory": () =>
+    "PATCH /api/settings/team": () =>
       json(
         {
           error: {
@@ -222,7 +222,7 @@ test("a server 400 maps to its field", async () => {
       ),
   });
   const user = userEvent.setup();
-  renderApp("/settings/factory", alice);
+  renderApp("/settings/team", alice);
   const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
@@ -237,14 +237,14 @@ test("a server 400 maps to its field", async () => {
 test("a settings_changed frame while dirty shows the conflict notice; Reload takes the new values", async () => {
   const { state } = world();
   const user = userEvent.setup();
-  renderApp("/settings/factory", alice);
+  renderApp("/settings/team", alice);
   const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "100");
   state.settings = settings({ warmWindowMinutes: 90, loopGuardMessages: 5 });
   await frame({ type: "settings_changed" });
-  const region = await factory();
+  const region = await team();
   expect(
     await within(region).findByText("These settings were changed elsewhere."),
   ).toBeInTheDocument();
@@ -259,9 +259,9 @@ test("a settings_changed frame while dirty shows the conflict notice; Reload tak
 test("our own save's echo arriving before the PATCH resolves is no conflict", async () => {
   let release: () => void = () => {};
   const { state, api } = world({
-    "PATCH /api/settings/factory": async (body) => {
+    "PATCH /api/settings/team": async (body) => {
       // The server commits and publishes settings_changed before it answers.
-      state.settings = { ...state.settings, ...(body as Partial<FactorySettingsDto>) };
+      state.settings = { ...state.settings, ...(body as Partial<TeamSettingsDto>) };
       await new Promise<void>((r) => {
         release = r;
       });
@@ -269,7 +269,7 @@ test("our own save's echo arriving before the PATCH resolves is no conflict", as
     },
   });
   const user = userEvent.setup();
-  const { queryClient } = renderApp("/settings/factory", alice);
+  const { queryClient } = renderApp("/settings/team", alice);
   const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
@@ -286,7 +286,7 @@ test("our own save's echo arriving before the PATCH resolves is no conflict", as
   await frame({ type: "settings_changed" });
   // The refetch lands (with our saved values) while the PATCH is still pending.
   await waitFor(() =>
-    expect(queryClient.getQueryData(factorySettingsQueryOptions.queryKey)).toMatchObject({
+    expect(queryClient.getQueryData(teamSettingsQueryOptions.queryKey)).toMatchObject({
       warmWindowMinutes: 120,
     }),
   );
@@ -300,14 +300,14 @@ test("our own save's echo arriving before the PATCH resolves is no conflict", as
 test("the conflict notice clears when the server goes back to the loaded values", async () => {
   const { state } = world();
   const user = userEvent.setup();
-  renderApp("/settings/factory", alice);
+  renderApp("/settings/team", alice);
   const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   await user.clear(warm);
   await user.type(warm, "100");
   state.settings = settings({ warmWindowMinutes: 90 });
   await frame({ type: "settings_changed" });
-  const region = await factory();
+  const region = await team();
   expect(
     await within(region).findByText("These settings were changed elsewhere."),
   ).toBeInTheDocument();
@@ -323,7 +323,7 @@ test("the conflict notice clears when the server goes back to the loaded values"
 
 test("a settings_changed frame on a clean form just takes the new values", async () => {
   const { state } = world();
-  renderApp("/settings/factory", alice);
+  renderApp("/settings/team", alice);
   const warm = await field("Warm window");
   await waitFor(() => expect(warm).toHaveValue(70));
   state.settings = settings({ warmWindowMinutes: 45 });
@@ -332,13 +332,11 @@ test("a settings_changed frame on a clean form just takes the new values", async
   expect(screen.queryByText("These settings were changed elsewhere.")).not.toBeInTheDocument();
 });
 
-test("a failing load shows Couldn't load factory settings. with Retry", async () => {
+test("a failing load shows Couldn't load team settings. with Retry", async () => {
   world({
-    "GET /api/settings/factory": () => json({ error: { code: "boom", message: "x" } }, 500),
+    "GET /api/settings/team": () => json({ error: { code: "boom", message: "x" } }, 500),
   });
-  renderApp("/settings/factory", alice);
-  expect(
-    await within(await factory()).findByText("Couldn't load factory settings."),
-  ).toBeInTheDocument();
-  expect(within(await factory()).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  renderApp("/settings/team", alice);
+  expect(await within(await team()).findByText("Couldn't load team settings.")).toBeInTheDocument();
+  expect(within(await team()).getByRole("button", { name: "Retry" })).toBeInTheDocument();
 });

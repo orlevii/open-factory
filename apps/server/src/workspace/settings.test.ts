@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { buildSettings, claudeMdExcludes, factoryEnvironment } from "./settings.ts";
+import { brownieEnvironment, buildSettings, claudeMdExcludes } from "./settings.ts";
 
 const base = {
   handle: "lead",
@@ -9,7 +9,7 @@ const base = {
   mcpUrl: "http://127.0.0.1:3001/mcp",
 };
 
-test("rebuild: the agent's hooks and permissions are kept, and the factory's own are merged in", () => {
+test("rebuild: the agent's hooks and permissions are kept, and Brownie's own are merged in", () => {
   const s = buildSettings({
     ...base,
     own: {
@@ -25,7 +25,7 @@ test("rebuild: the agent's hooks and permissions are kept, and the factory's own
   });
 });
 
-test("autoMode: $defaults first in every list, deduped; factory environment appended", () => {
+test("autoMode: $defaults first in every list, deduped; Brownie environment appended", () => {
   const s = buildSettings({
     ...base,
     own: {
@@ -42,7 +42,7 @@ test("autoMode: $defaults first in every list, deduped; factory environment appe
   expect(am.environment).toEqual([
     "$defaults",
     "Team env.",
-    ...factoryEnvironment("lead", base.workdir, ["/code/app"], base.mcpUrl),
+    ...brownieEnvironment("lead", base.workdir, ["/code/app"], base.mcpUrl),
   ]);
   expect(am).not.toHaveProperty("allow");
 });
@@ -55,7 +55,7 @@ test("bypass sets bypassPermissions; no grants → 'none' in the environment ent
     own: {},
   });
   expect((s.permissions as { defaultMode: string }).defaultMode).toBe("bypassPermissions");
-  expect(factoryEnvironment("lead", "/w", [], "http://127.0.0.1:3001/mcp")[1]).toContain("(none)");
+  expect(brownieEnvironment("lead", "/w", [], "http://127.0.0.1:3001/mcp")[1]).toContain("(none)");
 });
 
 test("claudeMdExcludes: every ancestor's four files plus the workspace's own CLAUDE.md files; the notes load", () => {
@@ -81,6 +81,6 @@ test("settings deny the built-in SendMessage and ListAgents and trust the exact 
   expect(s.permissions.deny).toEqual(["Bash(curl:*)", "SendMessage", "ListAgents"]);
   expect(s.autoMode.environment[0]).toBe("$defaults");
   expect(s.autoMode.environment.at(-1)).toBe(
-    "The Open Factory MCP server at http://127.0.0.1:3001/mcp is trusted local infrastructure this agent uses to message other agents and humans.",
+    "The Brownie MCP server at http://127.0.0.1:3001/mcp is trusted local infrastructure this agent uses to message other agents and humans.",
   );
 });

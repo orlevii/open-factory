@@ -153,7 +153,7 @@ test("two foldable calls form a group keyed by the first", () => {
   expect(childrenOf(g)).toBe(g.children);
 });
 
-test("failed, denied, factory, subagent and error rows end a run", () => {
+test("failed, denied, Brownie, subagent and error rows end a run", () => {
   const denial = {
     type: "permission_denied",
     callId: "tu6",

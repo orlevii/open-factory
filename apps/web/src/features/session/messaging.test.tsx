@@ -1104,7 +1104,7 @@ test("a task_comment from a human shows the handle and a badge that opens that c
   );
 });
 
-test("a task_update renders as a message block from the factory, by kind, not by prose", async () => {
+test("a task_update renders as a message block from Brownie, by kind, not by prose", async () => {
   await open(
     [
       {
@@ -1125,7 +1125,7 @@ test("a task_update renders as a message block from the factory, by kind, not by
     "anything at all",
   );
   const block = document.querySelector("[data-message-block]") as HTMLElement;
-  expect(within(block).getByText("Factory")).toBeInTheDocument();
+  expect(within(block).getByText("Brownie")).toBeInTheDocument();
   expect(within(block).getByRole("link", { name: "Task T-2: Second" })).toHaveAttribute(
     "href",
     "/tasks/T-2",
@@ -1160,7 +1160,7 @@ test("a pending task message shows its badge in the pending block", async () => 
   renderApp(`/agents/${refFor("dev")}/session`, alice);
   const text = await screen.findByText("Pending brief");
   const block = text.closest("[data-message-block]") as HTMLElement;
-  expect(within(block).getByText("Factory")).toBeInTheDocument();
+  expect(within(block).getByText("Brownie")).toBeInTheDocument();
   expect(within(block).getByRole("link", { name: "Task T-9: Queued task" })).toHaveAttribute(
     "href",
     "/tasks/T-9",
@@ -1259,7 +1259,7 @@ test("your own message says 'You'; a known human shows their name", async () => 
     expect(b?.querySelector("[data-message-body]")).toHaveAttribute("dir", "auto");
 });
 
-test("a task_assigned notice is a quiet line: the factory mark, the badge, and Show all", async () => {
+test("a task_assigned notice is a quiet line: the Brownie mark, the badge, and Show all", async () => {
   const body =
     "@or assigned you T-1\n\nThe task, written by @or:\n\n> Read this\n\nThen this.\n\nAnd this.";
   await open(

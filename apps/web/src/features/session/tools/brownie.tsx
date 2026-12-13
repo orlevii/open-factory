@@ -4,7 +4,7 @@ import { TaskBadge } from "@/features/tasks/task-badge";
 import { factoryArgs, type ToolRow } from "../rows";
 import { genericRenderer } from "./generic";
 
-/** The factory's task and schedule tools, by their tool name: their quiet line's label, and which badge. */
+/** Brownie's task and schedule tools, by their tool name: their quiet line's label, and which badge. */
 const BROWNIE_TOOLS = {
   create_task: { label: "Create task", badge: "task" },
   update_task: { label: "Update task", badge: "task" },
@@ -16,7 +16,7 @@ const BROWNIE_TOOLS = {
   cancel_schedule: { label: "Cancel schedule", badge: "schedule" },
 } as const satisfies Record<string, { label: string; badge: "task" | "schedule" | null }>;
 
-/** Whether this factory tool has its own quiet line (the others read as any MCP tool). */
+/** Whether this Brownie tool has its own quiet line (the others read as any MCP tool). */
 export const isListedBrownieTool = (tool: string) => Object.hasOwn(BROWNIE_TOOLS, tool);
 
 function toolOf(tool: string): { label: string; badge: "task" | "schedule" | null } {
@@ -73,5 +73,5 @@ function FactorySummary({ row }: { row: ToolRow }) {
   );
 }
 
-/** The factory's task and schedule tools: a quiet line; the body stays the generic one. */
+/** Brownie's task and schedule tools: a quiet line; the body stays the generic one. */
 export const factoryRenderer = { Summary: FactorySummary, Body: genericRenderer.Body };

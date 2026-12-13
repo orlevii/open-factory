@@ -5,7 +5,7 @@ import { PathHelp } from "@/components/path-help";
 import { FORM_MSG } from "@/lib/form-messages";
 import { cn } from "@/lib/utils";
 
-/** The shape check for a path on the factory's machine; the server expands `~` and checks the folder. */
+/** The shape check for a path on this server; the server expands `~` and checks the folder. */
 export const checkHostPath = (p: string) => {
   const t = p.trim();
   if (t === "") return FORM_MSG.enterPath;
@@ -17,7 +17,7 @@ type Props = Omit<ComponentProps<typeof FormField>, "action" | "help"> & { help:
 /** Hoisted: a prop-less element reused on every render, so a keystroke in the field never re-renders the popover. */
 const PATH_HELP = <PathHelp />;
 
-/** A field for a folder on the factory's machine (Projects now; I5's local folders later). */
+/** A field for a folder on this server (Projects now; I5's local folders later). */
 export function PathField({ className, ...props }: Props) {
   return (
     <FormField

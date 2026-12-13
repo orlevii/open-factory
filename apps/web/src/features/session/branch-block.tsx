@@ -81,7 +81,7 @@ export function BranchBlock({
         failed ? (
           <FailedNote row={row} />
         ) : started?.note ? (
-          // The server's sentence names agents as `<@ref|handle>`: chips, as the timeline's factory text does.
+          // The server's sentence names agents as `<@ref|handle>`: chips, as the timeline's Brownie text does.
           <span className="[overflow-wrap:anywhere]">
             <InlineMentions text={started.note} />
           </span>

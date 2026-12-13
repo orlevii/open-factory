@@ -30,7 +30,7 @@ const SHEET_CONTENT = "[data-slot=sheet-content], [data-slot=drawer-content]";
 
 /**
  * The New agent sheet body (spec §13.1, §17.1): Start from, the harness cards, Model and Effort, Runtime with its Image, the credential, the display name and handle, a manager, then everything else under More
- * options with a one-line summary of its defaults. It renders once the credentials, profiles and factory settings
+ * options with a one-line summary of its defaults. It renders once the credentials, profiles and team settings
  * have answered (whether local is allowed decides its fields; the host's skeleton holds until then). Each open is a fresh form instance over the `new-agent` draft.
  */
 export default function NewAgentSheet(props: BodyProps<Spec>) {

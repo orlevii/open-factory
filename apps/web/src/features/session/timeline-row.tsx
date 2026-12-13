@@ -115,7 +115,7 @@ const HANDBACK_END: Record<
 > = {
   idle: "no input for 10 minutes",
   disconnected: "their connection dropped",
-  server_restart: "the factory restarted",
+  server_restart: "Brownie restarted",
   agent_ended: "the agent ended",
 };
 
@@ -260,7 +260,7 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
     case "restart_applied":
       return "Restarted to apply the new credential";
     case "mcp_unavailable":
-      return "Factory tools didn't connect in this process, so it can't send messages until it restarts. Messages to it still arrive.";
+      return "Brownie tools didn't connect in this process, so it can't send messages until it restarts. Messages to it still arrive.";
     case "interrupt_unconfirmed":
       return "The turn didn't confirm the stop within 10 seconds, so held messages were sent anyway.";
     case "viewport_takeover":
@@ -301,7 +301,7 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
         </>
       );
     default: {
-      // Every factory event has its copy above (config_changed has its own line): a new one fails to compile here
+      // Every Brownie event has its copy above (config_changed has its own line): a new one fails to compile here
       // instead of showing its raw type. A harness event with no case keeps its type as a last resort.
       const harnessEvent:
         | Exclude<typeof e, ServerEvent>
@@ -433,7 +433,7 @@ export function TimelineRow(props: TimelineRowProps) {
           <MessageBlock
             from={row.message.from}
             fromKind={row.message.fromKind}
-            // `task_assigned` and `task_update` are from the factory; a `task_comment` is from its author.
+            // `task_assigned` and `task_update` are from Brownie; a `task_comment` is from its author.
             system={isNoticeKind(row.message.kind)}
             body={row.message.body}
             urgent={row.message.urgent}

@@ -15,7 +15,7 @@ export const handoffOf = (agent: Pick<AgentSummary, "handoff">): HandoffLive | n
  * live summary has an open request; nothing otherwise. The time comes first so a clamp never hides it, with the date
  * when it isn't today. Inline text, never a toast. The reason is the agent's own words: plain, quoted inside its
  * isolate, controls shown as tokens, never markdown. Below `md` the line clamps to two lines with "Show all", which
- * expands it in place (the factory notice's pattern); from `md` up it is whole.
+ * expands it in place (the Brownie notice's pattern); from `md` up it is whole.
  */
 export function RequestLine() {
   const { meta } = useViewport();

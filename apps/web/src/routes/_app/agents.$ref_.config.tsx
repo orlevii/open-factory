@@ -10,8 +10,8 @@ import { profilesQueryOptions } from "@/features/profiles/api";
 import { agentDetailQueryOptions, summaryFromAgentsList } from "@/features/session/api";
 import {
   credentialsQueryOptions,
-  teamSettingsQueryOptions,
   secretsQueryOptions,
+  teamSettingsQueryOptions,
 } from "@/features/settings/api";
 import { libraryQueryOptions } from "@/lib/library";
 
@@ -27,7 +27,7 @@ export const Route = createFileRoute("/_app/agents/$ref_/config")({
     // load is the editor's to handle (it falls back to the textarea).
     if (!preload) import("@/components/code-editor/code-editor").catch(() => {});
     try {
-      // In parallel: the agent, its config and the factory settings (a prefetch never
+      // In parallel: the agent, its config and the team settings (a prefetch never
       // throws, so the settings failing to load never stops the page).
       // Only the agent decides not-found: a terminated agent's config is gone, and its page says so.
       // A branch has no config of its own (the server answers 409; its page points to the parent's), so it is never

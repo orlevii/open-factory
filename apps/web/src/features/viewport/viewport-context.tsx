@@ -12,7 +12,7 @@ import { type PhoneKeyboard, usePhoneKeyboardState } from "./phone-keyboard";
 import { useViewportSocket } from "./use-viewport-socket";
 import { useZoomState, type Zoom } from "./use-zoom";
 
-/** Why this factory can't run the browser (browser spec §4.5). */
+/** Why this server can't run the browser (browser spec §4.5). */
 export type BrowserUnsupported = z.infer<typeof browserUnsupportedReasonSchema>;
 
 /**

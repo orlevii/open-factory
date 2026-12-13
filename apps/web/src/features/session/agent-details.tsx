@@ -88,7 +88,7 @@ export function endedSentence(agent: AgentSummary, now: Date): ReactNode {
   const when = atPhrase(new Date(agent.terminatedAt ?? 0), now);
   const by = agent.terminatedBy;
   if (by === undefined) return `Terminated ${when}.`;
-  // null: the factory ended it (the idle TTL).
+  // null: Brownie ended it (the idle TTL).
   if (by === null) return `Terminated ${when} after 3 days without activity.`;
   return (
     <>
@@ -216,9 +216,7 @@ function Now({
   if (terminated) {
     const now = new Date();
     const workspace = workspaceSentence(agent, now);
-    const stuck = agent.stuck
-      ? " Its container couldn't be removed; the factory keeps retrying."
-      : "";
+    const stuck = agent.stuck ? " Its container couldn't be removed; Brownie keeps retrying." : "";
     rows.push({
       key: "terminated",
       node: (
@@ -850,7 +848,7 @@ function Runtime({ agent }: { agent: AgentSummary }) {
               <span>
                 Unsandboxed
                 {agent.runtimeDisabled && (
-                  <span className="text-muted-foreground"> · disabled on this factory</span>
+                  <span className="text-muted-foreground"> · disabled on this server</span>
                 )}
               </span>
               {agent.runtimeDisabled && <LocalRuntimeWhy />}

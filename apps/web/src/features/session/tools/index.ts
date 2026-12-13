@@ -34,7 +34,7 @@ const renderers: Record<Op, ToolRenderer> = {
   other: genericRenderer,
 };
 
-/** The renderer for a call's arguments: the factory's task and schedule tools get the factory
+/** The renderer for a call's arguments: Brownie's task and schedule tools get the Brownie
  *  renderer, any other MCP tool the MCP renderer. */
 export function rendererFor(args: ToolArgs): ToolRenderer {
   if (args.op === "mcp" && args.server === "brownie" && isListedBrownieTool(args.tool))

@@ -61,9 +61,9 @@ const credentialLine = (c: {
     .join(" · ");
 /** The zero-credential state: its own action, which opens the inline New credential form. */
 const ZERO_CREDENTIALS = "Add a credential";
-const LOCAL_OFF = "Local is turned off for this factory.";
+const LOCAL_OFF = "Local is turned off for this server.";
 const RUNTIME_NOTE = "Only people can change this later, in Configure.";
-const IMAGE_HELP = "Leave empty to use the factory image.";
+const IMAGE_HELP = "Leave empty to use the default image.";
 const RUNTIMES = [
   { value: "docker", label: "Docker" },
   { value: "local", label: "Local" },
@@ -451,7 +451,7 @@ function Credential() {
   );
 }
 
-/** The image of a Docker run: optional, mono; empty is the factory image. */
+/** The image of a Docker run: optional, mono; empty is the default image. */
 function ImageField() {
   const s = useCreate();
   return (

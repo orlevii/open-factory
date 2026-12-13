@@ -22,9 +22,9 @@ import { StaticValue } from "@/features/agents/identity";
 import { LocalFullAccessBadge, LocalRiskBlock, localRiskCopy } from "@/features/agents/local-risk";
 import {
   credentialsQueryOptions,
-  teamSettingsQueryOptions,
   harnessesQueryOptions,
   harnessModelsQueryOptions,
+  teamSettingsQueryOptions,
 } from "@/features/settings/api";
 import { useChiefLock } from "./chief-lock";
 import { EffortField } from "./effort-field";
@@ -98,8 +98,8 @@ const WARM_KEY = FIELD_PATHS.warmWindow[1] as string;
 
 /**
  * Run settings (spec §13.3): Model, Effort, Credential and Image are the agent's own, set in agent.yaml (empty removes
- * the key; the placeholder says what applies). Only the warm window inherits the factory's setting: its value with
- * "Factory setting" linked to Settings and a ghost Override, or "Set here" with its editor and "Use default", which
+ * the key; the placeholder says what applies). Only the warm window inherits the team's setting: its value with
+ * "Team setting" linked to Settings and a ghost Override, or "Set here" with its editor and "Use default", which
  * removes the key. Runtime is the agent's own: a human changes it with "Change" (spec §7.1a); read-only for a spawned
  * agent, whose configuration can't be edited.
  */
@@ -143,7 +143,7 @@ function RunSettings({
   fixYaml: string;
 }) {
   const s = useConfigScope();
-  const factory = useQuery(teamSettingsQueryOptions).data;
+  const teamSettings = useQuery(teamSettingsQueryOptions).data;
   // Override of the warm window: the editor shows with nothing written until a number is typed.
   const [warmOpened, setWarmOpened] = useState(false);
   const { yaml } = s.state.doc;
@@ -162,9 +162,9 @@ function RunSettings({
     readable && typeof yaml.model === "string" ? yaml.model : undefined,
   );
 
-  // The factory's warm window follows the draft; `effective` stands in while the settings haven't loaded.
-  const inheritedWarm = factory
-    ? factory.warmWindowMinutes
+  // The team's warm window follows the draft; `effective` stands in while the settings haven't loaded.
+  const inheritedWarm = teamSettings
+    ? teamSettings.warmWindowMinutes
     : effective?.sources.warmWindowMinutes === "default"
       ? effective.values.warmWindowMinutes
       : undefined;
@@ -289,7 +289,7 @@ function RunSettings({
           value={runtimeValue}
           editable={runtimeEditable}
           builtIn={chief !== null}
-          localRefused={factory?.allowLocalRuntime === false}
+          localRefused={teamSettings?.allowLocalRuntime === false}
           onChange={chooseRuntime}
           riskLabel={harnessMeta?.localRisk ? harnessMeta.label : undefined}
           askRisk={needsAck}
@@ -384,7 +384,7 @@ function InheritedWarmRow({
             to="/settings/team"
             className="text-[0.8125rem] text-muted-foreground underline-offset-4 hover:underline"
           >
-            {RUN_SETTINGS_COPY.factorySetting}
+            {RUN_SETTINGS_COPY.teamSetting}
           </Link>
         </p>
       )}
@@ -411,7 +411,7 @@ function SetHere({ onUseDefault }: { onUseDefault: () => void }) {
 }
 
 /**
- * The agent's own credential: one of the factory's credentials for its harness (a name it holds that no longer exists,
+ * The agent's own credential: one of the team's credentials for its harness (a name it holds that no longer exists,
  * or is for another harness, stays shown; the server refuses saving it). An unknown harness offers none.
  */
 function CredentialField({ harness }: { harness: HarnessId | null }) {
@@ -544,7 +544,7 @@ function ImageField({ placeholder }: { placeholder: string | undefined }) {
 
 /**
  * The Runtime row: the agent's runtime, with a ghost "Change" for a human that opens Docker | Local. Local is
- * `aria-disabled` (focusable, described) while the factory refuses it. The change is saved with the rest: the footer
+ * `aria-disabled` (focusable, described) while the team refuses it. The change is saved with the rest: the footer
  * says the agent restarts when idle, on the same session.
  *
  * A harness with a local risk (spec §17.1a): a saved Local reads with the "Local · full access" badge and its note; a

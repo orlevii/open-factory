@@ -18,7 +18,7 @@ function handedBackText(
     case "disconnected":
       return `Handed back: ${n.driver && n.driver.ref === selfRef ? "your" : "their"} connection dropped`;
     case "server_restart":
-      return "Handed back: the factory restarted";
+      return "Handed back: Brownie restarted";
     case "agent_ended":
       return `Handed back: ${agent} ended`;
   }

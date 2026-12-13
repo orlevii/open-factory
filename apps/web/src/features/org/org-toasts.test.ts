@@ -408,7 +408,7 @@ test.each([
   ],
   [
     frame("settings_changed", "team", "settings"),
-    "Chief of Staff changed factory settings",
+    "Chief of Staff changed team settings",
     "/settings/team",
   ],
 ] as const)("one owner change toasts as itself and Open goes to its subject: %#", (f, text, to) => {

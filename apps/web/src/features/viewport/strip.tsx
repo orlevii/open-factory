@@ -135,7 +135,7 @@ export function Strip() {
   const returnFocus = useRef(false);
   const sectionRef = useRef<HTMLElement>(null);
   const driving = state.you === "driver" && state.phase === "driving";
-  // The note closes when the drive ends some other way (idle, the factory, another window), or while the
+  // The note closes when the drive ends some other way (idle, Brownie, another window), or while the
   // browser starts (a hand-back then is a cancel, with no note).
   if (handingBack && (!driving || drivingStart(state))) setHandingBack(false);
   const nextAsked = nextStopAsked(stopAsked, state, liveTasks);

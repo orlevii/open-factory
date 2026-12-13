@@ -34,7 +34,7 @@ test("the page shows the wordmark, the title and a link to sign up", async () =>
   expect(screen.getByLabelText("Email")).toHaveFocus();
 });
 
-test("the Sign up link is hidden unless the factory is in bootstrap", async () => {
+test("the Sign up link is hidden unless the team is in bootstrap", async () => {
   bootstrap = false;
   renderApp("/sign-in", null);
   await screen.findByLabelText("Email");

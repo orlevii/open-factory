@@ -1,9 +1,4 @@
-import type {
-  AgentSummary,
-  TeamSettingsDto,
-  ProfileConfig,
-  SecretSummary,
-} from "@brownie/shared";
+import type { AgentSummary, ProfileConfig, SecretSummary, TeamSettingsDto } from "@brownie/shared";
 import { type Handler, json, type MockApi, mockApi } from "@/test/mock-api";
 import { agentSummary, allCapabilities } from "@/test/session-fixtures";
 
@@ -132,7 +127,7 @@ export interface World {
   users?: unknown[];
   /** Deleted branches the principals cache still names (B4 Q117): the stored name as handle, flagged `deleted`. */
   deleted?: { ref: string; name: string }[];
-  /** Factory settings over `teamSettings()`: local refused. */
+  /** Team settings over `teamSettings()`: local refused. */
   team?: Partial<TeamSettingsDto>;
   extra?: Record<string, Handler>;
 }

@@ -56,7 +56,7 @@ const START_FAILED = "Couldn't start your Chief of Staff. Try again.";
 const SKIP_FAILED = "Couldn't skip for now. Try again.";
 /** CPO: the local runtime, chosen because Docker is missing. */
 const LOCAL_RISK =
-  "Docker isn't available on this server, so your Chief of Staff will run directly on this machine with full access. It has no sandbox, and it can do anything you can in this factory. You can move it to Docker later, once Docker is installed.";
+  "Docker isn't available on this server, so your Chief of Staff will run directly on this machine with full access. It has no sandbox, and it can do anything you can on this server. You can move it to Docker later, once Docker is installed.";
 const TICK = "Tick this to continue.";
 const STARTING = "Starting…";
 /** Elapsed time joins the pending Start after 10 s (DESIGN.md: long operations). */

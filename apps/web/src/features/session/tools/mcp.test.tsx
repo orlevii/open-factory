@@ -126,7 +126,7 @@ test("an input that is not an object still renders", () => {
   expect(rowToggle()).toHaveTextContent(/^linear · create_issue/);
 });
 
-test("other factory tools (not task or schedule) render as MCP tools", () => {
+test("other Brownie tools (not task or schedule) render as MCP tools", () => {
   render(
     <RowHarness
       row={toolRow(

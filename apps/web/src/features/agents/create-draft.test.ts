@@ -264,7 +264,7 @@ describe("toCreateBody", () => {
     expect(toCreateBody(d, ctx)).not.toHaveProperty("model");
   });
 
-  test("a profile's local the factory disallows is sent as docker, so the server can't make it local", () => {
+  test("a profile's local the team disallows is sent as docker, so the server can't make it local", () => {
     const local: PickableProfile = { ...dev, runtime: "local" };
     const d = pickProfile({ ...base, displayName: "Dev" }, local, { allowLocal: false });
     expect(toCreateBody(d, { harness: "codex", handle: "dev" }).runtime).toBe("docker");

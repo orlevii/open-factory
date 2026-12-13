@@ -45,9 +45,9 @@ import { useHandleTaken } from "@/features/principals/use-handle-taken";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import {
   credentialsQueryOptions,
-  teamSettingsQueryOptions,
   harnessesQueryOptions,
   secretsQueryOptions,
+  teamSettingsQueryOptions,
   usersQueryOptions,
 } from "@/features/settings/api";
 import { inlineKey, useSheetDraft } from "@/features/sheets/drafts";
@@ -175,7 +175,7 @@ export function useCreateAgentState({
     };
   }, []);
 
-  const factory = useQuery(teamSettingsQueryOptions).data;
+  const teamSettings = useQuery(teamSettingsQueryOptions).data;
   const credentials = useQuery(credentialsQueryOptions).data;
   const agents = useQuery(agentsListQueryOptions("exclude"));
   const users = useQuery(usersQueryOptions);
@@ -189,7 +189,7 @@ export function useCreateAgentState({
   const handleTaken = useHandleTaken(undefined);
   /** Every address the server refuses: the handle a blank display name derives from is one that is free. */
   const taken = useTakenNames(true);
-  const allowLocal = factory?.allowLocalRuntime === true;
+  const allowLocal = teamSettings?.allowLocalRuntime === true;
 
   // A profile named in the draft fills its fields once its detail lands (the opener's prefill, or a pick).
   const detail = useQuery({
@@ -376,7 +376,7 @@ export function useCreateAgentState({
    */
   const pickHarness = (id: HarnessId) => {
     if (id === harnessId || lockedBy) return;
-    // Local needs the harness to offer it and the factory to allow it; otherwise the switch falls back to Docker.
+    // Local needs the harness to offer it and the team to allow it; otherwise the switch falls back to Docker.
     const meta = harnessList?.find((h) => h.id === id);
     const localOn = allowLocal && Boolean(meta?.runtimes.includes("local"));
     const next = setHarness(latest.current, id, { localAllowed: allowLocal, localOn });

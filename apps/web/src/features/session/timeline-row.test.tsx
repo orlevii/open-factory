@@ -178,7 +178,7 @@ test("timeline: a runtime error has no fix link but explains the gate in its Why
     {
       type: "error",
       source: "spawn",
-      message: "The local runtime is disabled on this factory.",
+      message: "The local runtime is disabled on this server.",
       fix: "runtime",
     },
   ]);
@@ -208,7 +208,7 @@ test("timeline: a spawned agent's error never links to Configure (its configurat
 test("timeline: mcp_unavailable is a warning quiet line with the status in its detail", () => {
   const { texts, els } = lines([{ type: "mcp_unavailable", status: "failed" }]);
   expect(texts).toEqual([
-    "Factory tools didn't connect in this process, so it can't send messages until it restarts. Messages to it still arrive.",
+    "Brownie tools didn't connect in this process, so it can't send messages until it restarts. Messages to it still arrive.",
   ]);
   const el = els[0] as HTMLElement;
   expect(el.querySelector("details")?.open).toBe(false);

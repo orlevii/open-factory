@@ -189,9 +189,7 @@ test("a ref nobody has reads @unknown and says so to a screen reader", async () 
   await waitFor(() => expect(frames.length).toBeGreaterThan(0));
   await runFrame();
   expect(await screen.findByText("@unknown")).toBeInTheDocument();
-  expect(
-    screen.getByText(", This mention doesn't match anyone in this factory"),
-  ).toBeInTheDocument();
+  expect(screen.getByText(", This mention doesn't match anyone in this team")).toBeInTheDocument();
   expect(screen.queryByRole("link")).toBeNull();
 });
 

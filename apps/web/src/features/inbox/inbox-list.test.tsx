@@ -58,7 +58,7 @@ test("rows link to the sender's call with an accessible name; the preview is the
   expect(screen.getByRole("list", { name: "Inbox" })).toBeInTheDocument();
 });
 
-test("a factory item names what it is about; a row without seq links to the chat", async () => {
+test("a Brownie item names what it is about; a row without seq links to the chat", async () => {
   mockApi({
     "GET /api/inbox?": () =>
       json({
@@ -75,7 +75,7 @@ test("a factory item names what it is about; a row without seq links to the chat
   });
   renderApp("/inbox", alice);
   const link = await screen.findByRole("link", {
-    name: "From Factory about @ops to @bob, 14:32",
+    name: "From Brownie about @ops to @bob, 14:32",
   });
   expect(link).toHaveAttribute("href", `/agents/${refFor("ops")}/chat`);
 });
@@ -496,7 +496,7 @@ const credItem = (c: { name: string; expiresAt: string | null; current: boolean 
     ...o,
   });
 
-test("credential row: 'Factory about work' then the live state; the accessible name names the expiry", async () => {
+test("credential row: 'Brownie about work' then the live state; the accessible name names the expiry", async () => {
   // Now is 19 Nov 2026 15:00 local; 9 days on.
   const expiresAt = new Date(2026, 10, 28, 12, 0).toISOString();
   mockApi({
@@ -509,9 +509,9 @@ test("credential row: 'Factory about work' then the live state; the accessible n
   });
   renderApp("/inbox", alice);
   const link = await screen.findByRole("link", {
-    name: "Unread, Factory, work expires in 9 days, 14:32",
+    name: "Unread, Brownie, work expires in 9 days, 14:32",
   });
-  expect(link).toHaveTextContent(/^Factory\s*about work/);
+  expect(link).toHaveTextContent(/^Brownie\s*about work/);
   expect(link).toHaveTextContent("Expires in 9 days");
   // The stored body ("preview 1") is not rendered or described: the live line is the only state.
   expect(link).not.toHaveTextContent("preview 1");
@@ -530,7 +530,7 @@ test("credential row below 1024px links to /settings/credentials?credential=work
       }),
   });
   renderApp("/inbox", alice);
-  const link = await screen.findByRole("link", { name: /Factory, work expires/ });
+  const link = await screen.findByRole("link", { name: /Brownie, work expires/ });
   expect(link).toHaveAttribute("href", "/settings/credentials?credential=work");
 });
 
@@ -545,7 +545,7 @@ test("a credential that was signed in again reads 'Signed in again'; never a ses
       }),
   });
   renderApp("/inbox", alice);
-  const link = await screen.findByRole("link", { name: "Factory, work signed in again, 14:32" });
+  const link = await screen.findByRole("link", { name: "Brownie, work signed in again, 14:32" });
   expect(link).toHaveTextContent("Signed in again");
   expect(link.getAttribute("href")).not.toMatch(/\/agents\//);
 });

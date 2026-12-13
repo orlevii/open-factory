@@ -172,7 +172,7 @@ test("the Terminate dialog: exact copy, Cancel focused; a failure stays open; su
   const { api, state } = await open(spawned(), {
     [`POST /api/agents/${REF}/terminate`]: () => {
       if (fail)
-        return json({ error: { code: "internal", message: "The factory couldn't stop it." } }, 500);
+        return json({ error: { code: "internal", message: "Brownie couldn't stop it." } }, 500);
       state.agent = terminated({ terminatedBy: { ref: "hhhhhhhh", handle: "alice" } });
       return json({ agent: state.agent });
     },
@@ -185,8 +185,8 @@ test("the Terminate dialog: exact copy, Cancel focused; a failure stays open; su
   expect(within(dialog).getByText(BODY)).toBeInTheDocument();
   expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
   await userEvent.click(within(dialog).getByRole("button", { name: `Terminate @${HANDLE}` }));
-  expect(await within(dialog).findByText("The factory couldn't stop it.")).toBeInTheDocument();
-  expect(within(dialog).getByRole("alert")).toHaveTextContent("The factory couldn't stop it.");
+  expect(await within(dialog).findByText("Brownie couldn't stop it.")).toBeInTheDocument();
+  expect(within(dialog).getByRole("alert")).toHaveTextContent("Brownie couldn't stop it.");
   fail = false;
   await userEvent.click(within(dialog).getByRole("button", { name: `Terminate @${HANDLE}` }));
   await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -287,7 +287,7 @@ test.each([
   [
     "TTL and stuck",
     { terminatedBy: null, workspacePinned: true, stuck: true as const },
-    "Terminated on 14 Nov at 14:32 after 3 days without activity. Workspace pinned. Its container couldn't be removed; the factory keeps retrying.",
+    "Terminated on 14 Nov at 14:32 after 3 days without activity. Workspace pinned. Its container couldn't be removed; Brownie keeps retrying.",
     "Unpin workspace",
   ],
   [

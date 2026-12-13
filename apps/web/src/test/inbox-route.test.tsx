@@ -130,7 +130,7 @@ test("an item outside the loaded pages is fetched and shown, never the list", as
   later = { ...hold, id: "old1" };
   fakeMatchMedia.installWidth(390);
   renderApp("/inbox?item=old1", alice);
-  expect(screen.queryByRole("link", { name: /From @?Factory/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /From @?Brownie/ })).toBeNull();
   expect(await screen.findByRole("button", { name: "Resume @a and @b" })).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Inbox" })).toBeNull();
 });

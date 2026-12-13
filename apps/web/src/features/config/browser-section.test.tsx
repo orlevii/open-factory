@@ -76,12 +76,12 @@ test("on a setup that can't run it, the note is the config issue in warning tone
     severity: "warning",
     file: "agent.yaml",
     path: "browser.enabled",
-    message: "This factory can't run browsers: Docker is rootless",
+    message: "This server can't run browsers: Docker is rootless",
   };
   show({ yaml: on, issues: [issue] });
   await section();
   expect(checkbox()).toHaveAccessibleDescription(
-    "This factory can't run browsers: Docker is rootless",
+    "This server can't run browsers: Docker is rootless",
   );
   const note = document.getElementById("field-browserEnabled-error");
   expect(note).toHaveAttribute("data-tone", "warning");
@@ -107,7 +107,7 @@ test("Add a proxy opens the server, username and password fields behind the left
   expect(usernameBox()).toHaveAttribute("autocorrect", "off");
   expect(usernameBox()).toHaveAttribute("spellcheck", "false");
   expect(screen.getByRole("combobox", { name: "Password" })).toHaveAccessibleDescription(
-    "A factory secret, used only by the browser.",
+    "A team secret, used only by the browser.",
   );
   await userEvent.type(serverBox(), "socks5://p.example.com:1080");
   expect(onYaml).toHaveBeenLastCalledWith({

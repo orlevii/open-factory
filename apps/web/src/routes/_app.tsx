@@ -220,7 +220,7 @@ function AppLayout() {
           turnKeys.current.set(m.agent, m.turnOpen ? (m.turnStartedAt ?? null) : null);
           // A Chief of Staff's turn ended: its next frames make a new toast.
           if (!m.turnOpen) orgToasts.onTurnEnd(m.agent);
-          // A 5 s window that further edges don't extend: a busy factory still refreshes.
+          // A 5 s window that further edges don't extend: a busy team still refreshes.
           if (was === true && !m.turnOpen && usageTimer.current === undefined) {
             usageTimer.current = setTimeout(() => {
               usageTimer.current = undefined;

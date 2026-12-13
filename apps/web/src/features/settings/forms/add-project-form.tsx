@@ -100,7 +100,7 @@ export function AddProjectForm({
       <PathField
         name="project-path"
         label="Path"
-        help="A folder on the factory's machine, like ~/code/web."
+        help="A folder on this server, like ~/code/web."
         error={f.errors.hostPath}
         value={hostPath}
         onChange={(e) => {

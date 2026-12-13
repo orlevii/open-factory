@@ -66,7 +66,7 @@ export type HarnessProps = {
   stale?: boolean;
   /** The bundled skills' names (`config/skills/`). */
   bundledSkills?: string[];
-  /** The factory host's Sysbox support (the config payload's `host`). */
+  /** The host's Sysbox support (the config payload's `host`). */
   sysbox?: SysboxSupport;
   /** No `host` yet (the payload hasn't loaded). */
   noHost?: boolean;

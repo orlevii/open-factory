@@ -115,7 +115,7 @@ test.each([
     "Handed back by @sam · 14:32",
   ],
   [
-    "handed back by the factory",
+    "handed back by Brownie",
     { state: "handed_back" as const, at: new Date(2026, 11, 3, 14, 32).toISOString() },
     "Handed back · 14:32",
   ],
@@ -233,7 +233,7 @@ test.each([
     items = [handoffItem(o)];
     fakeMatchMedia.installWidth(1280);
     renderApp("/inbox", alice);
-    const row = await screen.findByRole("link", { name: /From Factory about @ada/ });
+    const row = await screen.findByRole("link", { name: /From Brownie about @ada/ });
     expect(row).toHaveAccessibleName(expect.stringContaining(label));
     // The state follows a separator after "about @ada" (the row's gap spaces them): "about @ada · Open".
     expect(row).toHaveTextContent(`about @ada· ${word}`);

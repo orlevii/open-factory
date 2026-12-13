@@ -22,9 +22,9 @@ import { isLiveCreate, signInQueryOptions } from "@/features/settings/sign-in/ap
 
 /** Design §3.1: who the account serves and that it is shared (Or: credentials stay shared). */
 export const STEP_ONE_HELP =
-  "Your Chief of Staff and the agents you build run on this account. Everyone in this factory can use it.";
-/** Design §3.2: "Add my own" still adds a factory-wide credential. */
-const SHARED_NOTE = "Shared with everyone in this factory";
+  "Your Chief of Staff and the agents you build run on this account. Everyone in this team can use it.";
+/** Design §3.2: "Add my own" still adds a team-wide credential. */
+const SHARED_NOTE = "Shared with everyone in this team";
 
 /** The account a harness's credential is, by the name the person signed in with (design §3.1, §3.2). */
 const ACCOUNT_OF: Record<HarnessId, string> = { claude: "Claude", codex: "Codex" };
@@ -79,7 +79,7 @@ function Connected({ credential, onContinue }: { credential: string; onContinue(
 }
 
 /**
- * Step 1's body (spec §7.4): with no usable credential, the methods; otherwise a radio group between the factory's
+ * Step 1's body (spec §7.4): with no usable credential, the methods; otherwise a radio group between the team's
  * account (preselected) and "Add my own", which reveals the methods. Continue goes to step 2 with the credential.
  */
 export function StepConnectBody({
@@ -114,7 +114,7 @@ export function StepConnectBody({
       ? picked
       : preselect(usableOnes, search.credential, me.id);
   const current = usableOnes.find((c) => c.name === selected);
-  // "Added by" belongs to the factory radio: it describes the radio only when the line is drawn.
+  // "Added by" belongs to the team radio: it describes the radio only when the line is drawn.
   const addedBy = useAddedBy(current?.createdBy, me.id);
   const go = (credential: string) =>
     void navigate({
@@ -144,9 +144,9 @@ export function StepConnectBody({
 
   const harnesses = new Set(usableOnes.map((c) => c.harness));
   const mixed = harnesses.size > 1;
-  const factoryLabel = mixed
-    ? "Use a factory account"
-    : `Use the factory's ${ACCOUNT_OF[usableOnes[0]?.harness ?? "claude"]} account`;
+  const teamLabel = mixed
+    ? "Use a team account"
+    : `Use the team's ${ACCOUNT_OF[usableOnes[0]?.harness ?? "claude"]} account`;
   return (
     <div className="grid gap-6">
       <div className="grid gap-3">
@@ -157,14 +157,14 @@ export function StepConnectBody({
           className="gap-3"
         >
           <div className="grid gap-1.5">
-            <label htmlFor={`${ids}-factory`} className="flex items-center gap-2 text-sm">
+            <label htmlFor={`${ids}-team`} className="flex items-center gap-2 text-sm">
               {/* "Added by" belongs to this radio: heard with it, though it sits under the Select. */}
               <RadioGroupItem
-                id={`${ids}-factory`}
+                id={`${ids}-team`}
                 value="shared"
                 aria-describedby={addedBy ? `${ids}-added-by` : undefined}
               />
-              {factoryLabel}
+              {teamLabel}
             </label>
             <div className="grid gap-1.5 pl-6">
               {usableOnes.length > 1 ? (
@@ -175,7 +175,7 @@ export function StepConnectBody({
                     setChoice("shared");
                   }}
                 >
-                  <SelectTrigger aria-label="Factory account">
+                  <SelectTrigger aria-label="Team account">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

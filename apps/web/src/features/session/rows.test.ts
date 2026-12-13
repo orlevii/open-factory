@@ -116,7 +116,7 @@ test("a reminder notice doesn't count as a new message", () => {
   const event = { type: "message_in", messages: [reminder] } as unknown as AnyEvent;
   expect(speechCount(event)).toBe(0);
   const [row] = rowsOf([e(event, null)]);
-  expect(row?.kind).toBe("message"); // still a quiet factory line in the timeline
+  expect(row?.kind).toBe("message"); // still a quiet Brownie line in the timeline
   expect(isSpeechRow(row as Row)).toBe(false);
   expect(isFactEnvelope(reminder)).toBe(false);
   // another system notice still counts, as before
@@ -1084,7 +1084,7 @@ test("a later exit with no finish stops the task; a finish before the exit stays
   expect(toolOf(kept).backgroundTask).toMatchObject({ state: "finished" });
 });
 
-test("isNoticeKind: factory notices (system, task assigned, task update), never a message or comment", () => {
+test("isNoticeKind: Brownie notices (system, task assigned, task update), never a message or comment", () => {
   expect(["system", "task_assigned", "task_update"].every(isNoticeKind)).toBe(true);
   expect(["message", "task_comment", "scheduled"].some(isNoticeKind)).toBe(false);
 });
@@ -1354,7 +1354,7 @@ test("a subagent result's detail marks it async and carries its figures", () => 
   });
 });
 
-test("a factory send_message call is its own block", () => {
+test("a Brownie send_message call is its own block", () => {
   seq = 0;
   const send = (server: string, tool: string) =>
     rowsOf([

@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
-/** Step 1's heading (design §3.1, §3.2): a first account to connect, or a choice among the factory's. */
+/** Step 1's heading (design §3.1, §3.2): a first account to connect, or a choice among the team's. */
 const CONNECT = "Connect your AI account";
 const WHICH = "Which AI account should it use?";
 
@@ -364,7 +364,7 @@ const KEY = "Use an API key or token";
 
 test.each([
   ["no credential", []],
-  ["a factory credential", [credential("work")]],
+  ["a team credential", [credential("work")]],
 ])(
   "with a live Claude attempt, step 1 opens on 'Waiting for you to finish signing in' (%s)",
   async (_, credentials) => {
@@ -692,12 +692,12 @@ test("with the API-key form open, Connect is the only primary", async () => {
   expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
 });
 
-test("with one factory credential, its radio is preselected and Continue goes to step 2 with it", async () => {
+test("with one team credential, its radio is preselected and Continue goes to step 2 with it", async () => {
   const { router } = renderApp("/onboarding?next=%2Ftasks", pending);
-  const factory = await screen.findByRole("radio", {
-    name: "Use the factory's Claude account",
+  const sharedRadio = await screen.findByRole("radio", {
+    name: "Use the team's Claude account",
   });
-  expect(factory).toBeChecked();
+  expect(sharedRadio).toBeChecked();
   expect(screen.getByRole("radio", { name: "Add my own" })).not.toBeChecked();
   // The methods stay hidden until "Add my own".
   expect(screen.queryByRole("button", { name: CLAUDE })).not.toBeInTheDocument();
@@ -708,19 +708,19 @@ test("with one factory credential, its radio is preselected and Continue goes to
 });
 
 test.each([
-  ["Claude", [credential("work")], "Use the factory's Claude account"],
+  ["Claude", [credential("work")], "Use the team's Claude account"],
   [
     "ChatGPT",
     [{ ...credential("work"), harness: "codex" as const, kind: "api_key" as const }],
-    "Use the factory's Codex account",
+    "Use the team's Codex account",
   ],
   [
     "mixed",
     [credential("a"), { ...credential("b"), harness: "codex" as const, kind: "api_key" as const }],
-    "Use a factory account",
+    "Use a team account",
   ],
 ])(
-  "with %s factory credentials, step 1 asks which account, the factory option checked",
+  "with %s team credentials, step 1 asks which account, the team option checked",
   async (_, credentials, option) => {
     api.on("GET /api/credentials", () => json({ credentials }));
     renderApp("/onboarding", pending);
@@ -746,7 +746,7 @@ test("Add my own reveals the methods and drops Continue until something is conne
 
 /** Continue once the radios show (the loading skeleton has a disabled Continue of its own). */
 async function continueFromRadios() {
-  await screen.findByRole("radio", { name: /Use the factory's/ });
+  await screen.findByRole("radio", { name: /Use the team's/ });
   await userEvent.setup().click(screen.getByRole("button", { name: "Continue" }));
 }
 const at = (iso: string) => `2026-11-${iso}T00:00:00.000Z`;
@@ -798,18 +798,16 @@ test.each([
   );
   api.on("GET /api/principals", () => json({ principals: [bob] }));
   renderApp("/onboarding", pending);
-  expect(await screen.findByRole("radio", { name: /Use the factory's/ })).toBeInTheDocument();
+  expect(await screen.findByRole("radio", { name: /Use the team's/ })).toBeInTheDocument();
   if (line) {
     expect(await screen.findByText(line)).toBeInTheDocument();
     // The line describes the radio it belongs to, so it is heard with it.
-    expect(screen.getByRole("radio", { name: /Use the factory's/ })).toHaveAccessibleDescription(
-      line,
-    );
+    expect(screen.getByRole("radio", { name: /Use the team's/ })).toHaveAccessibleDescription(line);
   } else {
     await new Promise((r) => setTimeout(r, 100));
     expect(screen.queryByText(/Added by/)).not.toBeInTheDocument();
     // No line, so nothing to point at: no dangling reference.
-    expect(screen.getByRole("radio", { name: /Use the factory's/ })).not.toHaveAttribute(
+    expect(screen.getByRole("radio", { name: /Use the team's/ })).not.toHaveAttribute(
       "aria-describedby",
     );
   }
@@ -818,10 +816,10 @@ test.each([
 });
 
 const STEP_ONE_HELP_LINE =
-  "Your Chief of Staff and the agents you build run on this account. Everyone in this factory can use it.";
+  "Your Chief of Staff and the agents you build run on this account. Everyone in this team can use it.";
 test.each([
   ["no credential: the help line shows", [], CONNECT, true],
-  ["a factory credential: no help line", [credential("work")], WHICH, false],
+  ["a team credential: no help line", [credential("work")], WHICH, false],
 ])("step 1 with %s", async (_, credentials, title, shown) => {
   api.on("GET /api/credentials", () => json({ credentials }));
   renderApp("/onboarding", pending);
@@ -831,10 +829,10 @@ test.each([
   else expect(screen.queryByText(STEP_ONE_HELP_LINE)).not.toBeInTheDocument();
 });
 
-test("'Shared with everyone in this factory' describes Add my own", async () => {
+test("'Shared with everyone in this team' describes Add my own", async () => {
   renderApp("/onboarding", pending);
   expect(await screen.findByRole("radio", { name: "Add my own" })).toHaveAccessibleDescription(
-    "Shared with everyone in this factory",
+    "Shared with everyone in this team",
   );
 });
 
@@ -1018,7 +1016,7 @@ test.each([
 });
 
 const LOCAL_RISK_TEXT =
-  "Docker isn't available on this server, so your Chief of Staff will run directly on this machine with full access. It has no sandbox, and it can do anything you can in this factory. You can move it to Docker later, once Docker is installed.";
+  "Docker isn't available on this server, so your Chief of Staff will run directly on this machine with full access. It has no sandbox, and it can do anything you can on this server. You can move it to Docker later, once Docker is installed.";
 test("with runtime local, Start with the box unticked shows 'Tick this to continue.' in the checkbox note, focuses the checkbox and creates nothing; Start stays enabled", async () => {
   api.on("GET /api/onboarding?", () => json(withOptions({ runtime: "local" })));
   renderApp(STEP_TWO, pending);

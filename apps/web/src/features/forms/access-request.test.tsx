@@ -341,10 +341,10 @@ test.each([
     "Turned on by Dana Scully",
   ],
   [
-    "already on, by the factory",
+    "already on, by Brownie",
     resolvedAs({ outcome: "already_on", resolvedAt: today(11, 52), resolvedBy: null }),
     "Already on · Browser · 11:52",
-    "Turned on by the factory",
+    "Turned on by Brownie",
   ],
   [
     "declined",

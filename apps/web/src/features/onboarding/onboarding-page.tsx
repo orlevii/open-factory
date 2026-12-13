@@ -47,7 +47,7 @@ export function OnboardingPage({ search }: { search: OnboardingSearch }) {
   return search.step === 2 ? <StepMeet search={search} /> : <StepConnect search={search} />;
 }
 
-/** Step 1's headings (design §3.1, §3.2): a first account to connect, or a choice among the factory's. */
+/** Step 1's headings (design §3.1, §3.2): a first account to connect, or a choice among the team's. */
 const CONNECT_HEADING = "Connect your AI account";
 const CHOOSE_HEADING = "Which AI account should it use?";
 
@@ -68,7 +68,7 @@ function StepConnect({ search }: { search: OnboardingSearch }) {
     <OnboardingFrame
       step={1}
       heading={choosing ? CHOOSE_HEADING : CONNECT_HEADING}
-      // The help line belongs to the first account only: choosing among the factory's has none (spec §7.3).
+      // The help line belongs to the first account only: choosing among the team's has none (spec §7.3).
       help={choosing ? undefined : STEP_ONE_HELP}
       state={stepState([credentials], [claude, codex])}
       onRetry={() => retry([credentials])}

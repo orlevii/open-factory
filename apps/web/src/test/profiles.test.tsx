@@ -8,10 +8,10 @@ import { CodeTextarea } from "@/components/code-editor/code-textarea";
 import { clearDraft } from "@/features/sheets/drafts";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
 import {
-  teamSettings,
   harnessesBody,
   harnessesBothBody,
   mockWorld,
+  teamSettings,
 } from "@/test/agent-screens-fixtures";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
@@ -690,13 +690,13 @@ test("saving profile.yaml refreshes the header without touching what is being ty
   expect(docOf(editor)).toBe("name: lead\ndisplay_name: Lead\nruntime: docker\n");
 });
 
-test("editor: the warm_window_minutes hint shows the live factory default", async () => {
+test("editor: the warm_window_minutes hint shows the live team default", async () => {
   mockApi({
     "GET /api/profiles/lead": () => json(detail()),
     "GET /api/settings/team": () => json(teamSettings({ warmWindowMinutes: 45 })),
   });
   await openProfile();
-  const hint = await screen.findByText("Omit to use the factory default (45 min).");
+  const hint = await screen.findByText("Omit to use the team default (45 min).");
   // Tied to the profile.yaml editor, not only placed next to it.
   const editor = await editorFor("profile.yaml");
   const describedBy = editor.getAttribute("aria-describedby")?.split(" ") ?? [];

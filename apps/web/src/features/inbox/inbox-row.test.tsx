@@ -58,7 +58,7 @@ test("a hold row says Held, then Resumed once inbox_changed brings resumedAt", a
     "GET /api/inbox/unread-count": () => json({ count: 0, byAgent: {} }),
   });
   renderApp("/inbox", alice);
-  const link = await screen.findByRole("link", { name: /From Factory about @a/ });
+  const link = await screen.findByRole("link", { name: /From Brownie about @a/ });
   expect(link).toHaveAccessibleName(/held/);
   expect(link).toHaveTextContent("Held");
   current = item(new Date().toISOString());

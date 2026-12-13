@@ -159,7 +159,7 @@ function ChangePathForm({
       <PathField
         name={`project-path-${project.name}`}
         label="Path"
-        help="A folder on the factory's machine, like ~/code/web."
+        help="A folder on this server, like ~/code/web."
         error={f.errors.hostPath}
         value={hostPath}
         onChange={(e) => {

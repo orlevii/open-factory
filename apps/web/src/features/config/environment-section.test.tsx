@@ -88,8 +88,8 @@ test("one This agent group: literals and ENV: key secrets, counted once; a secre
 });
 
 test.each([
-  ["BROWNIE_TOKEN", "Reserved by the factory."],
-  ["PATH", "Reserved by the factory."],
+  ["BROWNIE_TOKEN", "Reserved by Brownie."],
+  ["PATH", "Reserved by Brownie."],
   ["bad-name", "Use A–Z, 0–9 and _."],
 ])("the env name %s is refused: %s", async (name, message) => {
   const onYaml = vi.fn();
@@ -168,7 +168,7 @@ test("env GH_TOKEN already in env: shows Already set here: pick one. and writes 
 });
 
 test.each([
-  ["PATH", "Reserved by the factory."],
+  ["PATH", "Reserved by Brownie."],
   ["bad-name", "Use A–Z, 0–9 and _."],
 ])("a secret's env name %s is refused in the note slot: %s", async (name, message) => {
   const onYaml = vi.fn();
@@ -301,7 +301,7 @@ test("a reserved name made in the file shows the error on its row, literal and s
       secrets: { CLAUDE_CONFIG_DIR: "acme-bot-token" },
     },
   });
-  expect(screen.getAllByText("Reserved by the factory.")).toHaveLength(2);
+  expect(screen.getAllByText("Reserved by Brownie.")).toHaveLength(2);
 });
 
 test("server issues land under their rows by name; one at secrets goes to the group's note", () => {

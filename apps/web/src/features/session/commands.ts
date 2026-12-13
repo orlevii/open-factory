@@ -85,8 +85,8 @@ export function slashOpensAt(text: string, caret: number) {
 /** A skill's description ends in its source tag ("(project)", "(personal)"…), which the row leaves out. */
 const SOURCE_TAG = /\s*\((?:project|personal|user|workflow|dynamic workflow)[^)]*\)\s*$/i;
 
-/** The built-ins that run a factory flow (Compact), not a raw command. */
-const FACTORY = new Set(["compact"]);
+/** The built-ins that run a Brownie flow (Compact), not a raw command. */
+const BROWNIE = new Set(["compact"]);
 
 export type RankedCommand = {
   command: Command;
@@ -139,8 +139,8 @@ export function rankCommands(query: string, commands: readonly Command[]): Ranke
 }
 
 const group = (c: Command) =>
-  !c.builtin ? "Skills" : FACTORY.has(c.name) ? "Factory" : "Commands";
-const GROUP_ORDER = ["Skills", "Commands", "Factory"];
+  !c.builtin ? "Skills" : BROWNIE.has(c.name) ? "Brownie" : "Commands";
+const GROUP_ORDER = ["Skills", "Commands", "Brownie"];
 
 /** Browsing (`/` alone): the rows by group (U3 §13.3), each group's first row carrying its heading. A
  *  typed query keeps the flat ranking, so the best name match stays first for Enter. */

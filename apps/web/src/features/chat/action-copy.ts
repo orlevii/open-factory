@@ -17,7 +17,7 @@ import {
 /**
  * One verb's words (spec §6.2): the row reads `did` + subject + tail ("Created agent @x", "Moved T-12 to Done"); a
  * failure reads "Couldn't " + `doing` + subject + tail. `shown` replaces the subject in the sentence where the subject
- * is not a name a person reads (the factory's settings); `noun` follows a key that alone says nothing ("S-3, a
+ * is not a name a person reads (the team's settings); `noun` follows a key that alone says nothing ("S-3, a
  * message"). A sensitive row reads from its parts instead (`EffectSentence`); its `did` here is what a toast, which
  * only has the frame, says of it.
  */
@@ -57,7 +57,7 @@ export const ACTION_COPY: Readonly<Record<ActionVerb, ActionCopy>> = {
   secret_revoked: copy(KeyRound, "Revoked a secret from", "revoke a secret from"),
   credential_assigned: copy(KeyRound, "Gave a credential to", "give a credential to"),
   credential_removed: copy(KeyRound, "Removed credential", "remove credential"),
-  settings_changed: copy(SlidersHorizontal, "Changed", "change", "factory settings"),
+  settings_changed: copy(SlidersHorizontal, "Changed", "change", "team settings"),
   schedule_created: { ...copy(Clock, "Scheduled", "schedule"), noun: "a message" },
   schedule_updated: copy(Clock, "Changed schedule", "change schedule"),
   schedule_cancelled: copy(Clock, "Cancelled schedule", "cancel schedule"),

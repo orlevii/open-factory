@@ -810,7 +810,7 @@ test("Runtime: a deleted credential leaves no empty row; a disabled local runtim
   });
   const rt = await section("Runtime");
   expect(rt.textContent).not.toContain("Credential");
-  expect(rt.textContent).toContain("Unsandboxed · disabled on this factory");
+  expect(rt.textContent).toContain("Unsandboxed · disabled on this server");
 });
 
 test("Runtime: a disabled local runtime explains itself in a Why popover (distinct label, one paragraph)", async () => {

@@ -417,7 +417,7 @@ function codexProfile() {
   api.on("GET /api/harnesses/codex/models", () => json({ models: [] }));
 }
 const PROFILE_ACK =
-  "I understand agents from this profile can read and change anything on this machine that the factory's user can.";
+  "I understand agents from this profile can read and change anything on this machine that the user running Brownie can.";
 
 test("a Codex profile's form edit sends the codex.toml table as the doc's settings, with the codex.toml hash", async () => {
   codexProfile();

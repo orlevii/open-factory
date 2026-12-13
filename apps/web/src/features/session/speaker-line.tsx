@@ -248,7 +248,7 @@ const NAME_CLASS = "font-medium text-foreground";
  *  sigil. Only a call's own arguments carry no kind: those recipients are looked up (a handle is unique
  *  across kinds). */
 export type PartyKind = "agent" | "human";
-/** A sender can also be the factory itself. */
+/** A sender can also be Brownie itself. */
 export type SenderKind = PartyKind | "system";
 /** A recipient: its handle as written (labels and the several-recipients summary), and its `<@ref>` mention when the ref is
  *  known, so the line shows the principal live. */

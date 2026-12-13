@@ -141,7 +141,7 @@ function ScheduledBy({ by, kind }: { by: string; kind: PartyKind }) {
 
 /** Incoming input (UI design §4.1): on the ground with a 1px rule edge and 6px radius, never a bubble.
  *  The sender line is generic (`from` + badges), never the raw envelope XML. A `system` message is a
- *  notice from the factory itself (S5 UI design §3.5): sender "Factory", never Urgent, never orange. */
+ *  notice from Brownie itself (S5 UI design §3.5): sender "Brownie", never Urgent, never orange. */
 export function MessageBlock(props: {
   /** The sender's handle, with or without its `@`. */
   from: string;
@@ -228,7 +228,7 @@ export function MessageBlock(props: {
       {queued.text ?? (queued.reason ? `Not delivered yet: ${queued.reason}` : "Not delivered yet")}
     </span>
   ) : null;
-  // A delivered factory notice is no card: a quiet line with the factory mark and its badge, the
+  // A delivered Brownie notice is no card: a quiet line with the Brownie mark and its badge, the
   // body two muted lines clamped with Show all (U3 §7.2), so an assignment's brief isn't swallowed.
   if (system && !queued && !sending)
     return (
@@ -236,7 +236,7 @@ export function MessageBlock(props: {
         <div className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <Factory aria-hidden="true" className="size-3.5 shrink-0" />
-            Factory
+            Brownie
           </span>
           {badge}
           {at && <Time at={at} />}
@@ -272,7 +272,7 @@ export function MessageBlock(props: {
       className={`rounded-lg border bg-card py-2 pr-9 pl-3 ${queued ? "border-dashed border-input" : "border-border"}`}
     >
       {scheduled || system ? (
-        // Scheduler and queued factory notices keep their own sender (S9, S5); a long-press region, as a
+        // Scheduler and queued Brownie notices keep their own sender (S9, S5); a long-press region, as a
         // speaker line is (U4 §11.2).
         <div
           {...region}
@@ -284,7 +284,7 @@ export function MessageBlock(props: {
             ) : (
               <Factory aria-hidden="true" className="size-3.5" />
             )}
-            {scheduled ? "Scheduler" : "Factory"}
+            {scheduled ? "Scheduler" : "Brownie"}
           </span>
           {extras}
           {status ?? (at ? <Time at={at} /> : null)}
@@ -355,7 +355,7 @@ const CLAMP_CLASS = {
 } as const;
 
 /**
- * A body shown as a few lines with Show all (U3 §7.2, §7.6): a factory notice's two muted lines, a
+ * A body shown as a few lines with Show all (U3 §7.2, §7.6): a Brownie notice's two muted lines, a
  * queued or sending message's three. The source is cut before rendering, and the box clamped; overflow
  * is measured after layout and again when the width changes. `className` (a notice's soft line
  * breaks) applies to the clamped box.

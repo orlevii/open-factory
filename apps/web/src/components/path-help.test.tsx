@@ -24,7 +24,7 @@ test("darwin: names the machine and gives Finder steps", async () => {
   wrap(<PathHelp />);
   await userEvent.click(trigger());
   const dialog = await screen.findByRole("dialog", { name: "How to find a path" });
-  await waitFor(() => expect(dialog).toHaveTextContent("Paths are on mac, the factory's machine."));
+  await waitFor(() => expect(dialog).toHaveTextContent("Paths are on mac, this server."));
   expect(dialog).toHaveTextContent("~ means /Users/or.");
   expect(dialog).toHaveTextContent("In Finder, select the folder");
   expect(dialog).toHaveTextContent("Or run pwd in a terminal opened in the folder.");
@@ -51,7 +51,7 @@ test("fallback: both platforms, no error UI", async () => {
   await userEvent.click(trigger());
   const dialog = await screen.findByRole("dialog");
   await waitFor(() => expect(api.calls.some((c) => c.url === "/api/host")).toBe(true));
-  expect(dialog).toHaveTextContent("Paths are on the factory's machine.");
+  expect(dialog).toHaveTextContent("Paths are on this server.");
   expect(dialog).not.toHaveTextContent("~ means");
   expect(within(dialog).getByText("macOS")).toBeInTheDocument();
   expect(within(dialog).getByText("Linux")).toBeInTheDocument();

@@ -11,7 +11,7 @@ export const CONFIG_FIELD_MSG = {
   warmWindowRange: "Use 1 to 1,440 minutes.",
   envName: CONFIG_MSG.envName,
   /** The env-name row's errors (spec §13.0): tier 1, the syntax, and a name this agent already sets. */
-  reservedEnv: "Reserved by the factory.",
+  reservedEnv: "Reserved by Brownie.",
   envSyntax: "Use A–Z, 0–9 and _.",
   alreadySetHere: "Already set here: pick one.",
   pickSecret: "Pick a secret.",
@@ -32,8 +32,8 @@ export const CONFIG_COPY = {
    */
   chiefBuiltIn: (local: boolean) =>
     `Most of a Chief of Staff's setup is built in. You can change its name, model, effort, credential and kits${local ? ", and move it to Docker" : ""}.`,
-  /** A Chief of Staff's Persona section: its role is the factory's, not an AGENTS.md. */
-  chiefPersona: "Its role is built in and updates with the factory.",
+  /** A Chief of Staff's Persona section: its role is Brownie's, not an AGENTS.md. */
+  chiefPersona: "Its role is built in and updates with Brownie.",
   custom: "Custom…",
   thisAgent: "This agent",
   /** An empty value on a read-only page. */
@@ -194,15 +194,15 @@ export const fileHasEdits = (file: string) =>
 
 /** The runtime and permission-mode notes (spec §2.3). The wording of the local-runtime reason matches Agent details. */
 export const RUNTIME_COPY = {
-  localDisabled: "Disabled on this factory: set `BROWNIE_ALLOW_LOCAL_RUNTIME` on the server",
+  localDisabled: "Disabled on this server: set `BROWNIE_ALLOW_LOCAL_RUNTIME` on the server",
   permissionNote: "Applies at each agent's next start",
   bypassNeedsDocker: "Bypass needs Docker",
 } as const;
 
-/** The Run settings section (spec §13.3): the warm window inherits the factory's setting or is set here. */
+/** The Run settings section (spec §13.3): the warm window inherits the team's setting or is set here. */
 export const RUN_SETTINGS_COPY = {
   title: "Run settings",
-  factorySetting: "Factory setting",
+  teamSetting: "Team setting",
   override: "Override",
   setHere: "Set here",
   useDefault: "Use default",
@@ -226,7 +226,7 @@ export const RUN_SETTINGS_COPY = {
   /** The Credential select's placeholder when agent.yaml can't be read: nothing to pick, nothing known. */
   credentialNote: "Applies at the next start. Same restart as other run settings.",
   imageNote:
-    "Empty uses the factory's image, which updates with each release. Enter one to pin your own.",
+    "Empty uses the default image, which updates with each release. Enter one to pin your own.",
   /** agent.yaml doesn't parse (a hand edit): the rows show what applies, and the file tab is where it gets fixed. */
   fixYaml: "Fix agent.yaml to change these.",
   fixProfileYaml: "Fix profile.yaml to change these.",
@@ -297,7 +297,7 @@ export const BROWSER_SETTING_COPY = {
   username: "Username",
   usernameNote: "Optional.",
   password: "Password",
-  passwordNote: "A factory secret, used only by the browser.",
+  passwordNote: "A team secret, used only by the browser.",
   pickSecret: "Pick a secret",
   none: "None",
   on: "On",

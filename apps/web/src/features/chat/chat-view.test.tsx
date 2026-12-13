@@ -768,8 +768,8 @@ test.each([
     "settings",
     "team",
     null,
-    "Changed factory settings",
-    "factory settings",
+    "Changed team settings",
+    "team settings",
     "/settings/team",
   ],
   [

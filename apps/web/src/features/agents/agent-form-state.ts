@@ -22,7 +22,7 @@ export type PickableProfile = {
   description: string;
   kits: string[];
   runtime?: "docker" | "local";
-  /** `undefined` is the factory image. */
+  /** `undefined` is the default image. */
   image?: string;
   model?: string;
   effort?: string;
@@ -48,7 +48,7 @@ export type CreateDraft = {
   runtime?: "docker" | "local";
   /** The risk box of a local run: a separate act each time, never kept. */
   acknowledged?: boolean;
-  /** `""` is the factory image. */
+  /** `""` is the default image. */
   image: string;
   /** `""` is no description. */
   description: string;
@@ -159,7 +159,7 @@ export function edit<K extends keyof CreateDraft>(
  * Picks (or, with `undefined`, clears) the profile. What the previous pick filled is taken back first; then the new
  * profile fills only what is empty. Its model, effort and credential land in the choices of its own harness. A profile's
  * credential is preselected only when it is one of that harness's and exists. A profile's `local` runtime is ignored
- * when the factory disallows local.
+ * when the team disallows local.
  */
 export function pickProfile(
   d: CreateDraft,

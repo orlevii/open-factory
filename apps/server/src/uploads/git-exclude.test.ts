@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
-import { excludeFactoryDir } from "./git-exclude.ts";
+import { excludeBrownieDir } from "./git-exclude.ts";
 
 const tmp = (p: string) => realpathSync(mkdtempSync(path.join(tmpdir(), p)));
 const git = (cwd: string, ...args: string[]) =>
@@ -34,8 +34,8 @@ test("appends .brownie/ to info/exclude once, append-only, never touching .gitig
   const exclude = path.join(wd, ".git/info/exclude");
   mkdirSync(path.dirname(exclude), { recursive: true });
   writeFileSync(exclude, "# mine\n*.log");
-  expect(await excludeFactoryDir(wd, [wd])).toBe("added");
-  expect(await excludeFactoryDir(wd, [wd])).toBe("present");
+  expect(await excludeBrownieDir(wd, [wd])).toBe("added");
+  expect(await excludeBrownieDir(wd, [wd])).toBe("present");
   expect(readFileSync(exclude, "utf8")).toBe("# mine\n*.log\n.brownie/\n");
   expect(readFileSync(path.join(wd, ".gitignore"), "utf8")).toBe("node_modules\n");
   // Git really ignores the uploads.
@@ -50,7 +50,7 @@ test("an exclude that already lists .brownie/ is left unchanged", async () => {
   const exclude = path.join(wd, ".git/info/exclude");
   mkdirSync(path.dirname(exclude), { recursive: true });
   writeFileSync(exclude, "*.log\n/.brownie\n");
-  expect(await excludeFactoryDir(wd, [wd])).toBe("present");
+  expect(await excludeBrownieDir(wd, [wd])).toBe("present");
   expect(readFileSync(exclude, "utf8")).toBe("*.log\n/.brownie\n");
 });
 
@@ -59,7 +59,7 @@ test("creates info/exclude when the repository has none", async () => {
   git(wd, "init", "-q");
   const { rmSync } = await import("node:fs");
   rmSync(path.join(wd, ".git/info"), { recursive: true, force: true });
-  expect(await excludeFactoryDir(wd, [wd])).toBe("added");
+  expect(await excludeBrownieDir(wd, [wd])).toBe("added");
   expect(readFileSync(path.join(wd, ".git/info/exclude"), "utf8")).toBe(".brownie/\n");
 });
 
@@ -71,10 +71,10 @@ test("a worktree writes the common git dir's exclude, shared by every worktree",
   git(repo, "commit", "-qm", "init");
   const wt = path.join(tmp("wts-"), "dev");
   git(repo, "worktree", "add", "-q", wt, "-b", "dev");
-  expect(await excludeFactoryDir(wt, [wt, repo])).toBe("added");
+  expect(await excludeBrownieDir(wt, [wt, repo])).toBe("added");
   expect(readFileSync(path.join(repo, ".git/info/exclude"), "utf8")).toContain(".brownie/\n");
   expect(existsSync(path.join(repo, ".git/worktrees/dev/info/exclude"))).toBe(false);
-  expect(await excludeFactoryDir(wt, [wt, repo])).toBe("present");
+  expect(await excludeBrownieDir(wt, [wt, repo])).toBe("present");
   mkdirSync(path.join(wt, ".brownie/uploads"), { recursive: true });
   writeFileSync(path.join(wt, ".brownie/uploads/a.txt"), "x");
   expect(git(wt, "status", "--porcelain")).not.toContain(".brownie");
@@ -82,7 +82,7 @@ test("a worktree writes the common git dir's exclude, shared by every worktree",
 
 test("no repository: nothing is written", async () => {
   const wd = tmp("wd-");
-  expect(await excludeFactoryDir(wd, [wd])).toBe("no_repo");
+  expect(await excludeBrownieDir(wd, [wd])).toBe("no_repo");
   expect(existsSync(path.join(wd, ".git"))).toBe(false);
 });
 
@@ -90,7 +90,7 @@ test("a .git file pointing outside the allowed roots is refused, and nothing is 
   const wd = tmp("wd-");
   const elsewhere = tmp("elsewhere-");
   writeFileSync(path.join(wd, ".git"), `gitdir: ${elsewhere}\n`);
-  expect(await excludeFactoryDir(wd, [wd])).toBe("refused");
+  expect(await excludeBrownieDir(wd, [wd])).toBe("refused");
   expect(existsSync(path.join(elsewhere, "info"))).toBe(false);
 });
 
@@ -98,14 +98,14 @@ test("a symlinked .git, info or exclude is refused", async () => {
   const outside = tmp("outside-");
   const a = tmp("wd-");
   symlinkSync(outside, path.join(a, ".git"));
-  expect(await excludeFactoryDir(a, [a])).toBe("refused");
+  expect(await excludeBrownieDir(a, [a])).toBe("refused");
 
   const b = tmp("wd-");
   git(b, "init", "-q");
   const { rmSync } = await import("node:fs");
   rmSync(path.join(b, ".git/info"), { recursive: true, force: true });
   symlinkSync(outside, path.join(b, ".git/info"));
-  expect(await excludeFactoryDir(b, [b])).toBe("refused");
+  expect(await excludeBrownieDir(b, [b])).toBe("refused");
 
   const c = tmp("wd-");
   git(c, "init", "-q");
@@ -113,6 +113,6 @@ test("a symlinked .git, info or exclude is refused", async () => {
   writeFileSync(target, "keep\n");
   rmSync(path.join(c, ".git/info/exclude"), { force: true });
   symlinkSync(target, path.join(c, ".git/info/exclude"));
-  expect(await excludeFactoryDir(c, [c])).toBe("refused");
+  expect(await excludeBrownieDir(c, [c])).toBe("refused");
   expect(readFileSync(target, "utf8")).toBe("keep\n");
 });

@@ -341,7 +341,7 @@ async function quiet(handles: string[]) {
     1000,
   );
 }
-const factoryTools = (tools: string[]) => tools.filter((t) => t.startsWith("mcp__brownie__"));
+const brownieTools = (tools: string[]) => tools.filter((t) => t.startsWith("mcp__brownie__"));
 const git = (cwd: string, ...args: string[]) =>
   execFileSync(
     "git",
@@ -583,7 +583,7 @@ try {
   check(
     `2. lead's system/init lists ${SPAWN}`,
     Boolean(leadInit?.tools.includes(SPAWN)),
-    `factory tools: ${leadInit ? factoryTools(leadInit.tools).join(", ") : "no init seen"}`,
+    `brownie tools: ${leadInit ? brownieTools(leadInit.tools).join(", ") : "no init seen"}`,
   );
 
   // 3. The tool_result arrives within 60 s of the tool_call.
@@ -630,7 +630,7 @@ try {
     childInit.tools.includes(SEND) &&
       !childInit.tools.includes(SPAWN) &&
       !childInit.tools.includes(TERMINATE),
-    `factory tools: ${factoryTools(childInit.tools).join(", ") || "none"}`,
+    `brownie tools: ${brownieTools(childInit.tools).join(", ") || "none"}`,
   );
 
   // 5. Its first message_in is lead's brief; it answers pineapple.

@@ -27,7 +27,7 @@ const previewOf = (markdown: string) => {
  *  name: the first thing on line one. */
 function Sender({ item }: { item: InboxItem }) {
   const about = aboutOf(item);
-  // Design §10.4: a form request's row starts with its requester, not Brownie that carried it.
+  // Design §10.4: a form request's row starts with its requester, not the system notice that carried it.
   const requester = requesterOf(item);
   if (requester)
     return requester.ownerLabel !== undefined ? (

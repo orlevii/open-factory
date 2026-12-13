@@ -3,7 +3,7 @@ import { expiryState } from "@/features/settings/sign-in/expiry";
 import type { InboxItem } from "./api";
 
 /**
- * What a Brownie item is "about": the agent's `@handle`, a deleted branch's marked name (no `@`, B4 Q117), or a
+ * What a Brownie notice is about: the agent's `@handle`, a deleted branch's marked name (no `@`, B4 Q117), or a
  * credential's name (mono, no `@`).
  */
 export function aboutOf(item: InboxItem): string | undefined {

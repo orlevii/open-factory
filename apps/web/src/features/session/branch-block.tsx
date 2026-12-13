@@ -5,7 +5,7 @@ import { DeletedName } from "@/features/branches/deleted-name";
 import { usePrincipal } from "@/features/principals/use-principal";
 import { AgentLink, ClampedMarkdown } from "./message-block";
 import { CallBlock, FailedNote } from "./outgoing-message";
-import { factoryArgs, type Row } from "./rows";
+import { brownieArgs, type Row } from "./rows";
 import { parseWho, refOfWho } from "./who";
 
 type BranchRow = Extract<Row, { kind: "branch" }>;
@@ -51,7 +51,7 @@ export function BranchBlock({
   onToggleCall(): void;
   rowProps: Record<string, unknown>;
 }) {
-  const input = factoryArgs(row.call) as { name: string; brief: string };
+  const input = brownieArgs(row.call) as { name: string; brief: string };
   const started = parseBranchResult(row.result);
   const failed = row.result?.isError === true || !!row.denial;
   const done = started !== undefined && !failed;

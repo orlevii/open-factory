@@ -187,16 +187,16 @@ async function checkMarkdownTree(
 
 /**
  * Agent-written skills, subagents and commands (R12). Skill and subagent frontmatter can declare `hooks`, and subagents
- * `mcpServers`. Entries of `.claude/skills/` Brownie linked (`factoryLinks`, the names it just linked) may declare
+ * `mcpServers`. Entries of `.claude/skills/` Brownie linked (`brownieLinks`, the names it just linked) may declare
  * hooks: they are human-registered and shown under "Runs code". Profile `files/` can't write under `.claude`, so
  * everything else there is agent-written.
  */
 export async function checkAgentFrontmatter(
   workdir: string,
-  factoryLinks: Set<string>,
+  brownieLinks: Set<string>,
 ): Promise<void> {
   for (const name of await entriesOf(workdir, path.join(CLAUDE, "skills"))) {
-    if (factoryLinks.has(name)) continue;
+    if (brownieLinks.has(name)) continue;
     const label = `skills/${name}`;
     const keys = await frontmatterKeys(
       path.join(workdir, CLAUDE, "skills", name, "SKILL.md"),

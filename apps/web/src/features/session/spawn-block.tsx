@@ -9,7 +9,7 @@ import { formatBy } from "./format-by";
 import { AgentLink, ClampedMarkdown } from "./message-block";
 import { CallBlock, FailedNote } from "./outgoing-message";
 import { QuietLine } from "./quiet-line";
-import { factoryArgs, type Row } from "./rows";
+import { brownieArgs, type Row } from "./rows";
 import { denialText } from "./tool-call-row";
 import { refOfWho, whoHandle } from "./who";
 
@@ -84,7 +84,7 @@ export function SpawnBlock({
   onToggleCall(): void;
   rowProps: Record<string, unknown>;
 }) {
-  const input = factoryArgs(row.call) as { profile: string; description: string; prompt: string };
+  const input = brownieArgs(row.call) as { profile: string; description: string; prompt: string };
   const spawned = parseSpawnResult(row.result);
   const failed = row.result?.isError === true || !!row.denial;
   const profile = input.profile;
@@ -173,7 +173,7 @@ export function TerminateLine({
   row: TerminateRow;
   rowProps: Record<string, unknown>;
 }) {
-  const target = (factoryArgs(row.call) as { target: string }).target;
+  const target = (brownieArgs(row.call) as { target: string }).target;
   const who = <NamedAgent name={target} />;
   const failed = row.result?.isError === true || !!row.denial;
   let text: ReactNode;

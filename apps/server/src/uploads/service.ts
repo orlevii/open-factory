@@ -11,7 +11,7 @@ import { type AgentRecord, agentRecords } from "../principals/principal-store.ts
 import { SYSTEM } from "../principals/viewer.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
-import { excludeFactoryDir } from "./git-exclude.ts";
+import { excludeBrownieDir } from "./git-exclude.ts";
 import { storedUploadName } from "./names.ts";
 import { type Refusal, type Sniffed, sniffType } from "./sniff.ts";
 import { type StoreHooks, UploadStore } from "./store.ts";
@@ -213,7 +213,7 @@ export class UploadService {
   private async exclude(agent: AgentRecord, workdir: string) {
     const owner = agent.kind === "ephemeral" ? await activeSpawnerOf(this.d.db, agent) : agent;
     const grants = await projectsNamed(this.d.db, await this.boundingProjects(owner));
-    const outcome = await excludeFactoryDir(workdir, [workdir, ...grants.map((g) => g.hostPath)]);
+    const outcome = await excludeBrownieDir(workdir, [workdir, ...grants.map((g) => g.hostPath)]);
     if (outcome === "refused")
       this.d.log.warn(
         { agent: agent.handle },

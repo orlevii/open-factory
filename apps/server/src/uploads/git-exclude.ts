@@ -23,7 +23,7 @@ const inside = (root: string, p: string) => {
  * `allowedRoots` (the workdir and the agent's granted projects), every component is `lstat`ed from that root (a link
  * anywhere is "refused") and the file is opened with `O_NOFOLLOW`.
  */
-export async function excludeFactoryDir(
+export async function excludeBrownieDir(
   workdir: string,
   allowedRoots: string[],
 ): Promise<ExcludeOutcome> {

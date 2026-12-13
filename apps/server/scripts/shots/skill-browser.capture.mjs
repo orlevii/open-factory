@@ -175,7 +175,7 @@ export default {
     const lib = (await s.api("GET", "/api/library/skills")).json;
     const hostSkills = path.join(lib.hostDir, "skills");
     // The runner's home holds the host dir and the factory home side by side.
-    const brownieHome = path.join(path.dirname(lib.hostDir), "factory");
+    const brownieHome = path.join(path.dirname(lib.hostDir), "brownie");
 
     // Host skills.
     const tdd = path.join(hostSkills, "tdd");

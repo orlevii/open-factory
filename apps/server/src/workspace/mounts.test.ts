@@ -243,11 +243,11 @@ describe("bundled skills", () => {
 
   beforeEach(() => {
     hostHome = tmp("host-home-");
-    const factory = path.join(hostHome, "brownie");
-    configDir = path.join(factory, "agents/lead/config");
+    const brownie = path.join(hostHome, "brownie");
+    configDir = path.join(brownie, "agents/lead/config");
     skill = path.join(configDir, "skills/x");
-    const workdir = path.join(factory, "agents/lead/workspace");
-    for (const d of [skill, workdir, path.join(factory, "state/agents/bob")])
+    const workdir = path.join(brownie, "agents/lead/workspace");
+    for (const d of [skill, workdir, path.join(brownie, "state/agents/bob")])
       mkdirSync(d, { recursive: true });
     writeFileSync(path.join(configDir, "AGENTS.md"), "persona");
     mkdirSync(path.join(hostHome, ".ssh"));
@@ -261,7 +261,7 @@ describe("bundled skills", () => {
       configDir,
       kits: [],
       cliBundle,
-      brownieHome: factory,
+      brownieHome: brownie,
       home: hostHome,
       dockerSockets: [],
     };
@@ -364,10 +364,10 @@ describe("bundled skills", () => {
   });
 
   test("agents/<ref> as a link to a folder elsewhere in BROWNIE_HOME voids the exemption", async () => {
-    const factory = bctx.brownieHome;
-    const real = path.join(factory, "profiles/t");
+    const brownie = bctx.brownieHome;
+    const real = path.join(brownie, "profiles/t");
     mkdirSync(path.join(real, "config/skills/x"), { recursive: true });
-    const agentDir = path.join(factory, "agents/lead");
+    const agentDir = path.join(brownie, "agents/lead");
     rmSync(agentDir, { recursive: true });
     symlinkSync(real, agentDir);
     const p = path.join(real, "config/skills/x");
@@ -396,7 +396,7 @@ describe("bundled skills", () => {
 // nothing else under kits/ ever mounts.
 describe("kit skills", () => {
   let hostHome: string;
-  let factory: string;
+  let brownie: string;
   let gh: string;
   let kctx: MountCheckContext;
   const mountOf = (source: string, readOnly = true) => ({ source, target: source, readOnly });
@@ -404,14 +404,14 @@ describe("kit skills", () => {
 
   beforeEach(() => {
     hostHome = tmp("host-home-");
-    factory = path.join(hostHome, "brownie");
-    gh = path.join(factory, "kits/github/skills/gh");
-    const workdir = path.join(factory, "agents/lead/workspace");
+    brownie = path.join(hostHome, "brownie");
+    gh = path.join(brownie, "kits/github/skills/gh");
+    const workdir = path.join(brownie, "agents/lead/workspace");
     for (const d of [
       path.join(gh, "deep"),
-      path.join(factory, "kits/other/skills/o"),
-      path.join(factory, "kits/other/skills/gh"),
-      path.join(factory, "agents/lead/config/skills/x"),
+      path.join(brownie, "kits/other/skills/o"),
+      path.join(brownie, "kits/other/skills/gh"),
+      path.join(brownie, "agents/lead/config/skills/x"),
       workdir,
     ])
       mkdirSync(d, { recursive: true });
@@ -423,10 +423,10 @@ describe("kit skills", () => {
       grantedPaths: [],
       skillPaths: [],
       bundledSkillPaths: [gh],
-      configDir: path.join(factory, "agents/lead/config"),
+      configDir: path.join(brownie, "agents/lead/config"),
       kits: ["default", "github"],
       cliBundle,
-      brownieHome: factory,
+      brownieHome: brownie,
       home: hostHome,
       dockerSockets: [],
     };
@@ -438,12 +438,12 @@ describe("kit skills", () => {
   });
 
   test("kits/, the kit folder kits/github, its skills/, kit.yaml and a deeper path are refused, declared in any kind", async () => {
-    writeFileSync(path.join(factory, "kits/github/kit.yaml"), "{}\n");
+    writeFileSync(path.join(brownie, "kits/github/kit.yaml"), "{}\n");
     for (const p of [
-      path.join(factory, "kits"),
-      path.join(factory, "kits/github"),
-      path.join(factory, "kits/github/skills"),
-      path.join(factory, "kits/github/kit.yaml"),
+      path.join(brownie, "kits"),
+      path.join(brownie, "kits/github"),
+      path.join(brownie, "kits/github/skills"),
+      path.join(brownie, "kits/github/kit.yaml"),
       path.join(gh, "deep"),
     ])
       for (const readOnly of [true, false]) {
@@ -455,7 +455,7 @@ describe("kit skills", () => {
   });
 
   test("a kit the agent doesn't carry, or one only its sibling agent carries, is refused", async () => {
-    const other = path.join(factory, "kits/other/skills/o");
+    const other = path.join(brownie, "kits/other/skills/o");
     await expect(
       checkMounts([mountOf(other)], { ...kctx, bundledSkillPaths: [other] }),
     ).rejects.toThrow(IN_KITS);
@@ -470,16 +470,16 @@ describe("kit skills", () => {
     ["skills/ swapped for a link to another kit's skills/", "dir"],
     ["kits/github swapped for a link to another kit", "kit"],
   ])("refuses %s", async (_n, what) => {
-    const kit = path.join(factory, "kits/github");
+    const kit = path.join(brownie, "kits/github");
     if (what === "entry") {
       rmSync(gh, { recursive: true });
       symlinkSync(path.join(hostHome, ".ssh"), gh);
     } else if (what === "dir") {
       rmSync(path.join(kit, "skills"), { recursive: true });
-      symlinkSync(path.join(factory, "kits/other/skills"), path.join(kit, "skills"));
+      symlinkSync(path.join(brownie, "kits/other/skills"), path.join(kit, "skills"));
     } else {
       rmSync(kit, { recursive: true });
-      symlinkSync(path.join(factory, "kits/other"), kit);
+      symlinkSync(path.join(brownie, "kits/other"), kit);
     }
     const real = realpathSync(gh, { encoding: "utf8" });
     for (const d of [gh, real]) {
@@ -504,13 +504,13 @@ describe("GitHub skills", () => {
 
   beforeEach(() => {
     hostHome = tmp("host-home-");
-    const factory = path.join(hostHome, "brownie");
-    gh = path.join(factory, "state/library/github");
-    const workdir = path.join(factory, "agents/lead/workspace");
+    const brownie = path.join(hostHome, "brownie");
+    gh = path.join(brownie, "state/library/github");
+    const workdir = path.join(brownie, "agents/lead/workspace");
     for (const d of [
       path.join(gh, "acme-skills/abc123/grilling"),
       workdir,
-      path.join(factory, "state/agents/bob/x"),
+      path.join(brownie, "state/agents/bob/x"),
     ])
       mkdirSync(d, { recursive: true });
     mkdirSync(path.join(hostHome, ".ssh/acme-skills/abc123/grilling"), { recursive: true });
@@ -521,10 +521,10 @@ describe("GitHub skills", () => {
       grantedPaths: [],
       skillPaths: [],
       bundledSkillPaths: [],
-      configDir: path.join(factory, "agents/lead/config"),
+      configDir: path.join(brownie, "agents/lead/config"),
       kits: [],
       cliBundle,
-      brownieHome: factory,
+      brownieHome: brownie,
       home: hostHome,
       dockerSockets: [],
     };
@@ -577,12 +577,12 @@ describe("GitHub skills", () => {
   });
 
   test("one level up (<id>), the github root, state/library and state/ are refused", async () => {
-    const factory = gctx.brownieHome;
+    const brownie = gctx.brownieHome;
     for (const [p, why] of [
       [path.join(gh, "acme-skills"), IN_FACTORY],
       [gh, IN_FACTORY],
-      [path.join(factory, "state/library"), "it is inside Brownie's state directory"],
-      [path.join(factory, "state"), "it is Brownie's state directory"],
+      [path.join(brownie, "state/library"), "it is inside Brownie's state directory"],
+      [path.join(brownie, "state"), "it is Brownie's state directory"],
       [path.join(gh, "acme-skills/abc123/grilling/deeper"), IN_FACTORY],
     ] as const) {
       mkdirSync(p, { recursive: true });

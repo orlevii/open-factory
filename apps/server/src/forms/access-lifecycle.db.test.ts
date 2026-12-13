@@ -263,9 +263,9 @@ test("an already_on request names who turned it on: the human, Brownie as null, 
   expect((await configureOn("dev", "browser")).statusCode).toBe(200);
   expect((await viewOf(byHuman)).resolvedBy).toEqual({ ref: samRef, handle: "sam", name: "Sam" });
 
-  const byFactory = await askAccess("dev2");
+  const bySystem = await askAccess("dev2");
   await h.app.forms.resolveAlreadyOn(ids.dev2 as string, "browser", null);
-  expect((await viewOf(byFactory)).resolvedBy).toBeNull();
+  expect((await viewOf(bySystem)).resolvedBy).toBeNull();
 
   const cos = await h.seedAgent({ handle: "cos", reportsTo: sam.user.id });
   await h.sql`update agents set chief_of_staff = true where id = ${cos.id}`;

@@ -155,7 +155,7 @@ async function setup(o: {
   const configs = new AgentConfigStore({ brownieHome: home, lock });
   await configs.create(ref, { "agent.yaml": o.yaml, "AGENTS.md": "# Inside\n" });
   mkdirSync(claudeConfigDir(workspace.workdir(ref)), { recursive: true });
-  const factoryConfig = loadConfig({
+  const brownieConfig = loadConfig({
     DATABASE_URL: t.url,
     BROWNIE_SECRET_KEY: KEY,
     BROWNIE_HOME: home,
@@ -199,14 +199,14 @@ async function setup(o: {
   });
   const harnesses = createHarnessRegistry([
     createClaudeAdapter({
-      bins: factoryConfig.harnessBins.claude,
+      bins: brownieConfig.harnessBins.claude,
       driver,
       verifyDriver: driver,
     }),
   ]);
   const prepareStart = createPrepareStart({
     db: t.db,
-    config: factoryConfig,
+    config: brownieConfig,
     harnesses,
     vault,
     workspace,

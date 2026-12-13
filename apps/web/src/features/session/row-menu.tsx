@@ -31,7 +31,7 @@ import { useMedia } from "@/lib/breakpoints";
 import { formatTime } from "./format";
 import { parseSendResults } from "./outgoing-message";
 import { decodeFactBody } from "./report-fact-row";
-import { factoryArgs, type Row } from "./rows";
+import { brownieArgs, type Row } from "./rows";
 import { recipientSummary } from "./speaker-line";
 import { refOfWho, whoHandle, whoName } from "./who";
 
@@ -117,7 +117,7 @@ export function rowMenuItems(
   if (row.kind === "tool" && row.call.args.op === "shell")
     items.push({ kind: "copy", label: "Copy command", text: row.call.args.command });
   if (row.kind === "outgoing") {
-    const body = (factoryArgs(row.call) as { body?: unknown }).body;
+    const body = (brownieArgs(row.call) as { body?: unknown }).body;
     if (typeof body === "string") items.push({ kind: "copy", label: "Copy text", text: body });
   }
   if (row.kind === "outgoing" || row.kind === "spawn" || row.kind === "branch")
@@ -127,7 +127,7 @@ export function rowMenuItems(
     items.push({ kind: "call", label: "View raw", hideLabel: "Hide raw" });
   }
   if (row.kind === "outgoing") {
-    const to = (factoryArgs(row.call) as { to: string[] }).to.map(whoName);
+    const to = (brownieArgs(row.call) as { to: string[] }).to.map(whoName);
     if (to.length > 1) items.push({ kind: "recipients", label: "Recipients", text: to.join(", ") });
     // A human's copy lands in the inbox; an agent's in its session. With several recipients each has
     // its own message, so the links are for a send to one.
@@ -182,7 +182,7 @@ export function rowMenuTitle(row: Row, handle: string, handleOf?: HandleOf): str
     case "report_fact":
       return at(`Notice about @${aboutHandle(row.about, handleOf)}`, row.at);
     case "outgoing": {
-      const to = (factoryArgs(row.call) as { to: string[] }).to.map(whoName);
+      const to = (brownieArgs(row.call) as { to: string[] }).to.map(whoName);
       return at(`Message to ${recipientSummary(to)}`, row.at);
     }
     case "spawn":

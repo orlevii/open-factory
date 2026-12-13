@@ -2,7 +2,7 @@ import type { Op, ToolArgs } from "@brownie/shared";
 import type { ComponentType } from "react";
 import type { ToolRow } from "../rows";
 import { bashRenderer } from "./bash";
-import { factoryRenderer, isListedBrownieTool } from "./brownie";
+import { brownieRenderer, isListedBrownieTool } from "./brownie";
 import { diffRenderer } from "./diff";
 import { genericRenderer } from "./generic";
 import { mcpRenderer } from "./mcp";
@@ -38,6 +38,6 @@ const renderers: Record<Op, ToolRenderer> = {
  *  renderer, any other MCP tool the MCP renderer. */
 export function rendererFor(args: ToolArgs): ToolRenderer {
   if (args.op === "mcp" && args.server === "brownie" && isListedBrownieTool(args.tool))
-    return factoryRenderer;
+    return brownieRenderer;
   return renderers[args.op];
 }

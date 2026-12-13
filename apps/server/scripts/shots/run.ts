@@ -195,7 +195,7 @@ async function main() {
     NODE_ENV: "production",
     DATABASE_URL: dbUrl,
     BROWNIE_SECRET_KEY: randomBytes(32).toString("base64"),
-    BROWNIE_HOME: path.join(home, "factory"),
+    BROWNIE_HOME: path.join(home, "brownie"),
     PORT: String(port),
     BROWNIE_AGENT_PORT: String(agentPort),
     PUBLIC_URL: base,

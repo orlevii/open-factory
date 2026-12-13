@@ -383,7 +383,7 @@ async function quiet(handles: Handle[]) {
   );
 }
 
-/** Step 7 (§5.1): no request to the agent listener carried an Origin header; how the factory MCP connected. */
+/** Step 7 (§5.1): no request to the agent listener carried an Origin header; how the brownie MCP connected. */
 async function finalChecks() {
   const posts = mcpRequests.filter((r) => r.method === "POST");
   const listenerCodes: Record<string, number> = {};
@@ -401,7 +401,7 @@ async function finalChecks() {
     const es = await since(handle);
     const unavailable = es.filter((e) => e.event.type === "mcp_unavailable");
     const starts = es.filter((e) => e.event.type === "session_started");
-    // How long after each start the factory MCP answered, and the first call that found the tool missing.
+    // How long after each start the brownie MCP answered, and the first call that found the tool missing.
     // The /mcp requests in the minute after each process start (the log can't tell agents apart: any agent's).
     const procs = es.filter((e) => e.event.type === "process_started");
     const timing = procs.map((p) => {
@@ -418,7 +418,7 @@ async function finalChecks() {
         .slice(0, 6)
         .map((r) => `+${((r.time - t0) / 1000).toFixed(1)} s ${r.status ?? "no response"}`)
         .join(", ");
-      return `process start seq ${p.seq} at ${p.at}: system/init factory status ${status}; POST /mcp after it: ${list || "none"}`;
+      return `process start seq ${p.seq} at ${p.at}: system/init brownie status ${status}; POST /mcp after it: ${list || "none"}`;
     });
     const missing = calls(es, "mcp__brownie__send_message")
       .concat(calls(es, "mcp__brownie__list_peers"))
@@ -426,10 +426,10 @@ async function finalChecks() {
     const searching = es.filter(
       (e) =>
         e.event.type === "tool_result" &&
-        /MCP servers are still connecting: factory/.test(e.event.text),
+        /MCP servers are still connecting: brownie/.test(e.event.text),
     );
     check(
-      `7. ${handle}: the factory tools were there when the agent first needed them (no "No such tool available", no "still connecting"), no mcp_unavailable`,
+      `7. ${handle}: the brownie tools were there when the agent first needed them (no "No such tool available", no "still connecting"), no mcp_unavailable`,
       starts.length > 0 &&
         missing.length === 0 &&
         searching.length === 0 &&

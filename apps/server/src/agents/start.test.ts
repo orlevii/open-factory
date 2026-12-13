@@ -48,7 +48,7 @@ let configs: AgentConfigStore;
 let resolver: ConfigResolver;
 let kits: KitIndex;
 let hostClaude: string;
-let factoryConfig: Config;
+let brownieConfig: Config;
 /** The real prepareStart with `loaded` bound, as `AgentRuntimes` binds it for every start. */
 let prepareStart: StartPreparer;
 /** The same, with a stub ContainerManager: Docker starts get past the "isn't configured" check. */
@@ -151,7 +151,7 @@ beforeEach(async () => {
     lock,
   });
   configs = new AgentConfigStore({ brownieHome: home, lock });
-  factoryConfig = loadConfig({
+  brownieConfig = loadConfig({
     DATABASE_URL: t.url,
     BROWNIE_SECRET_KEY: KEY,
     BROWNIE_HOME: home,
@@ -159,7 +159,7 @@ beforeEach(async () => {
     BROWNIE_CLI_BUNDLE: cliBundle,
     LOG_LEVEL: "silent",
   });
-  factoryConfig.cliBundle = cliBundle;
+  brownieConfig.cliBundle = cliBundle;
   kits = new KitIndex({
     db: t.db,
     brownieHome: home,
@@ -177,7 +177,7 @@ beforeEach(async () => {
   });
   const deps = {
     db: t.db,
-    config: factoryConfig,
+    config: brownieConfig,
     harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace,
@@ -240,7 +240,7 @@ test("a start takes the workspace lock by the owner's ref", async () => {
   };
   const prepare = createPrepareStart({
     db: t.db,
-    config: factoryConfig,
+    config: brownieConfig,
     harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace,
@@ -867,7 +867,7 @@ test("prepare fails closed when .claude-config is a symlink to a host dir", asyn
 
 test("gate off: local start fails closed with fix=runtime, before prepare; nothing is touched", async () => {
   const prepare = vi.spyOn(workspace, "prepare");
-  factoryConfig.allowLocalRuntime = false;
+  brownieConfig.allowLocalRuntime = false;
   try {
     await expect(prepareStart(agent, { agentToken: "tok" })).rejects.toMatchObject({
       name: "AgentStartError",
@@ -877,21 +877,21 @@ test("gate off: local start fails closed with fix=runtime, before prepare; nothi
     });
     expect(prepare).not.toHaveBeenCalled();
   } finally {
-    factoryConfig.allowLocalRuntime = true;
+    brownieConfig.allowLocalRuntime = true;
     prepare.mockRestore();
   }
 });
 
 test("gate off: a docker agent is never gated", async () => {
   const a = await seedAgent({ yaml: "harness: claude\nruntime: docker\n" });
-  factoryConfig.allowLocalRuntime = false;
+  brownieConfig.allowLocalRuntime = false;
   try {
     // This start has no ContainerManager: the post-gate Docker error proves it got past the local-runtime gate.
     await expect(prepareStart(a, { agentToken: "tok" })).rejects.toMatchObject({
       message: "The Docker runtime isn't configured on this server.",
     });
   } finally {
-    factoryConfig.allowLocalRuntime = true;
+    brownieConfig.allowLocalRuntime = true;
   }
 });
 
@@ -1059,7 +1059,7 @@ test("deriveInheritance fails closed with no fix when the spawner row doesn't ex
   const child = await seedChild();
   await expect(
     deriveInheritance(
-      { db: t.db, config: factoryConfig, resolver, loaded: () => undefined },
+      { db: t.db, config: brownieConfig, resolver, loaded: () => undefined },
       { ...child, reportsTo: "ghost" },
       await resolver.effective(child, agent),
     ),
@@ -1164,7 +1164,7 @@ const browserPrepare = (
 ) => {
   const prepare = createPrepareStart({
     db: t.db,
-    config: factoryConfig,
+    config: brownieConfig,
     harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace,
@@ -1183,7 +1183,7 @@ const found = (v: string) => async () => ({ code: 0, stdout: `agent-browser ${v}
 test("with browser on, a local agent's env points at its own listener with its token", async () => {
   writeConfig(agent, "agent.yaml", BROWSER_YAML);
   const spec = await browserPrepare(found("0.45.0"))(agent);
-  expect(spec.env.AGENT_BROWSER_CDP).toBe(`ws://127.0.0.1:${factoryConfig.agentPort}/browser`);
+  expect(spec.env.AGENT_BROWSER_CDP).toBe(`ws://127.0.0.1:${brownieConfig.agentPort}/browser`);
   expect(JSON.parse(spec.env.AGENT_BROWSER_CDP_HEADERS as string)).toEqual({
     Authorization: "Bearer tok-b",
   });
@@ -1194,7 +1194,7 @@ test("a Docker agent's browser URL uses the agentUrl host", async () => {
   let checks = 0;
   const prepare = createPrepareStart({
     db: t.db,
-    config: { ...factoryConfig, agentUrl: "http://host.docker.internal:3999" },
+    config: { ...brownieConfig, agentUrl: "http://host.docker.internal:3999" },
     harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace,
@@ -1295,7 +1295,7 @@ test("a supported setup with browser off never probes support", async () => {
 function insidePrepare(sysbox: (o: { fresh: true }) => Promise<SysboxSupport>) {
   return createPrepareStart({
     db: t.db,
-    config: factoryConfig,
+    config: brownieConfig,
     harnesses: testHarnesses(new FakeDriver()),
     vault,
     workspace,

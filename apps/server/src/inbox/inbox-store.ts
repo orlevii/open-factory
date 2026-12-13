@@ -386,16 +386,16 @@ export class InboxStore {
         continue;
       }
       // By kind and sender columns: a human-authored mention is that human, not Brownie.
-      const factory = !r.fromHandle || r.m.kind === "system" || r.m.kind === "task_update";
+      const fromSystem = !r.fromHandle || r.m.kind === "system" || r.m.kind === "task_update";
       const sender = senders.get(r.m.id);
       const fromHidden = r.fromKind === "agent" && r.fromRef ? hidden.get(r.fromRef) : undefined;
       const aboutHidden = r.subjectRef ? hidden.get(r.subjectRef) : undefined;
       const fromAgent = r.fromKind === "agent" ? r.fromRef : null;
       const agentRef =
-        sender?.agentRef ?? (factory ? r.subjectRef : fromAgent) ?? r.subjectRef ?? "";
+        sender?.agentRef ?? (fromSystem ? r.subjectRef : fromAgent) ?? r.subjectRef ?? "";
       // Q132: the item's agent (its sender, or the subject of a Brownie notice) is a deleted branch: the web opens its
       // parent's Chat, or nothing when the viewer can't see the parent.
-      const fromItsAgent = !factory && fromAgent !== null;
+      const fromItsAgent = !fromSystem && fromAgent !== null;
       const gone = fromItsAgent ? r.fromDeleted : r.subjectRef !== null && r.subjectDeleted;
       const parentRef = fromItsAgent ? r.fromParentRef : r.subjectParentRef;
       const task =
@@ -412,7 +412,7 @@ export class InboxStore {
         kind: r.item.kind === "message" ? "notice" : r.item.kind,
         read: r.item.readAt !== null,
         from:
-          factory || !r.fromHandle || !r.fromRef || !r.fromKind
+          fromSystem || !r.fromHandle || !r.fromRef || !r.fromKind
             ? { kind: "system" }
             : fromHidden
               ? { kind: "agent", ref: r.fromRef, private: fromHidden }

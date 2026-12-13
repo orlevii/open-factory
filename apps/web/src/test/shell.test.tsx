@@ -51,7 +51,7 @@ test("the wordmark links to the Inbox", async () => {
   renderApp("/agents", alice);
   const nav = await screen.findByRole("navigation", { name: "Main" });
   expect(nav).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Open Factory" })).toHaveAttribute("href", "/inbox");
+  expect(screen.getByRole("link", { name: "Brownie" })).toHaveAttribute("href", "/inbox");
 });
 
 test("the skip link is the first focusable element and targets main#content", async () => {

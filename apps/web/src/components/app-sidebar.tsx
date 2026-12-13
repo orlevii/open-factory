@@ -180,10 +180,10 @@ export function AppSidebar() {
         <Link
           to="/inbox"
           onClick={closeMobile}
-          aria-label="Open Factory"
+          aria-label="Brownie"
           className="flex items-center rounded-md group-data-[collapsible=icon]:justify-center"
         >
-          <Wordmark className="h-5 group-data-[collapsible=icon]:hidden" />
+          <Wordmark className="h-[29px] group-data-[collapsible=icon]:hidden" />
           <Mark className="hidden size-5 group-data-[collapsible=icon]:block" />
         </Link>
       </SidebarHeader>

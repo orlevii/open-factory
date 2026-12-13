@@ -327,6 +327,8 @@ export default {
   epoch: EPOCH,
 
   async seed(s) {
+    // A new user is sent to onboarding until it is done or skipped; skip it so every route shows the app.
+    await s.api("POST", "/api/onboarding/skip", {});
     await s.credential({ name: "claude-main", harness: "claude", kind: "api_key" });
     await s.agent({
       handle: "lead",

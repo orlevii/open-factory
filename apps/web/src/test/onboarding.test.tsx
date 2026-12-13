@@ -203,7 +203,7 @@ test.each([
   const h = await heading(name);
   await waitFor(() => expect(h).toHaveFocus());
   expect(screen.getByText(step)).toBeInTheDocument();
-  expect(document.title).toBe("Set up · Open Factory");
+  expect(document.title).toBe("Set up · Brownie");
 });
 
 test("moving from step 2 back to step 1 moves focus to the new heading", async () => {

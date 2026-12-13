@@ -11,7 +11,7 @@ export type OnboardingStep = 1 | 2;
 /** A step draws its body only once every query it needs has resolved (spec §7.3). */
 export type StepState = "loading" | "error" | "ready";
 
-const TITLE = "Set up · Open Factory";
+const TITLE = "Set up · Brownie";
 const LOAD_FAILED = "Couldn't load this step.";
 
 /**

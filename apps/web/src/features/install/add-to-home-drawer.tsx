@@ -45,7 +45,7 @@ const STEPS = [
     body: (
       <>
         <span className="block text-[0.875rem] font-medium">
-          Open Open Factory from your Home Screen
+          Open Brownie from your Home Screen
         </span>
         <span className="block text-[0.8125rem] text-muted-foreground">
           It starts signed out: sign in again, then turn on Notifications.

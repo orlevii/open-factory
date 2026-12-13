@@ -119,14 +119,14 @@ test("an unknown ref shows 'No agent at this link.'", async () => {
 
 test("the tab title names the view: Chat and Session, status prefix kept", async () => {
   const { router } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Chat · Open Factory"));
+  await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Chat · Brownie"));
   await toSession(router);
-  await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Session · Open Factory"));
+  await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Session · Brownie"));
 });
 
 test("the Browser view is a route: its tab title names it and the sidebar row stays active", async () => {
   renderApp(`/agents/${refFor("dev")}/browser`, alice);
-  await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Browser · Open Factory"));
+  await waitFor(() => expect(document.title).toBe("Idle · Dev agent · Browser · Brownie"));
   await waitFor(() =>
     expect(document.querySelector(`[data-agent-row="${refFor("dev")}"]`)).toHaveAttribute(
       "aria-current",

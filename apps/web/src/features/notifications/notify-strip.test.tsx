@@ -155,7 +155,7 @@ test("in a browser tab only the install strip shows", async () => {
   );
   expect(screen.getAllByRole("region", { name: "Suggestion" })).toHaveLength(1);
   expect(screen.getByRole("region", { name: "Suggestion" })).toHaveTextContent(
-    "Install Open Factory",
+    "Install Brownie",
   );
 });
 

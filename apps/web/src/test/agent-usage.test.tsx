@@ -78,7 +78,7 @@ test("defaults to 30 days, with back link, title, totals, estimate line and tabl
 
   const back = screen.getByRole("link", { name: "← @lead" });
   expect(back).toHaveAttribute("href", `/agents/${refFor("lead")}/chat`);
-  await waitFor(() => expect(document.title).toBe("Usage · Lead · Open Factory"));
+  await waitFor(() => expect(document.title).toBe("Usage · Lead · Brownie"));
 
   const dl = document.querySelector("dl") as HTMLElement;
   expect(within(dl).getByText("$4.60")).toBeInTheDocument();

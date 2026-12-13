@@ -21,7 +21,7 @@ test("Show me opens Add to Home Screen with the three steps and Done closes it",
   );
   expect(items[1]).toHaveTextContent("Choose Add to Home Screen");
   expect(items[1]).toHaveTextContent("Scroll down in the list if you don't see it.");
-  expect(items[2]).toHaveTextContent("Open Open Factory from your Home Screen");
+  expect(items[2]).toHaveTextContent("Open Brownie from your Home Screen");
   expect(items[2]).toHaveTextContent(
     "It starts signed out: sign in again, then turn on Notifications.",
   );

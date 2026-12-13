@@ -218,7 +218,7 @@ test("a confirmed reset whose status frame beats the response still closes the d
 test("announcer and document title follow status frames; a no-op until change says nothing new", async () => {
   world();
   await open();
-  expect(document.title).toBe("Idle · Dev agent · Session · Open Factory");
+  expect(document.title).toBe("Idle · Dev agent · Session · Brownie");
   const live = () =>
     screen
       .getAllByRole("status")
@@ -228,7 +228,7 @@ test("announcer and document title follow status frames; a no-op until change sa
   await vi.waitFor(() =>
     expect(live()).toHaveTextContent("Dev agent is rate-limited, retrying at 14:30"),
   );
-  expect(document.title).toBe("Rate-limited · Dev agent · Session · Open Factory");
+  expect(document.title).toBe("Rate-limited · Dev agent · Session · Brownie");
   frame({ status: "rate_limited", rateLimitedUntil: todayAt(15, 0), rateLimitExact: false });
   await vi.waitFor(() =>
     expect(screen.getByText("Rate-limited, retrying at 15:00")).toBeInTheDocument(),
@@ -238,7 +238,7 @@ test("announcer and document title follow status frames; a no-op until change sa
   await vi.waitFor(() => expect(live()).toHaveTextContent("Dev agent is hibernated"));
   frame({ status: "errored", errorKind: "crash" });
   await vi.waitFor(() => expect(live()).toHaveTextContent("Dev agent is errored"));
-  expect(document.title).toBe("Errored · Dev agent · Session · Open Factory");
+  expect(document.title).toBe("Errored · Dev agent · Session · Brownie");
 });
 
 test("header: a pulling agent says Pulling the image…", async () => {

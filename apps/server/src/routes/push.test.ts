@@ -233,7 +233,7 @@ test("Send a test pushes the test copy even while a window is visible and leaves
     {
       target: { endpoint: EP, p256dh: "p256dh-key", auth: "auth-key" },
       payload: {
-        title: "Open Factory",
+        title: "Brownie",
         body: "Test notification",
         tag: "test",
         key: "test",

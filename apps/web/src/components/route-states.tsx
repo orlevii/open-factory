@@ -24,7 +24,7 @@ export function AppPending() {
 
 function usePageTitle(title: string) {
   useEffect(() => {
-    document.title = `${title} · Open Factory`;
+    document.title = `${title} · Brownie`;
   }, [title]);
 }
 

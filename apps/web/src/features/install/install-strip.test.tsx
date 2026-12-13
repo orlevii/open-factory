@@ -8,8 +8,8 @@ const ANDROID =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const ANDROID_TEXT = "Install Open Factory for one-tap access and notifications.";
-const IPHONE_TEXT = "Add Open Factory to your Home Screen for notifications and one-tap access.";
+const ANDROID_TEXT = "Install Brownie for one-tap access and notifications.";
+const IPHONE_TEXT = "Add Brownie to your Home Screen for notifications and one-tap access.";
 
 const twoDays: HintRecord = { days: ["2026-11-18", "2026-11-19"], dismissals: 0 };
 const originalMatchMedia = window.matchMedia;

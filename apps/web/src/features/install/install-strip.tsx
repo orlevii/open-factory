@@ -39,8 +39,8 @@ export function InstallStrip({ ruled }: { ruled?: boolean }) {
     <HintStrip.Root ruled={ruled}>
       <HintStrip.Text>
         {firstKind === "ios"
-          ? "Add Open Factory to your Home Screen for notifications and one-tap access."
-          : "Install Open Factory for one-tap access and notifications."}
+          ? "Add Brownie to your Home Screen for notifications and one-tap access."
+          : "Install Brownie for one-tap access and notifications."}
       </HintStrip.Text>
       <HintStrip.Actions>
         <Button variant="ghost" className="h-10" onClick={dismiss}>

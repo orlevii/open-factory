@@ -19,7 +19,7 @@ export function AuthCard(props: {
   children: ReactNode;
 }) {
   useEffect(() => {
-    document.title = `${props.title} · Open Factory`;
+    document.title = `${props.title} · Brownie`;
   }, [props.title]);
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();

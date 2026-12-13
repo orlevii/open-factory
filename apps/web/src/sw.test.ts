@@ -230,12 +230,12 @@ describe("service worker", () => {
       ["isn't JSON", "not json"],
       ["is missing", undefined],
       ["is JSON null", "null"],
-    ])("a push whose data %s still shows Open Factory / New activity", async (_, data) => {
+    ])("a push whose data %s still shows Brownie / New activity", async (_, data) => {
       const worker = loadWorker();
       await worker.push(data);
       expect(worker.showNotification).toHaveBeenCalledTimes(1);
       const [title, options] = worker.showNotification.mock.calls[0] ?? [];
-      expect(title).toBe("Open Factory");
+      expect(title).toBe("Brownie");
       expect(options).toMatchObject({ body: "New activity" });
     });
 
@@ -276,7 +276,7 @@ describe("service worker", () => {
       worker.showNotification.mockRejectedValueOnce(new Error("bad options"));
       await worker.push(JSON.stringify(payload));
       expect(worker.showNotification).toHaveBeenCalledTimes(2);
-      expect(worker.showNotification.mock.calls[1]?.[0]).toBe("Open Factory");
+      expect(worker.showNotification.mock.calls[1]?.[0]).toBe("Brownie");
     });
   });
 

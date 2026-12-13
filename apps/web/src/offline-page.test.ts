@@ -51,7 +51,7 @@ describe("offline page", () => {
     const { document, retry } = openPage();
     expect(document.querySelector("h1")?.textContent).toBe("Can't reach your team");
     expect(document.querySelector("main p")?.textContent).toBe(
-      "Check your connection. Open Factory needs to be online to show your agents and messages.",
+      "Check your connection. Brownie needs to be online to show your agents and messages.",
     );
     expect(retry.textContent?.trim()).toBe("Retry");
     expect(document.activeElement).toBe(retry);

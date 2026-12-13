@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, expect, it, vi } from "vitest";
-import { pwaIcons, VARIANTS } from "./pwa-icons";
+import { pwaIcons, rasterise, VARIANTS } from "./pwa-icons";
 
 const FILES = [
   "icon-192.png",
@@ -9,7 +9,11 @@ const FILES = [
   "icon-monochrome-512.png",
   "apple-touch-icon.png",
   "badge-96.png",
+  "favicon-48.png",
 ];
+
+const OPAQUE_CORNERS = new Set(["icon-maskable-512.png", "apple-touch-icon.png"]);
+const ALPHA_ONLY = new Set(["icon-monochrome-512.png", "badge-96.png"]);
 
 const isPng = (b: Buffer) => b.subarray(1, 4).toString("latin1") === "PNG";
 const size = (b: Buffer) => [b.readUInt32BE(16), b.readUInt32BE(20)];
@@ -54,4 +58,29 @@ describe("pwaIcons", () => {
     }
     expect(next).toHaveBeenCalledTimes(3);
   });
+
+  const rendered = VARIANTS.map((v) => [v.file, rasterise(v).rgba] as const);
+
+  it.each(rendered)("%s: corners are opaque or transparent as its mask needs", (file, rgba) => {
+    expect(rgba[3]).toBe(OPAQUE_CORNERS.has(file) ? 255 : 0);
+  });
+
+  it.each(rendered)("%s: draws the mark", (_, rgba) => {
+    let visible = 0;
+    for (let i = 3; i < rgba.length; i += 4) if ((rgba[i] ?? 0) > 0) visible++;
+    expect(visible / (rgba.length / 4)).toBeGreaterThan(0.05);
+  });
+
+  it.each(rendered.filter(([file]) => ALPHA_ONLY.has(file)))(
+    "monochrome and badge use only alpha: every opaque pixel is white (%s)",
+    (_, rgba) => {
+      // Resvg's pixels are premultiplied, so antialiased edges darken: check opaque pixels only.
+      const offWhite: number[] = [];
+      for (let i = 0; i < rgba.length; i += 4) {
+        if (rgba[i + 3] !== 255) continue;
+        if (rgba[i] !== 255 || rgba[i + 1] !== 255 || rgba[i + 2] !== 255) offWhite.push(i / 4);
+      }
+      expect(offWhite).toEqual([]);
+    },
+  );
 });

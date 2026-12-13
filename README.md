@@ -15,7 +15,7 @@ Runs on Claude Code and Codex, with the subscription you already have. Self-host
 [![License: MIT](https://img.shields.io/badge/license-MIT-16140F)](LICENSE)
 [![Status: beta](https://img.shields.io/badge/status-beta-FF5A1F)](#status)
 
-[Quickstart](#quickstart) · [How it works](#how-it-works) · [Self-hosting guide](https://orlevii.github.io/brownie/self-hosting/overview/) · [Discussions](https://github.com/orlevii/brownie/discussions)
+[Quickstart](#quickstart) · [How it works](#how-it-works) · [Self-hosting guide](https://usebrownie.co/self-hosting/overview/) · [Discussions](https://github.com/orlevii/brownie/discussions)
 
 </div>
 
@@ -75,7 +75,7 @@ Open http://localhost:3000 and sign up; the first account sets up the team. Then
 2. **Meet your Chief of Staff:** your own agent that sets up and runs your team for you.
 3. Choose **Build my team** and describe your work. It proposes a team of agents and creates them once you agree.
 
-The [self-hosting guide](https://orlevii.github.io/brownie/self-hosting/overview/) covers configuration, the [Docker](https://orlevii.github.io/brownie/self-hosting/docker-runtime/) and [local](https://orlevii.github.io/brownie/self-hosting/local-runtime/) runtimes, [Codex](https://orlevii.github.io/brownie/self-hosting/codex/), [profiles](https://orlevii.github.io/brownie/self-hosting/profiles/), [kits](https://orlevii.github.io/brownie/self-hosting/kits/), [spawning](https://orlevii.github.io/brownie/self-hosting/spawning/) and [running on a server](https://orlevii.github.io/brownie/self-hosting/running-on-a-server/).
+The [self-hosting guide](https://usebrownie.co/self-hosting/overview/) covers configuration, the [Docker](https://usebrownie.co/self-hosting/docker-runtime/) and [local](https://usebrownie.co/self-hosting/local-runtime/) runtimes, [Codex](https://usebrownie.co/self-hosting/codex/), [profiles](https://usebrownie.co/self-hosting/profiles/), [kits](https://usebrownie.co/self-hosting/kits/), [spawning](https://usebrownie.co/self-hosting/spawning/) and [running on a server](https://usebrownie.co/self-hosting/running-on-a-server/).
 
 ## When to use it
 
@@ -103,12 +103,12 @@ Brownie is run by its own agents, from development to marketing to building the 
 
 ## Docs
 
-- [Self-hosting and operations](https://orlevii.github.io/brownie/self-hosting/overview/): configuration, runtimes, profiles, kits, secrets, spawning.
-- [Screenshots tooling](https://orlevii.github.io/brownie/contributing/screenshots/): capture every screen in light and dark.
+- [Self-hosting and operations](https://usebrownie.co/self-hosting/overview/): configuration, runtimes, profiles, kits, secrets, spawning.
+- [Screenshots tooling](https://usebrownie.co/contributing/screenshots/): capture every screen in light and dark.
 
 ## Contributing
 
-Questions and ideas go to [Discussions](https://github.com/orlevii/brownie/discussions), bugs to [issues](https://github.com/orlevii/brownie/issues). For development, see the [Development](https://orlevii.github.io/brownie/contributing/development/) page of the docs.
+Questions and ideas go to [Discussions](https://github.com/orlevii/brownie/discussions), bugs to [issues](https://github.com/orlevii/brownie/issues). For development, see the [Development](https://usebrownie.co/contributing/development/) page of the docs.
 
 ## License
 

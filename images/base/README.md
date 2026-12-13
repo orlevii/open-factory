@@ -89,7 +89,7 @@ Check with `docker run --rm --entrypoint ls <image> -A /opt/brownie/tools`, whic
 
 ## agent-browser
 
-Every base image has the `agent-browser` CLI, pinned by `agent-browser-version`. It has no browser of its own: an agent with the Browser setting on drives the factory's browser container (`ghcr.io/orlevii/brownie/browser`, see [Built-in browser](https://orlevii.github.io/brownie/self-hosting/browser/)) through `AGENT_BROWSER_CDP`. The old `base:browser` image (the base plus a Playwright Chromium) is gone.
+Every base image has the `agent-browser` CLI, pinned by `agent-browser-version`. It has no browser of its own: an agent with the Browser setting on drives the factory's browser container (`ghcr.io/orlevii/brownie/browser`, see [Built-in browser](https://usebrownie.co/self-hosting/browser/)) through `AGENT_BROWSER_CDP`. The old `base:browser` image (the base plus a Playwright Chromium) is gone.
 
 ## Tags
 

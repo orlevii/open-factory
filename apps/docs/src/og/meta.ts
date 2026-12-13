@@ -1,5 +1,8 @@
 // Page descriptions and og:type for the head. Pure, so it can be tested without Astro.
 
+// The docs site's address: its own domain, served from the root (no base path).
+export const SITE_URL = "https://usebrownie.co";
+
 // Copy lives here, in one place.
 export const SITE_DESCRIPTION =
   "A team of AI agents that talk to each other, and to you. Runs on Claude Code and Codex. Self-hosted, MIT.";

@@ -1,13 +1,13 @@
 # PWA: install, push, offline
 
-Status: APPROVED by Or Levi on 2026-12-02 (frozen copy). Author: Designer. Basis: `apps/web/src/features/inbox/notifications.ts`, `notification-copy.ts`, `app-sidebar.tsx`, `index.html`, DESIGN.md, `brand/USAGE.md`.
+Status: APPROVED by Or Levi on 2026-12-02 (frozen copy). Author: Designer. Basis: `apps/web/src/features/inbox/notifications.ts`, `notification-copy.ts`, `app-sidebar.tsx`, `index.html`, DESIGN.md, `brand/BRAND-GUIDELINES.md`.
 
 ## The shape of it, in six lines
 
 1. **One quiet strip, not a banner.** A single line on the page background (like the save bar: hairline, no box) that offers install, and later offers notifications. Inbox only, after a second day of use, snoozes 14 days on "Not now", stops after the second. Never when installed.
 2. **One sheet for notifications.** The sidebar's "Browser notifications" checkbox becomes a **Notifications** row that opens a right sheet: this device's switch (all eight states), a test button, and the other devices with Remove. The switch and the old in-tab switch become the same switch.
 3. **Offline page** is the product's empty state: the unlit roofline, "Can't reach your factory", Retry. No illustration, no orange.
-4. **Icon:** orange mark on an ink tile (as `brand/USAGE.md` already says). Splash is graphite, because this product is used at night.
+4. **Icon:** orange mark on an ink tile (as `brand/BRAND-GUIDELINES.md` already says). Splash is graphite, because this product is used at night.
 5. **Notifications** carry today's title and body exactly, the brand icon (never an avatar), a monochrome badge, and open exactly what the in-tab ones open.
 6. **DESIGN.md** needs five edits (section 7). None adds a use of orange or of the 30° pitch.
 
@@ -166,9 +166,9 @@ Shown by the service worker when a **navigation** fails (no network or factory u
 ## 4. App icon, splash, manifest
 
 ### Icons
-These PNGs are not in the repo: `apps/web/vite/pwa-icons.ts` renders them from `brand/horizontal-color.svg` at build time (and serves them in dev) at the same `/icons/<file>` URLs.
+These PNGs are not in the repo: `apps/web/vite/pwa-icons.ts` renders them from `brand/brownie-horizontal.svg` at build time (and serves them in dev) at the same `/icons/<file>` URLs.
 
-`brand/USAGE.md` already states the rule: **orange mark on an ink tile**. The mark is centred in its viewBox (bounding box centre at 128, 127.7), so no optical nudging is needed.
+`brand/BRAND-GUIDELINES.md` already states the rule: **orange mark on an ink tile**. The mark is centred in its viewBox (bounding box centre at 128, 127.7), so no optical nudging is needed.
 
 | File | Size | Background | Mark | Use |
 |---|---|---|---|---|
@@ -179,8 +179,8 @@ These PNGs are not in the repo: `apps/web/vite/pwa-icons.ts` renders them from `
 | `badge-96.png` | 96 | transparent | solid white silhouette | Notification badge (Android status bar) |
 
 - Colours are the logo's own: `#FF5A1F` on `#16140F`. This is the logo (exempt from the "orange only in the logo" rule); it is not UI orange.
-- Full-size icons use the **standard cut**, not the small cut (the small cut is for under 32px). The repo only has the small cut. **Request:** export the tile PNG and standard-cut symbol from the logo project (it already holds "one-colour and tile versions, PNG exports" per USAGE.md §1) into `brand/`, and update §1's file list.
-- Keep `favicon.svg` / `favicon.ico` as they are.
+- Full-size icons use the **standard cut**, not the small cut (the small cut is for under 32px). The repo only has the small cut. **Request:** export the tile PNG and standard-cut symbol from the logo project (it already holds "one-colour and tile versions, PNG exports" per BRAND-GUIDELINES.md §1) into `brand/`, and update §1's file list.
+- Keep `favicon.svg` as it is, and add a 48px PNG fallback rendered at build (no `favicon.ico`).
 
 ### Manifest (`/manifest.webmanifest`)
 ```json
@@ -309,7 +309,7 @@ Also, **clearing a notification on another device** (WhatsApp-style: read it on 
 ## 7. DESIGN.md amendments (exact text)
 
 **a) Components → Favicon** — replace the whole bullet with:
-> - **Favicon and app icons:** `favicon.svg` and `favicon.ico` in `apps/web/public/`, from the small cut. The installed app uses the logo's own colours: the orange mark on the Ink tile, from the standard cut (`any`, `maskable` and `monochrome` icons, plus a 180px full-bleed touch icon and a 96px white badge for notifications), listed in the web manifest as "Brownie". `theme-color` is steel (`#F2F4F5`) in light mode and graphite (`#15171A`) in dark mode. The manifest `background_color` (the Android splash) is graphite in both themes, because a bright splash at night costs more than a dark one by day.
+> - **Favicon and app icons:** `favicon.svg` in `apps/web/public/` and a 48px PNG fallback rendered at build, both from the small cut. The installed app uses the logo's own colours: the orange mark on the Ink tile, from the standard cut (`any`, `maskable` and `monochrome` icons, plus a 180px full-bleed touch icon and a 96px white badge for notifications), listed in the web manifest as "Brownie". `theme-color` is steel (`#F2F4F5`) in light mode and graphite (`#15171A`) in dark mode. The manifest `background_color` (the Android splash) is graphite in both themes, because a bright splash at night costs more than a dark one by day.
 
 **b) Components → User menu** — replace "Browser notifications (where the browser supports them)" with:
 > the Theme group, **Notifications** (always; shows On, Off, Blocked or Install first, and opens a right sheet), **Install app** (only where the browser can install and the app isn't installed), **Your account** and Sign out.

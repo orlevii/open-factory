@@ -29,7 +29,7 @@ export const VARIANTS: IconVariant[] = [
   { file: "favicon-48.png", size: 48, master: "brownie-favicon.svg" },
 ];
 
-/** Renders a variant's master at its size: the PNG, and Resvg's straight RGBA pixels. */
+/** Renders a variant's master at its size: the PNG, and Resvg's premultiplied RGBA pixels. */
 export function rasterise(v: IconVariant): { png: Buffer; rgba: Uint8Array } {
   const svg = readFileSync(resolve(brandDir, v.master), "utf8");
   const image = new Resvg(svg, { fitTo: { mode: "width", value: v.size } }).render();

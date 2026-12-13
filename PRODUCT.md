@@ -15,7 +15,7 @@ web
 
 ## Product Purpose
 
-Open Factory is an open-source, self-hostable system for running an organization of AI agents. It turns coding-agent sessions (Claude Code or Codex) into a team. Persistent agents message each other and the human directly, delegate by spawning ephemeral agents with fresh context, and track work in lightweight tasks only when tracking is useful. Every agent has one continuous session that the human can watch.
+Brownie is an open-source, self-hostable system for running an organization of AI agents. It turns coding-agent sessions (Claude Code or Codex) into a team. Persistent agents message each other and the human directly, delegate by spawning ephemeral agents with fresh context, and track work in lightweight tasks only when tracking is useful. Every agent has one continuous session that the human can watch.
 
 Success: the core workflow feels natural. A human assigns a task to a lead. The lead spawns a tech lead and a proxy reviewer to write a spec and a plan, then a fresh developer to implement it, and the human can follow every step in each agent's session.
 
@@ -34,7 +34,7 @@ Positioned against the "everything is a ticket" model of agent orchestration (Pa
 
 ## Operating Context
 
-- Self-hosted with Docker or a local runtime. There is one factory per deployment, and every signed-in user is an equal admin.
+- Self-hosted with Docker or a local runtime. There is one team per deployment, and every signed-in user is an equal admin.
 - Main surfaces:
   - **Web app** (`apps/web`). Navigation: Inbox, Agents, Tasks, Profiles, Kits, Schedules, Settings. Content updates live without a refresh. Every session event and comment has a deep link.
   - **Bundled CLI** (`apps/cli`).
@@ -49,21 +49,19 @@ Positioned against the "everything is a ticket" model of agent orchestration (Pa
 - In UI and agent-facing copy, an ephemeral agent is called a 'spawned agent'.
 - v0.0.1 non-goals: multi-tenancy, roles and permissions, budgets, approvals, channels, teams, taking over a live session.
 - Stack: TypeScript pnpm monorepo. Fastify and Postgres (Drizzle, pg-boss) on the server, React + Vite with shadcn/Radix and Tailwind v4 on the web, and Zod schemas shared across packages.
-- Open product questions: onboarding beyond "sign up → Inbox", and whether there are starter profiles. The factory starts blank, with no profiles or agents.
+- Open product questions: onboarding beyond "sign up → Inbox", and whether there are starter profiles. The team starts blank, with no profiles or agents.
 
 ## Brand Commitments
 
-- **Name:** Open Factory. The wordmark reads "OpenFactory": one word, camel case.
-- **Logo:** variation **a, "Sawtooth"** (chosen). A factory roofline drawn as one continuous line with an open floor, with teeth that rise left to right at an exact 30° pitch. The wordmark, "OpenFactory", is Archivo Bold with the font's own kerning, converted to outlines, and the top of the *t* is cut at the same 30° pitch. Its usage rules are binding:
+- **Name:** Brownie. The wordmark reads "brownie", always lowercase.
+- **Logo:** "The Hood". A brownie is the household helper who finishes the work overnight while everyone sleeps, and the mark is that helper: a hood with a curled tip, a face opening and two eyes. The wordmark is Bricolage Grotesque Bold converted to outlines, and the i-dot is a true circle that echoes the eyes. Its usage rules (`brand/BRAND-GUIDELINES.md` §1-3 and §7) are binding:
   - Never retype the wordmark.
-  - Never close the shape or add a floor line.
-  - Never flip it.
-  - No effects.
-  - Clear space is 2× the roofline stroke on every side.
-  - Use the small cut below 32 px.
-  - Use the reversed (slightly thinner) files for light-on-dark work.
-- **Logo colours:** Signal Orange `#FF5A1F`, Ink `#16140F`, Paper `#F4F1EA`.
-- **Logo files:** the masters the product uses, and the usage rules, are in `brand/` (`brand/USAGE.md` is binding). The full logo package (other lockups, one-colour versions, PNG exports, app icons) lives in the separate logo project, not in this repo.
+  - Clear space is 1.5 S on every side, where S is the width of one hood leg.
+  - Use the small cut at 32 px and below.
+  - Use the `-reversed` files on dark grounds.
+  - Never close the face opening or add a floor, never flip it, no effects, and never capitalise the wordmark.
+- **Logo colours:** Caramel `#E8973F`, Fudge `#3A241A`, Paper `#FBF6F0`.
+- **Logo files:** `brand/` holds every master (lockups, symbols, wordmarks, app icons and the badge), and `brand/BRAND-GUIDELINES.md` is binding. The repo keeps SVGs only; PNG and ICO files are rendered at build.
 - **Voice, on every surface (app, CLI, docs, README):** a calm senior engineer. Plain, short and specific. Sentence case, no exclamation marks, no "Oops", no emoji, and the reader is "you". Errors name the problem and the way out, and buttons name their action.
 - **Open items:** trademark clearance has not been done.
 

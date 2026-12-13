@@ -178,7 +178,7 @@ The people using it keep the tab open next to their editor for hours, often at n
 3. **The pitch.** The logo's 30° angle appears in exactly three places (see Shapes).
 4. **Archivo headings.** The wordmark's typeface sets page and auth titles. Everything else is Geist.
 
-Both themes are equal citizens. The theme follows the OS by default, and the user menu offers System, Light and Dark; the choice is remembered per browser (see Components → Theme). Tokens live in `apps/web/src/styles.css`. The logo masters the app uses (light and dark horizontal lockups, the small cut) and the usage rules live in `brand/`; `brand/USAGE.md` is binding.
+Both themes are equal citizens. The theme follows the OS by default, and the user menu offers System, Light and Dark; the choice is remembered per browser (see Components → Theme). Tokens live in `apps/web/src/styles.css`. The logo masters the app uses (light and dark horizontal lockups, the small cut) and the usage rules live in `brand/`; `brand/BRAND-GUIDELINES.md` is binding.
 
 ## Colors
 
@@ -471,7 +471,7 @@ The roof angle is the one shape that belongs to Open Factory. It is used in **ex
 - Write the harness label ("Claude Code", "Codex") as plain Geist text beside the monochrome mark in those three places (choice cards, the read-only harness line and Start from), and onboarding's sign-in rows.
 - Let stacked plates and 1px rules carry structure.
 - Pair every status colour with a label.
-- Follow `brand/USAGE.md` for any logo placement outside the app (docs, README, social).
+- Follow `brand/BRAND-GUIDELINES.md` for any logo placement outside the app (docs, README, social).
 
 **Don't**
 - Don't make primary buttons, headings, fills or illustrations orange.

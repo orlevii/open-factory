@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/horizontal-dark.svg">
-  <img alt="Brownie" src="brand/horizontal-color.svg" width="280">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/brownie-horizontal-reversed.svg">
+  <img alt="Brownie" src="brand/brownie-horizontal.svg" width="280">
 </picture>
 
 **A team of AI agents that talk to each other, and to you.**

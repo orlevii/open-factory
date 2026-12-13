@@ -16,8 +16,8 @@ export default defineConfig({
       title: "Brownie",
       description: SITE_DESCRIPTION,
       logo: {
-        light: "../../brand/horizontal-color.svg",
-        dark: "../../brand/horizontal-dark.svg",
+        light: "../../brand/brownie-horizontal.svg",
+        dark: "../../brand/brownie-horizontal-reversed.svg",
         replacesTitle: true,
         alt: "Brownie",
       },

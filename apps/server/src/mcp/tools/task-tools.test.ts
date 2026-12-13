@@ -190,7 +190,7 @@ test("comment_task: a plain @handle reaches the agent and warns; an unknown ref 
   const bad = await call("dev", "comment_task", { id: "T-1", body: "<@zzzzzzzz> look" });
   expect(bad.err).toBe(true);
   expect(bad.text).toBe(
-    "<@zzzzzzzz> isn't anyone in this team; list_peers shows each agent and human with their mention.",
+    "<@zzzzzzzz> isn't anyone on this team; list_peers shows each agent and human with their mention.",
   );
   expect((await h.sql`select id from task_comments`).length).toBe(1);
   const d = await mcpCall(url, tok.dev as string, "tools/list", {});

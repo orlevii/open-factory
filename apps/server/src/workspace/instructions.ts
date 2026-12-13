@@ -119,7 +119,7 @@ export interface InstructionsInput {
 
 /** Browser spec §13 (and §6.4: one line per relay code), for agents with the Browser setting on. */
 const BROWSER_LINES = [
-  "- Your browser: agent-browser is already set up to use Brownie's browser (AGENT_BROWSER_CDP). Never launch another browser or pass `--headless`.",
+  "- Your browser: agent-browser is already set up to use your built-in browser (AGENT_BROWSER_CDP). Never launch another browser or pass `--headless`.",
   "- Files: `upload <path>` takes any path in your workspace; downloads land in `downloads/`.",
   "- If agent-browser says 423 Locked, a person has your browser: end your turn; you'll be woken when they hand it back.",
   "- If it says 504 Gateway Timeout, your browser is starting (the first start can take a minute while it downloads): try again in a minute.",
@@ -328,17 +328,17 @@ export function buildInstructions(
       ? `You are a spawned agent: ${mention(spawner)} spawned you for one piece of work.${role}`
       : branch
         ? `You are ${mention(i.self)}, an agent branch of ${mention(i.manager)} that owns one topic. Your brief is your first message.${role}`
-        : `You are ${mention(i.self)} (${inline(i.displayName)}), a persistent agent in a Brownie team: a team of AI agents and the humans who run them.${role}`,
+        : `You are ${mention(i.self)} (${inline(i.displayName)}), a persistent agent on a Brownie team: AI agents and the humans who run them.${role}`,
     "",
     "## Who you are",
     ...(spawner
       ? [
-          `- You are ${mention(i.self)} (${inline(i.displayName)}), in a Brownie team: a team of AI agents and the humans who run them.`,
+          `- You are ${mention(i.self)} (${inline(i.displayName)}), on a Brownie team: AI agents and the humans who run them.`,
           `- Your description, written by ${mention(spawner)}: ${quoteDescription(i.description)}`,
         ]
       : branch
         ? [
-            `- You are ${mention(i.self)} (${inline(i.displayName)}), in a Brownie team: a team of AI agents and the humans who run them.`,
+            `- You are ${mention(i.self)} (${inline(i.displayName)}), on a Brownie team: AI agents and the humans who run them.`,
           ]
         : [
             i.descriptionWrittenBy

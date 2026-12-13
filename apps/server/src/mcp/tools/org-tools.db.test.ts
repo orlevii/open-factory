@@ -1158,7 +1158,7 @@ test("create_agent refuses an unknown ref as the manager with the fix-it sentenc
   );
   expect(r.err).toBe(true);
   expect(r.text).toBe(
-    "<@zzzzzzzz> isn't anyone in this team; list_peers shows each agent and human with their mention.",
+    "<@zzzzzzzz> isn't anyone on this team; list_peers shows each agent and human with their mention.",
   );
   expect(
     await t.sql`select 1 from agents where id = (select id from principals where handle = 'ghosted')`,

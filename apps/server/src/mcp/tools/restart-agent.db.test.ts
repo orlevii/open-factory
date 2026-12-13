@@ -453,7 +453,7 @@ test.each([
     {
       verb: "agent_restarted",
       failed: true,
-      reason: "A mention in the text isn't anyone in this team.",
+      reason: "A mention in the text isn't anyone on this team.",
     },
   ]);
   expect(JSON.stringify(rows)).not.toContain(unknown);

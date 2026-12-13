@@ -159,7 +159,7 @@ test("an unreachable server shows the network message at form level", async () =
 });
 
 const FIRST_USER =
-  "You're the first user of this team. You'll invite everyone else from Settings → Users.";
+  "You're the first person on this team. You'll invite everyone else from Settings → Users.";
 const MISSING = "Sign-up needs an invite from a member.";
 const INVALID = "Invite isn't valid. Ask for a new one.";
 const LOST_RACE = "Someone was first. Ask for an invite.";

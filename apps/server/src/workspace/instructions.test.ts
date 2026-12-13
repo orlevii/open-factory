@@ -513,7 +513,7 @@ test("the persona renders under Your role right after the identity block, for bo
   expect(md).toContain("## Your role\n\nYou review UI.\n\n## How messages reach you");
   expect(sections(md).slice(0, 3)).toEqual(["# Brownie", "## Who you are", "## Your role"]);
   expect(md).toContain(
-    `You are ${T("lead")} (Team Lead), a persistent agent in a Brownie team: a team of AI agents and the humans who run them. Your role and working style are under "Your role" below.`,
+    `You are ${T("lead")} (Team Lead), a persistent agent on a Brownie team: AI agents and the humans who run them. Your role and working style are under "Your role" below.`,
   );
   expect(md).toContain(NOTES);
   const spawned = build({
@@ -552,9 +552,9 @@ test("the scheduling section teaches CronCreate only when the harness has crons"
   expect(spawned).not.toContain("## Scheduling");
 });
 
-test("the opening line names a team of AI agents", () => {
+test("the opening line names a Brownie team of AI agents and humans", () => {
   const md = build(input);
-  expect(md).toContain("a team of AI agents and the humans who run them");
+  expect(md).toContain("on a Brownie team: AI agents and the humans who run them");
   expect(md).not.toContain("Claude Code agents");
   expect(build({ ...input, kind: "ephemeral", spawner: who("boss") })).not.toContain(
     "Claude Code agents",
@@ -597,7 +597,7 @@ test("the background notes need backgroundTasks or monitors: monitors alone keep
 test("with the browser on, the instructions carry the 423, 504 and 502 lines and the upload and downloads line", () => {
   const md = build({ ...input, browser: true }).split("\n");
   for (const line of [
-    "- Your browser: agent-browser is already set up to use Brownie's browser (AGENT_BROWSER_CDP). Never launch another browser or pass `--headless`.",
+    "- Your browser: agent-browser is already set up to use your built-in browser (AGENT_BROWSER_CDP). Never launch another browser or pass `--headless`.",
     "- Files: `upload <path>` takes any path in your workspace; downloads land in `downloads/`.",
     "- If agent-browser says 423 Locked, a person has your browser: end your turn; you'll be woken when they hand it back.",
     "- If it says 504 Gateway Timeout, your browser is starting (the first start can take a minute while it downloads): try again in a minute.",

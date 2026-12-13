@@ -1047,7 +1047,7 @@ test("with local turned off, Local stays visible, aria-disabled, focusable and d
   await openMore();
   const local = radio("Local");
   expect(local).toHaveAttribute("aria-disabled", "true");
-  expect(local).toHaveAccessibleDescription(/Local is turned off for this server\./);
+  expect(local).toHaveAccessibleDescription(/Local is turned off on this server\./);
   local.focus();
   expect(local).toHaveFocus();
   await userEvent.click(local);
@@ -1526,7 +1526,7 @@ test("a malformed image is refused on blur with Not a valid image reference.", a
   expect(await screen.findByText("Not a valid image reference.")).toBeInTheDocument();
 });
 
-test("Local shows the risk block in place of Image; with local turned off, Local says Local is turned off for this server.", async () => {
+test("Local shows the risk block in place of Image; with local turned off, Local says Local is turned off on this server.", async () => {
   const first = await open(bothWorld());
   await userEvent.click(radio("Codex"));
   await userEvent.click(radio("Local"));
@@ -1536,7 +1536,7 @@ test("Local shows the risk block in place of Image; with local turned off, Local
   first.unmount();
   clearDraft("new-agent");
   await open(bothWorld({ team: { allowLocalRuntime: false } }));
-  expect(radio("Local")).toHaveAccessibleDescription(/Local is turned off for this server\./);
+  expect(radio("Local")).toHaveAccessibleDescription(/Local is turned off on this server\./);
 });
 
 test("a harness without a local runtime shows Runtime · Docker as a line, with Image under it", async () => {

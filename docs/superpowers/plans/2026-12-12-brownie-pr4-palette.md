@@ -282,3 +282,14 @@ The guide is for Or's manual cutover on the live box. **Write it; don't run it.*
 - [ ] **Step 3:** `git log --format='%h %an|%ae|%cn|%ce [%b]' feat/brownie-brand..`: every commit is Or Levi on both sides, with an empty trailer. Then `git push -u origin feat/brownie-palette`.
 - [ ] **Step 4: Open the draft PR** on base `feat/brownie-brand`, titled `feat: Cocoa & caramel palette`. The body follows `.github/pull_request_template.md`, opening with: "> **Part 4 of 4 of the Brownie rename. Merge the whole stack together, then follow the cutover guide below. Don't deploy a partial stack.**" Then What / Why / Approach (one bullet per decision: the eyes as one component with explicit `badge`/`md` variants rather than per-caller sizes; the md eyes in a fixed 10px slot so text doesn't shift; table-driven tokens; the `--brand-*` logo colours left as PR 3 set them) / Changes (the §9 grep output). Then a final section, **"Cutover guide"**, containing `/tmp/<your-handle>/guide.md` verbatim. If `gh` refuses the body as too long (65,536 characters), put "The cutover guide is the first comment." in its place and post it with `gh pr comment --body-file`. End the body with the attribution line from your brief.
 - [ ] **Step 5:** Send the tech-lead the PR URL, the contact sheet path from Task 7, the rehearsal log path, and any finding the spec didn't anticipate (for example the Codex resume result or `prose-of`).
+
+## Carried over from PR 3 (deferred items)
+
+- `apps/web/public/offline.html` still draws the old inline roofline glyph above "Can't reach Brownie". PR 4 replaces it with the hood (inline SVG from `brand/`, with the `-reversed` drawing for dark) and the new palette.
+- `DESIGN.md` still has "Open Factory" prose (lines ~2, 168, 256, 285, 421), the `brand-orange`/`brand-ink` names (~5, 6, 189, 469) and a `favicon.ico` mention (~421). PR 3 changed only its two `brand/USAGE.md` references. The Session-timeline line becomes "a quiet line with the one-colour Brownie mark (`SystemMark`, 16px, `currentColor`)"; in the Inbox pane header the mark is 20px (the slot size).
+- The screenshot runner captures at 1280 and 375 px only. Per-capture widths arrive in PR 4; include the Session-with-notice and Inbox views again so the designer can check `SystemMark` on the Paper and Night grounds.
+- `apps/docs/src/og/card.ts`: `GROUND`/`INK`/`MUTED` are still the old colours.
+- `LoadingMark` is interim (light geometry, caramel eyes on a caramel hood in dark); the PR 4 loading state replaces it.
+- PRODUCT.md's Logo files bullet (the CMO's wording) says "PNG and ICO files are rendered at build". No ICO is rendered any more; ask the CMO to drop "ICO".
+- PRODUCT.md and `brand/BRAND-GUIDELINES.md` §4 cite `--signal-text` `#894C14`; make sure the token table uses that value.
+- `docs/designs/pwa-ux.md` is a frozen design doc: its old orange/ink hex values (~175, 181, 216) were left as they were.

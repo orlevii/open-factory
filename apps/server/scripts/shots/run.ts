@@ -47,6 +47,8 @@ interface Capture {
   /** The seed: runs once after sign-up, before any shot. */
   seed?: (s: Seed) => Promise<void>;
   shots: Shot[];
+  /** Widths of the whole capture; default 1280 and 375. A shot's own `widths` narrows these. */
+  widths?: number[];
   /** Server clock speed-up (default 1 = off): timers of 30 s or more run this many times faster. 1 turns it off. */
   timeScale?: number;
   /** Virtual start of the server clock; default is the real time at launch (Postgres now() keeps the real clock). */
@@ -59,7 +61,7 @@ const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 const SHIM = fileURLToPath(new URL("./time-shim.mjs", import.meta.url));
 const defaultHeight = (w: number) => (w < 500 ? 800 : 900);
 const THEMES = ["light", "dark"] as const;
-const WIDTHS = [1280, 375] as const;
+const DEFAULT_WIDTHS = [1280, 375];
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(n);
@@ -273,6 +275,7 @@ async function main() {
     handleSIGTERM: false,
     handleSIGHUP: false,
   });
+  const WIDTHS = capture.widths ?? DEFAULT_WIDTHS;
   const failures: string[] = [];
   const written: { name: string; variant: string; file: string; size: string }[] = [];
   const cookieObjs = cookies.map((c) => {
@@ -371,6 +374,7 @@ async function main() {
       capture.shots.map((s) => s.name),
       written,
       failures,
+      WIDTHS,
     ),
   );
   log(`${written.length} screenshots -> ${outDir}/index.html`);
@@ -386,8 +390,9 @@ function contactSheet(
   names: string[],
   shots: { name: string; variant: string; file: string; size: string }[],
   failures: string[],
+  widths: number[],
 ) {
-  const variants = THEMES.flatMap((t) => WIDTHS.map((w) => `${t}-${w}`));
+  const variants = THEMES.flatMap((t) => widths.map((w) => `${t}-${w}`));
   const rows = names
     .map((n) => {
       const cells = variants

@@ -91,3 +91,23 @@ test("the selected sidebar row: scoped fill, a muted text token that holds 4.5:1
     /\[data-agent-row\]\[data-active\]\[data-pressed\]\s*\{\s*background:\s*color-mix\(in oklch, var\(--sidebar-selected\), var\(--foreground\) 6%\);/,
   );
 });
+
+test("the destructive button is a fixed crimson fill in every theme, deeper under increased contrast", () => {
+  // Light, dark, then both prefers-contrast blocks, in that order.
+  const values = (token: string) =>
+    [...css.matchAll(new RegExp(`${token}:\\s*([^;]+);`, "g"))].map((m) => m[1]);
+  expect(values("--destructive-solid")).toEqual([
+    "#c11435",
+    "#c11435",
+    "oklch(0.47 0.19 20)",
+    "oklch(0.47 0.19 20)",
+  ]);
+  expect(values("--destructive-solid-hover")).toEqual([
+    "oklch(0.47 0.19 20)",
+    "oklch(0.47 0.19 20)",
+    "oklch(0.43 0.19 20)",
+    "oklch(0.43 0.19 20)",
+  ]);
+  expect(css).toContain("--color-destructive-solid: var(--destructive-solid);");
+  expect(css).toContain("--color-destructive-solid-hover: var(--destructive-solid-hover);");
+});

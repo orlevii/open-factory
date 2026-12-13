@@ -33,6 +33,8 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-solid: var(--destructive-solid);
+  --color-destructive-solid-hover: var(--destructive-solid-hover);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-selected: var(--selected);
@@ -118,6 +120,8 @@
   --selected: oklch(0.895 0.016 70); /* the current row of a list: one step past hover */
   --accent-foreground: #3a241a;
   --destructive: oklch(0.52 0.2 20); /* crimson, kept away from the signal hue; 5.6:1 */
+  --destructive-solid: #c11435; /* the destructive button's fill in both themes, white text 6.14:1 */
+  --destructive-solid-hover: oklch(0.47 0.19 20);
   --border: oklch(0.895 0.014 70);
   --input: oklch(0.6 0.03 55); /* field boundary, ≥3.7:1 (WCAG 1.4.11) */
   --ring: var(--signal);
@@ -226,6 +230,8 @@
   --selected: oklch(0.315 0.022 48);
   --accent-foreground: oklch(0.945 0.012 72);
   --destructive: oklch(0.7 0.16 15);
+  --destructive-solid: #c11435; /* the same fixed crimson as light */
+  --destructive-solid-hover: oklch(0.47 0.19 20);
   --border: oklch(0.295 0.02 48);
   --input: oklch(0.53 0.025 55); /* ≥3.2:1 on ground and card */
   --ring: var(--signal);
@@ -306,6 +312,8 @@
     --signal: oklch(0.54 0.125 58);
     --ring: oklch(0.54 0.125 58);
     --float-edge: var(--input);
+    --destructive-solid: oklch(0.47 0.19 20); /* #AC002A, white text 7.53:1 */
+    --destructive-solid-hover: oklch(0.43 0.19 20); /* #9E001F, 8.49:1 */
     --syntax-keyword: oklch(0.5 0.2 20.5);
     --syntax-string: oklch(0.25 0.1 255.9);
     --syntax-number: oklch(0.42 0.18 257.6);
@@ -331,6 +339,8 @@
     --signal: #e8973f;
     --ring: #e8973f;
     --float-edge: var(--input);
+    --destructive-solid: oklch(0.47 0.19 20); /* #AC002A, white text 7.53:1 */
+    --destructive-solid-hover: oklch(0.43 0.19 20); /* #9E001F, 8.49:1 */
     --syntax-keyword: oklch(0.82 0.15 15.5);
     --syntax-string: oklch(0.9 0.08 252.5);
     --syntax-number: oklch(0.85 0.11 252.3);

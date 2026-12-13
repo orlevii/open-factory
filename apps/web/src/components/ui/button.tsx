@@ -14,7 +14,7 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50 disabled:bg-transparent aria-disabled:not-aria-busy:bg-transparent aria-disabled:not-aria-busy:hover:bg-transparent dark:aria-disabled:not-aria-busy:hover:bg-transparent",
         destructive:
-          "bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 disabled:bg-card disabled:border-border aria-disabled:not-aria-busy:bg-card aria-disabled:not-aria-busy:border-border aria-disabled:not-aria-busy:hover:bg-card dark:disabled:bg-card dark:aria-disabled:not-aria-busy:bg-card dark:aria-disabled:not-aria-busy:hover:bg-card",
+          "bg-destructive-solid text-white hover:bg-destructive-solid-hover disabled:bg-card disabled:border-border aria-disabled:not-aria-busy:bg-card aria-disabled:not-aria-busy:border-border aria-disabled:not-aria-busy:hover:bg-card dark:disabled:bg-card dark:aria-disabled:not-aria-busy:bg-card dark:aria-disabled:not-aria-busy:hover:bg-card",
       },
       size: {
         default:

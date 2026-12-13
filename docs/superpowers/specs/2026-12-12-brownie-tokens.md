@@ -38,6 +38,8 @@ Accepted exception, as today: `--signal` on `--sidebar-selected` is ≥2.8:1, al
 | `--selected` | `oklch(0.895 0.016 70)` | #E3DBD1 |
 | `--accent-foreground` | `#3A241A` | #3A241A |
 | `--destructive` | `oklch(0.52 0.2 20)` | #C11435 |
+| `--destructive-solid` | `#C11435` | #C11435 |
+| `--destructive-solid-hover` | `oklch(0.47 0.19 20)` | #AC002A |
 | `--border` | `oklch(0.895 0.014 70)` | #E3DBD3 |
 | `--input` | `oklch(0.6 0.03 55)` | #8F7C6F |
 | `--ring` | `var(--signal) = #B96912` |  |
@@ -116,6 +118,7 @@ Contrast checks (WCAG ratio):
 - --input on --card: **3.86:1** (needs 3) ✓
 - --primary-foreground on --primary: **13.50:1** (needs 4.5) ✓
 - --destructive on --background: **5.72:1** (needs 4.5) ✓
+- white on --destructive-solid: **6.14:1** (needs 4.5) ✓; on --destructive-solid-hover: **7.53:1** ✓
 - --success on --background: **4.44:1** (needs 3) ✓
 - --warning on --background: **3.96:1** (needs 3) ✓
 - --warning on --accent: **3.51:1** (needs 3) ✓
@@ -151,6 +154,8 @@ Tokens not listed here inherit from `:root`, as today: the status aliases other 
 | `--selected` | `oklch(0.315 0.022 48)` | #3B2E28 |
 | `--accent-foreground` | `oklch(0.945 0.012 72)` | #F2ECE4 |
 | `--destructive` | `oklch(0.7 0.16 15)` | #F16F7E |
+| `--destructive-solid` | `#C11435` | #C11435 |
+| `--destructive-solid-hover` | `oklch(0.47 0.19 20)` | #AC002A |
 | `--border` | `oklch(0.295 0.02 48)` | #352A24 |
 | `--input` | `oklch(0.53 0.025 55)` | #78685E |
 | `--ring` | `var(--signal) = #E8973F` |  |
@@ -225,6 +230,7 @@ Contrast checks (WCAG ratio):
 - --input on --card: **3.29:1** (needs 3) ✓
 - --primary-foreground on --primary: **15.93:1** (needs 4.5) ✓
 - --destructive on --background: **6.51:1** (needs 4.5) ✓
+- white on --destructive-solid: **6.14:1** (needs 4.5) ✓; on --destructive-solid-hover: **7.53:1** ✓
 - --success on --background: **7.38:1** (needs 3) ✓
 - --warning on --background: **12.34:1** (needs 3) ✓
 - --info on --background: **7.02:1** (needs 3) ✓
@@ -262,6 +268,8 @@ These are new values (the old ones were cool steel). The rule stays the same: ha
 | `--signal` | `oklch(0.54 0.125 58)` | #A3590C |
 | `--ring` | `oklch(0.54 0.125 58)` | #A3590C |
 | `--float-edge` | `var(--input)` |  |
+| `--destructive-solid` | `oklch(0.47 0.19 20)` | #AC002A |
+| `--destructive-solid-hover` | `oklch(0.43 0.19 20)` | #9E001F |
 | `--syntax-keyword` | `oklch(0.5 0.2 20.5)` | #BA022E |
 | `--syntax-string` | `oklch(0.25 0.1 255.9)` | #001F50 |
 | `--syntax-number` | `oklch(0.42 0.18 257.6)` | #0045AC |
@@ -279,6 +287,7 @@ Checks (light, increased contrast):
 - --input on --card: **7.29:1** (needs 3)
 - --signal on --sidebar-selected: **3.60:1** (needs 3)
 - --syntax-comment on --code-bg: **7.92:1** (needs 7)
+- white on --destructive-solid: **7.53:1** (needs 7); on --destructive-solid-hover: **8.49:1**
 
 ### Increased contrast, dark: `@media (prefers-contrast: more) :root[data-theme="dark"]`
 
@@ -294,6 +303,8 @@ Checks (light, increased contrast):
 | `--signal` | `#E8973F` | #E8973F |
 | `--ring` | `#E8973F` | #E8973F |
 | `--float-edge` | `var(--input)` |  |
+| `--destructive-solid` | `oklch(0.47 0.19 20)` | #AC002A |
+| `--destructive-solid-hover` | `oklch(0.43 0.19 20)` | #9E001F |
 | `--syntax-keyword` | `oklch(0.82 0.15 15.5)` | #FF99A4 |
 | `--syntax-string` | `oklch(0.9 0.08 252.5)` | #B8E2FF |
 | `--syntax-number` | `oklch(0.85 0.11 252.3)` | #99D2FF |
@@ -309,6 +320,7 @@ Checks (dark, increased contrast):
 - --border on --background: **3.36:1** (needs 3)
 - --input on --card: **7.02:1** (needs 3)
 - --syntax-comment on --code-bg: **8.44:1** (needs 7)
+- white on --destructive-solid: **7.53:1** (needs 7); on --destructive-solid-hover: **8.49:1**
 
 ## apps/web/public/offline.html (inline tokens)
 

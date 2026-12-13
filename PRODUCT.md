@@ -53,15 +53,17 @@ Positioned against the "everything is a ticket" model of agent orchestration (Pa
 
 ## Brand Commitments
 
-- **Name:** Brownie. The wordmark reads "brownie", always lowercase.
-- **Logo:** "The Hood". A brownie is the household helper who finishes the work overnight while everyone sleeps, and the mark is that helper: a hood with a curled tip, a face opening and two eyes. The wordmark is Bricolage Grotesque Bold converted to outlines, and the i-dot is a true circle that echoes the eyes. Its usage rules (`brand/BRAND-GUIDELINES.md` §1-3 and §7) are binding:
-  - Never retype the wordmark.
-  - Clear space is 1.5 S on every side, where S is the width of one hood leg.
+- **Name:** Brownie. The wordmark reads "brownie": one word, lowercase; in prose, write Brownie.
+- **Logo:** **"The Hood"**. The folk brownie, the household helper who finishes the work overnight: a hood with a curled tip and an open face with two eyes. The wordmark, "brownie", is always lowercase, set in Bricolage Grotesque Bold with the font's kerning (tracking −22), converted to outlines, with the i-dot redrawn as a circle that echoes the eyes. Its usage rules are binding:
+  - Never retype the wordmark or capitalise it.
+  - Never close the face opening or add a floor.
+  - Never flip it; the tip always curls to the right.
+  - No effects.
+  - Clear space is 1.5 S on every side (S = the width of one hood leg).
   - Use the small cut at 32 px and below.
-  - Use the `-reversed` files on dark grounds.
-  - Never close the face opening or add a floor, never flip it, no effects, and never capitalise the wordmark.
-- **Logo colours:** Caramel `#E8973F`, Fudge `#3A241A`, Paper `#FBF6F0`.
-- **Logo files:** `brand/` holds every master (lockups, symbols, wordmarks, app icons and the badge), and `brand/BRAND-GUIDELINES.md` is binding. The repo keeps SVGs only; PNG and ICO files are rendered at build.
+  - On light grounds the mark is one colour Fudge. On dark grounds use the `-reversed` files: a Caramel hood with Paper eyes and a Paper wordmark. Never use a Paper hood on dark.
+- **Logo colours:** Fudge `#3A241A`, Paper `#FBF6F0`, Caramel `#E8973F` (the one accent; never as text on light, use Caramel Deep `#A45F14` there; in the app and docs, caramel text on light is the darker `--signal-text` #894C14, see DESIGN.md), Night `#1A100C` (dark ground).
+- **Logo files:** the SVG masters and the usage rules are in `brand/` (`brand/BRAND-GUIDELINES.md` is binding). That includes the horizontal, stacked, symbol, small cut and wordmark lockups, each in colour, `-reversed`, `-black` and `-white`, plus the app icons and the notification badge. The repo holds SVGs only; PNG and ICO files are rendered at build.
 - **Voice, on every surface (app, CLI, docs, README):** a calm senior engineer. Plain, short and specific. Sentence case, no exclamation marks, no "Oops", no emoji, and the reader is "you". Errors name the problem and the way out, and buttons name their action.
 - **Open items:** trademark clearance has not been done.
 

@@ -6,7 +6,7 @@
 - **Idea:** In folklore a brownie is the household helper who finishes the work overnight while everyone sleeps. The mark is that helper: a hood with a curled tip and a face opening, and two eyes. On dark grounds the hood turns caramel, like a lamp left on.
 - **Versions:** horizontal (primary) · stacked · symbol only · wordmark only · app icon (tile).
 - **Wordmark:** "brownie", always lowercase, set in Bricolage Grotesque Bold (SIL OFL 1.1) with the font's kerning, tracking −22/1000, `ie` opened by +10 and `wn` by +4, converted to outlines. The i-dot is redrawn as a true circle that echoes the eyes: the one custom detail that ties the type to the symbol. Never retype it.
-- **Files:** `brand/` holds every master. Use `brownie-*.svg` on light grounds, `-reversed` on dark grounds (caramel hood, Paper eyes and Paper wordmark, ~1.5 % thinner), `-black` / `-white` for one-colour work. The repo keeps SVGs only; PNG and ICO files are rendered at build. The app icons are `brownie-app-icon*.svg` (rounded, square for the 180 px touch icon, maskable, monochrome) and `brownie-badge-96.svg` (notification badge).
+- **Files:** `brand/` holds every master. Use `brownie-*.svg` on light grounds, `-reversed` on dark grounds (caramel hood, Paper eyes and Paper wordmark, ~1.5 % thinner), `-black` / `-white` for one-colour work. The repo keeps SVGs only; PNG files are rendered at build. The app icons are `brownie-app-icon*.svg` (rounded, square for the 180 px touch icon, maskable, monochrome) and `brownie-badge-96.svg` (notification badge).
 
 ## 2. Clear space
 **S** = the width of one hood leg (42/224 of the symbol's height). Keep **1.5 S** clear on every side of every version. The clear space scales with the logo.

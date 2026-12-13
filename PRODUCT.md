@@ -63,7 +63,7 @@ Positioned against the "everything is a ticket" model of agent orchestration (Pa
   - Use the small cut at 32 px and below.
   - On light grounds the mark is one colour Fudge. On dark grounds use the `-reversed` files: a Caramel hood with Paper eyes and a Paper wordmark. Never use a Paper hood on dark.
 - **Logo colours:** Fudge `#3A241A`, Paper `#FBF6F0`, Caramel `#E8973F` (the one accent; never as text on light, use Caramel Deep `#A45F14` there; in the app and docs, caramel text on light is the darker `--signal-text` #894C14, see DESIGN.md), Night `#1A100C` (dark ground).
-- **Logo files:** the SVG masters and the usage rules are in `brand/` (`brand/BRAND-GUIDELINES.md` is binding). That includes the horizontal, stacked, symbol, small cut and wordmark lockups, each in colour, `-reversed`, `-black` and `-white`, plus the app icons and the notification badge. The repo holds SVGs only; PNG and ICO files are rendered at build.
+- **Logo files:** the SVG masters and the usage rules are in `brand/` (`brand/BRAND-GUIDELINES.md` is binding). That covers the horizontal, stacked, symbol, small cut and wordmark lockups, each in colour, `-reversed`, `-black` and `-white`, plus the app icons and the notification badge. The repo holds SVGs only; PNG files are rendered at build.
 - **Voice, on every surface (app, CLI, docs, README):** a calm senior engineer. Plain, short and specific. Sentence case, no exclamation marks, no "Oops", no emoji, and the reader is "you". Errors name the problem and the way out, and buttons name their action.
 - **Open items:** trademark clearance has not been done.
 

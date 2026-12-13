@@ -64,12 +64,23 @@ const WORDMARK_DRAWINGS = (
   </>
 );
 
+// The hood and both eyes rest in the track colour (the face is an open hole, so the unlit eyes stay
+// visible); each eye's light sits on top in the signal, a UI colour, never --brand-caramel.
 const LOADING_DRAWING = (
   <>
     <HoodShape hood={SMALL} fill="var(--mark-track)" eyeFill="var(--mark-track)" />
-    <g className="bwn-ignite">
-      <HoodShape hood={SMALL} fill="var(--brand-caramel)" eyeFill="var(--brand-caramel)" />
-    </g>
+    {SMALL.eyes.map((eye, i) => (
+      <circle
+        // biome-ignore lint/suspicious/noArrayIndexKey: a hood always has exactly two eyes, in fixed order; cx can repeat.
+        key={i}
+        className="bwn-eye-light"
+        fill="var(--signal)"
+        cx={eye.cx}
+        cy={eye.cy}
+        r={eye.r}
+        style={i === 1 ? { animationDelay: "0.18s" } : undefined}
+      />
+    ))}
   </>
 );
 
@@ -94,8 +105,8 @@ export function SystemMark({ className }: { className?: string }) {
   );
 }
 
-/** The pending-screen mark: a quiet hood that lights up in caramel, left to right.
- *  Reduced motion shows it lit and still. */
+/** The pending-screen mark: a quiet hood whose eyes light in the signal, left then right.
+ *  Reduced motion shows them lit and still. */
 export function LoadingMark({ className }: { className?: string }) {
   return (
     <svg viewBox={SMALL_VIEWBOX} aria-hidden="true" className={cn("shrink-0", className)}>

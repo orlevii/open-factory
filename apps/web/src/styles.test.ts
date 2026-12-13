@@ -45,6 +45,26 @@ test("the eyes breathe only under no-preference", () => {
   );
 });
 
+test("the loading eyes animate only under no-preference", () => {
+  // Keyframes animate opacity and nothing else.
+  const keyframesStart = css.indexOf("@keyframes bwn-eye-light");
+  expect(keyframesStart).toBeGreaterThanOrEqual(0);
+  const keyframes = blockAt(css, css.indexOf("{", keyframesStart));
+  const props = [...keyframes.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+  expect(new Set(props)).toEqual(new Set(["opacity"]));
+
+  // The animation declaration exists once, and only inside a no-preference query.
+  const decls = [...css.matchAll(/animation:\s*bwn-eye-light\b/g)].map((m) => m.index ?? -1);
+  expect(decls.length).toBe(1);
+  const decl = decls[0] ?? -1;
+  const query = "@media (prefers-reduced-motion: no-preference)";
+  const queryStart = css.lastIndexOf(query, decl);
+  expect(queryStart).toBeGreaterThanOrEqual(0);
+  const open = css.indexOf("{", queryStart);
+  const queryEnd = open + blockAt(css, open).length + 1;
+  expect(decl).toBeLessThan(queryEnd);
+});
+
 test("data-instant doesn't stop the eyes", () => {
   // The rule that kills animations under data-instant: its selector must exempt the eyes.
   const killRules = [...css.matchAll(/([^{}]+)\{[^{}]*?animation:\s*none !important;/g)].map((m) =>

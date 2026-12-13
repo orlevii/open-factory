@@ -593,29 +593,29 @@
   transition-duration: 150ms;
 }
 
-@keyframes bwn-ignite {
+/* LoadingMark (DESIGN.md "The eyes"): the hood rests in the track colour and its eyes light in the
+   signal, left then right, then dim before the next cycle. Lit and still by default; it only
+   animates when motion is allowed. */
+@keyframes bwn-eye-light {
   0% {
-    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+  }
+  15% {
     opacity: 1;
   }
-  60% {
-    clip-path: inset(0);
-  }
-  85% {
+  80% {
     opacity: 1;
   }
   100% {
-    clip-path: inset(0);
     opacity: 0;
   }
 }
-/* Still and lit by default; it only animates when motion is allowed (DESIGN.md → The pitch). */
-.bwn-ignite {
-  clip-path: inset(0);
+.bwn-eye-light {
+  opacity: 1;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .bwn-ignite {
-    animation: bwn-ignite 1.2s var(--ease-out) infinite;
+  .bwn-eye-light {
+    animation: bwn-eye-light 1.2s var(--ease-out) infinite;
   }
 }
 

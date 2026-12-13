@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { describe, expect, test, vi } from "vitest";
+import { SMALL, SMALL_VIEWBOX } from "@/components/brand-paths";
 
 const html = readFileSync(resolve(import.meta.dirname, "../public/offline.html"), "utf8");
 
@@ -134,6 +135,29 @@ describe("offline page", () => {
       expect(document.documentElement.dataset.theme).toBe(expected);
     },
   );
+
+  test("the offline mark is unlit: the small hood and both eyes, all in the track colour", () => {
+    const { document } = openPage();
+    const svg = document.querySelector("main svg");
+    expect(svg?.getAttribute("viewBox")).toBe(SMALL_VIEWBOX);
+    expect(svg?.querySelector("path")?.getAttribute("d")).toBe(SMALL.d);
+    const eyes = [...(svg?.querySelectorAll("circle") ?? [])].map((c) => ({
+      cx: Number(c.getAttribute("cx")),
+      cy: Number(c.getAttribute("cy")),
+      r: Number(c.getAttribute("r")),
+    }));
+    expect(eyes).toEqual(SMALL.eyes);
+    // Nothing in it is lit: no element carries the signal, the ring or caramel.
+    const fills = [...(svg?.querySelectorAll("*") ?? []), svg].map((el) =>
+      el?.getAttribute("fill"),
+    );
+    for (const fill of fills) {
+      expect(fill ?? "").not.toMatch(/--ring|--signal|caramel|#E8973F/i);
+    }
+    // The track colour fills the whole drawing, and the page is static.
+    expect(html).toMatch(/\bsvg\s*\{[^}]*\bfill:\s*var\(--float-edge\);/);
+    expect(svg?.querySelector("animate, animateTransform, set")).toBeNull();
+  });
 
   test.each([
     ["dark", "#1A100C"],

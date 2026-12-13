@@ -199,11 +199,11 @@
   text-underline-offset: 3px;
 }
 :root .page .sl-blog-preview:has(.sl-blog-preview-link:focus-visible) {
-  outline: 2px solid var(--sl-color-accent);
+  outline: 2px solid var(--sl-color-accent-high);
   outline-offset: 2px;
 }
 
-/* ---- Bylines (index and post): author in ink, never orange; no author title. */
+/* ---- Bylines (index and post): author in ink, never Caramel; no author title. */
 :root .page .sl-blog-author-title {
   display: none;
 }
@@ -404,7 +404,7 @@
     color: var(--sl-color-white);
   }
   :root .page .right-sidebar-panel a:focus-visible {
-    outline: 2px solid var(--sl-color-accent);
+    outline: 2px solid var(--sl-color-accent-high);
     outline-offset: 2px;
   }
 }
@@ -435,6 +435,6 @@
   text-underline-offset: 3px;
 }
 :root .page .blog-back a:focus-visible {
-  outline: 2px solid var(--sl-color-accent);
+  outline: 2px solid var(--sl-color-accent-high);
   outline-offset: 2px;
 }

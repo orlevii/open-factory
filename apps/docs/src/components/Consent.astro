@@ -57,24 +57,16 @@ const show = ANALYTICS_ENABLED && CONSENT_BANNER;
 </script>
 
 <style>
-  /* Banner colours are local to the banner, not global tokens. Dark is the default. */
+  /* Banner colours come from the docs tokens, so both themes follow brand.css. Rings and link hover use the deeper
+     accent, never raw Caramel, which is under 3:1 on Paper. */
   .consent {
-    --c-card: #131d2e;
-    --c-edge: #546480;
-    --c-text: #ebeff4;
-    --c-btn: #a4aec2;
-    --c-hover: #1c2433;
-    --c-ring: #ff5a1f;
-    --c-link-hover: #ff8a5c;
-  }
-  :global(:root[data-theme="light"]) .consent {
-    --c-card: #fbfcff;
-    --c-edge: #7787a2;
-    --c-text: #061431;
-    --c-btn: #4d5b75;
-    --c-hover: #e5edfc;
-    --c-ring: #b93a0a;
-    --c-link-hover: #b93a0a;
+    --c-card: var(--sl-color-gray-6);
+    --c-edge: var(--bwn-edge);
+    --c-text: var(--sl-color-white);
+    --c-btn: var(--sl-color-gray-3);
+    --c-hover: var(--sl-color-gray-7);
+    --c-ring: var(--sl-color-accent-high);
+    --c-link-hover: var(--sl-color-accent-high);
   }
   /* Fixed to the viewport, so showing or hiding it never moves the page. */
   .consent {

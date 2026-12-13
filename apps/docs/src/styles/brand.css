@@ -1,6 +1,6 @@
 /* Brownie docs palette: Cocoa & caramel. Warm Night and Paper grounds and one Fudge band on the landing page.
-   Caramel #E8973F is for interaction only (links, hover, focus, the Blog nav item, card icons). It is never a ground
-   and never a title. The logo files keep their own colours. */
+   Caramel #E8973F marks interaction (the primary button, the active sidebar item, the Blog nav item, card icons). It is
+   never a ground and never a title. On Paper, link text and focus rings use the deeper accent-high instead. The logo files keep their own colours. */
 :root {
   --sl-font: "Geist Variable", system-ui, sans-serif;
   --sl-font-mono: "Geist Mono Variable", ui-monospace, monospace;
@@ -45,13 +45,27 @@
   /* Link text: Caramel is too light on the Paper ground, so text uses a deeper caramel (6.3:1). */
   --sl-color-accent-high: oklch(0.48 0.105 58);
   --sl-color-text-invert: #3A241A;
-  /* Starlight points orange text at the bright accent, which is under 3:1 on the ground, so text uses accent-high. */
+  /* Starlight points accent text at the bright Caramel, which is under 3:1 on Paper, so text uses accent-high. */
   --sl-color-text-accent: var(--sl-color-accent-high);
 
   --bwn-band: #3A241A;
   --bwn-band-text: #FBF6F0;
   --bwn-edge: oklch(0.62 0.03 55);
   --bwn-plate: oklch(0.99 0.005 70);
+}
+
+/* Starlight draws some focus borders and outlines in raw Caramel, under 3:1 on Paper. In light, they use accent-high. */
+:root[data-theme="light"] #starlight__search input:focus {
+  --pagefind-ui-border: var(--sl-color-accent-high);
+}
+:root[data-theme="light"] #starlight__search .pagefind-ui__search-clear:focus {
+  outline-color: var(--sl-color-accent-high);
+}
+:root[data-theme="light"] mobile-starlight-toc details[open] .toggle {
+  border-color: var(--sl-color-accent-high);
+}
+:root:root[data-theme="light"] .expressive-code:not([data-theme="dark"]) {
+  --ec-frm-edActTabIndTopCol: var(--sl-color-accent-high);
 }
 
 h1,

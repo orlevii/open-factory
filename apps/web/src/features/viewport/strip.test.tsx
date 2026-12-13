@@ -637,7 +637,7 @@ test.each([
       }
     }
     expect(within(frame).queryByRole("button", { name: "Retry" })).toBeNull();
-    // No orange anywhere but the focus ring: the strip and the frame carry no signal colour.
+    // No Caramel anywhere but the focus ring: the strip and the frame carry no signal colour.
     expect(frame.innerHTML).not.toMatch(/signal/);
     if (c.word !== "Live") expect(strip().innerHTML).not.toMatch(/signal/);
     // Take over.

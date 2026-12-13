@@ -27,7 +27,7 @@ function TodoSummary({ row }: { row: ToolRow }) {
 /** Each box's state in words, for assistive tech; the box itself is decoration. */
 const STATUS = { completed: "Done", in_progress: "In progress", pending: "To do" } as const;
 
-/** The checklist, read-only: graphite boxes, filled when done, half-filled in progress. Not
+/** The checklist, read-only: ink boxes, filled when done, half-filled in progress. Not
  *  checkboxes (nothing here can be ticked): each item says its state to a screen reader. */
 export function PlanSteps({ steps }: { steps: readonly PlanStep[] }) {
   if (steps.length === 0) return null;

@@ -189,8 +189,8 @@
   --sidebar-primary-foreground: #fbf6f0;
   --sidebar-accent: oklch(0.917 0.015 70); /* hover and press */
   --sidebar-selected: oklch(0.875 0.018 70); /* the selected row's fill: one step under hover */
-  /* Secondary text on the selected row (counts, chevron): ≥4.5:1 on --sidebar-selected, where
-     --muted-foreground is only 3.98:1. Never mute by opacity. */
+  /* Secondary text on the selected row (counts, chevron): ≥4.5:1 on --sidebar-selected, with more margin than
+     --muted-foreground's 4.63:1 there. Never mute by opacity. */
   --sidebar-muted-selected: oklch(0.41 0.04 50);
   --sidebar-accent-foreground: #3a241a;
   --sidebar-border: oklch(0.895 0.014 70);
@@ -696,7 +696,7 @@
   letter-spacing: 0;
 }
 .prose-bwn :where(a) {
-  /* at rest the underline is the text colour at about 40%; signal orange only on hover */
+  /* at rest the underline is the text colour at about 40%; the Caramel signal only on hover */
   text-decoration-color: color-mix(in oklch, currentColor 40%, transparent);
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
@@ -999,8 +999,8 @@
 [data-agent-row][data-active][data-pressed] {
   background: color-mix(in oklch, var(--sidebar-selected), var(--foreground) 6%);
 }
-/* The ring on a selected sidebar row is the sidebar's ink (2px, the same inset offset): the signal
-   orange on the selected fill is under 3:1. The signal stays on every other surface. */
+/* The ring on a selected sidebar row is the sidebar's ink (2px, the same inset offset): the Caramel
+   signal on the selected fill is under 3:1. The signal stays on every other surface. */
 [data-sidebar="sidebar"] [data-active]:focus-visible {
   outline-color: var(--sidebar-foreground);
 }

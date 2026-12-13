@@ -83,7 +83,7 @@ export function ViewSwitch({
 
 /**
  * The three views as one ghost group in a fixed order, Chat · Session · Browser (amendment A): the
- * current one in steel-selected with medium weight and `aria-current="page"`. Labels show from a 52rem
+ * current one in `selected` with medium weight and `aria-current="page"`. Labels show from a 52rem
  * header (with the badge, Configure, Agent details and ⋯ beside them, a 1280px window with Agent details
  * open has a 45rem header); below, icons with tooltips (the label stays the accessible name); below 36rem the group
  * leaves the header and the ⋯ menu carries the views (with the name, the badge and four actions, the row needs about

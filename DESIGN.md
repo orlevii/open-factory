@@ -24,20 +24,36 @@ colors:
   success: "oklch(0.54 0.13 150)"
   warning: "oklch(0.58 0.12 100)"
   info: "oklch(0.54 0.13 250)"
+  chart-1: "oklch(0.6 0.135 60)"
+  chart-2: "oklch(0.42 0.03 50)"
+  chart-3: "oklch(0.54 0.13 250)"
+  chart-4: "oklch(0.55 0.09 195)"
+  chart-5: "oklch(0.78 0.015 70)"
   night-ground: "#1A100C"
   night-rail: "oklch(0.155 0.016 48)"
   night-plate: "oklch(0.215 0.019 48)"
+  night-plate-raised: "oklch(0.24 0.02 48)"
+  night-sidebar: "oklch(0.155 0.016 48)"
+  night-hover: "oklch(0.27 0.021 48)"
   night-rule: "oklch(0.295 0.02 48)"
   night-selected: "oklch(0.315 0.022 48)"
   night-sidebar-selected: "oklch(0.315 0.022 48)"
   night-sidebar-muted-selected: "oklch(0.73 0.03 60)"
   night-float-edge: "oklch(0.37 0.022 48)"
+  night-field-edge: "oklch(0.53 0.025 55)"
   night-text: "oklch(0.945 0.012 72)"
   night-muted: "oklch(0.73 0.03 60)"
   night-signal: "#E8973F"
   night-signal-text: "oklch(0.78 0.13 66)"
   night-crimson: "oklch(0.7 0.16 15)"
   night-warning: "oklch(0.86 0.15 102)"
+  night-success: "oklch(0.7 0.14 150)"
+  night-info: "oklch(0.7 0.12 250)"
+  night-chart-1: "#E8973F"
+  night-chart-2: "oklch(0.75 0.015 60)"
+  night-chart-3: "oklch(0.7 0.12 250)"
+  night-chart-4: "oklch(0.72 0.09 195)"
+  night-chart-5: "oklch(0.42 0.015 48)"
   avatar-1: "oklch(0.56 0.07 115)"
   avatar-2: "oklch(0.68 0.07 130)"
   avatar-3: "oklch(0.56 0.07 175)"
@@ -194,7 +210,7 @@ The strategy is **restrained**: warm, low-chroma neutrals do almost all the work
 
 ### Neutral
 
-- **Light:** the `ground` is Paper (`#FBF6F0`). A `plate` is one step lighter, for cards, inputs and code blocks, and popovers (`plate-raised`) are lighter still. The `sidebar` sits one step darker than the ground. `rule` is for dividers and card edges, and `field-edge` is for input boundaries (≥3:1, WCAG 1.4.11). Text is `ink` (Fudge, `#3A241A`, 13.5:1), and secondary text is `ink-muted` (`#6F5648`, ≥4.9:1 on every light surface).
+- **Light:** the `ground` is Paper (`#FBF6F0`). A `plate` is one step lighter, for cards, inputs and code blocks, and popovers (`plate-raised`) are lighter still. The `sidebar` sits one step darker than the ground. `rule` is for dividers and card edges, and `field-edge` is for input boundaries (≥3:1, WCAG 1.4.11). Text is `ink` (Fudge, `#3A241A`, 13.5:1), and secondary text is `ink-muted` (`#6F5648`, ≥4.9:1 on every light surface except the selected sidebar row).
 - **Dark:** the `night-ground` is Night (`#1A100C`). The rail is darker still (`night-rail`), as a recessed edge, and plates step lighter as they rise. Text is `night-text` (15.9:1), and `night-muted` reaches ≥5.4:1.
 - **Primary buttons are Fudge in light mode and light ink in dark mode, never Caramel.**
 - **The logo keeps its own colours.** The light lockups are the one-colour Fudge logo; the dark ones have a Caramel hood with Paper eyes and wordmark. They read correctly on Paper and Night. Never recolour them to match the UI.
@@ -225,7 +241,7 @@ The generated avatar is a bot drawn from the agent's id: a head (rounded square,
 
 Under `prefers-contrast: more`, the surfaces and the Pilot Light Rule stay the same, and five things change:
 - Rules and field edges harden (≥3.2:1).
-- Secondary text moves toward ink (≥9.2:1 in light mode, ≥11.9:1 in dark mode).
+- Secondary text moves toward ink (≥9.2:1 in light mode, ≥11.8:1 in dark mode).
 - Sidebar text becomes full Fudge, or full light ink in dark mode.
 - Light mode deepens the signal one step.
 - The focus ring thickens to 3px.
@@ -307,7 +323,7 @@ Two caramel dots are the one shape that belongs to Brownie. They appear in **exa
   - **System** is lifecycle lines, the turn footer and the compaction marker, at 13px muted.
   - **Notice, retrying and waiting rows:** quiet system-tier rows, at 13px muted, with no eyes. `notice` is a minimum of 32px, wraps and never truncates; a warning-level one pairs the warning icon with a word, identical ones merge ("3 times · last 19:32"), and its native-payload disclosure is untrusted text (mono, pre-wrap, bidi and control characters made visible). `retrying` is one row updated in place ("Retrying (2/5)…") that stays as a record on success ("Retried 2 times · 19:32"). `waiting` is static text ("Waiting on subagents"), with no spinner.
   - **Report facts:** a fact about a report (a system notice with a fact code) is a system-tier quiet line at 13px muted, built from the fact code and the report, never from the server's prose: its icon, then the report's mention chip first (one chip, linking to its chat), then the sentence ("{chip} errored and needs a human", "{chip}: Bash was denied", "{chip}: a turn failed", "{chip} recovered", "{chip} crashed and is restarting", "{chip} lost background work"), the time and "Show details" for the quoted part, each as its own inline unit after a breakable space, the " · " starting the unit and staying with its content (never a break inside a unit, so the sentence wraps but " · 02:00" and " · Show details" do not). `errored` and `turn_failed` read in ink with the crimson alert glyph, never colour alone. Identical consecutive facts about one report and one fact code merge ("{chip}: Bash was denied · 3 times · last 19:32 · Show details"), never across reports or codes; "3 times · last 19:32" is one nowrap unit that never breaks mid-way, even at 375px. The row is at least 32px tall with the ⋯ centred. A fact delivered more than a minute after it happened shows "happened 14:02", muted after its time (not when merged); the time's tooltip gives both times. Facts are not speech: they never count toward the jump pill's new messages.
-  - **Reminder:** the end-of-loop reminder is a system notice (a quiet line with the one-colour Brownie mark, `SystemMark`), not speech: it never counts toward the jump pill's new messages.
+  - **Reminder:** the end-of-loop reminder is a system notice (a quiet line with the one-colour Brownie mark (`SystemMark`, `currentColor`)), not speech: it never counts toward the jump pill's new messages.
   - **Spacing:** 24px before a speaker line or a card and after a turn footer, 8px between the other rows of a turn. Repeated identical failures merge into one row ("3 times · last 19:32"). A long message, outgoing or spawn body is clamped at 40 lines or 4,000 characters, cut between blocks and closed with "Show all", which expands in place; agent text is never clamped.
   - **Speaker line:** avatar (20px), name in Geist 13px medium, a muted mono handle, truncated in the middle, that hides in a narrow row (the name's tooltip then carries it) and a muted time that is never truncated; name and handle truncate before the time ever wraps. Your own messages say "You"; humans have a 20px initials avatar on a neutral `selected` fill (never an agent hue; first and last word, by grapheme, skipping Jr and III; a person glyph when the name has no letters), an outgoing card reads "Name → Recipient", and to several people "Name → @a, @b +8": the first two handles, then a count, the full list in the line's accessible name and the row menu's Recipients item. Under such a card, one muted line for each recipient that wasn't plainly delivered ("Not sent to @x: terminated"). Senders are read by kind (agent, human, system) from the message, never from the `@`, and there is no "All humans": every recipient is a handle.
   - **Deep-link arrival:** the linked row scrolls to the centre and takes focus, with the inset focus ring. A 6% signal tint on the row's own box (never its gutter) holds for 2s of visible time, then fades over 300ms; the fade stays under reduced motion. The general rule is under Rows.

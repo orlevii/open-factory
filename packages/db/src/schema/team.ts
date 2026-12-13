@@ -84,7 +84,7 @@ export const credentials = pgTable(
     rlUtilization: real("rl_utilization"),
     rlResetsAt: ts("rl_resets_at"),
     rlObservedAt: ts("rl_observed_at"),
-    // The human who added it (the REST route or a sign-in): onboarding preselects their newest. Null for older rows.
+    // The human who added it (the REST route or a sign-in): onboarding preselects their newest. Null when the adder was deleted.
     createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at")

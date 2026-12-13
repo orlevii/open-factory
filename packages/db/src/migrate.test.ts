@@ -35,11 +35,14 @@ test("migrate creates auth tables and is idempotent; a principal's handle and re
   }
 });
 
-test("the baseline is one migration per schema domain, in foreign-key order", () => {
-  const journal = JSON.parse(readFileSync(path.join(MIGRATIONS_DIR, "meta/_journal.json"), "utf8")) as {
+test("the migrations start with the baseline: one per schema domain, in foreign-key order", () => {
+  const journal = JSON.parse(
+    readFileSync(path.join(MIGRATIONS_DIR, "meta/_journal.json"), "utf8"),
+  ) as {
     entries: { tag: string }[];
   };
-  expect(journal.entries.map((e) => e.tag)).toEqual([
+  // Later changes are normal incremental migrations after these five.
+  expect(journal.entries.slice(0, 5).map((e) => e.tag)).toEqual([
     "0000_principals_auth",
     "0001_team",
     "0002_agents_messages_tasks_schedules",

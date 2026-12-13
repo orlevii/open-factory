@@ -368,7 +368,7 @@ Screenshots for the designer (light and dark, 1440 and 390, to `/tmp`): the shel
 
 Or decided these on 2026-12-13, all at certainty 5, after PRs 1–4 were up. They are logged on the decision issue as Q73–Q79. They change PR 4 only; PRs 1–3 are not rewritten.
 
-1. **Q73: Fresh database at the cutover, no data migrations.** Nothing is carried over. Or starts on an empty database and re-creates the agents from their own handoffs. Migration 0072 (§5.6) and its test are deleted, along with any code that existed only for old data shapes (there was none outside 0072). Done-means 4 no longer applies.
+1. **Q73: Fresh database at the cutover, no data migrations.** Nothing is carried over. Or starts on an empty database and re-creates the agents from their own handoffs. Migration 0072 (§5.6) and its test are deleted, along with any code that existed only for old database rows (there was none outside 0072). Older cleanups of on-disk leftovers that predate T-16, such as the Codex `codex-auth.json` removal, are unchanged. Done-means 4 no longer applies.
 2. **Q74: Migrations rebuilt by domain.** The 73 migrations, their journal and their snapshots are replaced by five baselines, generated with drizzle-kit in foreign-key order:
    - `0000_principals_auth`;
    - `0001_team`, which includes the hand-written `team_settings` row;

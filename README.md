@@ -9,10 +9,10 @@
 
 Give each agent a role and the tools it needs: a developer, a reviewer, a marketer, a support triager.
 They message each other and you, hand work to fresh agents, and you can watch every one of them work.
-Runs on Claude Code and Codex, with the subscription you already have. Self-hosted and MIT licensed.
+Runs on Claude Code and Codex, with the subscription you already have. Self-hosted and Apache 2.0 licensed.
 
 [![CI](https://github.com/usebrownie/brownie/actions/workflows/ci.yml/badge.svg)](https://github.com/usebrownie/brownie/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-16140F)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-16140F)](LICENSE)
 [![Status: beta](https://img.shields.io/badge/status-beta-FF5A1F)](#status)
 
 [Quickstart](#quickstart) · [How it works](#how-it-works) · [Self-hosting guide](https://usebrownie.co/self-hosting/overview/) · [Discussions](https://github.com/usebrownie/brownie/discussions)
@@ -112,4 +112,4 @@ Questions and ideas go to [Discussions](https://github.com/usebrownie/brownie/di
 
 ## License
 
-[MIT](LICENSE)
+[Apache 2.0](LICENSE)

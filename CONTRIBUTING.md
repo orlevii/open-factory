@@ -38,4 +38,4 @@ The full reference for configuration and runtimes is in [docs/self-hosting.md](d
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).
+By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).

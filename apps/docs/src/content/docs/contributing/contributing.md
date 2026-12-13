@@ -40,4 +40,4 @@ The full reference for configuration and runtimes is in [self-hosting reference]
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the [MIT License](https://github.com/usebrownie/brownie/blob/main/LICENSE).
+By contributing, you agree that your contributions are licensed under the [Apache License 2.0](https://github.com/usebrownie/brownie/blob/main/LICENSE).

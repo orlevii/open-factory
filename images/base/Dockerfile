@@ -268,7 +268,7 @@ RUN [ -z "$(ls -A /opt/brownie/tools)" ] || { ls -laR /opt/brownie/tools >&2; ex
 # 14. metadata
 LABEL org.opencontainers.image.source="https://github.com/usebrownie/brownie" \
       org.opencontainers.image.description="Brownie agent base image: Ubuntu 24.04, developer toolchain with mise, Docker Engine, Claude Code, Codex and agent-browser" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="Apache-2.0" \
       io.brownie.claude.version="${CLAUDE_CODE_VERSION}" \
       io.brownie.codex.version="${CODEX_VERSION}" \
       io.brownie.agent-browser.version="${AGENT_BROWSER_VERSION}" \

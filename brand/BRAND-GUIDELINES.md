@@ -32,7 +32,7 @@ Small cut: `brownie-symbol-small*.svg` has larger eyes (r17 vs r12) and a wider 
 
 CMYK and Pantone values are conversions — proof against a swatch book before printing.
 
-**Contrast (WCAG):** Fudge on Paper 13.5:1 · Caramel on Fudge 6.2:1 · Paper on Night 17.4:1 · Caramel on Night 8.0:1 · Crumb on Paper 4.6:1 · Caramel on Paper **2.2:1 — never use Caramel as text on light**; use Caramel Deep (4.6:1).
+**Contrast (WCAG):** Fudge on Paper 13.5:1 · Caramel on Fudge 6.2:1 · Paper on Night 17.4:1 · Caramel on Night 8.0:1 · Crumb on Paper 4.6:1 · Caramel on Paper **2.2:1 — never use Caramel as text on light**; use Caramel Deep (4.6:1). In the app and docs, caramel text on light is the darker `--signal-text` `#894C14` (see DESIGN.md).
 
 **Approved pairs:** Fudge mark on Paper or white · Caramel hood with Paper eyes and a Paper wordmark on Fudge or Night · all-black or all-white one-colour. App icon and favicon: Caramel hood with Paper eyes on a Fudge tile. On light grounds the mark is one colour Fudge; Caramel appears only on dark grounds.
 

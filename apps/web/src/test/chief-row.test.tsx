@@ -103,7 +103,7 @@ test("no pinned slot: the tree row is the sidebar's only link to its chat", asyn
   ).toHaveLength(1);
 });
 
-test("its row shows the working tooth's status and its unread count, like any agent row", async () => {
+test("its row shows the working eyes' status and its unread count, like any agent row", async () => {
   api([ada, chief({ status: "working" })], { [cos]: 2 });
   renderApp("/inbox", withChief);
   const first = within(await tree()).getAllByRole("treeitem")[0] as HTMLElement;

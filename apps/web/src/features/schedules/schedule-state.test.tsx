@@ -9,11 +9,11 @@ test.each([
   ["done", "Done"],
   ["skipped_archived", "Skipped"],
   ["pending_errored", "Waiting"],
-] as const)("%s shows an icon and the label %s, never orange", (state, label) => {
+] as const)("%s shows an icon and the label %s, never the signal", (state, label) => {
   const { container } = render(<ScheduleState state={state} />);
   expect(screen.getByText(label)).toBeInTheDocument();
   expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-  expect(container.innerHTML).not.toMatch(/orange|primary/);
+  expect(container.innerHTML).not.toMatch(/signal|primary/);
 });
 
 test("ScheduleTime is a <time> with the ISO instant, the zone muted, and a title naming the zone", () => {

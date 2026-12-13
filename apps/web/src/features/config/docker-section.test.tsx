@@ -118,7 +118,7 @@ test("a held checkbox ignores click and Space, stays focusable, and is described
   );
   expect(screen.getByRole("link", { name: /^How to install Sysbox/ })).toHaveAttribute(
     "href",
-    "https://orlevii.github.io/brownie/self-hosting/docker-inside/",
+    "https://usebrownie.co/self-hosting/docker-inside/",
   );
   await userEvent.click(box);
   expect(box).toHaveAttribute("aria-checked", "false");
@@ -215,7 +215,7 @@ function openAgent(
   },
 ) {
   config = {
-    host: { sysbox, defaultImage: "ghcr.io/orlevii/brownie/base:main" },
+    host: { sysbox, defaultImage: "ghcr.io/usebrownie/brownie/base:main" },
     files: {
       "agent.yaml": file(yaml, "h-yaml"),
       "AGENTS.md": file("You review.\n", "h-md"),

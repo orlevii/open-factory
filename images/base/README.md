@@ -1,6 +1,6 @@
 # Brownie base image
 
-`ghcr.io/orlevii/brownie/base` — Ubuntu 24.04 with a full developer toolchain, Claude Code and Codex, for linux/amd64 and linux/arm64. It holds only the `bwn` CLI (a root-owned copy in `/usr/local/bin`); the factory bind-mounts its own CLI at `/opt/brownie/bin/bwn`, which comes first on `PATH`, and reaches its MCP server over HTTP. Upgrading Claude Code or Codex means rebuilding the image.
+`ghcr.io/usebrownie/brownie/base` — Ubuntu 24.04 with a full developer toolchain, Claude Code and Codex, for linux/amd64 and linux/arm64. It holds only the `bwn` CLI (a root-owned copy in `/usr/local/bin`); the factory bind-mounts its own CLI at `/opt/brownie/bin/bwn`, which comes first on `PATH`, and reaches its MCP server over HTTP. Upgrading Claude Code or Codex means rebuilding the image.
 
 ## Contents
 
@@ -42,15 +42,15 @@ The folders on `PATH` that the agent can write (the tools folder's shims and bin
 Interactive use:
 
 ```
-docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/orlevii/brownie/base:main bash
+docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/usebrownie/brownie/base:main bash
 ```
 
 ## Extending
 
-Build custom images `FROM ghcr.io/orlevii/brownie/base:<version>` (the version of the factory that runs them) and rebuild them after each factory upgrade. The image's `USER` is root, so `apt-get` works directly. Leave `USER` as root at the end.
+Build custom images `FROM ghcr.io/usebrownie/brownie/base:<version>` (the version of the factory that runs them) and rebuild them after each factory upgrade. The image's `USER` is root, so `apt-get` works directly. Leave `USER` as root at the end.
 
 ```dockerfile
-FROM ghcr.io/orlevii/brownie/base:<version>
+FROM ghcr.io/usebrownie/brownie/base:<version>
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 ```
@@ -58,7 +58,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends postgresql-clie
 The image's environment points every tool's installs and caches at the tools folder, and the factory mounts each agent's own folder over it. Anything a `RUN` step leaves in `/opt/brownie/tools` is hidden at runtime, and without a mount it leaves root-owned files the agent can't write. Install system-wide instead, and keep caches out of the image:
 
 ```dockerfile
-FROM ghcr.io/orlevii/brownie/base:<version>
+FROM ghcr.io/usebrownie/brownie/base:<version>
 # A mise tool for every agent: a system install, then select it in the system config.
 RUN export MISE_DATA_DIR=/usr/local/share/mise MISE_CACHE_DIR=/tmp/mise-cache MISE_STATE_DIR=/tmp/mise-state \
  && mise install --system go@1.25 && mise reshim \
@@ -74,7 +74,7 @@ RUN UV_TOOL_DIR=/usr/local/share/uv/tools UV_TOOL_BIN_DIR=/usr/local/bin UV_CACH
 mise reads every `/etc/mise/conf.d/*.toml` after `/etc/mise/config.toml`. A Playwright browser goes to a root-owned folder:
 
 ```dockerfile
-FROM ghcr.io/orlevii/brownie/base:<version>
+FROM ghcr.io/usebrownie/brownie/base:<version>
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 RUN npm_config_cache=/tmp/npm-cache npx -y playwright install --with-deps chromium && rm -rf /tmp/npm-cache
 ```
@@ -89,7 +89,7 @@ Check with `docker run --rm --entrypoint ls <image> -A /opt/brownie/tools`, whic
 
 ## agent-browser
 
-Every base image has the `agent-browser` CLI, pinned by `agent-browser-version`. It has no browser of its own: an agent with the Browser setting on drives the factory's browser container (`ghcr.io/orlevii/brownie/browser`, see [Built-in browser](https://orlevii.github.io/brownie/self-hosting/browser/)) through `AGENT_BROWSER_CDP`. The old `base:browser` image (the base plus a Playwright Chromium) is gone.
+Every base image has the `agent-browser` CLI, pinned by `agent-browser-version`. It has no browser of its own: an agent with the Browser setting on drives the factory's browser container (`ghcr.io/usebrownie/brownie/browser`, see [Built-in browser](https://usebrownie.co/self-hosting/browser/)) through `AGENT_BROWSER_CDP`. The old `base:browser` image (the base plus a Playwright Chromium) is gone.
 
 ## Tags
 

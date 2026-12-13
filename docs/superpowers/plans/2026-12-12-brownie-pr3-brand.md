@@ -1,5 +1,7 @@
 # Brownie PR 3: brand and name. Implementation plan
 
+> **Amended 2026-12-13 (spec §14):** a fresh start on an empty database. There is no data migration (0072 is deleted), the migrations are rebuilt as domain baselines, there is no cutover guide, the HKDF salt is now `keys/v1`, the repo is `usebrownie/brownie`, and the license is Apache 2.0. Where this plan describes those, it is history.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship the Brownie brand masters, the logo components drawn from them, icons rendered at build from them, "Brownie" as the visible name everywhere, and the CMO's README and docs wording.

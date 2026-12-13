@@ -1,1 +1,0 @@
-ALTER TABLE "agent_commands" RENAME COLUMN "claude_code_version" TO "harness_version";

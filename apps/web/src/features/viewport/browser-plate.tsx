@@ -3,7 +3,7 @@ import { isLive, useViewport } from "./viewport-context";
 
 /**
  * The browser plate (browser spec §8.2, design B9): one `rounded-lg` plate with a `rule` edge, the chrome
- * bar above the frame. The chrome bar sits on the plate; the frame's letterbox is `steel-deep` as before.
+ * bar above the frame. The chrome bar sits on the plate; the frame's letterbox is `sidebar` as before.
  * The plate exists in every state, so the frame never moves when the browser wakes.
  */
 export function Plate({ children }: { children: ReactNode }) {
@@ -30,7 +30,7 @@ export function ChromeBar({ children }: { children: ReactNode }) {
   );
 }
 
-/** The frame's letterbox: `steel-deep` / `night-rail` around a fitted image. */
+/** The frame's letterbox: `sidebar` around a fitted image. */
 export function PlateFrame({ children }: { children: ReactNode }) {
   return <div className="bg-sidebar">{children}</div>;
 }

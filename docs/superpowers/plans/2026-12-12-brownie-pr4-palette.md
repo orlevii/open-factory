@@ -1,5 +1,7 @@
 # Brownie PR 4: Cocoa & caramel palette and the cutover guide. Implementation Plan
 
+> **Amended 2026-12-13 (spec §14):** a fresh start on an empty database. There is no data migration (0072 is deleted), the migrations are rebuilt as domain baselines, there is no cutover guide, the HKDF salt is now `keys/v1`, the repo is `usebrownie/brownie`, and the license is Apache 2.0. Where this plan describes those, it is history.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Apply the Cocoa & caramel palette to the app, the offline page, the browser chrome and the docs. Replace the 30° tooth with the caramel eyes. Amend DESIGN.md. Write Or's cutover guide into the PR body.

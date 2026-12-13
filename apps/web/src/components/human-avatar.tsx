@@ -25,7 +25,7 @@ export function initialsOf(name: string): string {
 }
 
 /**
- * A human's avatar: initials on neutral steel, never an agent hue. A person glyph when the name has no letters.
+ * A human's avatar: initials on the neutral secondary fill, never an agent hue. A person glyph when the name has no letters.
  * Decorative: the name always sits beside it.
  */
 export const HumanAvatar = memo(function HumanAvatar({

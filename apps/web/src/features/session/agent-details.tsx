@@ -599,7 +599,7 @@ function ImageRef({ reference }: { reference: string }) {
   );
 }
 
-/** The browser's state as Agent details words it (browser spec §8.3, design N1): text only, no dot, no orange. */
+/** The browser's state as Agent details words it (browser spec §8.3, design N1): text only, no dot, no Caramel. */
 const BROWSER_WORD: Record<BrowserState, string> = {
   awake: "Awake",
   sleeping: "Sleeping",
@@ -722,7 +722,7 @@ function ToolsRow({ agentRef }: { agentRef: string }) {
   );
 }
 
-/** The Docker inside state as Agent details words it (T-11 §8.2, CPO copy): text only, no dot, no orange. */
+/** The Docker inside state as Agent details words it (T-11 §8.2, CPO copy): text only, no dot, no Caramel. */
 const DOCKER_WORD: Record<DockerInsideState, string> = {
   off: "Off",
   on: "On",

@@ -37,17 +37,19 @@ const blocks: Record<string, string> = {
 };
 
 test.each(Object.entries(blocks))(
-  "%s block defines all eight syntax tokens as oklch, never orange",
+  "%s block defines all eight syntax tokens as oklch, never in the signal's hues",
   (_n, body) => {
     for (const name of NAMES) {
       const m = new RegExp(`--syntax-${name}:\\s*oklch\\(([\\d.]+) ([\\d.]+) ([\\d.]+)\\);`).exec(
         body,
       );
       if (!m) throw new Error(`--syntax-${name} missing or not oklch`);
-      const [l, h] = [Number(m[1]), Number(m[3])];
+      const [l, c, h] = [Number(m[1]), Number(m[2]), Number(m[3])];
       expect(l).toBeGreaterThan(0);
-      // Every token, however low its chroma, stays out of the signal hue band (30-50 degrees).
-      expect(h < 30 || h > 50, `--syntax-${name} hue ${h}`).toBe(true);
+      // Syntax must never read as the signal (Caramel sits at hue 58-66): a coloured token (chroma above
+      // 0.05) keeps its hue outside 40-80. Warm neutrals (chroma 0.05 or less) may take any hue; the
+      // comment and punctuation tokens are such neutrals on purpose.
+      if (c > 0.05) expect(h < 40 || h > 80, `--syntax-${name} hue ${h} at chroma ${c}`).toBe(true);
     }
   },
 );

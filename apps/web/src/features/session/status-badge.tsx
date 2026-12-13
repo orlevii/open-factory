@@ -97,7 +97,7 @@ export function StatusGlyph({ status }: { status: AgentStatus }) {
   );
 }
 
-/** Shape + label, never colour alone. `working` is the tooth and never a dot (DESIGN.md → The pitch);
+/** Shape + label, never colour alone. `working` is the eyes and never a dot (DESIGN.md → The eyes);
  *  `terminated` keeps the empty 12px slot, so its label lines up with the live statuses. */
 export function StatusBadge({
   status,

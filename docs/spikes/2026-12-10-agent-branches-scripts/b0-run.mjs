@@ -67,7 +67,7 @@ if (C) {
     "/tmp/branches-b0/keys:/tmp/branches-b0/keys:ro",
     "--entrypoint",
     "/bin/sleep",
-    "ghcr.io/orlevii/brownie/base:main",
+    "ghcr.io/usebrownie/brownie/base:main",
     "3600",
   ]);
 }

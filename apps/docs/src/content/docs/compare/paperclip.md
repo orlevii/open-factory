@@ -3,7 +3,7 @@ title: Brownie vs Paperclip
 description: How Brownie and Paperclip differ, and when each one fits better.
 ---
 
-[Paperclip](https://github.com/paperclipai/paperclip) and Brownie both run teams of AI agents with an org chart, and both are MIT and self-hosted. They answer different questions.
+[Paperclip](https://github.com/paperclipai/paperclip) and Brownie both run teams of AI agents with an org chart, and both are permissively licensed (Paperclip MIT, Brownie Apache 2.0) and self-hosted. They answer different questions.
 
 Paperclip runs a company of agents. In its own words: "Manage business goals, not pull requests." Work moves through tickets, agents wake in short bursts, and governance (budgets, approvals, audit) is at the center.
 

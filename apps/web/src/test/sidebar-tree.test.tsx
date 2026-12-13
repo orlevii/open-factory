@@ -337,21 +337,21 @@ test("collapsed rail: only the active agent, unread and badge-worthy agents, ava
   expect(screen.queryByRole("tree")).toBeNull();
 });
 
-test("the selected tree row has no tooth, a selected fill and medium weight", async () => {
+test("the selected tree row has no eyes, a selected fill and medium weight", async () => {
   setup({ activeRef: refFor("a") });
   await screen.findByRole("tree");
   const alpha = row("Alpha");
   expect(alpha).toHaveAttribute("aria-current", "page");
-  expect(alpha.querySelector(".bwn-tooth")).toBeNull();
+  expect(alpha.querySelector("[data-working-eyes]")).toBeNull();
 });
 
-test("a manager's working count keeps its tooth", async () => {
+test("a manager's working count keeps its eyes", async () => {
   setup({ list: agents({ c: { status: "working" } }) });
   await screen.findByRole("tree");
-  expect(rowEl("b")?.querySelector(".bwn-row-count .bwn-tooth")).not.toBeNull();
+  expect(rowEl("b")?.querySelector(".bwn-row-count [data-working-eyes]")).not.toBeNull();
 });
 
-test("the selected rail row has no tooth and the selected fill", async () => {
+test("the selected rail row has no eyes and the selected fill", async () => {
   setup({
     list: agents({ a: { status: "working" } }),
     activeRef: refFor("c"),
@@ -360,8 +360,8 @@ test("the selected rail row has no tooth and the selected fill", async () => {
   const rail = await screen.findByRole("navigation", { name: "Agents" });
   const charlie = within(rail).getByRole("link", { name: /Charlie/ });
   expect(charlie).toHaveAttribute("aria-current", "page");
-  // Charlie is not working, so any tooth here would be the selection's; Alpha's is a status mark.
-  expect(charlie.querySelector(".bwn-tooth")).toBeNull();
+  // Charlie is not working, so any eyes here would be the selection's; Alpha's is a status mark.
+  expect(charlie.querySelector("[data-working-eyes]")).toBeNull();
 });
 
 test("every agent row's name carries a tooltip with its facts, truncated or not", async () => {

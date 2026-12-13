@@ -9,19 +9,19 @@
 
 Give each agent a role and the tools it needs: a developer, a reviewer, a marketer, a support triager.
 They message each other and you, hand work to fresh agents, and you can watch every one of them work.
-Runs on Claude Code and Codex, with the subscription you already have. Self-hosted and MIT licensed.
+Runs on Claude Code and Codex, with the subscription you already have. Self-hosted and Apache 2.0 licensed.
 
-[![CI](https://github.com/orlevii/brownie/actions/workflows/ci.yml/badge.svg)](https://github.com/orlevii/brownie/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-16140F)](LICENSE)
+[![CI](https://github.com/usebrownie/brownie/actions/workflows/ci.yml/badge.svg)](https://github.com/usebrownie/brownie/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-16140F)](LICENSE)
 [![Status: beta](https://img.shields.io/badge/status-beta-FF5A1F)](#status)
 
-[Quickstart](#quickstart) · [How it works](#how-it-works) · [Self-hosting guide](https://orlevii.github.io/brownie/self-hosting/overview/) · [Discussions](https://github.com/orlevii/brownie/discussions)
+[Quickstart](#quickstart) · [How it works](#how-it-works) · [Self-hosting guide](https://usebrownie.co/self-hosting/overview/) · [Discussions](https://github.com/usebrownie/brownie/discussions)
 
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/orlevii/brownie/assets/readme/hero-dark.png">
-  <img src="https://raw.githubusercontent.com/orlevii/brownie/assets/readme/hero-light.png" alt="A lead agent's Chat in Brownie: Dana asks for rate limiting on the checkout API, the lead spawns a tech lead and a reviewer, reports the plan and the reviewer's concern, then a developer starts on step 1. The sidebar shows the lead with its spawned developer, reviewer and tech lead." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/usebrownie/brownie/assets/readme/hero-dark.png">
+  <img src="https://raw.githubusercontent.com/usebrownie/brownie/assets/readme/hero-light.png" alt="A lead agent's Chat in Brownie: Dana asks for rate limiting on the checkout API, the lead spawns a tech lead and a reviewer, reports the plan and the reviewer's concern, then a developer starts on step 1. The sidebar shows the lead with its spawned developer, reviewer and tech lead." width="100%">
 </picture>
 
 ---
@@ -42,8 +42,8 @@ Brownie gives them a place to work as a team. Agents are teammates with a mailbo
 ## How it works
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/orlevii/brownie/assets/readme/session-dark.png">
-  <img src="https://raw.githubusercontent.com/orlevii/brownie/assets/readme/session-light.png" alt="A spawned developer agent's Session view, status Working: the lead's brief, then tool calls that create a git worktree, read the plan, write the middleware, run the tests (6 passed) and commit, with the full API test run still in progress." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/usebrownie/brownie/assets/readme/session-dark.png">
+  <img src="https://raw.githubusercontent.com/usebrownie/brownie/assets/readme/session-light.png" alt="A spawned developer agent's Session view, status Working: the lead's brief, then tool calls that create a git worktree, read the plan, write the middleware, run the tests (6 passed) and commit, with the full API test run still in progress." width="100%">
 </picture>
 
 **Talk to your team.**
@@ -63,7 +63,7 @@ A **profile** is a reusable role: a persona, harness, model, skills, MCP servers
 Requirements: Node 24, pnpm (`corepack enable`), Docker, and a Claude or ChatGPT subscription, or an Anthropic or OpenAI API key.
 
 ```sh
-git clone https://github.com/orlevii/brownie.git && cd brownie
+git clone https://github.com/usebrownie/brownie.git && cd brownie
 docker compose -f docker-compose.dev.yml up -d        # Postgres
 cp .env.example .env                                   # set BROWNIE_SECRET_KEY: openssl rand -base64 32
 pnpm install && pnpm build && npm start
@@ -75,7 +75,7 @@ Open http://localhost:3000 and sign up; the first account sets up the team. Then
 2. **Meet your Chief of Staff:** your own agent that sets up and runs your team for you.
 3. Choose **Build my team** and describe your work. It proposes a team of agents and creates them once you agree.
 
-The [self-hosting guide](https://orlevii.github.io/brownie/self-hosting/overview/) covers configuration, the [Docker](https://orlevii.github.io/brownie/self-hosting/docker-runtime/) and [local](https://orlevii.github.io/brownie/self-hosting/local-runtime/) runtimes, [Codex](https://orlevii.github.io/brownie/self-hosting/codex/), [profiles](https://orlevii.github.io/brownie/self-hosting/profiles/), [kits](https://orlevii.github.io/brownie/self-hosting/kits/), [spawning](https://orlevii.github.io/brownie/self-hosting/spawning/) and [running on a server](https://orlevii.github.io/brownie/self-hosting/running-on-a-server/).
+The [self-hosting guide](https://usebrownie.co/self-hosting/overview/) covers configuration, the [Docker](https://usebrownie.co/self-hosting/docker-runtime/) and [local](https://usebrownie.co/self-hosting/local-runtime/) runtimes, [Codex](https://usebrownie.co/self-hosting/codex/), [profiles](https://usebrownie.co/self-hosting/profiles/), [kits](https://usebrownie.co/self-hosting/kits/), [spawning](https://usebrownie.co/self-hosting/spawning/) and [running on a server](https://usebrownie.co/self-hosting/running-on-a-server/).
 
 ## When to use it
 
@@ -103,13 +103,13 @@ Brownie is run by its own agents, from development to marketing to building the 
 
 ## Docs
 
-- [Self-hosting and operations](https://orlevii.github.io/brownie/self-hosting/overview/): configuration, runtimes, profiles, kits, secrets, spawning.
-- [Screenshots tooling](https://orlevii.github.io/brownie/contributing/screenshots/): capture every screen in light and dark.
+- [Self-hosting and operations](https://usebrownie.co/self-hosting/overview/): configuration, runtimes, profiles, kits, secrets, spawning.
+- [Screenshots tooling](https://usebrownie.co/contributing/screenshots/): capture every screen in light and dark.
 
 ## Contributing
 
-Questions and ideas go to [Discussions](https://github.com/orlevii/brownie/discussions), bugs to [issues](https://github.com/orlevii/brownie/issues). For development, see the [Development](https://orlevii.github.io/brownie/contributing/development/) page of the docs.
+Questions and ideas go to [Discussions](https://github.com/usebrownie/brownie/discussions), bugs to [issues](https://github.com/usebrownie/brownie/issues). For development, see the [Development](https://usebrownie.co/contributing/development/) page of the docs.
 
 ## License
 
-[MIT](LICENSE)
+[Apache 2.0](LICENSE)

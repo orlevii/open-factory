@@ -161,8 +161,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     githubUrl: e.BROWNIE_GITHUB_URL.replace(/\/$/, ""),
     allowLocalRuntime: e.BROWNIE_ALLOW_LOCAL_RUNTIME === "true",
     imageTag,
-    defaultImage: e.BROWNIE_DEFAULT_IMAGE ?? `ghcr.io/orlevii/brownie/base:${imageTag}`,
-    browserImage: e.BROWNIE_BROWSER_IMAGE ?? `ghcr.io/orlevii/brownie/browser:${imageTag}`,
+    defaultImage: e.BROWNIE_DEFAULT_IMAGE ?? `ghcr.io/usebrownie/brownie/base:${imageTag}`,
+    browserImage: e.BROWNIE_BROWSER_IMAGE ?? `ghcr.io/usebrownie/brownie/browser:${imageTag}`,
     harnessBins: {
       claude: { host: e.BROWNIE_CLAUDE_BIN, docker: e.BROWNIE_DOCKER_CLAUDE_BIN },
       codex: { host: e.BROWNIE_CODEX_BIN, docker: e.BROWNIE_DOCKER_CODEX_BIN },

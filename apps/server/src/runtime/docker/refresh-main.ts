@@ -3,7 +3,7 @@ import type { ContainerManager } from "./containers.ts";
 /** A pull of a moving tag gives up after this long. */
 const PULL_BUDGET_MS = 15 * 60_000;
 /** Only Brownie's own images are refreshed; an image an operator set is theirs. */
-const BROWNIE_IMAGES = "ghcr.io/orlevii/brownie/";
+const BROWNIE_IMAGES = "ghcr.io/usebrownie/brownie/";
 
 /**
  * T-12: a server running from `main` (no release tag) tracks the images CI publishes at `:main`, which move. At boot, in

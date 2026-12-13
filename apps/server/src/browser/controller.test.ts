@@ -13,7 +13,7 @@ import { createFakeCdpBrowser, type FakeCdpBrowser } from "./testing/fake-cdp.ts
 
 const AGENT = "0123456789abcdef-agent";
 const REF = "agent-ref1";
-const IMAGE = "ghcr.io/orlevii/brownie/browser:latest";
+const IMAGE = "ghcr.io/usebrownie/brownie/browser:latest";
 
 let home: string;
 let workdir: string;

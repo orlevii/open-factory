@@ -1,6 +1,6 @@
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
 import { cardSlug, cardUrl, DEFAULT_ALT } from "./og/card";
-import { pageDescription, pageType } from "./og/meta";
+import { pageDescription, pageType, SITE_URL } from "./og/meta";
 import { isPostId, postToc } from "./og/toc";
 
 type Tag = { tag: string; attrs?: Record<string, string | boolean | undefined> };
@@ -14,7 +14,7 @@ export const onRequest = defineRouteMiddleware((context) => {
 
   const head = route.head as Tag[];
   const slug = cardSlug(route.id);
-  const url = cardUrl(context.site ?? "https://orlevii.github.io", import.meta.env.BASE_URL, slug);
+  const url = cardUrl(context.site ?? SITE_URL, import.meta.env.BASE_URL, slug);
   const alt = slug === "default" ? DEFAULT_ALT : route.entry.data.title;
 
   const description = pageDescription(route.id, route.entry.data.excerpt);

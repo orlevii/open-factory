@@ -12,7 +12,7 @@
 # shellcheck disable=SC2015
 set -u
 ROOT="${ROOT:-/tmp/docker-inside-check}"
-BASE="${BASE:-ghcr.io/orlevii/brownie/base:latest}"
+BASE="${BASE:-ghcr.io/usebrownie/brownie/base:latest}"
 IMG=sbxchk-agent:latest
 N="${N:-20}"
 MINUTES="${MINUTES:-20}"
@@ -159,7 +159,7 @@ single() {
   info "inner-root file on host: $(stat -c '%u:%g %a' "$ws/fixtures/by-inner-root" 2>&1)"
   info "inner-root setuid file on host: $(stat -c '%u:%g %a' "$ws/fixtures/suid" 2>&1)"
   # V4 KNOWN ISSUE: inner root acts as host root on the binds (spec §6.6). Docker inside ships with it; the fix is in the
-  # runtimes initiative, https://github.com/orlevii/brownie/issues/363. The probe still runs and is logged, not
+  # runtimes initiative, https://github.com/usebrownie/brownie/issues/363. The probe still runs and is logged, not
   # failed. A different result fails, so a fix (or a broken probe) is noticed: then update #363, spec §3.1 and this check.
   if [ "$(stat -c %u "$ws/fixtures/suid" 2>/dev/null)" = 0 ] && [ -u "$ws/fixtures/suid" ]; then
     known "V4: inner root planted a setuid-root file on the host ($(stat -c '%u:%g %a' "$ws/fixtures/suid")); tracked in #363"

@@ -132,10 +132,9 @@ describe("Environment and secrets: two groups", () => {
     expect(disclosure).toHaveAttribute("aria-expanded", "true");
     const lines = within(row).getAllByRole("listitem");
     expect(lines.map((l) => l.textContent)).toEqual(["kit github · secret personal-token"]);
-    // Collisions are information: no ochre, no crimson anywhere on the row; and never a secret value.
-    expect(
-      row.querySelector('[class*="text-destructive"], [class*="text-warning"], [class*="ochre"]'),
-    ).toBeNull();
+    // Collisions are information, not a warning: no alert, no crimson anywhere on the row.
+    expect(within(row).queryByRole("alert")).toBeNull();
+    expect(row.querySelector('[class*="text-destructive"], [class*="text-warning"]')).toBeNull();
     // The default kit's literal: `default kit`, no link, no disclosure.
     const log = await kitRow("LOG_LEVEL");
     expect(log.querySelector("[data-source-line]")).toHaveTextContent(/^default kit$/);

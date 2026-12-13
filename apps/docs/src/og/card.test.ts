@@ -11,6 +11,7 @@ import {
   renderCard,
   sectionName,
 } from "./card";
+import { SITE_URL } from "./meta";
 
 /** Width and height from a PNG's IHDR chunk. */
 const size = (png: Uint8Array) => {
@@ -32,12 +33,22 @@ describe("social cards", () => {
     }
   });
 
-  it("builds absolute card URLs under the site's base path", () => {
-    expect(cardUrl("https://orlevii.github.io", "/brownie", "concepts/agents")).toBe(
-      "https://orlevii.github.io/brownie/og/concepts/agents.png",
+  it("builds absolute card URLs from the site root", () => {
+    expect(SITE_URL).toBe("https://usebrownie.co");
+    expect(cardUrl(SITE_URL, "/", "concepts/agents")).toBe(
+      "https://usebrownie.co/og/concepts/agents.png",
     );
-    expect(cardUrl(new URL("https://orlevii.github.io/"), "/brownie/", "default")).toBe(
-      "https://orlevii.github.io/brownie/og/default.png",
+    expect(cardUrl(new URL("https://usebrownie.co/"), "/", "default")).toBe(
+      "https://usebrownie.co/og/default.png",
+    );
+  });
+
+  it("keeps a non-root base path in card URLs", () => {
+    expect(cardUrl("https://example.com", "/docs", "concepts/agents")).toBe(
+      "https://example.com/docs/og/concepts/agents.png",
+    );
+    expect(cardUrl(new URL("https://example.com/"), "/docs/", "default")).toBe(
+      "https://example.com/docs/og/default.png",
     );
   });
 

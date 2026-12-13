@@ -18,7 +18,7 @@ export function skillRowState(
   return state === "missing" && fetchAgain === true ? "not_fetched" : state;
 }
 
-/** Each state's word and icon (spec §10.2): a word plus an icon, never colour alone, never signal orange. */
+/** Each state's word and icon (spec §10.2): a word plus an icon, never colour alone, never the Caramel signal. */
 const LOOK: Record<ShownState, Look> = {
   adding: { word: "Adding…", icon: "spinner" },
   checking: { word: "Checking…", icon: "spinner" },

@@ -120,7 +120,7 @@ test("the list names who added each credential, null for a row with no recorded 
       })
     ).statusCode,
   ).toBe(201);
-  // A row from before created_by was recorded (or whose adder was deleted).
+  // A row whose adder was deleted.
   await t.db
     .update(schema.credentials)
     .set({ createdBy: null })

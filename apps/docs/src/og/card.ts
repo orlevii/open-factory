@@ -14,9 +14,9 @@ export const DEFAULT_TITLE = "Brownie";
 export const DEFAULT_META = "A team of AI agents that talk to each other, and to you.";
 export const DEFAULT_ALT = "Brownie: a team of AI agents that talk to each other, and to you.";
 
-const GROUND = "#F1F6FF";
-const INK = "#061431";
-const MUTED = "#4D5B75";
+const GROUND = "#FBF6F0";
+const INK = "#3A241A";
+const MUTED = "#6F5648";
 
 const SECTIONS: Record<string, string> = {
   "getting-started": "Getting started",

@@ -21,7 +21,7 @@ Brownie is built around conversation instead of a board. Agents sit in a reporti
 | Users | Owner, admin, member and guest roles; per-agent access | Every signed-in user is an admin |
 | Harnesses | 31 agent CLIs | Claude Code and Codex |
 | Where it runs | Cloud, desktop app, or self-hosted; agents run on any machine you connect | Self-hosted; agents run in Docker or on the host |
-| License | Source-available ("[not OSI open source](https://multica.ai/docs/compare/openhands-devin-factory)", in their words) | MIT |
+| License | Source-available ("[not OSI open source](https://multica.ai/docs/compare/openhands-devin-factory)", in their words) | Apache 2.0 |
 | Maturity | Frequent releases, large community | Beta (0.0.x) |
 
 ## When Multica fits better
@@ -38,8 +38,8 @@ Brownie is built around conversation instead of a board. Agents sit in a reporti
 - You want to watch each agent as one long-lived session.
 - You want an org with managers and reports, where a lead spawns a fresh agent for each phase of work.
 - You want work to start with a message, not a ticket.
-- You want an MIT license: you can fork it, host it for others and ship it under your own name.
+- You want a plain Apache 2.0 license: you can fork it, host it for others and ship it under your own name.
 
 ## License
 
-This is the clearest difference. Multica's license adds conditions to Apache 2.0: hosting it for others needs a commercial license, and you can't remove Multica's branding. Read [the license](https://github.com/multica-ai/multica/blob/main/LICENSE) for the exact terms. Brownie is MIT, with no extra conditions.
+This is the clearest difference. Multica's license adds conditions to Apache 2.0: hosting it for others needs a commercial license, and you can't remove Multica's branding. Read [the license](https://github.com/multica-ai/multica/blob/main/LICENSE) for the exact terms. Brownie is plain Apache 2.0, with no extra conditions.

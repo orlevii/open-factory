@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# ghcr.io/orlevii/brownie/base — see images/base/README.md and
+# ghcr.io/usebrownie/brownie/base — see images/base/README.md and
 # docs/superpowers/specs/2026-11-18-s2-base-image-design.md
 
 ARG UV_VERSION=0.13.7
@@ -266,9 +266,9 @@ EOF2
 RUN [ -z "$(ls -A /opt/brownie/tools)" ] || { ls -laR /opt/brownie/tools >&2; exit 1; }
 
 # 14. metadata
-LABEL org.opencontainers.image.source="https://github.com/orlevii/brownie" \
+LABEL org.opencontainers.image.source="https://github.com/usebrownie/brownie" \
       org.opencontainers.image.description="Brownie agent base image: Ubuntu 24.04, developer toolchain with mise, Docker Engine, Claude Code, Codex and agent-browser" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="Apache-2.0" \
       io.brownie.claude.version="${CLAUDE_CODE_VERSION}" \
       io.brownie.codex.version="${CODEX_VERSION}" \
       io.brownie.agent-browser.version="${AGENT_BROWSER_VERSION}" \

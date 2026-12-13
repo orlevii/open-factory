@@ -6,7 +6,7 @@ Brownie has one version number, `0.0.N`, shared by the server, the web app, the 
 
 ## What a release is
 
-A release is a git tag `v0.0.N` on `main`, with a GitHub Release whose notes list the merged pull requests. Each release publishes `ghcr.io/orlevii/brownie/base:0.0.N` and `ghcr.io/orlevii/brownie/browser:0.0.N`. An image whose inputs didn't change since the previous release is the previous release's image under the new tag, not a rebuild. Base's inputs are `images/base/`, the CLI and its dependencies; browser's are `images/browser/`.
+A release is a git tag `v0.0.N` on `main`, with a GitHub Release whose notes list the merged pull requests. Each release publishes `ghcr.io/usebrownie/brownie/base:0.0.N` and `ghcr.io/usebrownie/brownie/browser:0.0.N`. An image whose inputs didn't change since the previous release is the previous release's image under the new tag, not a rebuild. Base's inputs are `images/base/`, the CLI and its dependencies; browser's are `images/browser/`.
 
 Between releases, `main` publishes `:main` for each image, rebuilt whenever its inputs change and once a week. There is no `:latest` tag.
 
@@ -32,7 +32,7 @@ An agent's workspace, its projects and its tools folder are kept. Agents that se
 
 ## Custom images
 
-Build custom images `FROM ghcr.io/orlevii/brownie/base:0.0.N`, matching the Brownie version you run, and rebuild them after each upgrade: Brownie never rebuilds or updates a custom image. Install system-wide in your Dockerfile and leave the tools folder empty; the [base image README](https://github.com/orlevii/brownie/blob/main/images/base/README.md#extending) shows how.
+Build custom images `FROM ghcr.io/usebrownie/brownie/base:0.0.N`, matching the Brownie version you run, and rebuild them after each upgrade: Brownie never rebuilds or updates a custom image. Install system-wide in your Dockerfile and leave the tools folder empty; the [base image README](https://github.com/usebrownie/brownie/blob/main/images/base/README.md#extending) shows how.
 
 ## Making a release
 

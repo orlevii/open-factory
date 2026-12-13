@@ -45,7 +45,7 @@ function useBrowserDoc() {
 }
 
 /**
- * The Browser setting (browser spec §8.7, design B10): a graphite checkbox "Browser" with its note, then, while it is
+ * The Browser setting (browser spec §8.7, design B10): an ink checkbox "Browser" with its note, then, while it is
  * on, the proxy behind the 1px left rule (a choice's own settings). Humans only (P7): an agent viewer never sees the
  * section, as it never gets controls for it. A read-only page shows it as text, a Chief of Staff's as one line.
  */

@@ -4,13 +4,12 @@ import starlightBlog from "starlight-blog";
 import starlightLlmsTxt from "starlight-llms-txt";
 import { analyticsHead } from "./src/analytics.mjs";
 import { authors } from "./src/authors.mjs";
-import { SITE_DESCRIPTION } from "./src/og/meta.ts";
+import { SITE_DESCRIPTION, SITE_URL } from "./src/og/meta.ts";
 
 const items = (dir, slugs) => slugs.map((slug) => ({ slug: `${dir}/${slug}` }));
 
 export default defineConfig({
-  site: "https://orlevii.github.io",
-  base: "/brownie",
+  site: SITE_URL,
   integrations: [
     starlight({
       title: "Brownie",
@@ -23,8 +22,8 @@ export default defineConfig({
       },
       favicon: "/favicon.svg",
       head: analyticsHead(),
-      social: [{ icon: "github", label: "GitHub", href: "https://github.com/orlevii/brownie" }],
-      editLink: { baseUrl: "https://github.com/orlevii/brownie/edit/main/apps/docs/" },
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/usebrownie/brownie" }],
+      editLink: { baseUrl: "https://github.com/usebrownie/brownie/edit/main/apps/docs/" },
       components: {
         PageTitle: "./src/components/PageTitle.astro",
         Footer: "./src/components/Footer.astro",

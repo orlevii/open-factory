@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke tests for ghcr.io/orlevii/brownie/base (spec §7).
+# Smoke tests for ghcr.io/usebrownie/brownie/base (spec §7).
 # Usage: smoke.sh IMAGE_REF CLAUDE_VERSION
 #   IMAGE_REF            local tag, or repo@sha256:... (pulled first)
 #   SMOKE_SKIP_OWNERSHIP=1   skip host-side bind-mount ownership checks (macOS Docker Desktop)

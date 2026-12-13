@@ -6,7 +6,7 @@ import { agentName, type BrowserUnsupported, useViewport } from "./viewport-cont
 /**
  * The frame's lines with no live browser (browser spec §8.3): each state is its own component, chosen by
  * `browser.state` in `Frame`. They replace the image in the same box, never a frozen frame: the state
- * first (in ink when a muted hint follows), then the hint. No orange anywhere: that is the focus ring's.
+ * first (in ink when a muted hint follows), then the hint. No Caramel anywhere: that is the focus ring's.
  */
 
 /** The lines' box over the hidden canvas. */

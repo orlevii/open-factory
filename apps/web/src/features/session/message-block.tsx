@@ -142,7 +142,7 @@ function ScheduledBy({ by, kind }: { by: string; kind: PartyKind }) {
 
 /** Incoming input (UI design §4.1): on the ground with a 1px rule edge and 6px radius, never a bubble.
  *  The sender line is generic (`from` + badges), never the raw envelope XML. A `system` message is a
- *  notice from Brownie itself (S5 UI design §3.5): sender "Brownie", never Urgent, never orange. */
+ *  notice from Brownie itself (S5 UI design §3.5): sender "Brownie", never Urgent, never Caramel. */
 export function MessageBlock(props: {
   /** The sender's handle, with or without its `@`. */
   from: string;

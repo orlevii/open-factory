@@ -244,6 +244,11 @@ export const sessionEvents = pgTable(
   ],
 );
 
+/**
+ * Also hand-written in migration 0002, not declared here: the checks `messages_sender_kind_check`, `messages_state_check`
+ * and `messages_recipient_check`, the `(task_id, comment_id)` foreign key to `task_comments` (`messages_task_comment_fk`),
+ * and the partial indexes `messages_task_idx` and `messages_schedule_idx`. Change them with a hand-written migration.
+ */
 export const messages = pgTable(
   "messages",
   {
@@ -479,6 +484,7 @@ export const loopHolds = pgTable(
   ],
 );
 
+/** `inbox_items_kind_check` (the allowed `kind` values) is hand-written in migration 0002, not declared here. */
 export const inboxItems = pgTable(
   "inbox_items",
   {

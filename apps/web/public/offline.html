@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#F2F4F5" />
+    <meta name="theme-color" content="#FBF6F0" />
     <title>Brownie</title>
     <script>
       // Same theme script as index.html: "bwn-theme" holds "light" or "dark"; absent follows the system.
@@ -21,39 +21,39 @@
         document.documentElement.style.colorScheme = theme;
         document
           .querySelector('meta[name="theme-color"]')
-          .setAttribute("content", dark ? "#15171A" : "#F2F4F5");
+          .setAttribute("content", dark ? "#15171A" : "#FBF6F0");
       })();
     </script>
     <style>
       /* Token values copied from src/styles.css: this page cannot load the app's CSS or fonts. */
       :root {
-        --ground: oklch(0.965 0.003 250); /* steel */
-        --ink: oklch(0.2 0.008 255); /* graphite-ink */
-        --ink-muted: oklch(0.5 0.01 255);
-        --primary: oklch(0.2 0.008 255);
-        --primary-foreground: oklch(0.965 0.003 250);
-        --float-edge: oklch(0.8 0.006 255);
-        --ring: oklch(0.6 0.2 37);
+        --ground: #FBF6F0; /* Paper */
+        --ink: #3A241A; /* Fudge */
+        --ink-muted: oklch(0.475 0.04 50);
+        --primary: #3A241A;
+        --primary-foreground: #FBF6F0;
+        --float-edge: oklch(0.81 0.018 70);
+        --ring: oklch(0.6 0.135 60);
       }
       :root[data-theme="dark"] {
-        --ground: oklch(0.205 0.006 255); /* night-ground */
-        --ink: oklch(0.94 0.004 250); /* night-text */
+        --ground: #15171A; /* the neutral dark ground */
+        --ink: oklch(0.94 0.004 250); /* dark text */
         --ink-muted: oklch(0.72 0.008 250);
         --primary: oklch(0.94 0.004 250);
-        --primary-foreground: oklch(0.205 0.006 255);
+        --primary-foreground: #15171A;
         --float-edge: oklch(0.38 0.008 255);
-        --ring: oklch(0.682 0.211 37.7);
+        --ring: #E8973F;
       }
       @media (prefers-contrast: more) {
         :root {
-          --ink-muted: oklch(0.36 0.01 255);
-          --float-edge: oklch(0.42 0.01 255);
-          --ring: oklch(0.55 0.2 37);
+          --ink-muted: oklch(0.37 0.035 48);
+          --float-edge: oklch(0.45 0.035 50);
+          --ring: oklch(0.54 0.125 58);
         }
         :root[data-theme="dark"] {
           --ink-muted: oklch(0.86 0.005 250);
           --float-edge: oklch(0.72 0.008 255);
-          --ring: oklch(0.682 0.211 37.7);
+          --ring: #E8973F;
         }
         :focus-visible {
           outline-width: 3px;
@@ -79,6 +79,8 @@
           max(24px, env(safe-area-inset-left));
         text-align: center;
       }
+      /* The small-cut hood and eyes from brand/brownie-symbol-small.svg, static.
+         No caramel: the mark is shown unlit (track colour only), and Retry is the Fudge primary. */
       svg {
         width: 64px;
         height: 64px;
@@ -152,10 +154,10 @@
   </head>
   <body>
     <main>
-      <svg viewBox="30 57.42 196 158.58" aria-hidden="true" focusable="false">
-        <path
-          d="M58 216 L58 122.08 L86 105.92 L86 138.25 L142 105.92 L142 138.25 L198 105.92 L198 216 L226 216 L226 57.42 L170 89.75 L170 57.42 L114 89.75 L114 57.42 L30 105.92 L30 216 Z"
-        />
+      <svg viewBox="32 12 192 226" aria-hidden="true" focusable="false">
+        <path d="M32 238 C32 140 74 58 168 12 C146 60 224 116 224 238 H182 V178 A54 54 0 0 0 74 178 V238 Z" />
+        <circle cx="103" cy="190" r="17" />
+        <circle cx="153" cy="190" r="17" />
       </svg>
       <h1>Can't reach Brownie</h1>
       <p>Check your connection. Brownie needs to be online to show your agents and messages.</p>

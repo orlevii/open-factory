@@ -1,5 +1,7 @@
 # Brownie: rename Open Factory, drop the factory concept, new brand and palette
 
+> **Amended 2026-12-13 (§14):** Or's decisions Q73–Q80 replace the data migration (§5.6), the cutover guide (§8) and the kept HKDF salt (§4.2) with a fresh start on an empty database. The repo moves to `usebrownie/brownie`, the migrations are rebuilt as domain baselines, the license changes to Apache 2.0, and dark mode becomes neutral (main's greys plus Caramel). Where this spec and §14 disagree, §14 wins.
+
 Task T-16. The product is renamed from Open Factory to **Brownie**. Every "open factory" goes, the "factory" concept goes with it, and the app and docs take the Cocoa & caramel brand. This ships as four stacked PRs and one manual cutover by Or.
 
 Sources:
@@ -20,9 +22,9 @@ Pre-release: no backward compatibility (ADR 0028). No shims, aliases, dual paths
 1. `git grep -iE 'open.?factory|open_factory'` finds nothing outside the exempt files (§9). Neither does the factory-concept grep (§9).
 2. An agent started after the cutover gets `<brownie-message from="…" from_kind="system" …>` envelopes from `@brownie`, calls `mcp__brownie__send_message`, and its instructions never say "factory".
 3. A human opens the app: the Brownie hood and wordmark in the sidebar (29px tall), Paper or Night ground, a Caramel signal, two breathing caramel eyes while an agent works, and Settings → Team. No "factory" anywhere in the UI.
-4. A notice from before the cutover still renders in the Session and the Inbox as a system notice from `@brownie`.
+4. *(Superseded by §14: fresh start, no old history.)* A notice from before the cutover still renders in the Session and the Inbox as a system notice from `@brownie`.
 5. `bwn login` works against the server, and the CLI's config lives in `~/.config/brownie/cli.json`.
-6. Or follows the guide in PR 4's body, top to bottom, on the live box, and ends with the same agents, history and data under `~/brownie`, DB `brownie`, images `ghcr.io/orlevii/brownie/*` and repo `orlevii/brownie`.
+6. *(Superseded by §14: no guide; PR 4's body has a short Deploying note.)* Or follows the guide in PR 4's body, top to bottom, on the live box, and ends with the same agents, history and data under `~/brownie`, DB `brownie`, images `ghcr.io/orlevii/brownie/*` and repo `orlevii/brownie`.
 
 ### Goals
 - One name everywhere: code, packages, env, CLI, Docker, images, UI, docs, tests and history identifiers.
@@ -89,7 +91,7 @@ Everything that says `open-factory`, `Open Factory`, `OpenFactory`, `OPEN_FACTOR
 - `OPEN_FACTORY_URL`, `OPEN_FACTORY_AGENT_TOKEN`, `OPEN_FACTORY_TOKEN` → `BROWNIE_URL`, `BROWNIE_AGENT_TOKEN`, `BROWNIE_TOKEN`: the agent env, the CLI, the Codex `bearer_token_env_var`, the reserved env prefix (§3) and tests (`OPEN_FACTORY_X` → `BROWNIE_X`).
 
 ### 4.2 Prefixes
-- **Not renamed: the HKDF salt** `SALT = "open-factory/v1"` in `apps/server/src/crypto/keys.ts`. Every stored secret, credential, auth session and push key is derived with it, so renaming it makes the live DB's secrets undecryptable. It stays as a fixed constant, with a comment saying why and a test that fails if it changes. Its line is exempt from §9. (Q11, 4/5; the alternative, re-encrypting in a migration or re-entering every credential, is migration code or a forced re-login.)
+- *(Superseded by §14: the salt becomes `keys/v1`.)* **Not renamed: the HKDF salt** `SALT = "open-factory/v1"` in `apps/server/src/crypto/keys.ts`. Every stored secret, credential, auth session and push key is derived with it, so renaming it makes the live DB's secrets undecryptable. It stays as a fixed constant, with a comment saying why and a test that fails if it changes. Its line is exempt from §9. (Q11, 4/5; the alternative, re-encrypting in a migration or re-entering every credential, is migration code or a forced re-login.)
 - `.prose-of` in `apps/web/src/styles.css` (the prefix as a suffix) → `.prose-bwn`, with its uses.
 - Test DBs in `packages/db/src/testing.ts`: `of_test_`, `of_tmpl_`, `of_pool_` → `bwn_test_`, `bwn_tmpl_`, `bwn_pool_`.
 - About 80 `mkdtemp`/`tmpdir()` prefixes `of-…` → `bwn-…`.
@@ -166,6 +168,9 @@ Every `FACTORY_*` env var → `BROWNIE_*` (37 names, about 1,100 uses): `config.
 - Server-side user-facing errors ("The local runtime is disabled on this factory.", "The factory runs as root…", "…that the factory didn't create.") follow the same rule: "this server" / "Brownie".
 
 ### 5.6 The data migration (Or's approved exception, 2026-12-12)
+
+*Superseded by §14 (2026-12-13): no data migration. 0072 and its test are deleted, and the 0071 rename is folded into the baseline migrations.*
+
 The schema change `factory_settings` → `team_settings` (with its constraint and FK names) is a normal **generated** Drizzle migration: run `drizzle-kit generate` and answer the prompt with *rename*, not drop-and-create. Then check the SQL is `ALTER TABLE … RENAME` (Q2).
 
 The data rewrite is one hand-written, forward-only SQL migration after it (`drizzle-kit generate --custom --name brownie-system-kind`). It changes only **exact structured tokens**, never free text (Q3, 4/5):
@@ -283,6 +288,9 @@ Applied as the designer's package states them:
 
 ## 8. The cutover guide (PR 4's final task)
 
+*Superseded by §14 (2026-12-13): no cutover guide. PR 4's body has a short Deploying note instead.*
+
+
 Or asked for it. It goes **inline in PR 4's body** (or the PR's first comment if the body is too long), not as a committed file (Q5, 3/5). It is written last, after PRs 1–4 are final, from the final names. It's numbered in the order Or runs the steps, with exact commands and SQL, and a check after every step. **The dev writes it and doesn't run any of it.** Every command is checked against the code (names, paths, labels) and against a throwaway copy where it can be: a test Postgres with a dump of the test DB, never the live one.
 
 It covers, in order:
@@ -355,3 +363,31 @@ Screenshots for the designer (light and dark, 1440 and 390, to `/tmp`): the shel
 ## 13. Still open (non-blocking)
 - Heading font: Archivo (current) or Bricolage Grotesque. Archivo stays until Or decides.
 - The trademark search (name and mark), from the kit.
+
+## 14. Amendment (2026-12-13): a fresh start
+
+Or decided these on 2026-12-13, all at certainty 5, after PRs 1–4 were up. They are logged on the decision issue as Q73–Q80. They change PR 4 only; PRs 1–3 are not rewritten.
+
+1. **Q73: Fresh database at the cutover, no data migrations.** Nothing is carried over. Or starts on an empty database and re-creates the agents from their own handoffs. Migration 0072 (§5.6) and its test are deleted, along with any code that existed only for old database rows (there was none outside 0072). Older cleanups of on-disk leftovers that predate T-16, such as the Codex `codex-auth.json` removal, are unchanged. Done-means 4 no longer applies.
+2. **Q74: Migrations rebuilt by domain.** The 73 migrations, their journal and their snapshots are replaced by five baselines, generated with drizzle-kit in foreign-key order:
+   - `0000_principals_auth`;
+   - `0001_team`, which includes the hand-written `team_settings` row;
+   - `0002_agents_messages_tasks_schedules`;
+   - `0003_library`;
+   - `0004_push`.
+
+   `agents.ts`, `tasks.ts` and `schedules.ts` share one migration because their tables reference each other in a cycle (`agents` → `messages` → `tasks`/`schedules`/`turns` → `agents`). The hand-written SQL the old chain carried outside the drizzle schema is in 0002: the task and schedule number sequences, four checks on `messages` and `inbox_items`, the `messages (task_id, comment_id)` foreign key and two partial indexes. Later changes are normal incremental migrations. The acceptance check (old chain 0000–0071 versus the baseline, compared by schema-only dump) is recorded in PR 4's body.
+3. **Q75: The HKDF salt becomes brand-free:** `keys/v1` (replaces §4.2's kept salt). Nothing on disk depends on the old one: secrets, credentials, sessions and push subscriptions are in the empty database, and the VAPID keys are derived on demand.
+4. **Q76: Owner swap `orlevii` → `usebrownie`.** The repo is `usebrownie/brownie`. That covers image paths, GitHub links, the docs site's social link and editLink, and the hero image. §8 step 15 (the later owner swap) is done here. The one remaining `orlevii` outside `docs/superpowers` is Or's personal GitHub profile in `apps/docs/src/authors.mjs`, which names a person, not the repo owner.
+5. **Q77: No cutover guide** (replaces §8 and Q5). PR 4's body carries a short Deploying note:
+   - a fresh start on an empty database;
+   - the env renames;
+   - the image paths;
+   - the compose project and volume;
+   - Pages: `usebrownie.co`, with Enforce HTTPS.
+
+   Done-means 6 no longer applies.
+6. **Q78: The envelope tag stays `<brownie-message`.** No change.
+7. **Q79: The license changes from MIT to Apache 2.0.** `LICENSE` is the unmodified Apache License 2.0 text, with a `NOTICE` file. README, CONTRIBUTING, the base image label and the docs copy name Apache 2.0, and the two comparison pages are changed only in their license facts.
+8. **Q80: Dark mode is neutral.** Dark mode goes back to main's greys (hue 250–255, chroma ≤0.009, ground `#15171A`), with Caramel as the thread between the modes: the signal, the signal text, the ring, the eyes, `--chart-1` and the logo hood. Warning, `--chart-4` and `--destructive-solid` keep their PR 4 values, and so does increased contrast in dark. The offline page's dark block, theme-color and the manifest use `#15171A`. The docs dark uses the same neutral greys with Caramel, plus a neutral band with a 1px gray-5 bottom rule. The designer regenerated the token table and DESIGN.md ("Night" becomes "Dark ground"). This replaces §7.1's Night ground for dark; light is unchanged.
+

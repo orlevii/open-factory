@@ -41,7 +41,7 @@ const identity = (handle: string, version: string): AgentConfigResponse["identit
   version,
 });
 const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
-  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/brownie/base:main" },
+  host: { sysbox: "present", defaultImage: "ghcr.io/usebrownie/brownie/base:main" },
   files: {
     "agent.yaml": file("runtime: docker\nmodel: sonnet\n", "h-yaml"),
     "AGENTS.md": file("You review.\n", "h-md"),

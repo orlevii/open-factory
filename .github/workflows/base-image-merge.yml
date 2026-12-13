@@ -18,7 +18,7 @@ on:
       image:
         type: string
         required: false
-        default: ghcr.io/orlevii/brownie/base
+        default: ghcr.io/usebrownie/brownie/base
     outputs:
       digest:
         description: The pushed manifest list's digest (sha256:...)

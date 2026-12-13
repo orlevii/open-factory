@@ -1,57 +1,71 @@
-/* Brownie docs palette: Cobalt (option A, softer band). Cool blue grounds and one deep navy band on the landing page.
-   Signal Orange #FF5A1F is for interaction only (links, hover, focus, the Blog nav item, card icons). It is never a ground
-   and never a title. The logo files keep their own colours. */
+/* Brownie docs palette: Cocoa & caramel in light (Paper ground, one Fudge band on the landing page), neutral greys in dark.
+   Caramel #E8973F marks interaction (the primary button, the active sidebar item, the Blog nav item, card icons). It is
+   never a ground and never a title. On Paper, link text and focus rings use the deeper accent-high instead. The logo files keep their own colours. */
 :root {
   --sl-font: "Geist Variable", system-ui, sans-serif;
   --sl-font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --bwn-heading-font: "Archivo Variable", "Geist Variable", system-ui, sans-serif;
 
-  /* Dark is the default theme block in Starlight: navy ground. */
-  --sl-color-white: #ebeff4;
-  --sl-color-gray-1: #dadee6;
-  --sl-color-gray-2: #bdc4d1;
-  --sl-color-gray-3: #a4aec2;
-  --sl-color-gray-4: #65728a;
-  --sl-color-gray-5: #2d3645;
-  --sl-color-gray-6: #1c2433;
-  --sl-color-gray-7: #131d2e;
-  --sl-color-black: #0b1424;
+  /* Dark is the default theme block in Starlight: the neutral dark ground (Q80), Caramel as the accent. */
+  --sl-color-white: oklch(0.94 0.004 250);
+  --sl-color-gray-1: oklch(0.88 0.005 250);
+  --sl-color-gray-2: oklch(0.8 0.006 250);
+  --sl-color-gray-3: oklch(0.72 0.008 250);
+  --sl-color-gray-4: oklch(0.55 0.008 255);
+  --sl-color-gray-5: oklch(0.33 0.009 255);
+  --sl-color-gray-6: oklch(0.25 0.008 255);
+  --sl-color-gray-7: oklch(0.228 0.007 255);
+  --sl-color-black: #15171a;
 
-  --sl-color-accent-low: #3b1d13;
-  --sl-color-accent: #ff5a1f;
-  --sl-color-accent-high: #ff8a5c;
-  /* Ink on Signal Orange for buttons and active items. */
-  --sl-color-text-invert: #14161a;
+  --sl-color-accent-low: oklch(0.3 0.05 55);
+  --sl-color-accent: #e8973f;
+  --sl-color-accent-high: oklch(0.78 0.13 66);
+  /* Fudge on Caramel for buttons and active items. */
+  --sl-color-text-invert: #15171a;
 
-  --bwn-band: #0c1f45;
-  --bwn-band-text: #f1f5fc;
-  --bwn-edge: #546480;
-  --bwn-plate: #131d2e;
+  --bwn-band: oklch(0.17 0.006 255);
+  --bwn-band-text: oklch(0.94 0.004 250);
+  --bwn-edge: oklch(0.45 0.008 255);
+  --bwn-plate: oklch(0.228 0.007 255);
 }
 
 :root[data-theme="light"] {
-  --sl-color-white: #061431;
-  --sl-color-gray-1: #1c263a;
-  --sl-color-gray-2: #303d55;
-  --sl-color-gray-3: #4d5b75;
-  --sl-color-gray-4: #738199;
-  --sl-color-gray-5: #c8d1e3;
-  --sl-color-gray-6: #dde5f4;
-  --sl-color-gray-7: #e5edfc;
-  --sl-color-black: #f1f6ff;
+  --sl-color-white: #3a241a;
+  --sl-color-gray-1: oklch(0.36 0.035 48);
+  --sl-color-gray-2: oklch(0.42 0.038 50);
+  --sl-color-gray-3: oklch(0.475 0.04 50);
+  --sl-color-gray-4: oklch(0.62 0.03 55);
+  --sl-color-gray-5: oklch(0.86 0.018 70);
+  --sl-color-gray-6: oklch(0.925 0.014 70);
+  --sl-color-gray-7: oklch(0.945 0.012 70);
+  --sl-color-black: #fbf6f0;
 
-  --sl-color-accent-low: #ffe3d7;
-  --sl-color-accent: #ff5a1f;
-  /* Link text: #FF5A1F is too light on the ground, so text uses a darker orange (5.3:1). */
-  --sl-color-accent-high: #b93a0a;
-  --sl-color-text-invert: #14161a;
-  /* Starlight points orange text at the bright accent, which is under 3:1 on the ground, so text uses accent-high. */
+  --sl-color-accent-low: oklch(0.92 0.045 70);
+  --sl-color-accent: #e8973f;
+  /* Link text: Caramel is too light on the Paper ground, so text uses a deeper caramel (6.3:1). */
+  --sl-color-accent-high: oklch(0.48 0.105 58);
+  --sl-color-text-invert: #3a241a;
+  /* Starlight points accent text at the bright Caramel, which is under 3:1 on Paper, so text uses accent-high. */
   --sl-color-text-accent: var(--sl-color-accent-high);
 
-  --bwn-band: #122d62;
-  --bwn-band-text: #f1f5fc;
-  --bwn-edge: #7787a2;
-  --bwn-plate: #fbfcff;
+  --bwn-band: #3a241a;
+  --bwn-band-text: #fbf6f0;
+  --bwn-edge: oklch(0.62 0.03 55);
+  --bwn-plate: oklch(0.99 0.005 70);
+}
+
+/* Starlight draws some focus borders and outlines in raw Caramel, under 3:1 on Paper. In light, they use accent-high. */
+:root[data-theme="light"] #starlight__search input:focus {
+  --pagefind-ui-border: var(--sl-color-accent-high);
+}
+:root[data-theme="light"] #starlight__search .pagefind-ui__search-clear:focus {
+  outline-color: var(--sl-color-accent-high);
+}
+:root[data-theme="light"] mobile-starlight-toc details[open] .toggle {
+  border-color: var(--sl-color-accent-high);
+}
+:root:root[data-theme="light"] .expressive-code:not([data-theme="dark"]) {
+  --ec-frm-edActTabIndTopCol: var(--sl-color-accent-high);
 }
 
 h1,
@@ -136,8 +150,8 @@ h6,
   }
 }
 
-/* The primary button is ink on Signal Orange (an approved pair) in both themes. --sl-color-black is Steel in light mode,
-   and Starlight's text accent is not the brand orange, so set all three. The active sidebar item keeps Signal Orange in light. */
+/* The primary button is Fudge on Caramel (an approved pair) in both themes. --sl-color-black is Paper in light mode,
+   and Starlight's text accent is not the brand caramel, so set all three. The active sidebar item keeps Caramel in light. */
 .sl-link-button.primary,
 .sl-link-button.primary:hover {
   color: var(--sl-color-text-invert);
@@ -172,7 +186,7 @@ h6,
   }
 }
 
-/* Landing page band: one full-bleed navy band behind the four cards. The content stays on the hero's edges; the band's
+/* Landing page band: one full-bleed Fudge band behind the four cards. The content stays on the hero's edges; the band's
    ground reaches the viewport edges with a 100vmax box-shadow that clip-path trims to the sides, so no negative margins
    and no horizontal scroll. No entrance animation (the hero has the page's one). Landing page only. */
 :root .bwn-band {
@@ -182,6 +196,14 @@ h6,
   background: var(--bwn-band);
   box-shadow: 0 0 0 100vmax var(--bwn-band);
   clip-path: inset(0 -100vmax);
+}
+/* Dark: the band is a neutral step darker than the ground, so a 1px gray-5 rule marks its bottom edge, full-bleed like
+   the band (a second shadow, with the clip opened 1px below). */
+:root:not([data-theme="light"]) .bwn-band {
+  box-shadow:
+    0 0 0 100vmax var(--bwn-band),
+    0 1px 0 100vmax var(--sl-color-gray-5);
+  clip-path: inset(0 -100vmax -1px);
 }
 :root .sl-markdown-content .bwn-band + * {
   margin-top: 2rem;

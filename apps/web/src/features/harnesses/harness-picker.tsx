@@ -38,7 +38,7 @@ function statusNote(o: HarnessOption): string {
 
 /**
  * One choice card: the mark, the name, a muted status line and a radio dot at the end. The edge is the field edge
- * (>= 3:1); the chosen card takes a 2px graphite edge. A locked card that is chosen keeps its full style and stays
+ * (>= 3:1); the chosen card takes a 2px ink edge. A locked card that is chosen keeps its full style and stays
  * focusable (aria-disabled) so its lock note can be reached; only the cards it excludes dim.
  */
 function HarnessCard({ option, locked }: { option: HarnessOption; locked: boolean }) {

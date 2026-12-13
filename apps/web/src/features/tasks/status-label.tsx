@@ -2,7 +2,7 @@ import type { TaskStatus } from "@brownie/shared";
 import { Circle, CircleCheck, CircleDot, CircleMinus, CircleSlash } from "lucide-react";
 import { type ComponentType, Fragment } from "react";
 
-/** UI design §1: an icon plus the label, never colour alone and never orange (a task status is not "live"). */
+/** UI design §1: an icon plus the label, never colour alone and never the Caramel signal (a task status is not "live"). */
 export const STATUS: Record<
   TaskStatus,
   {

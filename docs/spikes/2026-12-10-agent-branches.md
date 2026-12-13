@@ -8,7 +8,7 @@ A spike, not a spec. It asks one question: can a second harness process share an
 - **Codex: no OpenAI credential was available, so every Codex run used a local mock of the Responses API.** The real `codex app-server` binary ran with a spike-only `CODEX_HOME` whose `config.toml` points a custom `model_provider` at `http://<host>:3191/v1`. The mock answers `SEES:<code words found anywhere in the request body>`. That makes the model-bound context observable: if a fork's request contains `BANANA`, the in-flight turn leaked. Cost: $0.
   - Verified this way: the app-server protocol, `thread/fork`, `thread/resume`, compaction, rollout files, concurrent processes.
   - **UNVERIFIED:** anything that needs the real OpenAI backend or a real credential (the key file mounted into the container, ChatGPT account auth refresh, real model behaviour).
-- **Docker:** my own container `spike-branches-c1` from `ghcr.io/orlevii/brownie/base:main`, with the workspace bind-mounted at the same path as on the host (as the factory does) and harnesses started by `docker exec -i -u 1000:1000 -w <ws>`, wrapped like `HARNESS_WRAPPER` (`echo $$ > /tmp/brownie-harness.pid && exec "$0" "$@"`).
+- **Docker:** my own container `spike-branches-c1` from `ghcr.io/usebrownie/brownie/base:main`, with the workspace bind-mounted at the same path as on the host (as the factory does) and harnesses started by `docker exec -i -u 1000:1000 -w <ws>`, wrapped like `HARNESS_WRAPPER` (`echo $$ > /tmp/brownie-harness.pid && exec "$0" "$@"`).
 - **Not tested:** the factory's own start helpers, server and DB. The spike drives the harness CLIs directly. The server-side effects in item 5 come from reading the code and are marked as such.
 - Scripts: `docs/spikes/2026-12-10-agent-branches-scripts/` (mock Responses server, Codex JSON-RPC client, MCP stub, the Docker exec wrapper).
 
@@ -167,7 +167,7 @@ Both: each process gets its own config dir, pid file and credential file (table 
 
 T-13 stack B, check B0 (spec §9.2). The spike's Codex items re-run against the real OpenAI backend, with Or's test-only API key from the dev environment. Never the live factory's credentials. The CTO approved the plan and its cost first.
 
-- **Harness and model:** codex-cli 0.172.0 (host and `ghcr.io/orlevii/brownie/base:main`), model `gpt-6-luna` at `low` effort (`model/list` offered it), prompts of one sentence in and one word out.
+- **Harness and model:** codex-cli 0.172.0 (host and `ghcr.io/usebrownie/brownie/base:main`), model `gpt-6-luna` at `low` effort (`model/list` offered it), prompts of one sentence in and one word out.
 - **Credential:** the key reached Codex only as the factory delivers it: one key file per process (`{"auth_mode":"apikey",…}`, mode 0600, under `/tmp/branches-b0/keys/`), with each `CODEX_HOME/auth.json` a symlink to its own file. In Docker the `keys/` folder was mounted read-only. It was never in argv or output, and it was deleted at the end, with the containers.
 - **Layout:** one workspace `ws/`, the parent's `CODEX_HOME` at `ws/.codex-home` and the branch's at `ws/.codex-home-branch` (spec §5). The factory MCP server was the spike's `mcp-stub.mjs`, with `bearer_token_env_var = "BROWNIE_AGENT_TOKEN"` and a different token per process.
 - **Scripts:** `b0-run.mjs` (`node b0-run.mjs local|docker`), `b0-lib.mjs`, `b0-home.sh`, `b0-keys.mjs`.

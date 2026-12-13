@@ -80,7 +80,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-test("header: Subagent · type · description and a Running chip with the tooth; named as in this session", () => {
+test("header: Subagent · type · description and a Running chip with the eyes; named as in this session", () => {
   const rows = rowsOf([e({ type: "turn_started" }), call("ag")]);
   show(rows);
   const h = header("2") as HTMLElement;
@@ -89,7 +89,7 @@ test("header: Subagent · type · description and a Running chip with the tooth;
   expect(h.textContent).toContain("Draft the request");
   expect(h).toHaveAccessibleName(/Subagent in this session · general-purpose · Draft the request/);
   expect(chip("2")).toBe("Running");
-  expect(card("2").querySelector("[data-subagent-chip] .bwn-tooth")).not.toBeNull();
+  expect(card("2").querySelector("[data-subagent-chip] [data-working-eyes]")).not.toBeNull();
   expect(card("2").querySelector("img, [data-avatar]")).toBeNull();
 });
 

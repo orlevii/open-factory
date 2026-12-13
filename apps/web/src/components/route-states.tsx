@@ -4,7 +4,7 @@ import { useShell } from "@/components/shell-context";
 import { Button } from "@/components/ui/button";
 import { LoadingMark, Wordmark } from "@/components/wordmark";
 
-/** Router pending screen: only the mark, its roofline lighting up left to right. Shown only
+/** Router pending screen: only the mark, its eyes lighting up left to right. Shown only
  *  after defaultPendingMs, so fast loads never flash it. */
 export function AppPending() {
   const shell = useShell() !== null;

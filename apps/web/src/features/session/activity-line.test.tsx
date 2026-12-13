@@ -78,14 +78,14 @@ test("labels: verbs per tool, subagents, MCP, the PR4 kinds and the fallback", (
   }
 });
 
-test("layout: tooth, duration first, then a truncating label", () => {
+test("layout: eyes, duration first, then a truncating label", () => {
   vi.setSystemTime(new Date("2026-11-21T10:00:42.000Z"));
   render(<ActivityLine activity={running} startedAt="2026-11-21T10:00:00.000Z" />);
   const line = document.querySelector("[data-activity-line]") as HTMLElement;
   expect(visible(line)).toBe("42s · Running pnpm test");
-  const [tooth, duration] = [...line.children] as HTMLElement[];
-  expect(tooth).toHaveAttribute("aria-hidden", "true");
-  expect(tooth?.querySelector(".bwn-tooth")).not.toBeNull();
+  const [eyes, duration] = [...line.children] as HTMLElement[];
+  expect(eyes).toHaveAttribute("aria-hidden", "true");
+  expect(eyes?.querySelector("[data-working-eyes]")).not.toBeNull();
   expect(duration).toHaveTextContent("42s");
   const lbl = line.querySelector("[data-activity-label]") as HTMLElement;
   expect(line.lastElementChild).toBe(lbl);

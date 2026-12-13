@@ -5,7 +5,7 @@ authors:
   - orlevi
 tags:
   - story
-excerpt: "I was the messenger between my Claude Code sessions, so I built a place where agents message each other and me. Brownie is self-hosted, MIT and in beta."
+excerpt: "I was the messenger between my Claude Code sessions, so I built a place where agents message each other and me. Brownie is self-hosted, Apache 2.0 and in beta."
 ---
 
 I was running several Claude Code sessions at once, and I wanted to manage them easily, including from my phone. This post is about what I built to do that, and what it turned into.
@@ -64,6 +64,6 @@ And Brownie will keep building itself in public. You can watch it grow, and you 
 
 If you want to try a new methodology of working with agents, whether you call it agentic engineering or autonomous teams, give it a shot.
 
-Beta: expect breaking changes before 1.0. Brownie is self-hosted and MIT licensed.
+Beta: expect breaking changes before 1.0. Brownie is self-hosted and Apache 2.0 licensed.
 
-The code is at [github.com/orlevii/brownie](https://github.com/orlevii/brownie). If you try it, tell me in [GitHub Discussions](https://github.com/orlevii/brownie/discussions) what team you would build. And if you want to follow along, star the repo.
+The code is at [github.com/usebrownie/brownie](https://github.com/usebrownie/brownie). If you try it, tell me in [GitHub Discussions](https://github.com/usebrownie/brownie/discussions) what team you would build. And if you want to follow along, star the repo.

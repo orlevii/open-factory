@@ -85,9 +85,6 @@ test.each([
   [16, "errored", 4, 4],
   [20, "errored", 6, 6],
   [24, "errored", 6, 6],
-  [16, "working", 4, 8],
-  [20, "working", 4, 8],
-  [24, "working", 6, 12],
 ] as const)(
   "size %i %s badge is %ix%i, its hole 2px larger (4px for paused's square)",
   (size, status, w, h) => {
@@ -100,6 +97,15 @@ test.each([
     expect(g.hole).toBe(g.box + (status === "paused" ? 4 : 2));
   },
 );
+
+test.each([16, 20, 24, 48] as const)("size %i: a working badge uses the badge eyes", (size) => {
+  const { container } = render(
+    <AgentAvatar color={null} agentRef={refFor("a")} size={size} status="working" />,
+  );
+  const mark = container.querySelector('[data-status-mark="working"]');
+  expect(mark).toHaveAttribute("data-working-eyes");
+  expect(mark).toHaveAttribute("data-size", "badge");
+});
 
 test.each(agentStatusSchema.options)("%s: a hole exactly when there is a badge", (s) => {
   // The hole and the mark are decided in two places; every status must agree.

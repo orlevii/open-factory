@@ -816,7 +816,7 @@ test.each([
 });
 
 const STEP_ONE_HELP_LINE =
-  "Your Chief of Staff and the agents you build run on this account. Everyone in this team can use it.";
+  "Your Chief of Staff and the agents you build run on this account. Everyone on this team can use it.";
 test.each([
   ["no credential: the help line shows", [], CONNECT, true],
   ["a team credential: no help line", [credential("work")], WHICH, false],
@@ -829,10 +829,10 @@ test.each([
   else expect(screen.queryByText(STEP_ONE_HELP_LINE)).not.toBeInTheDocument();
 });
 
-test("'Shared with everyone in this team' describes Add my own", async () => {
+test("'Shared with everyone on this team' describes Add my own", async () => {
   renderApp("/onboarding", pending);
   expect(await screen.findByRole("radio", { name: "Add my own" })).toHaveAccessibleDescription(
-    "Shared with everyone in this team",
+    "Shared with everyone on this team",
   );
 });
 
@@ -1016,7 +1016,7 @@ test.each([
 });
 
 const LOCAL_RISK_TEXT =
-  "Docker isn't available on this server, so your Chief of Staff will run directly on this machine with full access. It has no sandbox, and it can do anything you can on this server. You can move it to Docker later, once Docker is installed.";
+  "Docker isn't available on this server, so your Chief of Staff will run directly on this machine with full access. It has no sandbox, and it can do anything you can on this team. You can move it to Docker later, once Docker is installed.";
 test("with runtime local, Start with the box unticked shows 'Tick this to continue.' in the checkbox note, focuses the checkbox and creates nothing; Start stays enabled", async () => {
   api.on("GET /api/onboarding?", () => json(withOptions({ runtime: "local" })));
   renderApp(STEP_TWO, pending);

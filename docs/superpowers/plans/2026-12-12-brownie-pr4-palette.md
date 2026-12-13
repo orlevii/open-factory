@@ -17,7 +17,7 @@
 - Never merge, force-push or `git stash`. Never run the full suite (`pnpm test`); run the named test files, a scoped typecheck (`pnpm --filter @brownie/web typecheck`) and lint (`pnpm lint`).
 - Token values are copied **verbatim** from the token table's "Value (CSS)" column. Never retype a colour from memory, the spec prose or the designer's earlier messages.
 - **Caramel #E8973F is never text or a focus ring on a light ground.** Light mode uses `--signal` #B96912 for marks and rings and `--signal-text` #894C14 for text.
-- The eyes appear in exactly three places: the logo, the working indicator and LoadingMark. Never as decoration.
+- The eyes appear in exactly three places: **the logo** (including its one-colour form, `SystemMark`, on system notices), the working indicator and LoadingMark. Never as decoration.
 - Scratch files, the checker, screenshots and the guide draft live only in `/tmp/<your-handle>/`. Delete there only, with absolute paths. No PNG, ICO or other binary is committed.
 - The machine is shared with the live server. Stop processes only by your own pid file or port. Never touch `/home/ubuntu/open-factory`, the main checkout, the live DB, the tmux session or live containers. **Nothing in the cutover guide is run on this host,** except the SQL rehearsal against your own :5505 Postgres.
 - GitHub text uses plain names only, with every `@handle` in backticks.
@@ -161,6 +161,8 @@
 - [ ] **Step 5: Commit** `feat(docs): Cocoa & caramel palette`.
 
 ### Task 6: DESIGN.md amendments
+
+> **SystemMark (designer, 2026-12-13):** in the Session timeline section, "a quiet line with the factory mark" → "a quiet line with the one-colour Brownie mark (`SystemMark`, 16px, `currentColor`)". The "eyes in exactly three places" rule keeps three, with the first item "**the logo** (including its one-colour form, `SystemMark`, on system notices)". PR 3 built `SystemMark`.
 
 > **Frontmatter `components:` (designer must-fix):** every `{colors.X}` reference there (`graphite-ink` in button-primary, button-ghost, input, button-outline, nav-item-active and `avatar-ink`; `steel`, `plate-raised`, `steel-deep`, `sidebar-selected`, `signal`) is renamed to the new colour keys. The `working-tooth` component (6px × 12px) becomes `working-eyes` (10px × 4px; badge 7px × 3px). **Check after the edit:** a one-liner in `/tmp/<you>/` lists every `{colors.X}` in DESIGN.md and confirms each X is a key under `colors:`; expected: none dangling.
 

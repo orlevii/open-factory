@@ -22,9 +22,9 @@ import { isLiveCreate, signInQueryOptions } from "@/features/settings/sign-in/ap
 
 /** Design §3.1: who the account serves and that it is shared (Or: credentials stay shared). */
 export const STEP_ONE_HELP =
-  "Your Chief of Staff and the agents you build run on this account. Everyone in this team can use it.";
+  "Your Chief of Staff and the agents you build run on this account. Everyone on this team can use it.";
 /** Design §3.2: "Add my own" still adds a team-wide credential. */
-const SHARED_NOTE = "Shared with everyone in this team";
+const SHARED_NOTE = "Shared with everyone on this team";
 
 /** The account a harness's credential is, by the name the person signed in with (design §3.1, §3.2). */
 const ACCOUNT_OF: Record<HarnessId, string> = { claude: "Claude", codex: "Codex" };

@@ -47,9 +47,9 @@ function openPage({ theme = null, prefersDark = false, finePointer = true, fetch
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe("offline page", () => {
-  test("it says Can't reach your team and focuses Retry for a fine pointer", () => {
+  test("it says Can't reach Brownie and focuses Retry for a fine pointer", () => {
     const { document, retry } = openPage();
-    expect(document.querySelector("h1")?.textContent).toBe("Can't reach your team");
+    expect(document.querySelector("h1")?.textContent).toBe("Can't reach Brownie");
     expect(document.querySelector("main p")?.textContent).toBe(
       "Check your connection. Open Factory needs to be online to show your agents and messages.",
     );

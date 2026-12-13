@@ -826,7 +826,7 @@ test("a refused task create never stores a mention's typed ref in its reason", a
   expect(text).toContain(secret);
   expect(rows).toHaveLength(1);
   const reason = (rows[0]?.action as ChatAction | undefined)?.reason;
-  expect(reason).toBe("A mention in the text isn't anyone in this team.");
+  expect(reason).toBe("A mention in the text isn't anyone on this team.");
   expect(JSON.stringify(rows)).not.toContain(secret);
 });
 

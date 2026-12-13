@@ -61,7 +61,7 @@ const credentialLine = (c: {
     .join(" · ");
 /** The zero-credential state: its own action, which opens the inline New credential form. */
 const ZERO_CREDENTIALS = "Add a credential";
-const LOCAL_OFF = "Local is turned off for this server.";
+const LOCAL_OFF = "Local is turned off on this server.";
 const RUNTIME_NOTE = "Only people can change this later, in Configure.";
 const IMAGE_HELP = "Leave empty to use the default image.";
 const RUNTIMES = [

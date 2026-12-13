@@ -5,7 +5,7 @@ import { UnknownMentionsError } from "../../principals/principal-text.ts";
 import { callerOf, type ToolContext, toolError } from "../server.ts";
 
 /** What a row says of a refused mention: never the ref the agent typed. */
-export const UNKNOWN_MENTION_REASON = "A mention in the text isn't anyone in this team.";
+export const UNKNOWN_MENTION_REASON = "A mention in the text isn't anyone on this team.";
 
 /** The refused call, when its caller is known: a Chief of Staff's refusal records one `failed` action (spec §6.2). */
 export type RefusedCall = {

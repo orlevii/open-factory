@@ -152,7 +152,7 @@ test("a schedule_message target given as an unknown mention is refused and creat
   });
   expect(r.err).toBe(true);
   expect(r.text).toBe(
-    "<@zzzzzzzz> isn't anyone in this team; list_peers shows each agent and human with their mention.",
+    "<@zzzzzzzz> isn't anyone on this team; list_peers shows each agent and human with their mention.",
   );
   expect(await h.sql`select 1 from schedules`).toHaveLength(0);
 });

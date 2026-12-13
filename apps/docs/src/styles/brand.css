@@ -15,22 +15,22 @@
   --sl-color-gray-5: oklch(0.33 0.022 48);
   --sl-color-gray-6: oklch(0.24 0.02 48);
   --sl-color-gray-7: oklch(0.215 0.019 48);
-  --sl-color-black: #1A100C;
+  --sl-color-black: #1a100c;
 
   --sl-color-accent-low: oklch(0.3 0.05 55);
-  --sl-color-accent: #E8973F;
+  --sl-color-accent: #e8973f;
   --sl-color-accent-high: oklch(0.78 0.13 66);
   /* Fudge on Caramel for buttons and active items. */
-  --sl-color-text-invert: #3A241A;
+  --sl-color-text-invert: #3a241a;
 
-  --bwn-band: #3A241A;
-  --bwn-band-text: #FBF6F0;
+  --bwn-band: #3a241a;
+  --bwn-band-text: #fbf6f0;
   --bwn-edge: oklch(0.45 0.03 50);
   --bwn-plate: oklch(0.215 0.019 48);
 }
 
 :root[data-theme="light"] {
-  --sl-color-white: #3A241A;
+  --sl-color-white: #3a241a;
   --sl-color-gray-1: oklch(0.36 0.035 48);
   --sl-color-gray-2: oklch(0.42 0.038 50);
   --sl-color-gray-3: oklch(0.475 0.04 50);
@@ -38,18 +38,18 @@
   --sl-color-gray-5: oklch(0.86 0.018 70);
   --sl-color-gray-6: oklch(0.925 0.014 70);
   --sl-color-gray-7: oklch(0.945 0.012 70);
-  --sl-color-black: #FBF6F0;
+  --sl-color-black: #fbf6f0;
 
   --sl-color-accent-low: oklch(0.92 0.045 70);
-  --sl-color-accent: #E8973F;
+  --sl-color-accent: #e8973f;
   /* Link text: Caramel is too light on the Paper ground, so text uses a deeper caramel (6.3:1). */
   --sl-color-accent-high: oklch(0.48 0.105 58);
-  --sl-color-text-invert: #3A241A;
+  --sl-color-text-invert: #3a241a;
   /* Starlight points accent text at the bright Caramel, which is under 3:1 on Paper, so text uses accent-high. */
   --sl-color-text-accent: var(--sl-color-accent-high);
 
-  --bwn-band: #3A241A;
-  --bwn-band-text: #FBF6F0;
+  --bwn-band: #3a241a;
+  --bwn-band-text: #fbf6f0;
   --bwn-edge: oklch(0.62 0.03 55);
   --bwn-plate: oklch(0.99 0.005 70);
 }

@@ -6,6 +6,7 @@ Rules the values encode:
 - Caramel #E8973F is never text or a ring on light grounds. Light uses `--signal` #B96912 (rings, marks) and `--signal-text` #894C14 (text, links).
 - Neutrals sit at hue 45–72, chroma ≤0.04. No cool greys.
 - Warning moves to hue 100–102 (≥35° from Caramel). Chart-4 moves from ochre to teal.
+- New: `--destructive-solid` and `--destructive-solid-hover`, the fill of the destructive button (white text), the same in light and dark and darker in increased contrast. `--destructive` stays the text and border colour.
 - Unchanged: destructive, success, info, the diff tints, the blue and red syntax colours, the avatar fills and every `var()` alias.
 - Not colours, so out of scope: `--radius`, the `--ease-*` curves and the fonts (the heading font is still an open decision).
 
@@ -118,7 +119,7 @@ Contrast checks (WCAG ratio):
 - --input on --card: **3.86:1** (needs 3) ✓
 - --primary-foreground on --primary: **13.50:1** (needs 4.5) ✓
 - --destructive on --background: **5.72:1** (needs 4.5) ✓
-- white on --destructive-solid: **6.14:1** (needs 4.5) ✓; on --destructive-solid-hover: **7.53:1** ✓
+- #FFFFFF on --destructive-solid: **6.14:1** (needs 4.5) ✓
 - --success on --background: **4.44:1** (needs 3) ✓
 - --warning on --background: **3.96:1** (needs 3) ✓
 - --warning on --accent: **3.51:1** (needs 3) ✓
@@ -230,7 +231,7 @@ Contrast checks (WCAG ratio):
 - --input on --card: **3.29:1** (needs 3) ✓
 - --primary-foreground on --primary: **15.93:1** (needs 4.5) ✓
 - --destructive on --background: **6.51:1** (needs 4.5) ✓
-- white on --destructive-solid: **6.14:1** (needs 4.5) ✓; on --destructive-solid-hover: **7.53:1** ✓
+- #FFFFFF on --destructive-solid: **6.14:1** (needs 4.5) ✓
 - --success on --background: **7.38:1** (needs 3) ✓
 - --warning on --background: **12.34:1** (needs 3) ✓
 - --info on --background: **7.02:1** (needs 3) ✓
@@ -258,6 +259,8 @@ These are new values (the old ones were cool steel). The rule stays the same: ha
 
 | Token | Value (CSS) | Hex |
 |---|---|---|
+| `--destructive-solid` | `oklch(0.47 0.19 20)` | #AC002A |
+| `--destructive-solid-hover` | `oklch(0.43 0.19 20)` | #9E001F |
 | `--border` | `oklch(0.6 0.03 55)` | #8F7C6F |
 | `--input` | `oklch(0.45 0.035 50)` | #665044 |
 | `--muted-foreground` | `oklch(0.37 0.035 48)` | #4F3A30 |
@@ -268,8 +271,6 @@ These are new values (the old ones were cool steel). The rule stays the same: ha
 | `--signal` | `oklch(0.54 0.125 58)` | #A3590C |
 | `--ring` | `oklch(0.54 0.125 58)` | #A3590C |
 | `--float-edge` | `var(--input)` |  |
-| `--destructive-solid` | `oklch(0.47 0.19 20)` | #AC002A |
-| `--destructive-solid-hover` | `oklch(0.43 0.19 20)` | #9E001F |
 | `--syntax-keyword` | `oklch(0.5 0.2 20.5)` | #BA022E |
 | `--syntax-string` | `oklch(0.25 0.1 255.9)` | #001F50 |
 | `--syntax-number` | `oklch(0.42 0.18 257.6)` | #0045AC |
@@ -287,12 +288,14 @@ Checks (light, increased contrast):
 - --input on --card: **7.29:1** (needs 3)
 - --signal on --sidebar-selected: **3.60:1** (needs 3)
 - --syntax-comment on --code-bg: **7.92:1** (needs 7)
-- white on --destructive-solid: **7.53:1** (needs 7); on --destructive-solid-hover: **8.49:1**
+- #FFFFFF (button text) on --destructive-solid: **7.53:1** (needs 7)
 
 ### Increased contrast, dark: `@media (prefers-contrast: more) :root[data-theme="dark"]`
 
 | Token | Value (CSS) | Hex |
 |---|---|---|
+| `--destructive-solid` | `oklch(0.47 0.19 20)` | #AC002A |
+| `--destructive-solid-hover` | `oklch(0.43 0.19 20)` | #9E001F |
 | `--border` | `oklch(0.52 0.025 55)` | #75655B |
 | `--input` | `oklch(0.72 0.025 60)` | #B1A195 |
 | `--muted-foreground` | `oklch(0.87 0.015 68)` | #DBD3CA |
@@ -303,8 +306,6 @@ Checks (light, increased contrast):
 | `--signal` | `#E8973F` | #E8973F |
 | `--ring` | `#E8973F` | #E8973F |
 | `--float-edge` | `var(--input)` |  |
-| `--destructive-solid` | `oklch(0.47 0.19 20)` | #AC002A |
-| `--destructive-solid-hover` | `oklch(0.43 0.19 20)` | #9E001F |
 | `--syntax-keyword` | `oklch(0.82 0.15 15.5)` | #FF99A4 |
 | `--syntax-string` | `oklch(0.9 0.08 252.5)` | #B8E2FF |
 | `--syntax-number` | `oklch(0.85 0.11 252.3)` | #99D2FF |
@@ -320,7 +321,7 @@ Checks (dark, increased contrast):
 - --border on --background: **3.36:1** (needs 3)
 - --input on --card: **7.02:1** (needs 3)
 - --syntax-comment on --code-bg: **8.44:1** (needs 7)
-- white on --destructive-solid: **7.53:1** (needs 7); on --destructive-solid-hover: **8.49:1**
+- #FFFFFF (button text) on --destructive-solid: **7.53:1** (needs 7)
 
 ## apps/web/public/offline.html (inline tokens)
 

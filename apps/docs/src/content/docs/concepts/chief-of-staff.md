@@ -1,15 +1,15 @@
 ---
 title: Chief of Staff
-description: Your own agent that sets up and runs the rest of your factory, so you can say what you want in plain words.
+description: Your own agent that sets up and runs the rest of your team, so you can say what you want in plain words.
 ---
 
-Every person in a factory gets their own **Chief of Staff**. You tell it what you want done, in plain words. It builds your team of agents, hands out work and keeps you posted. You don't have to fill in forms to set up the factory.
+Every person on a team gets their own **Chief of Staff**. You tell it what you want done, in plain words. It builds your team of agents, hands out work and keeps you posted. You don't have to fill in forms to set up the team.
 
 ## Your first run
 
-After you sign up or sign in, a short setup takes you through two steps. Everyone goes through it once, including people who used the factory before the Chief of Staff existed.
+After you sign up or sign in, a short setup takes you through two steps. Everyone goes through it once, including people who used Brownie before the Chief of Staff existed.
 
-1. **Connect an AI account.** Use an account the factory already has, or add your own: sign in with Claude or ChatGPT, paste a token, or add an API key. Your Chief of Staff and the agents you build run on this account. Accounts are shared: everyone in the factory can use them.
+1. **Connect an AI account.** Use an account your team already has, or add your own: sign in with Claude or ChatGPT, paste a token, or add an API key. Your Chief of Staff and the agents you build run on this account. Accounts are shared: everyone on the team can use them.
 2. **Meet your Chief of Staff.** Start it, or open **Options** first to set its name, model and effort. If Docker isn't available and local runtimes are allowed, you're asked to confirm that it will run directly on the machine, without a sandbox.
 
 You land in its chat. It offers three ways to begin: **Build my team**, **Hand me one thing** and **Schedule a daily summary**. You can also just type.
@@ -24,7 +24,7 @@ No agents or profiles are created in advance. The agents it creates report to yo
 
 ## What it can do
 
-Your Chief of Staff can do anything you can do in the factory, except manage users. For example, it can:
+Your Chief of Staff can do anything you can do in your team, except manage users. For example, it can:
 
 - create and configure agents, [profiles](../profiles/), [kits](../kits/), projects and skill sources;
 - assign [tasks](../tasks/), set up [schedules](../schedules/) and change settings;
@@ -43,4 +43,4 @@ When it needs a secret, such as an API token, it never types the value. It asks 
 - **It manages no one.** Its manager is always you, and it doesn't spawn agents.
 - **It is pinned** above Inbox in your sidebar, with the same Chat, Session and Configure tabs as any other agent. You can change its name, model, effort, credential and kits. It can't be archived.
 
-The team it builds is shared with everyone in the factory, like any other agents. Only the Chief of Staff itself is private.
+The agents it builds are shared with everyone on your team, like any other agents. Only the Chief of Staff itself is private.

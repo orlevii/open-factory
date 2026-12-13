@@ -6,7 +6,7 @@ Docker inside gives a Docker agent its own Docker Engine, so it can run containe
 
 ## Install Sysbox on the host
 
-Docker inside needs Sysbox on the factory's host, next to Docker. It works only on Linux. It is tested with Sysbox CE v0.7.2.
+Docker inside needs Sysbox on Brownie's host, next to Docker. It works only on Linux. It is tested with Sysbox CE v0.7.2.
 
 1. Check the host's architecture with `uname -m`. `x86_64` needs the amd64 package and `aarch64` needs the arm64 package: Sysbox ships them separately, and an arm64 host can't use the amd64 one.
 2. Download the package for your architecture from the v0.7.2 release, and check it against its sha256 before you install it:
@@ -26,7 +26,7 @@ Docker inside needs Sysbox on the factory's host, next to Docker. It works only 
 4. The installer registers `sysbox-runc` with Docker and restarts the Docker daemon, which stops running containers. Do it while no agent is running. The installer may also add `bip` and `default-address-pools` to `/etc/docker/daemon.json` and restart Docker. These set the address ranges for Docker's networks. If your own network already uses those ranges, change the values before you install.
 5. Check that Docker lists the runtime: `docker info --format '{{json .Runtimes}}'` should include `sysbox-runc`.
 
-The factory checks for `sysbox-runc` when it starts an agent. Without it, the agent still starts, without Docker inside, and its Configuration and Agent details say so.
+Brownie checks for `sysbox-runc` when it starts an agent. Without it, the agent still starts, without Docker inside, and its Configuration and Agent details say so.
 
 ## Turn it on
 
@@ -38,7 +38,7 @@ Turning the setting on or off re-creates the agent's container when it is idle, 
 
 ## What the agent gets
 
-The agent runs `docker` as usual, and its inner containers, images and volumes are kept in a folder the factory manages for that agent, under `${FACTORY_HOME}/state/agents/<ref>/docker`. It is mounted into the container at `/var/lib/docker`. The agent's workspace never contains it.
+The agent runs `docker` as usual, and its inner containers, images and volumes are kept in a folder Brownie manages for that agent, under `${BROWNIE_HOME}/state/agents/<ref>/docker`. It is mounted into the container at `/var/lib/docker`. The agent's workspace never contains it.
 
 If the agent can't have Docker inside at start, it still starts without it. These are the cases:
 
@@ -53,7 +53,7 @@ If the agent can't have Docker inside at start, it still starts without it. Thes
 
 ## Log in to Docker Hub
 
-To pull private images, or to avoid anonymous pull limits, log in with a Docker Hub access token. Keep the token in a factory secret, and give it to the agent as an environment variable with the `ENV: key` map:
+To pull private images, or to avoid anonymous pull limits, log in with a Docker Hub access token. Keep the token in a team secret, and give it to the agent as an environment variable with the `ENV: key` map:
 
 ```yaml
 secrets:
@@ -70,7 +70,7 @@ The login is stored in `/home/agent`, which a container re-creation clears (see 
 
 ## Known limits
 
-- Sysbox shares the host's kernel. The inner containers run on the same kernel as the factory, so a kernel problem is a host problem.
-- Sysbox can hang under heavy container churn across several agents (Sysbox issue #1018). A hang blocks every Sysbox container, and the fix is a restart of Docker on the host. This factory has not yet been run with many agents churning containers at once.
+- Sysbox shares the host's kernel. The inner containers run on the same kernel as Brownie, so a kernel problem is a host problem.
+- Sysbox can hang under heavy container churn across several agents (Sysbox issue #1018). A hang blocks every Sysbox container, and the fix is a restart of Docker on the host. This setup has not yet been run with many agents churning containers at once.
 - Alias DNS to outer containers is a known gap (Sysbox issue #1063).
 - Docker inside is not available on macOS.

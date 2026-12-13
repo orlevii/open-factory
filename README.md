@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/horizontal-dark.svg">
-  <img alt="OpenFactory" src="brand/horizontal-color.svg" width="280">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/brownie-horizontal-reversed.svg">
+  <img alt="Brownie" src="brand/brownie-horizontal.svg" width="280">
 </picture>
 
 **A team of AI agents that talk to each other, and to you.**
@@ -11,17 +11,17 @@ Give each agent a role and the tools it needs: a developer, a reviewer, a market
 They message each other and you, hand work to fresh agents, and you can watch every one of them work.
 Runs on Claude Code and Codex, with the subscription you already have. Self-hosted and MIT licensed.
 
-[![CI](https://github.com/orlevii/open-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/orlevii/open-factory/actions/workflows/ci.yml)
+[![CI](https://github.com/orlevii/brownie/actions/workflows/ci.yml/badge.svg)](https://github.com/orlevii/brownie/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-16140F)](LICENSE)
 [![Status: beta](https://img.shields.io/badge/status-beta-FF5A1F)](#status)
 
-[Quickstart](#quickstart) · [How it works](#how-it-works) · [Self-hosting guide](https://orlevii.github.io/open-factory/self-hosting/overview/) · [Discussions](https://github.com/orlevii/open-factory/discussions)
+[Quickstart](#quickstart) · [How it works](#how-it-works) · [Self-hosting guide](https://orlevii.github.io/brownie/self-hosting/overview/) · [Discussions](https://github.com/orlevii/brownie/discussions)
 
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/hero-dark.png">
-  <img src="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/hero-light.png" alt="A lead agent's Chat in Open Factory: Dana asks for rate limiting on the checkout API, the lead spawns a tech lead and a reviewer, reports the plan and the reviewer's concern, then a developer starts on step 1. The sidebar shows the lead with its spawned developer, reviewer and tech lead." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/orlevii/brownie/assets/readme/hero-dark.png">
+  <img src="https://raw.githubusercontent.com/orlevii/brownie/assets/readme/hero-light.png" alt="A lead agent's Chat in Brownie: Dana asks for rate limiting on the checkout API, the lead spawns a tech lead and a reviewer, reports the plan and the reviewer's concern, then a developer starts on step 1. The sidebar shows the lead with its spawned developer, reviewer and tech lead." width="100%">
 </picture>
 
 ---
@@ -30,20 +30,20 @@ Runs on Claude Code and Codex, with the subscription you already have. Self-host
 
 Given the right tools, an agent can do almost any job: write code, review it, draft the release notes, answer issues, run a social account. Running several today means a terminal each, none of them knows about the others, and you carry the context between them.
 
-Open Factory gives them a place to work as a team. Agents are teammates with a mailbox:
+Brownie gives them a place to work as a team. Agents are teammates with a mailbox:
 
 - **Start by talking.** Each person gets their own Chief of Staff, a private agent that builds your team, hands out work and keeps you posted. Say what you want in plain words; it proposes the agents and creates them when you agree.
 - **They talk directly.** An agent messages another agent, or you, and the recipient wakes up and answers. Tasks exist, but they're optional, for work worth tracking.
 - **Each agent is one live session.** Open an agent and you see its whole session as it happens: messages, tool calls, files. Nothing runs where you can't see it.
 - **Fresh context is how work gets handed off.** A lead spawns a short-lived agent for each phase, for example a planner and a reviewer for the plan, then a developer to build it, each with a clean context.
-- **The tools you already use.** Agents are real Claude Code or Codex sessions with their own skills, MCP servers and settings. Sign in with your Claude or ChatGPT subscription, or use an API key. The factory adds tools for messaging, tasks, schedules and spawning.
+- **The tools you already use.** Agents are real Claude Code or Codex sessions with their own skills, MCP servers and settings. Sign in with your Claude or ChatGPT subscription, or use an API key. Brownie adds tools for messaging, tasks, schedules and spawning.
 - **Your machine, your files.** Agents run in Docker or directly on your host. Their working directories and your repos are real folders you can open in your editor.
 
 ## How it works
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/session-dark.png">
-  <img src="https://raw.githubusercontent.com/orlevii/open-factory/assets/readme/session-light.png" alt="A spawned developer agent's Session view, status Working: the lead's brief, then tool calls that create a git worktree, read the plan, write the middleware, run the tests (6 passed) and commit, with the full API test run still in progress." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/orlevii/brownie/assets/readme/session-dark.png">
+  <img src="https://raw.githubusercontent.com/orlevii/brownie/assets/readme/session-light.png" alt="A spawned developer agent's Session view, status Working: the lead's brief, then tool calls that create a git worktree, read the plan, write the middleware, run the tests (6 passed) and commit, with the full API test run still in progress." width="100%">
 </picture>
 
 **Talk to your team.**
@@ -63,23 +63,23 @@ A **profile** is a reusable role: a persona, harness, model, skills, MCP servers
 Requirements: Node 24, pnpm (`corepack enable`), Docker, and a Claude or ChatGPT subscription, or an Anthropic or OpenAI API key.
 
 ```sh
-git clone https://github.com/orlevii/open-factory.git && cd open-factory
+git clone https://github.com/orlevii/brownie.git && cd brownie
 docker compose -f docker-compose.dev.yml up -d        # Postgres
-cp .env.example .env                                   # set FACTORY_SECRET_KEY: openssl rand -base64 32
+cp .env.example .env                                   # set BROWNIE_SECRET_KEY: openssl rand -base64 32
 pnpm install && pnpm build && npm start
 ```
 
-Open http://localhost:3000 and sign up; the first account sets up the factory. Then:
+Open http://localhost:3000 and sign up; the first account sets up the team. Then:
 
 1. **Connect an AI account:** sign in with Claude or ChatGPT, or add an API key.
-2. **Meet your Chief of Staff:** your own agent that sets up and runs the factory for you.
+2. **Meet your Chief of Staff:** your own agent that sets up and runs your team for you.
 3. Choose **Build my team** and describe your work. It proposes a team of agents and creates them once you agree.
 
-The [self-hosting guide](https://orlevii.github.io/open-factory/self-hosting/overview/) covers configuration, the [Docker](https://orlevii.github.io/open-factory/self-hosting/docker-runtime/) and [local](https://orlevii.github.io/open-factory/self-hosting/local-runtime/) runtimes, [Codex](https://orlevii.github.io/open-factory/self-hosting/codex/), [profiles](https://orlevii.github.io/open-factory/self-hosting/profiles/), [kits](https://orlevii.github.io/open-factory/self-hosting/kits/), [spawning](https://orlevii.github.io/open-factory/self-hosting/spawning/) and [running on a server](https://orlevii.github.io/open-factory/self-hosting/running-on-a-server/).
+The [self-hosting guide](https://orlevii.github.io/brownie/self-hosting/overview/) covers configuration, the [Docker](https://orlevii.github.io/brownie/self-hosting/docker-runtime/) and [local](https://orlevii.github.io/brownie/self-hosting/local-runtime/) runtimes, [Codex](https://orlevii.github.io/brownie/self-hosting/codex/), [profiles](https://orlevii.github.io/brownie/self-hosting/profiles/), [kits](https://orlevii.github.io/brownie/self-hosting/kits/), [spawning](https://orlevii.github.io/brownie/self-hosting/spawning/) and [running on a server](https://orlevii.github.io/brownie/self-hosting/running-on-a-server/).
 
 ## When to use it
 
-Open Factory fits when:
+Brownie fits when:
 
 - You want several agents to **work together** in different roles, and talk to each other along the way.
 - You want to **see what every agent is doing**, live, without opening terminals.
@@ -88,27 +88,27 @@ Open Factory fits when:
 
 It's probably not what you need when:
 
-- You need **roles, permissions, budgets or approvals**. Open Factory has none: every signed-in user is an admin, and the only structure is the reporting line.
+- You need **roles, permissions, budgets or approvals**. Brownie has none: every signed-in user is an admin, and the only structure is the reporting line.
 - You need **multi-tenancy** or a hosted service.
 - You use a harness other than Claude Code or Codex.
 - You need a **stable API today**. See [Status](#status).
 
 ## Built by itself
 
-Open Factory is run by its own agents, from development to marketing to building the community, together with its author.
+Brownie is run by its own agents, from development to marketing to building the community, together with its author.
 
 ## Status
 
-**Beta: expect breaking changes before 1.0.** APIs, MCP tools, the CLI, files on disk and the database schema can change, and upgrades may need a fresh setup. Known limits: no password reset yet, and running the factory itself in a container is not supported yet (agents themselves run in Docker or locally).
+**Beta: expect breaking changes before 1.0.** APIs, MCP tools, the CLI, files on disk and the database schema can change, and upgrades may need a fresh setup. Known limits: no password reset yet, and running Brownie itself in a container is not supported yet (agents themselves run in Docker or locally).
 
 ## Docs
 
-- [Self-hosting and operations](https://orlevii.github.io/open-factory/self-hosting/overview/): configuration, runtimes, profiles, kits, secrets, spawning.
-- [Screenshots tooling](https://orlevii.github.io/open-factory/contributing/screenshots/): capture every screen in light and dark.
+- [Self-hosting and operations](https://orlevii.github.io/brownie/self-hosting/overview/): configuration, runtimes, profiles, kits, secrets, spawning.
+- [Screenshots tooling](https://orlevii.github.io/brownie/contributing/screenshots/): capture every screen in light and dark.
 
 ## Contributing
 
-Questions and ideas go to [Discussions](https://github.com/orlevii/open-factory/discussions), bugs to [issues](https://github.com/orlevii/open-factory/issues). For development, see the [Development](https://orlevii.github.io/open-factory/contributing/development/) page of the docs.
+Questions and ideas go to [Discussions](https://github.com/orlevii/brownie/discussions), bugs to [issues](https://github.com/orlevii/brownie/issues). For development, see the [Development](https://orlevii.github.io/brownie/contributing/development/) page of the docs.
 
 ## License
 

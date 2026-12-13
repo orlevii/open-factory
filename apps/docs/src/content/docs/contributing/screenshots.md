@@ -15,8 +15,8 @@ Needs Chromium: `pnpm exec playwright-core install chromium` (and `install-deps`
 
 ## What the runner does
 
-- Picks free ports, a `mktemp` `FACTORY_HOME` and a new database `shots_<random>`; refuses a Postgres on port 5432 (the live factory's).
-- Uses the test fakes from `packages/harness/testing` as `FACTORY_CLAUDE_BIN` / `FACTORY_CODEX_BIN` (scenarios `reply` and `codex-login-ok`; override with `fakes`). `FACTORY_DEFAULT_IMAGE` points at an image that is never pulled, so Docker "can't say" and the host fakes alone decide a harness is installed: the screens show a normal factory, with no "image missing" or "not installed" state.
+- Picks free ports, a `mktemp` `BROWNIE_HOME` and a new database `shots_<random>`; refuses a Postgres on port 5432 (where your live Brownie's database runs).
+- Uses the test fakes from `packages/harness/testing` as `BROWNIE_CLAUDE_BIN` / `BROWNIE_CODEX_BIN` (scenarios `reply` and `codex-login-ok`; override with `fakes`). `BROWNIE_DEFAULT_IMAGE` points at an image that is never pulled, so Docker "can't say" and the host fakes alone decide a harness is installed: the screens show a normal team, with no "image missing" or "not installed" state.
 - Waits for readiness by polling `/api/me` (401 means up) with a 60 s timeout.
 - Signs up the first user (`dana`, no invite needed), runs your `seed`, then captures.
 - On any exit or error it stops only its own server PID (SIGTERM, then SIGKILL), drops its database and deletes its home. It never uses `pkill`/`killall`.

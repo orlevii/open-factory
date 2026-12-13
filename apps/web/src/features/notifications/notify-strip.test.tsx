@@ -154,9 +154,7 @@ test("in a browser tab only the install strip shows", async () => {
     </>,
   );
   expect(screen.getAllByRole("region", { name: "Suggestion" })).toHaveLength(1);
-  expect(screen.getByRole("region", { name: "Suggestion" })).toHaveTextContent(
-    "Install Open Factory",
-  );
+  expect(screen.getByRole("region", { name: "Suggestion" })).toHaveTextContent("Install Brownie");
 });
 
 test("in the installed app only the notify strip shows, even when an install offer arrives", async () => {

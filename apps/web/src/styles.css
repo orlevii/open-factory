@@ -95,9 +95,9 @@
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* the mobile sheet sliding in */
 
   /* logo colours: exact values, for the logo only (never a UI surface or text colour) */
-  --brand-orange: #ff5a1f;
-  --brand-ink: #16140f;
-  --brand-paper: #f4f1ea;
+  --brand-caramel: #e8973f;
+  --brand-fudge: #3a241a;
+  --brand-paper: #fbf6f0;
 
   /* surfaces + text: cool steel */
   --background: oklch(0.965 0.003 250); /* #F2F4F5 */

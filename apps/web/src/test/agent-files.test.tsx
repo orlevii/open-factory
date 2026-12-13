@@ -37,7 +37,7 @@ test("/agents/<ref>/files opens the root's listing", async () => {
   renderApp(`/agents/${ref}/files`, alice);
   expect(await screen.findByRole("heading", { level: 1, name: "Files" })).toBeInTheDocument();
   expect(await screen.findAllByText("notes")).not.toHaveLength(0);
-  await waitFor(() => expect(document.title).toBe("Files · Lead · Open Factory"));
+  await waitFor(() => expect(document.title).toBe("Files · Lead · Brownie"));
 });
 
 test("a deleted workspace says so, without a tree or Refresh", async () => {
@@ -79,7 +79,7 @@ test("a path whose parents are missing too offers the deepest existing folder", 
 test("a document title names the open file", async () => {
   mockApi({ ...agentRoutes(), ...filesApi(tree, { "todo.md": textFile("todo.md", "hi", "h1") }) });
   renderApp(`/agents/${ref}/files/todo.md`, alice);
-  await waitFor(() => expect(document.title).toBe("todo.md · Files · Lead · Open Factory"));
+  await waitFor(() => expect(document.title).toBe("todo.md · Files · Lead · Brownie"));
 });
 
 test("an unknown agent is not found", async () => {

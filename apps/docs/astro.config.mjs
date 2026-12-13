@@ -13,11 +13,11 @@ export default defineConfig({
   base: "/brownie",
   integrations: [
     starlight({
-      title: "Open Factory",
+      title: "Brownie",
       description: SITE_DESCRIPTION,
       logo: {
-        light: "../../brand/horizontal-color.svg",
-        dark: "../../brand/horizontal-dark.svg",
+        light: "../../brand/brownie-horizontal.svg",
+        dark: "../../brand/brownie-horizontal-reversed.svg",
         replacesTitle: true,
         alt: "Brownie",
       },

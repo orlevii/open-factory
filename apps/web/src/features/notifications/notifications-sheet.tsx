@@ -27,7 +27,7 @@ import type { Platform, Unsupported } from "./support";
 type Of<K extends PushState["kind"]> = Extract<PushState, { kind: K }>;
 
 const BLOCKED_WHERE: Record<Platform, string> = {
-  ios: "On iPhone: Settings › Notifications › Open Factory.",
+  ios: "On iPhone: Settings › Notifications › Brownie.",
   android: "In Chrome: Site settings › Notifications.",
   desktop: "Use the icon at the left of the address bar.",
 };
@@ -40,7 +40,7 @@ const UNSUPPORTED: Record<Unsupported, string> = {
 /** The help line under the switch, and the extra a state carries (§2 states table). */
 const HELP: { [K in PushState["kind"]]: (s: Of<K>) => ReactNode } = {
   off: () =>
-    "Get a notification when an agent writes to you or something needs you, even when Open Factory is closed.",
+    "Get a notification when an agent writes to you or something needs you, even when Brownie is closed.",
   "turning-on": (s) => (
     <>
       <span className="inline-flex items-center gap-1.5">
@@ -53,7 +53,7 @@ const HELP: { [K in PushState["kind"]]: (s: Of<K>) => ReactNode } = {
   on: () => "On for this device.",
   blocked: (s) => (
     <>
-      Blocked in your browser. Allow notifications for Open Factory, then come back: this updates by
+      Blocked in your browser. Allow notifications for Brownie, then come back: this updates by
       itself.
       <span className="mt-1 block">{BLOCKED_WHERE[s.platform]}</span>
     </>

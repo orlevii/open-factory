@@ -41,7 +41,7 @@ export function PageHeader({
 }) {
   const shell = useShell();
   useEffect(() => {
-    document.title = `${documentTitle ?? title} · Open Factory`;
+    document.title = `${documentTitle ?? title} · Brownie`;
   }, [title, documentTitle]);
   return (
     <>

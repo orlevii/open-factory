@@ -128,7 +128,7 @@ export const pushRoutes: FastifyPluginAsyncZod = async (app) => {
       ({ status } = await app.pushSender.send(
         { endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth },
         {
-          title: "Open Factory",
+          title: "Brownie",
           body: "Test notification",
           tag: "test",
           key: "test",

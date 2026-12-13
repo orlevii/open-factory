@@ -11,7 +11,7 @@ export type OnboardingStep = 1 | 2;
 /** A step draws its body only once every query it needs has resolved (spec §7.3). */
 export type StepState = "loading" | "error" | "ready";
 
-const TITLE = "Set up · Open Factory";
+const TITLE = "Set up · Brownie";
 const LOAD_FAILED = "Couldn't load this step.";
 
 /**
@@ -46,9 +46,9 @@ export function OnboardingFrame(props: {
     <main className="min-h-svh px-4 pt-[calc(3rem_+_env(safe-area-inset-top))] pb-[calc(3rem_+_env(safe-area-inset-bottom))]">
       <div className="mx-auto w-full max-w-[28rem]">
         {/* The auth pages' Wordmark line (AuthCard), with Sign out on the column's right edge. The row is the
-            Wordmark's 24px, so the Wordmark sits where it does on sign-in; the 32px button overhangs it evenly. */}
-        <header className="mb-10 flex h-6 items-center justify-between gap-4">
-          <Wordmark className="h-6" />
+            Wordmark's 32px, so the Wordmark sits where it does on sign-in, level with the 32px button. */}
+        <header className="mb-10 flex h-8 items-center justify-between gap-4">
+          <Wordmark className="h-8" />
           <Button
             variant="ghost"
             // Out by its own padding: the label, not the hover plate, lines up with the column's edge.

@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Open Factory",
-  "short_name": "Open Factory",
+  "name": "Brownie",
+  "short_name": "Brownie",
   "description": "Your agents, their messages and your inbox.",
   "start_url": "/",
   "scope": "/",

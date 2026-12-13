@@ -13,4 +13,4 @@ Behind a reverse proxy, login rate limiting and session IP addresses see the pro
 
 ## Secret key
 
-`FACTORY_SECRET_KEY` derives the session-signing key and the future secret-encryption key. Rotating it signs everyone out and requires re-encrypting stored secrets.
+`BROWNIE_SECRET_KEY` derives the session-signing key and the future secret-encryption key. Rotating it signs everyone out and requires re-encrypting stored secrets.

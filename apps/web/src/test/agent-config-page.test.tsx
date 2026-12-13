@@ -286,7 +286,7 @@ test("a live agent's outcome line: Restarts @ana when idle.", async () => {
 test("the page is the noun: h1 and document title read Configuration · @ana (Task 28)", async () => {
   await open();
   expect(screen.getByRole("heading", { level: 1, name: "Configuration" })).toBeInTheDocument();
-  await waitFor(() => expect(document.title).toBe("Configuration · @ana · Open Factory"));
+  await waitFor(() => expect(document.title).toBe("Configuration · @ana · Brownie"));
 });
 
 test("a human changes the runtime (Task 27): the footer says it restarts when idle, and Save sends agent.yaml with runtime: local", async () => {

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { Resvg } from "@resvg/resvg-js";
 import satori from "satori";
-import logoSvg from "../../../../brand/horizontal-color.svg?raw";
+import logoSvg from "../../../../brand/brownie-horizontal.svg?raw";
 import { authors } from "../authors.mjs";
 
 export const CARD_WIDTH = 1200;
@@ -86,9 +86,9 @@ function load() {
   return assets;
 }
 
-// The logo's viewBox is 876.28 x 158.58; at 44px tall it is about 243px wide.
+// The logo's viewBox is 882.5 x 227; at 44px tall it is about 171px wide.
 const LOGO_HEIGHT = 44;
-const LOGO_WIDTH = Math.round((LOGO_HEIGHT * 876.28) / 158.58);
+const LOGO_WIDTH = Math.round((LOGO_HEIGHT * 882.5) / 227);
 
 type Node = { type: string; props: Record<string, unknown> };
 const el = (

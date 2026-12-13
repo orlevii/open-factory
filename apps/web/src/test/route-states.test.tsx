@@ -66,7 +66,7 @@ test("a failed session check shows the error state once its retries run out; Ret
   expect(await screen.findByRole("heading", { name: "Something went wrong." })).toBeInTheDocument();
   expect(screen.getByText(/Session check failed: 500 boom/)).toBeInTheDocument();
   expect(screen.getAllByRole("main")).toHaveLength(1);
-  expect(document.title).toBe("Something went wrong · Open Factory");
+  expect(document.title).toBe("Something went wrong · Brownie");
 
   me.mockImplementation(signedIn);
   await userEvent.click(screen.getByRole("button", { name: "Retry" }));

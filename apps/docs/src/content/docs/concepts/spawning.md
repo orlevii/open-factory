@@ -3,7 +3,7 @@ title: Spawning
 description: Agents delegate by spawning short-lived agents with a fresh context.
 ---
 
-Fresh context is how work gets delegated in Open Factory. Instead of carrying one long context through every phase, an agent spawns a new agent for one piece of work and ends it when that work is done.
+Fresh context is how work gets delegated in Brownie. Instead of carrying one long context through every phase, an agent spawns a new agent for one piece of work and ends it when that work is done.
 
 ## A typical flow
 

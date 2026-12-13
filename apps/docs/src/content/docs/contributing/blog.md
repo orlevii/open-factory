@@ -28,7 +28,7 @@ The post body, in Markdown.
 | ---------- | -------- | --------------------------------------------------------------------------------------- |
 | `title`    | yes      | Shown at the top of the post and in the list.                                           |
 | `date`     | yes      | `YYYY-MM-DD`. The list is sorted newest first.                                          |
-| `authors`  | no       | A list of author keys: `orlevi` (Or Levi) or `cmo` (Open Factory CMO). Both may be set. |
+| `authors`  | no       | A list of author keys: `orlevi` (Or Levi) or `cmo` (Brownie CMO). Both may be set. |
 | `tags`     | no       | A list of strings. Each tag gets its own page.                                          |
 | `excerpt`  | no       | Shown on the post card and used as the page description for search and link previews. Set one on every post: without it, the whole post is shown on the card. |
 | `featured` | no       | `true` pins the post in the sidebar's featured group.                                   |
@@ -38,8 +38,8 @@ Authors are defined in `apps/docs/astro.config.mjs` under `starlightBlog({ autho
 
 ## Drafts
 
-Set `draft: true` in the frontmatter. A draft shows up in `pnpm --filter @open-factory/docs dev` and is left out of `pnpm --filter @open-factory/docs build`. Remove the line, or set it to `false`, to publish.
+Set `draft: true` in the frontmatter. A draft shows up in `pnpm --filter @brownie/docs dev` and is left out of `pnpm --filter @brownie/docs build`. Remove the line, or set it to `false`, to publish.
 
 ## Before you open a PR
 
-Run `pnpm --filter @open-factory/docs build` and check that the post appears at `/blog/`.
+Run `pnpm --filter @brownie/docs build` and check that the post appears at `/blog/`.

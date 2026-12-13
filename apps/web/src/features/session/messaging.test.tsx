@@ -1259,7 +1259,7 @@ test("your own message says 'You'; a known human shows their name", async () => 
     expect(b?.querySelector("[data-message-body]")).toHaveAttribute("dir", "auto");
 });
 
-test("a task_assigned notice is a quiet line: the Brownie mark, the badge, and Show all", async () => {
+test("a task_assigned notice is a quiet line: the Brownie name, the badge, and Show all", async () => {
   const body =
     "@or assigned you T-1\n\nThe task, written by @or:\n\n> Read this\n\nThen this.\n\nAnd this.";
   await open(
@@ -1281,7 +1281,7 @@ test("a task_assigned notice is a quiet line: the Brownie mark, the badge, and S
     /assigned you T-1/,
   );
   const notice = document.querySelector("[data-notice]") as HTMLElement;
-  expect(notice.querySelector("svg")).not.toBeNull();
+  expect(within(notice).getByText("Brownie")).toBeInTheDocument();
   expect(
     within(notice).getByRole("link", { name: "Task T-1: Plan the migration" }),
   ).toHaveAttribute("href", "/tasks/T-1");

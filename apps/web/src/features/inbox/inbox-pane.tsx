@@ -16,6 +16,7 @@ import { AgentAvatar } from "@/components/agent-avatar";
 import { AgentChip, PrincipalChip } from "@/components/agent-chip";
 import { AttributedSender } from "@/components/attributed-sender";
 import { Button } from "@/components/ui/button";
+import { SystemMark } from "@/components/wordmark";
 import { AgentName } from "@/features/agents/agent-tree";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { useAgentSummary } from "@/features/agents/use-agent-summary";
@@ -88,19 +89,22 @@ function Sender({ item }: { item: InboxItem }) {
     );
   if (item.from.kind === "system")
     return (
-      <span className="truncate">
-        Brownie
-        {about && (
-          <span className="text-muted-foreground">
-            {" "}
-            about{" "}
-            {item.deleted && typeof item.about === "string" ? (
-              <DeletedName name={item.about} />
-            ) : (
-              <span className="font-mono">{about}</span>
-            )}
-          </span>
-        )}
+      <span className="flex min-w-0 items-center gap-1.5">
+        <SystemMark className="size-5" />
+        <span className="truncate">
+          Brownie
+          {about && (
+            <span className="text-muted-foreground">
+              {" "}
+              about{" "}
+              {item.deleted && typeof item.about === "string" ? (
+                <DeletedName name={item.about} />
+              ) : (
+                <span className="font-mono">{about}</span>
+              )}
+            </span>
+          )}
+        </span>
       </span>
     );
   if (item.from.deleted) return <DeletedName name={item.from.handle} />;

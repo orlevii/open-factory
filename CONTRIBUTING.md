@@ -1,12 +1,12 @@
 # Contributing
 
-Thanks for looking. Open Factory is beta (0.0.x) and changes quickly, so a short conversation before a large change saves everyone time.
+Thanks for looking. Brownie is beta (0.0.x) and changes quickly, so a short conversation before a large change saves everyone time.
 
 ## Where things go
 
 - **Questions and setup help:** [Discussions → Q&A](https://github.com/orlevii/brownie/discussions/categories/q-a).
 - **Ideas and feature requests:** [Discussions → Ideas](https://github.com/orlevii/brownie/discussions/categories/ideas).
-- **Your factory** (profiles, kits, a session worth sharing): [Discussions → Show and tell](https://github.com/orlevii/brownie/discussions/categories/show-and-tell).
+- **Your team** (profiles, kits, a session worth sharing): [Discussions → Show and tell](https://github.com/orlevii/brownie/discussions/categories/show-and-tell).
 - **Bugs:** [issues](https://github.com/orlevii/brownie/issues), with steps to reproduce, what you expected and what happened, and your runtime (Docker or local) and harness (Claude Code or Codex).
 
 ## First contributions

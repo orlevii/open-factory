@@ -1,4 +1,4 @@
-// Open Factory service worker. It caches the offline page and nothing else: every other request
+// Brownie service worker. It caches the offline page and nothing else: every other request
 // goes straight to the network. Plain ES2022, no imports, no build step.
 const OFFLINE_CACHE = "bwn-offline-v1";
 const OFFLINE_URL = "/offline.html";
@@ -75,7 +75,7 @@ self.addEventListener("fetch", (event) => {
 // show one. The one exception is a dismiss, which the server never sends to Apple's push service (see below).
 const ICON = "/icons/icon-192.png";
 const BADGE = "/icons/badge-96.png";
-const FALLBACK_TITLE = "Open Factory";
+const FALLBACK_TITLE = "Brownie";
 const FALLBACK_BODY = "New activity";
 
 // A same-origin path only: "//host", "/\\host" and "/<tab>/host" are read by browsers as another origin.

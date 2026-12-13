@@ -44,14 +44,14 @@ test("/ opens the Inbox in place of Home: the entry is replaced, and no screen i
   expect(router.history.length).toBe(1);
   expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   expect(screen.queryByRole("heading", { name: "Home" })).toBeNull();
-  expect(document.title).toBe("Inbox · Open Factory");
+  expect(document.title).toBe("Inbox · Brownie");
 });
 
 test("the wordmark links to the Inbox", async () => {
   renderApp("/agents", alice);
   const nav = await screen.findByRole("navigation", { name: "Main" });
   expect(nav).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Open Factory" })).toHaveAttribute("href", "/inbox");
+  expect(screen.getByRole("link", { name: "Brownie" })).toHaveAttribute("href", "/inbox");
 });
 
 test("the skip link is the first focusable element and targets main#content", async () => {
@@ -106,7 +106,7 @@ test("an unknown path shows the not-found state with a way back to the Inbox", a
   expect(await screen.findByRole("heading", { name: "Page not found." })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Go to Inbox" })).toHaveAttribute("href", "/inbox");
   expect(screen.getAllByRole("main")).toHaveLength(1);
-  expect(document.title).toBe("Page not found · Open Factory");
+  expect(document.title).toBe("Page not found · Brownie");
 });
 
 /** Fake timers only (no real-time drift). Returns the fake ms spent until the screen rendered, so the

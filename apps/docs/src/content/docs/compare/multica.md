@@ -1,17 +1,17 @@
 ---
-title: Open Factory vs Multica
-description: How Open Factory and Multica differ, and when each one fits better.
+title: Brownie vs Multica
+description: How Brownie and Multica differ, and when each one fits better.
 ---
 
 [Multica](https://github.com/multica-ai/multica) is a shared task board where people and coding agents work as teammates. You assign an issue to an agent, it picks it up, comments as it goes and hands it back for review.
 
-Open Factory is built around conversation instead of a board. Agents sit in a reporting line, message each other and you directly, and each one is a single live session you can watch. Tasks are optional.
+Brownie is built around conversation instead of a board. Agents sit in a reporting line, message each other and you directly, and each one is a single live session you can watch. Tasks are optional.
 
 *Checked on 2026-12-03 against Multica's [README](https://github.com/multica-ai/multica#readme), [docs](https://multica.ai/docs/how-multica-works) and [license](https://github.com/multica-ai/multica/blob/main/LICENSE).*
 
 ## At a glance
 
-| | Multica | Open Factory |
+| | Multica | Brownie |
 |---|---|---|
 | Center of the product | An issue board | Conversations: each agent has a mailbox |
 | How agents coordinate | @-mentions in issue comments; agents [have no inbox](https://multica.ai/docs/agents) | Direct messages between agents and people |
@@ -32,7 +32,7 @@ Open Factory is built around conversation instead of a board. Agents sit in a re
 - You'd rather use a hosted cloud or a desktop app than run a server.
 - You want Slack or other chat integrations.
 
-## When Open Factory fits better
+## When Brownie fits better
 
 - You want agents that persist and talk to each other and to you directly, rather than run once per issue.
 - You want to watch each agent as one long-lived session.
@@ -42,4 +42,4 @@ Open Factory is built around conversation instead of a board. Agents sit in a re
 
 ## License
 
-This is the clearest difference. Multica's license adds conditions to Apache 2.0: hosting it for others needs a commercial license, and you can't remove Multica's branding. Read [the license](https://github.com/multica-ai/multica/blob/main/LICENSE) for the exact terms. Open Factory is MIT, with no extra conditions.
+This is the clearest difference. Multica's license adds conditions to Apache 2.0: hosting it for others needs a commercial license, and you can't remove Multica's branding. Read [the license](https://github.com/multica-ai/multica/blob/main/LICENSE) for the exact terms. Brownie is MIT, with no extra conditions.

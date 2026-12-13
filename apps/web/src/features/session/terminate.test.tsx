@@ -164,7 +164,7 @@ test("the header keeps a spawned agent's ' · ab12' tail; the title says Termina
   expect(within(h1).getByText("Tech Lead · ab12")).toBeInTheDocument();
   const tail = within(h1).getByText("· ab12");
   expect(tail).toHaveAttribute("aria-hidden", "true");
-  expect(document.title).toBe("Terminated · Tech Lead · ab12 · Session · Open Factory");
+  expect(document.title).toBe("Terminated · Tech Lead · ab12 · Session · Brownie");
 });
 
 test("the Terminate dialog: exact copy, Cancel focused; a failure stays open; success focuses Pin workspace", async () => {

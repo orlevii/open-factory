@@ -140,7 +140,7 @@ afterEach(() => {
 });
 
 const OFF_HELP =
-  "Get a notification when an agent writes to you or something needs you, even when Open Factory is closed.";
+  "Get a notification when an agent writes to you or something needs you, even when Brownie is closed.";
 
 describe("the switch in each state", () => {
   type Row = {
@@ -174,7 +174,7 @@ describe("the switch in each state", () => {
         browser({ permission: "denied", ua: DESKTOP });
         server();
       },
-      help: /Blocked in your browser\. Allow notifications for Open Factory, then come back: this updates by itself\./,
+      help: /Blocked in your browser\. Allow notifications for Brownie, then come back: this updates by itself\./,
       switch: "disabled-off",
     },
     {
@@ -240,7 +240,7 @@ describe("the switch in each state", () => {
   });
 
   test.each([
-    ["iPhone", IPHONE, "On iPhone: Settings › Notifications › Open Factory."],
+    ["iPhone", IPHONE, "On iPhone: Settings › Notifications › Brownie."],
     ["Android", ANDROID, "In Chrome: Site settings › Notifications."],
     ["desktop", DESKTOP, "Use the icon at the left of the address bar."],
   ])("blocked names the %s place to allow it, as the design gives it", async (_n, ua, line) => {

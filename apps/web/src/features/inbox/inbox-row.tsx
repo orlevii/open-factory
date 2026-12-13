@@ -6,6 +6,7 @@ import { AgentChip } from "@/components/agent-chip";
 import { AttributedSender } from "@/components/attributed-sender";
 import { usePlainMentions } from "@/components/mention/plain-mentions";
 import { ROW_GRID } from "@/components/row-grid";
+import { SystemMark } from "@/components/wordmark";
 import { deletedName } from "@/features/branches/copy";
 import { DeletedName } from "@/features/branches/deleted-name";
 import { formatInboxTime } from "@/features/session/format";
@@ -23,7 +24,7 @@ const previewOf = (markdown: string) => {
   return s.length > PREVIEW_MAX ? `${s.slice(0, PREVIEW_MAX)}…` : s;
 };
 
-/** The agent as a 16px chip (a hidden Chief of Staff as the attributed sender), "Brownie" (about whom) or the human's
+/** The agent as a 16px chip (a hidden Chief of Staff as the attributed sender), the Brownie mark and name (about whom) or the human's
  *  name: the first thing on line one. */
 function Sender({ item }: { item: InboxItem }) {
   const about = aboutOf(item);
@@ -38,6 +39,7 @@ function Sender({ item }: { item: InboxItem }) {
   if (item.from.kind === "system")
     return (
       <>
+        <SystemMark className="size-4" />
         <span className="shrink-0">Brownie</span>
         {about && (
           <span className="min-w-0 truncate text-muted-foreground">

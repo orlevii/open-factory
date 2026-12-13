@@ -17,8 +17,9 @@ function HoodShape({ hood, fill, eyeFill }: { hood: Hood; fill: string; eyeFill:
   return (
     <>
       <path fill={fill} d={hood.d} />
-      {hood.eyes.map((eye) => (
-        <circle key={eye.cx} fill={eyeFill} cx={eye.cx} cy={eye.cy} r={eye.r} />
+      {hood.eyes.map((eye, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a hood always has exactly two eyes, in fixed order; cx can repeat.
+        <circle key={i} fill={eyeFill} cx={eye.cx} cy={eye.cy} r={eye.r} />
       ))}
     </>
   );
@@ -34,6 +35,18 @@ const MARK_DRAWINGS = (
     </svg>
     <svg viewBox={SMALL_VIEWBOX} aria-hidden="true" className="hidden size-full dark:block">
       <HoodShape hood={SMALL_REVERSED} fill="var(--brand-caramel)" eyeFill="var(--brand-paper)" />
+    </svg>
+  </>
+);
+
+// One colour: every shape follows the text colour, so a system notice's mark is never caramel.
+const SYSTEM_MARK_DRAWINGS = (
+  <>
+    <svg viewBox={SMALL_VIEWBOX} aria-hidden="true" className="size-full dark:hidden">
+      <HoodShape hood={SMALL} fill="currentColor" eyeFill="currentColor" />
+    </svg>
+    <svg viewBox={SMALL_VIEWBOX} aria-hidden="true" className="hidden size-full dark:block">
+      <HoodShape hood={SMALL_REVERSED} fill="currentColor" eyeFill="currentColor" />
     </svg>
   </>
 );
@@ -67,6 +80,16 @@ export function Mark({ className, label }: { className?: string; label?: string 
   return (
     <span {...a11y} className={cn("inline-flex shrink-0", className)}>
       {MARK_DRAWINGS}
+    </span>
+  );
+}
+
+/** The small symbol in the surrounding text colour, for a Brownie system notice. Decorative: the
+ *  sender's name beside it is the label. */
+export function SystemMark({ className }: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={cn("inline-flex shrink-0", className)}>
+      {SYSTEM_MARK_DRAWINGS}
     </span>
   );
 }

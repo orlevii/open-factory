@@ -57,11 +57,11 @@ test("data-instant doesn't stop the tooth", () => {
 
 test("the selected sidebar row: scoped fill, a muted text token that holds 4.5:1, ink focus ring, derived press", () => {
   // Light, dark, and both prefers-contrast blocks define the muted-on-selected token.
-  expect(css).toContain("--sidebar-selected: oklch(0.865 0.008 250);");
-  expect(css).toContain("--sidebar-selected: oklch(0.33 0.009 255);");
+  expect(css).toContain("--sidebar-selected: oklch(0.875 0.018 70);");
+  expect(css).toContain("--sidebar-selected: oklch(0.315 0.022 48);");
   expect(
     [...css.matchAll(/--sidebar-muted-selected:\s*oklch\(([^)]*)\)/g)].map((m) => m[1]),
-  ).toEqual(["0.44 0.01 255", "0.72 0.008 250", "0.36 0.01 255", "0.86 0.005 250"]);
+  ).toEqual(["0.41 0.04 50", "0.73 0.03 60", "0.37 0.035 48", "0.87 0.015 68"]);
   expect(css).toContain("--color-sidebar-muted-selected: var(--sidebar-muted-selected);");
   // The ring on a selected row is the sidebar ink; the press derives from the selected fill.
   expect(css).toMatch(

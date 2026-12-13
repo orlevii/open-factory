@@ -4,7 +4,7 @@
 
 **Goal (part 2):** the web page on top of part 1's routes (`2026-11-30-workspace-file-browser-1-server.md`, Tasks 1-8, already on the base branch). Task numbers continue from part 1. **Whole feature:** a Files page per agent at `/agents/<ref>/files/<path>`: browse the workspace tree (following every link), view text, preview images, edit and save text with the base-hash conflict check, and download any file.
 
-**Architecture:** A new server module `apps/server/src/files/` (plain `fs` that follows links, by design) behind four signed-in-human routes under `/api/agents/:ref/files` (`list`, `file`, `raw`, `PUT file`). Zod schemas and the 1 MiB text cap live in `@open-factory/shared`. The web gets one splat route `agents.$ref_.files.$.tsx`, a `features/files/` folder (tree, listing, path strip, open-file views, a draft hook), a shared conflict block extracted from the profile editor, and small changes to the shared code editor (wrapping, special-character tokens, a lazy language by file name).
+**Architecture:** A new server module `apps/server/src/files/` (plain `fs` that follows links, by design) behind four signed-in-human routes under `/api/agents/:ref/files` (`list`, `file`, `raw`, `PUT file`). Zod schemas and the 1 MiB text cap live in `@brownie/shared`. The web gets one splat route `agents.$ref_.files.$.tsx`, a `features/files/` folder (tree, listing, path strip, open-file views, a draft hook), a shared conflict block extracted from the profile editor, and small changes to the shared code editor (wrapping, special-character tokens, a lazy language by file name).
 
 **Tech Stack:** TypeScript, Fastify + fastify-type-provider-zod, Zod, Postgres (tests only), React 19, TanStack Router/Query, CodeMirror 6 (`@codemirror/language-data` new), Tailwind 4 container queries, Vitest + Testing Library, Biome.
 
@@ -14,7 +14,7 @@
 
 ## Before Task 1: environment
 
-- [ ] Work in a worktree: `git -C /home/ubuntu/projects/open-factory worktree add .worktrees/files-2 -b files/2-web files/1-server`, then `cd /home/ubuntu/projects/open-factory/.worktrees/files-2 && pnpm install` (your own `node_modules`; never share one).
+- [ ] Work in a worktree: `git -C /home/ubuntu/projects/brownie worktree add .worktrees/files-2 -b files/2-web files/1-server`, then `cd /home/ubuntu/projects/brownie/.worktrees/files-2 && pnpm install` (your own `node_modules`; never share one).
 - [ ] Test Postgres (never :5432): `docker run -d --name pg-files -e POSTGRES_PASSWORD=password -p 5444:5432 postgres:18` (if it exists: `docker start pg-files`). Then `export DATABASE_URL=postgres://postgres:password@localhost:5444/postgres` in every shell that runs server tests.
 - [ ] Baseline: `pnpm lint 2>&1 | tail -3` shows **57 warnings** and no errors. Record it; the branch must not add warnings.
 - [ ] The host has 7 GB: run one heavy job at a time (never the full suite, a build and a dev server together).
@@ -77,7 +77,7 @@ export const formatCount: (n: number) => string;             // 31204 → "31,20
 
 ### Task 11: Shared editor: a language by file name
 
-**Files:** Modify `apps/web/package.json` (`pnpm --filter @open-factory/web add @codemirror/language-data`); Create `apps/web/src/components/code-editor/file-language.ts`, `file-language.test.ts`; Modify `code-editor.tsx`, `code-surface.tsx`, `code-editor-setup.ts`.
+**Files:** Modify `apps/web/package.json` (`pnpm --filter @brownie/web add @codemirror/language-data`); Create `apps/web/src/components/code-editor/file-language.ts`, `file-language.test.ts`; Modify `code-editor.tsx`, `code-surface.tsx`, `code-editor-setup.ts`.
 
 **Interfaces (Produces):**
 ```ts
@@ -89,7 +89,7 @@ export function describeFile(fileName: string): LanguageDescription | null; // L
 //   a stale load (the name changed meanwhile) is dropped.
 ```
 - [ ] **Step 1: failing tests** `file-language.test.ts`: `test.each([["main.py","Python"],["app.tsx","TSX"],["Dockerfile","Dockerfile"],["run.sh","Shell"]])("%s is %s")` on `describeFile(n)?.name`; `test("an unknown extension has no language")` (`"notes.zzz"` → `null`).
-- [ ] **Steps 2-5:** run → FAIL; implement; → PASS; `pnpm --filter @open-factory/web build` and check the main entry chunk didn't grow by more than 5 kB gzip (compare `dist/assets/index-*.js` gzip size before/after with `gzip -c … | wc -c`); commit `feat(web): code editor highlights any file by name`.
+- [ ] **Steps 2-5:** run → FAIL; implement; → PASS; `pnpm --filter @brownie/web build` and check the main entry chunk didn't grow by more than 5 kB gzip (compare `dist/assets/index-*.js` gzip size before/after with `gzip -c … | wc -c`); commit `feat(web): code editor highlights any file by name`.
 
 ### Task 12: The shared conflict block (and the profile editor's two fixes)
 
@@ -114,7 +114,7 @@ All web tests for the page live in `apps/web/src/test/agent-files.test.tsx`, usi
 
 ### Task 13: Route, data, page shell and page states
 
-**Files:** Create `apps/web/src/routes/_app/agents.$ref_.files.$.tsx`, `apps/web/src/features/files/api.ts`, `apps/web/src/features/files/files-page.tsx`, `apps/web/src/features/files/page-states.tsx`; regenerate `apps/web/src/routeTree.gen.ts` (the Vite plugin does it on `pnpm --filter @open-factory/web build`, or run the dev server once).
+**Files:** Create `apps/web/src/routes/_app/agents.$ref_.files.$.tsx`, `apps/web/src/features/files/api.ts`, `apps/web/src/features/files/files-page.tsx`, `apps/web/src/features/files/page-states.tsx`; regenerate `apps/web/src/routeTree.gen.ts` (the Vite plugin does it on `pnpm --filter @brownie/web build`, or run the dev server once).
 
 **Interfaces (Produces):**
 ```ts
@@ -161,7 +161,7 @@ export function FolderListing(p: { agentRef: string; listing: FolderListing; now
 // empty → "This folder is empty."; total > entries.length → the cap line (Global Constraints copy).
 ```
 - [ ] **Step 1: failing tests:**
-  - `test("the breadcrumb links every ancestor and names the current folder")` at `/files/projects/open-factory/apps`: links "Files", "projects", "open-factory"; "apps" has `aria-current="page"`.
+  - `test("the breadcrumb links every ancestor and names the current folder")` at `/files/projects/brownie/apps`: links "Files", "projects", "brownie"; "apps" has `aria-current="page"`.
   - `test("a link's target shows under the path")`: listing with `linkTarget: "/home/u/p"` → text `→ /home/u/p`.
   - `test("a listing row opens its folder")`: click `notes, folder` → URL `/agents/<ref>/files/notes` and the listing shows `todo.md`.
   - `test("a capped folder says it's partial and gives the total")`: `total: 31204`, 1,000 entries → "Showing 1,000 of 31,204 items. The rest aren't listed; open one by its address."
@@ -332,7 +332,7 @@ DATABASE_URL=postgres://postgres:password@localhost:5444/files_demo FACTORY_HOME
 
 ### Task 25: PR body
 
-- [ ] **Step 1:** write `/home/ubuntu/projects/open-factory/.worktrees/files-2-pr-body.md` (never committed) following `.github/pull_request_template.md`, every section filled, template comments removed:
+- [ ] **Step 1:** write `/home/ubuntu/projects/brownie/.worktrees/files-2-pr-body.md` (never committed) following `.github/pull_request_template.md`, every section filled, template comments removed:
   - Title line: `feat(web): workspace file browser page (browse and edit an agent's files)`.
   - What / Why (link the spec and this plan; "Part 2 of 2, stacked on files/1-server (part 1's PR: the routes and the link-following boundary); ships in the same deploy as status/2-ui (#232)").
   - Approach: one bullet per decision, "<decision>, rather than <alternative>, because <reason>": following links only in the new module; walked-path URLs; raw-body save; sniff reuse; the container breakpoint; Reload with Undo; language-data.

@@ -4,12 +4,8 @@
  */
 import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { type Db, type SkillSourceRow, schema } from "@open-factory/db";
-import {
-  HOST_SKILL_PATTERN,
-  type skillDetailSchema,
-  type skillGroupSchema,
-} from "@open-factory/shared";
+import { type Db, type SkillSourceRow, schema } from "@brownie/db";
+import { HOST_SKILL_PATTERN, type skillDetailSchema, type skillGroupSchema } from "@brownie/shared";
 import { asc, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import type { ConfigReadModel } from "../agents/config-read-model.ts";

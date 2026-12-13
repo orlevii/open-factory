@@ -14,7 +14,7 @@
  * - Viewer (vis §4.4, §8): the per-agent rows are the agents the viewer may see. A Chief of Staff it can't see has no
  *   row and no name anywhere; its spend is in one anonymous "Chiefs of Staff" line, so the totals stay complete.
  */
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type AgentsUsage,
   type AgentUsage,
@@ -25,7 +25,7 @@ import {
   type DayUsage,
   type Totals,
   type UsageDays,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { type SQL, sql } from "drizzle-orm";
 import { toRateLimitState } from "../credentials/rate-limit-state.ts";
 import { type Viewer, visibleAgents } from "../principals/viewer.ts";

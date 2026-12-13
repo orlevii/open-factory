@@ -1,4 +1,4 @@
-import { sendMessagesBodySchema } from "@open-factory/shared";
+import { sendMessagesBodySchema } from "@brownie/shared";
 import Fastify from "fastify";
 import {
   serializerCompiler,

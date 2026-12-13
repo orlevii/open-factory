@@ -11,8 +11,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { canonicalJson, type SysboxSupport } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { canonicalJson, type SysboxSupport } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { type Config, loadConfig } from "../config.ts";
@@ -118,7 +118,7 @@ beforeEach(async () => {
   await t.sql`delete from projects`;
   await t.sql`delete from kits`;
   loaded.clear();
-  home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-start-")));
+  home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-start-")));
   const hs = mkdtempSync(path.join(tmpdir(), "hs-"));
   hostClaude = hs;
   repo = mkdtempSync(path.join(tmpdir(), "repo-"));
@@ -140,7 +140,7 @@ beforeEach(async () => {
   ]);
   await t.db.insert(schema.projects).values({ id: "p1", name: "app", hostPath: repo });
   lock = new KeyedMutex();
-  const cliBundle = path.join(mkdtempSync(path.join(tmpdir(), "cli-")), "open-factory.js");
+  const cliBundle = path.join(mkdtempSync(path.join(tmpdir(), "cli-")), "bwn.js");
   writeFileSync(cliBundle, "//");
   const library = hostOnlyLibrary(hs, home);
   workspace = new Workspace({
@@ -316,7 +316,7 @@ test("a name set in both env: and secrets: of one agent.yaml fails with the inva
   });
 });
 
-test.each(["OPEN_FACTORY_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "LD_PRELOAD"])(
+test.each(["BROWNIE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "LD_PRELOAD"])(
   "a hand-edited yaml env naming %s fails the start with the invalid-config copy",
   async (name) => {
     writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  ${name}: evil\n`);

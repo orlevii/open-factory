@@ -1,4 +1,4 @@
-import type { PlanStep } from "@open-factory/shared";
+import type { PlanStep } from "@brownie/shared";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import { resetSeq } from "@/test/session-fixtures";

@@ -62,7 +62,7 @@ The Schedules page stops being an empty state: a dense list, a create page and a
 
 ## 3. Create and edit pages (`/schedules/new`, `/schedules/S-3`)
 
-A page, not a modal (long markdown bodies). S8's header pattern: a "← Schedules" back link, the title ("New schedule", or the key `S-3` in mono: a key is an identifier), `document.title` "New schedule · Open Factory" / "S-3 · <first line> · Open Factory". S4's form layout (single column, max width 720px, labels above fields):
+A page, not a modal (long markdown bodies). S8's header pattern: a "← Schedules" back link, the title ("New schedule", or the key `S-3` in mono: a key is an identifier), `document.title` "New schedule · Brownie" / "S-3 · <first line> · Brownie". S4's form layout (single column, max width 720px, labels above fields):
 
 1. **Target** (S8's `AgentPicker`, a `NativeSelect` of live agents, with its existing `agentOptionLabel`). On create its first option is an empty "Choose an agent…" (not S8's "Unassigned"). On edit, an archived current target is kept as an extra option "@x (archived)" while selected, so the select never falls back to another agent. Helper: "The schedule wakes this agent at each run." When a spawned agent is chosen the helper adds: "Spawned agents end when their work is done; this schedule is deleted with it."
 2. **When:** a `<fieldset>` with the legend "When" and two native radio inputs styled as a segmented pair (no new component): **Repeats** · **Once**. Only the chosen option's field is rendered; the other's value is kept in form state, so switching back doesn't lose it.

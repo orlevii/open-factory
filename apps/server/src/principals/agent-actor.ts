@@ -1,5 +1,5 @@
-import { schema } from "@open-factory/db";
-import type { Actor } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { Actor } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import type { Tx } from "./principal-store.ts";
 

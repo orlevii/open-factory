@@ -1,4 +1,4 @@
-import type { AgentDetail, EventsPage, ServerMessage, SessionEvent } from "@open-factory/shared";
+import type { AgentDetail, EventsPage, ServerMessage, SessionEvent } from "@brownie/shared";
 import { expect, test, vi } from "vitest";
 import { refFor } from "@/test/refs";
 import { agentSummary, envelope, toolCallEv } from "@/test/session-fixtures";

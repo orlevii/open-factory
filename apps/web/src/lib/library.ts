@@ -10,7 +10,7 @@ import {
   sourcePreviewSchema,
   sourceRemovedSchema,
   sourceViewSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { z } from "zod";
 import { notify } from "@/components/ui/toaster";

@@ -1,4 +1,4 @@
-import type { ServerMessage } from "@open-factory/shared";
+import type { ServerMessage } from "@brownie/shared";
 import { vi } from "vitest";
 import type { Forward } from "../../messaging/forwarder.ts";
 import type { SlotPort } from "../../supervisor/slots.ts";

@@ -414,7 +414,7 @@ The roadmap's scenario with the fake driver, every agent's tool calls going thro
 Terminate removes the child's container; boot removes a terminated agent's leftover container. Nothing in S7 is Linux-specific beyond S6's bind, so no new CI job.
 
 ### 17.5 Live check (`pnpm smoke:spawning`, not part of `pnpm test`)
-Real `claude`, haiku, the token file read into the environment at run time (never printed), a throwaway DB and `FACTORY_HOME`, Docker agents on `open-factory-base:dev`. Steps, each asserted and printed: the lead's `system/init` lists `spawn_agent` with the enum and the child's lists neither tool (AC 3); the lead spawns a child, the call returns promptly, the child's container starts, it gets its brief and its text reaches the lead as an update; the lead terminates it and the container is gone; then the §17.3 scenario with real models (AC 1). The PR records the output. The plan runs the first part as its first task, before tool code (§18).
+Real `claude`, haiku, the token file read into the environment at run time (never printed), a throwaway DB and `FACTORY_HOME`, Docker agents on `brownie-base:dev`. Steps, each asserted and printed: the lead's `system/init` lists `spawn_agent` with the enum and the child's lists neither tool (AC 3); the lead spawns a child, the call returns promptly, the child's container starts, it gets its brief and its text reaches the lead as an update; the lead terminates it and the container is gone; then the §17.3 scenario with real models (AC 1). The PR records the output. The plan runs the first part as its first task, before tool code (§18).
 
 ### 17.6 Web
 The UI doc's states.

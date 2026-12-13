@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { HANDLE_PATTERN, RESERVED_HANDLES } from "@open-factory/shared";
+import { HANDLE_PATTERN, RESERVED_HANDLES } from "@brownie/shared";
 
 export const HANDLE_MAX = 40;
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";

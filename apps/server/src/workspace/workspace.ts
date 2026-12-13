@@ -1,8 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Mount } from "@open-factory/harness";
-import type { ProfileConfig } from "@open-factory/shared";
+import type { Mount } from "@brownie/harness";
+import type { ProfileConfig } from "@brownie/shared";
 import type { Effective } from "../agents/config-resolver.ts";
 import { FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";

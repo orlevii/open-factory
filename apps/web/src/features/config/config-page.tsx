@@ -1,4 +1,3 @@
-import type { EditorState } from "@codemirror/state";
 import {
   AGENT_CONFIG_FILES,
   type AgentConfigFile,
@@ -7,7 +6,8 @@ import {
   agentConfigFilesFor,
   IDENTITY_NOT_SAVED,
   type ProfileIssue,
-} from "@open-factory/shared";
+} from "@brownie/shared";
+import type { EditorState } from "@codemirror/state";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import {

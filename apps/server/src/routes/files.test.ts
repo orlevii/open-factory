@@ -14,8 +14,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { type FolderListing, MAX_TEXT_BYTES, type OpenFile } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { type FolderListing, MAX_TEXT_BYTES, type OpenFile } from "@brownie/shared";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { Effective } from "../agents/config-resolver.ts";
@@ -591,8 +591,8 @@ describe("a Docker Codex agent's key and the file browser", () => {
     const { workdir, home, key } = await dockerWorkspace();
     const target = path.join(home, "auth.json");
     const ref = t.seededRef("dcx");
-    expect(readlinkSync(target)).toBe(path.join(workdir, ".of-keys", `${ref}.json`));
-    expect(readdirSync(path.join(workdir, ".of-keys"))).toEqual([]);
+    expect(readlinkSync(target)).toBe(path.join(workdir, ".bwn-keys", `${ref}.json`));
+    expect(readdirSync(path.join(workdir, ".bwn-keys"))).toEqual([]);
     expect(readFileSync(key, "utf8")).toContain(FAKE);
     expect(path.relative(workdir, key).startsWith("..")).toBe(true);
     expect(key).toBe(path.join(t.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`));

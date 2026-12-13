@@ -1,4 +1,4 @@
-import type { Op, ToolArgs } from "@open-factory/shared";
+import type { Op, ToolArgs } from "@brownie/shared";
 import type { OpenTurnRows, SubagentRow, ToolRow } from "./rows";
 
 /** What the agent is doing now (U3 §5.1): data only; `ActivityLine` formats it. */

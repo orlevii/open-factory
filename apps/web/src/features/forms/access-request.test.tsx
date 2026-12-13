@@ -1,4 +1,4 @@
-import type { AgentSummary, FormRequestView, VisiblePrincipalItem } from "@open-factory/shared";
+import type { AgentSummary, FormRequestView, VisiblePrincipalItem } from "@brownie/shared";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,

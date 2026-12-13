@@ -1,4 +1,4 @@
-import type { Hunk } from "@open-factory/shared";
+import type { Hunk } from "@brownie/shared";
 
 /** A file's lines; a final newline ends the last line rather than starting an empty one. */
 const linesOf = (text: string): string[] => {

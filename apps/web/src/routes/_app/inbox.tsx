@@ -1,4 +1,4 @@
-import type { ChatRow } from "@open-factory/shared";
+import type { ChatRow } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";

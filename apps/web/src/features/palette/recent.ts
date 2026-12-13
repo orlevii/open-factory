@@ -1,5 +1,5 @@
 /** The last opened sessions, newest first, for the palette's empty query and its "recent" tier. */
-export const RECENT_AGENTS_PREF = "of-recent-agents";
+export const RECENT_AGENTS_PREF = "bwn-recent-agents";
 const MAX_RECENT = 8;
 
 export function readRecentAgents(): string[] {

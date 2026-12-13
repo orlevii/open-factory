@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CODEX } from "@open-factory/shared";
+import { CODEX } from "@brownie/shared";
 import { describe, expect, it } from "vitest";
 import { buildInstructions } from "../../workspace/instructions.ts";
 import {
@@ -88,7 +88,7 @@ describe("codex credential hooks (spec §8)", () => {
     ).toBeUndefined();
   });
 
-  it("deliver writes the key file in the owner's keys/ and mounts that folder at <workdir>/.of-keys; release empties then removes it", async () => {
+  it("deliver writes the key file in the owner's keys/ and mounts that folder at <workdir>/.bwn-keys; release empties then removes it", async () => {
     const state = path.join(mkdtempSync(path.join(tmpdir(), "codex-hooks-")), "state");
     const hooks = codexCredentialHooks({ stateDir: state });
     const d = hooks.deliverCredential(
@@ -104,7 +104,7 @@ describe("codex credential hooks (spec §8)", () => {
     expect(d.files).toEqual([
       {
         hostPath: path.dirname(file),
-        mountTarget: "/fh/agents/r9/workspace/.of-keys",
+        mountTarget: "/fh/agents/r9/workspace/.bwn-keys",
         readOnly: true,
         keys: { file: "r9.json", link: "/fh/agents/r9/workspace/.codex-home/auth.json" },
       },

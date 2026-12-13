@@ -18,16 +18,16 @@
 
 **Tech Stack:** Node 24, TypeScript 7, Fastify 5, Drizzle + postgres.js, Zod 4, React 19 + TanStack Router/Query, Tailwind 4 + shadcn/ui, Vitest + Testing Library, Biome. The only new runtime dependency is `yaml` (server). The web adds shadcn `alert-dialog` (Radix comes from the installed `radix-ui`).
 
-**Spec:** `docs/superpowers/specs/2026-11-19-s4-templates-workspace-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-19-s4-templates-agents-settings-ui-design.md`. Decision log: https://github.com/orlevii/open-factory/issues/28. Follow-ups that are NOT S4 work: #29–#36 and #18–#24, #26. Evidence: `packages/harness/fixtures/README.md`, section "Added in S4 design". Read it first.
+**Spec:** `docs/superpowers/specs/2026-11-19-s4-templates-workspace-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-19-s4-templates-agents-settings-ui-design.md`. Decision log: https://github.com/orlevii/brownie/issues/28. Follow-ups that are NOT S4 work: #29–#36 and #18–#24, #26. Evidence: `packages/harness/fixtures/README.md`, section "Added in S4 design". Read it first.
 
 ## Global Constraints
 
 - **Dependencies:**
   - Add a dependency with `pnpm --filter <pkg> add <name>@latest`, then check `npm view <name> version`. Never hand-pin.
   - **Never loosen the pnpm supply-chain policy** (`minimumReleaseAge` and friends). If an install is blocked by it, pick an older release that passes, or stop and report.
-  - Never `pnpm dlx <tool>@latest`. shadcn components are added with the locked CLI: `pnpm --filter @open-factory/web exec shadcn add <component>`.
+  - Never `pnpm dlx <tool>@latest`. shadcn components are added with the locked CLI: `pnpm --filter @brownie/web exec shadcn add <component>`.
 - **Package layout:**
-  - All packages are ESM, Node >= 24, scope `@open-factory/*`.
+  - All packages are ESM, Node >= 24, scope `@brownie/*`.
   - `packages/*` have no build step; `exports` point at `.ts` source.
   - Biome is the only lint and format tool (`pnpm lint`, `pnpm lint:fix`, `pnpm lint:ci`).
 - **Error shape:** `{ error: { code, message, fields? } }`. Codes added in S4:
@@ -45,7 +45,7 @@
   - effort `low|medium|high|xhigh|max`.
 - **Child env is an allowlist. This is a blocking requirement.**
   - Copied from the server env if set: `PATH HOME USER SHELL LANG LC_ALL LC_CTYPE TERM TMPDIR`.
-  - Set by the factory: `CLAUDE_CONFIG_DIR`, exactly one of `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY`, each snapshot secret, and `GIT_AUTHOR_NAME`, `GIT_COMMITTER_NAME` = slug, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL` = `<slug>@open-factory.local`.
+  - Set by the factory: `CLAUDE_CONFIG_DIR`, exactly one of `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY`, each snapshot secret, and `GIT_AUTHOR_NAME`, `GIT_COMMITTER_NAME` = slug, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_EMAIL` = `<slug>@brownie.local`.
   - Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`, or the server's own `ANTHROPIC_*` / `CLAUDE_*`.
   - Plugin CLI env: exactly `PATH HOME CLAUDE_CONFIG_DIR`.
   - Verification env: exactly `PATH HOME CLAUDE_CONFIG_DIR` plus the credential var.
@@ -56,7 +56,7 @@
 - **Generated files:** `settings.json`, `.mcp.json` and the config-dir `CLAUDE.md` are rebuilt at every process start, written atomically (temp file plus rename). `CLAUDE.md` output is deterministic (no timestamps).
 - **`autoMode`:** every list (`environment`, `allow`, `soft_deny`, `hard_deny`) starts with `"$defaults"`. Templates only add to it.
 - **Command line:** `<claudeBin> -p --input-format stream-json --output-format stream-json --verbose (--permission-mode auto | --dangerously-skip-permissions) [--resume <id>] [--model <m>] [--effort <e>]`. Never `--mcp-config`/`--strict-mcp-config`.
-- **No automated test calls a live model or the network.** The live check is `pnpm smoke:workspace`, run by hand with the token file `~/.open-factory-spike/oauth-token` read into the env at run time. Never print or commit it.
+- **No automated test calls a live model or the network.** The live check is `pnpm smoke:workspace`, run by hand with the token file `~/.brownie-spike/oauth-token` read into the env at run time. Never print or commit it.
 - **UI rules (DESIGN.md):**
   - orange only for live, focused or selected;
   - never `transition-all`;
@@ -545,7 +545,7 @@ In `packages/shared/src/index.ts`, re-export `names.ts`, `templates.ts`, `settin
 
 - [ ] **Step 4: Run the tests and typecheck**
 
-Run: `pnpm vitest run packages/shared && pnpm -r --filter @open-factory/shared exec tsc --noEmit`
+Run: `pnpm vitest run packages/shared && pnpm -r --filter @brownie/shared exec tsc --noEmit`
 Expected: PASS. The server and web won't typecheck yet (the new `AgentSummary` fields); later tasks fix that. Don't run the root typecheck until Task 13.
 
 - [ ] **Step 5: Commit**
@@ -850,7 +850,7 @@ Expected: FAIL (there's no third migration and the tables are missing).
 
 ```ts
 import { boolean, customType, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
-import type { TemplateConfig, TemplateIssue } from "@open-factory/shared";
+import type { TemplateConfig, TemplateIssue } from "@brownie/shared";
 import { agents } from "./agents.ts";
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
@@ -907,7 +907,7 @@ export type CredentialRow = typeof credentials.$inferSelect;
 export type SecretRow = typeof secrets.$inferSelect;
 ```
 
-`packages/db` needs `@open-factory/shared` as a dependency for the two types. Add it with `pnpm --filter @open-factory/db add @open-factory/shared@workspace:*`.
+`packages/db` needs `@brownie/shared` as a dependency for the two types. Add it with `pnpm --filter @brownie/db add @brownie/shared@workspace:*`.
 
 In `agents.ts`, add to `agents`:
 
@@ -1151,7 +1151,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 **Files:**
 - Create: `apps/server/src/templates/parse.ts`, `apps/server/src/templates/validate.ts`
 - Test: `apps/server/src/templates/parse.test.ts`, `apps/server/src/templates/validate.test.ts`
-- Dependency: `pnpm --filter @open-factory/server add yaml@latest`
+- Dependency: `pnpm --filter @brownie/server add yaml@latest`
 
 **Interfaces:**
 - Produces:
@@ -1401,7 +1401,7 @@ let idx: TemplateIndex;
 let home: string;
 beforeAll(async () => {
   t = await createTestDb();
-  home = mkdtempSync(path.join(tmpdir(), "of-"));
+  home = mkdtempSync(path.join(tmpdir(), "bwn-"));
   const config = loadConfig({ DATABASE_URL: t.url, FACTORY_SECRET_KEY: "k".repeat(40), FACTORY_HOME: home, FACTORY_HOST_SKILLS_DIR: mkdtempSync(path.join(tmpdir(), "hs-")) });
   idx = new TemplateIndex({ db: t.db, config });
 });
@@ -1607,7 +1607,7 @@ const sections = (md: string) => md.split("\n").filter((l) => l.startsWith("#"))
 
 test("structure with everything present; deterministic", () => {
   const md = buildClaudeMd(input);
-  expect(sections(md)).toEqual(["# Open Factory", "## Who you are", "## How messages reach you", "## Your workspace"]);
+  expect(sections(md)).toEqual(["# Brownie", "## Who you are", "## How messages reach you", "## Your workspace"]);
   expect(md).toContain("@lead");
   expect(md).toContain("@cto");
   expect(md).toContain("./projects/app");
@@ -1660,7 +1660,7 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 
 export function factoryEnvironment(slug: string, workdir: string, grantedPaths: string[]): string[] {
   return [
-    `This is an Open Factory agent named @${slug}, run headless for the humans who operate this factory.`,
+    `This is a Brownie agent named @${slug}, run headless for the humans who operate this factory.`,
     `Its working directory ${workdir} and the granted project repositories (${grantedPaths.length ? grantedPaths.join(", ") : "none"}) are trusted local workspaces.`,
     "The git remotes configured in the granted project repositories are trusted source control for this agent's branches and pull requests.",
   ];
@@ -1850,13 +1850,13 @@ test("projects: created, retargeted, revoked removed; missing folder fails; chec
 });
 ```
 
-`plugins.test.ts` (uses `createFakeClaude` from `@open-factory/harness/testing`):
+`plugins.test.ts` (uses `createFakeClaude` from `@brownie/harness/testing`):
 
 ```ts
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createFakeClaude } from "@open-factory/harness/testing";
+import { createFakeClaude } from "@brownie/harness/testing";
 import { expect, test } from "vitest";
 import { installPlugins, marketplaceSourceArg, PluginInstallError, redactOutput } from "./plugins.ts";
 
@@ -2029,15 +2029,15 @@ PLAN DECISION: the lock key is the slug, which is unique and immutable, so it ca
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createFakeClaude } from "@open-factory/harness/testing";
-import { templateYamlSchema } from "@open-factory/shared";
+import { createFakeClaude } from "@brownie/harness/testing";
+import { templateYamlSchema } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { FieldError } from "../errors.ts";
 import { KeyedMutex } from "./lock.ts";
 import { Workspace } from "./workspace.ts";
 
 function setup(fakeEnv: Record<string, string> = {}) {
-  const home = mkdtempSync(path.join(tmpdir(), "of-"));
+  const home = mkdtempSync(path.join(tmpdir(), "bwn-"));
   const hs = mkdtempSync(path.join(tmpdir(), "hs-")); mkdirSync(path.join(hs, "grilling"));
   const repo = mkdtempSync(path.join(tmpdir(), "repo-"));
   const tdir = path.join(home, "templates/lead"); mkdirSync(path.join(tdir, "skills/local"), { recursive: true });
@@ -2181,7 +2181,7 @@ Replace `runtime-spec.test.ts` with:
 
 ```ts
 import { expect, test } from "vitest";
-import { templateYamlSchema } from "@open-factory/shared";
+import { templateYamlSchema } from "@brownie/shared";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
 
 const serverEnv = {
@@ -2199,7 +2199,7 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
     PATH: "/usr/bin", HOME: "/home/u", USER: "u", SHELL: "/bin/zsh", LANG: "en_US.UTF-8", TERM: "xterm", TMPDIR: "/tmp",
     CLAUDE_CONFIG_DIR: "/w/.claude-config", CLAUDE_CODE_OAUTH_TOKEN: "agent-token", GH_TOKEN: "gh",
     GIT_AUTHOR_NAME: "lead", GIT_COMMITTER_NAME: "lead",
-    GIT_AUTHOR_EMAIL: "lead@open-factory.local", GIT_COMMITTER_EMAIL: "lead@open-factory.local",
+    GIT_AUTHOR_EMAIL: "lead@brownie.local", GIT_COMMITTER_EMAIL: "lead@brownie.local",
   });
 });
 test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => {
@@ -2262,7 +2262,7 @@ Expected: FAIL.
   env[extra.credential.kind === "api_key" ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"] = extra.credential.value;
   for (const [k, v] of Object.entries(extra.secrets)) env[k] = v;
   env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = extra.slug;
-  env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = `${extra.slug}@open-factory.local`;
+  env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = `${extra.slug}@brownie.local`;
 ```
 
 Delete `resolveClaudeToken`, `agentWorkdir` and `agentConfigDir` from this file (Task 8 moved the path helpers to `workspace/paths.ts`). Callers import from there.
@@ -2957,7 +2957,7 @@ Expected: FAIL.
 
 ```ts
   async verify(kind: CredentialKind, value: string): Promise<VerifyResult> {
-    const dir = await mkdtemp(path.join(tmpdir(), "of-verify-"));
+    const dir = await mkdtemp(path.join(tmpdir(), "bwn-verify-"));
     const env: Record<string, string> = { CLAUDE_CONFIG_DIR: dir, [kind === "api_key" ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"]: value };
     for (const k of ["PATH", "HOME"] as const) { const v = (this.d.serverEnv ?? process.env)[k]; if (v) env[k] = v; }
     const proc = this.d.driver.start(
@@ -3218,7 +3218,7 @@ export const projectsQueryOptions, createProject, updateProject, deleteProject;
 
 - [ ] **Step 1: Add alert-dialog**
 
-Run: `pnpm --filter @open-factory/web exec shadcn add alert-dialog`
+Run: `pnpm --filter @brownie/web exec shadcn add alert-dialog`
 Expected: it creates `src/components/ui/alert-dialog.tsx` importing from `radix-ui`. If the CLI tries to add a new npm dependency, stop: Radix is already present through `radix-ui`, so edit the generated imports to use it.
 
 - [ ] **Step 2: Write the test helper and the failing tests**
@@ -3333,7 +3333,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
   - `apps/web/src/routes/_app/templates.index.tsx`, `templates.new.tsx`, `templates.$name.tsx`;
   - `apps/web/src/features/templates/template-list.tsx`, `template-editor.tsx`, `code-textarea.tsx`, `issue-list.tsx`.
 - Test: `apps/web/src/test/templates.test.tsx`
-- Regenerate: `apps/web/src/routeTree.gen.ts` (the router plugin regenerates it on `vite build` or dev; run `pnpm --filter @open-factory/web build` once and commit the file)
+- Regenerate: `apps/web/src/routeTree.gen.ts` (the router plugin regenerates it on `vite build` or dev; run `pnpm --filter @brownie/web build` once and commit the file)
 
 **Interfaces:**
 - Consumes: Task 18 clients and components.
@@ -3498,7 +3498,7 @@ function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
 
 - [ ] **Step 4: Run the web tests and build**
 
-Run: `pnpm vitest run apps/web && pnpm --filter @open-factory/web build`
+Run: `pnpm vitest run apps/web && pnpm --filter @brownie/web build`
 Expected: PASS and a successful build (the route tree regenerates).
 
 - [ ] **Step 5: Commit**
@@ -3691,7 +3691,7 @@ Not part of `pnpm test`. It needs Postgres (`pnpm compose up -d`), a real `claud
 Spec §18.4. It uses a throwaway database (`createTestDatabase` plus `migrate`) and a temp `FACTORY_HOME` and temp host skills dir (with one skill `smoke-skill/SKILL.md` describing "Reply PLOVER-SKILL when asked for the smoke skill word"), and builds `AgentService`, `TemplateIndex`, `Workspace` and the runtimes exactly as `buildApp` does (or calls `buildApp` with `logger: false` and uses `app.agents`).
 
 Steps, each asserted and printed with `✔`/`✘`:
-1. Two credentials, `smoke-a` and `smoke-b`, both from `process.env.CLAUDE_CODE_OAUTH_TOKEN`, created through `CredentialService` (the real verification turn, so this also proves verification live). Refuse to run without the env var: "Run with: CLAUDE_CODE_OAUTH_TOKEN=\"$(cat ~/.open-factory-spike/oauth-token)\" pnpm smoke:workspace". Never print the value.
+1. Two credentials, `smoke-a` and `smoke-b`, both from `process.env.CLAUDE_CODE_OAUTH_TOKEN`, created through `CredentialService` (the real verification turn, so this also proves verification live). Refuse to run without the env var: "Run with: CLAUDE_CODE_OAUTH_TOKEN=\"$(cat ~/.brownie-spike/oauth-token)\" pnpm smoke:workspace". Never print the value.
 2. A temp git repo (`git init`, one commit) registered as project `smoke-repo`.
 3. Template `alpha` (`runtime: local`, `model: haiku`, `skills: [smoke-skill]`, `projects: [smoke-repo]`, a local skill `alpha-only`, and `settings.json` with `permissions.deny: ["Bash(curl:*)", "Read(./secret.txt)"]`). Template `beta` (`runtime: local`, `model: haiku`, no skills, `settings.json` with `{"env": {"BETA_MARK": "1"}}`). A `files/secret.txt` in `alpha`.
 4. Create agent `smoke-alpha` from `alpha` with `smoke-a`, and `smoke-beta` from `beta` with `smoke-b`.
@@ -3706,7 +3706,7 @@ Steps, each asserted and printed with `✔`/`✘`:
 - [ ] **Step 2: Run it once by hand**
 
 ```bash
-CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" pnpm smoke:workspace
+CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)" pnpm smoke:workspace
 ```
 
 Expected: every step prints `✔`. Copy the output (it contains no token) into the PR's Verification section. If a step fails, follow superpowers:systematic-debugging before changing code.
@@ -3729,7 +3729,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 
 - [ ] **Step 1: Update the README**
 
-- Replace the S3 "Run the dev agent" section with "Run an agent": start Postgres and the server, sign up, add a credential in Settings (`claude setup-token`), optionally register a project, create a template (UI or `~/open-factory/templates/<name>/` with `runtime: local`), then create an agent and message it.
+- Replace the S3 "Run the dev agent" section with "Run an agent": start Postgres and the server, sign up, add a credential in Settings (`claude setup-token`), optionally register a project, create a template (UI or `~/brownie/templates/<name>/` with `runtime: local`), then create an agent and message it.
 - Document the local-runtime caveats: the agent runs as you, host git config applies, push over HTTPS with a token secret (`GH_TOKEN`), and `SSH_AUTH_SOCK` is not passed.
 - Document `pnpm agent:reset-session <slug>` (interim).
 - Add a short "Templates" section: the folder layout, and one sentence on trust: "Template settings apply as written: templates are authored by the factory's operators. The factory owns `permissions.defaultMode`, keeps Claude's default `autoMode` rules (`$defaults`, so autoMode lists extend the defaults and can't replace them), appends granted project paths to `additionalDirectories`, and writes `claudeMdExcludes`."

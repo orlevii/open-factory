@@ -25,7 +25,7 @@ afterAll(async () => {
 function io(answers: string[] = [], extraEnv: Record<string, string> = {}) {
   const out: string[] = [];
   const err: string[] = [];
-  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "of-cli-")), ...extraEnv };
+  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "bwn-cli-")), ...extraEnv };
   return {
     out,
     err,
@@ -42,7 +42,7 @@ function io(answers: string[] = [], extraEnv: Record<string, string> = {}) {
 }
 
 test("status before login: server version, not logged in, exit 0", async () => {
-  const h = io([], { OPEN_FACTORY_URL: url });
+  const h = io([], { BROWNIE_URL: url });
   expect(await run(["status"], h.io)).toBe(0);
   const text = h.out.join("\n");
   expect(text).toContain(`Server version: ${FACTORY_VERSION}`);
@@ -96,7 +96,7 @@ test("login sends the server's own origin on sign-in", async () => {
 });
 
 test("unreachable server: status exits 1 with a plain message; logout still clears the token", async () => {
-  const h = io([], { OPEN_FACTORY_URL: "http://127.0.0.1:1" });
+  const h = io([], { BROWNIE_URL: "http://127.0.0.1:1" });
   expect(await run(["status"], h.io)).toBe(1);
   expect(h.err.join("\n")).toMatch(/Cannot reach server at http:\/\/127\.0\.0\.1:1/);
   await writeConfig(h.env, { url: "http://127.0.0.1:1", token: "stored-token" });
@@ -108,7 +108,7 @@ test("unreachable server: status exits 1 with a plain message; logout still clea
 });
 
 test("logout warns when the server refuses sign-out, but still clears the token and exits 0", async () => {
-  const h = io([], { OPEN_FACTORY_URL: "http://example.test:4000" });
+  const h = io([], { BROWNIE_URL: "http://example.test:4000" });
   await writeConfig(h.env, { url: "http://example.test:4000", token: "stored-token" });
   const failing: typeof fetch = async () =>
     Response.json({ message: "nope" }, { status: 500, statusText: "Internal Server Error" });
@@ -118,13 +118,13 @@ test("logout warns when the server refuses sign-out, but still clears the token 
   expect((await readConfig(h.env)).token).toBeUndefined();
 });
 
-test("OPEN_FACTORY_TOKEN drives status; a stale token reads as not logged in", async () => {
+test("BROWNIE_TOKEN drives status; a stale token reads as not logged in", async () => {
   const s = await signUp(t.app);
-  const ok = io([], { OPEN_FACTORY_URL: url, OPEN_FACTORY_TOKEN: s.token });
+  const ok = io([], { BROWNIE_URL: url, BROWNIE_TOKEN: s.token });
   expect(await run(["status"], ok.io)).toBe(0);
   expect(ok.out.join("\n")).toMatch(new RegExp(`^Logged in as @${s.user.handle}$`, "m"));
 
-  const stale = io([], { OPEN_FACTORY_URL: url, OPEN_FACTORY_TOKEN: "stale-or-revoked" });
+  const stale = io([], { BROWNIE_URL: url, BROWNIE_TOKEN: "stale-or-revoked" });
   expect(await run(["status"], stale.io)).toBe(0);
   expect(stale.out.join("\n")).toMatch(/^Not logged in$/m);
 });
@@ -150,6 +150,7 @@ test("login rejects a URL without an http(s) scheme before prompting", async () 
 test("help and --version", async () => {
   const h = io();
   expect(await run([], h.io)).toBe(0);
+  expect(h.out.join("\n")).toContain("Usage: bwn <command> [options]");
   expect(h.out.join("\n")).toMatch(/login[\s\S]*logout[\s\S]*status/);
   h.out.length = 0;
   expect(await run(["--version"], h.io)).toBe(0);

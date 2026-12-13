@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import type { ServerMessage, VisiblePrincipalItem } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { ServerMessage, VisiblePrincipalItem } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { SYSTEM } from "../principals/viewer.ts";
 import { makeTestApp, signUp } from "../test/helpers.ts";

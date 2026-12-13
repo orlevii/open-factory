@@ -7,8 +7,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { LOCAL_RUNTIME_REFUSAL } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { localRefusalFor } from "../agents/config-validate.ts";

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** this plan is executed by one developer working **directly** (no implementer subagents), task by task, **test-first**, **one commit per task**. You read your inbox only between tool calls, so tasks are small and independent. Steps use checkbox (`- [ ]`) syntax for tracking. Use superpowers:executing-plans for the checkpoints.
 
-**Goal:** Visibility into cost and load, plus complete administration. This covers per-turn usage attributed to tasks and credentials, plain-SQL rollups, the tree column, a per-agent usage page and Settings → Usage with a hand-rolled chart; rate-limit state per credential; invite-only sign-up with disable/enable; live factory settings (cap, default warm window, debounce); and user Docker images built from `~/open-factory/images/<name>/`, with status per template and an `open-factory images` CLI.
+**Goal:** Visibility into cost and load, plus complete administration. This covers per-turn usage attributed to tasks and credentials, plain-SQL rollups, the tree column, a per-agent usage page and Settings → Usage with a hand-rolled chart; rate-limit state per credential; invite-only sign-up with disable/enable; live factory settings (cap, default warm window, debounce); and user Docker images built from `~/brownie/images/<name>/`, with status per template and an `bwn images` CLI.
 
 **Architecture:**
 - `packages/shared`: `usage.ts` (totals, daily, agents, credentials and agent usage schemas; `USAGE_DAYS`), `settings.ts` (extended: factory settings, the credential `rateLimit` fields), `users.ts` (users, invites, sign-up state), `images.ts` (bare-name grammar, `isUserImageRef`, statuses, REST and frame schemas), `events.ts` (`rate_limit_status` harness event; `error.fix` + `"image"`), `ws.ts` (frames `settings_changed`, `users_changed`, `images_changed`, `image_build`), `templates.ts` (`warm_window_minutes` optional; `imageStatus` on summary and detail).
@@ -14,7 +14,7 @@
   - `users/` (new): `InviteService`, `UserAdminService`, `signUpGate` with its `AsyncLocalStorage`, and routes;
   - `images/` (new): `resolveImage`, `walkContext`, `ImageBuilder`, status, and routes.
   - Changes elsewhere: the runtime (procCredentialId, stamp before close, `attributeTask`, rate-limit status, live warm and debounce), the supervisor (live `max`, `capChanged()`), `EventStore`, `routes/auth.ts`, `auth/options.ts`, `auth/require-user.ts`, `EventBus.closeUser`, the docker client `buildImage`, template validation, and `config.ts` (two env vars removed).
-- `apps/cli`: `open-factory images` and `open-factory images build`.
+- `apps/cli`: `bwn images` and `bwn images build`.
 - `apps/web`:
   - `features/usage/` (new): format, api, chart, and the usage page;
   - Settings: anchor nav, per-section errors, and the new Usage, Users and Factory sections;
@@ -25,7 +25,7 @@
 
 **Tech Stack:** Node 24, TypeScript 7, Fastify 5, Drizzle + postgres.js (Postgres 18), Zod 4, better-auth 1.7.25, dockerode 5.0.1, React 19 + TanStack Router/Query, Tailwind 4 + shadcn/ui, Vitest + Testing Library, Biome. **Two new direct dependencies, both already in the lockfile through dockerode:** `tar-stream@2.2.0` and `@balena/dockerignore@1.0.2` (`apps/server` only; Task 18).
 
-**Spec:** `docs/superpowers/specs/2026-11-20-s10-usage-admin-design.md`. The spec wins over this plan on any conflict. Decision log: https://github.com/orlevii/open-factory/issues/68.
+**Spec:** `docs/superpowers/specs/2026-11-20-s10-usage-admin-design.md`. The spec wins over this plan on any conflict. Decision log: https://github.com/orlevii/brownie/issues/68.
 - Follow-ups that are NOT S10 work: #69 (user deletion), #70 (agent-facing usage tool), #71 (build history), #72 (CSV export), #73 (rate-limit history).
 - #62 and #1 are consumed and close with the PR. #47 and #43 got notes only.
 - **Read spec §5.2 (stamping order), §9.3 (sign-up gate) and §10 (images) before the tasks that touch them.**
@@ -42,7 +42,7 @@
   - migrations: `pnpm db:generate`.
 
   Every task's last step runs its file(s), then `pnpm typecheck` and `pnpm lint`.
-- **Dependencies:** add only `tar-stream@2.2.0` and `@balena/dockerignore@1.0.2`, with `pnpm --filter @open-factory/server add --save-exact …`. Both are already resolved in `pnpm-lock.yaml` through dockerode, so no new release enters the tree; check that the lockfile shows no other change. **Never loosen any pnpm supply-chain setting**, and add no overrides or exceptions. No chart library and no new shadcn components.
+- **Dependencies:** add only `tar-stream@2.2.0` and `@balena/dockerignore@1.0.2`, with `pnpm --filter @brownie/server add --save-exact …`. Both are already resolved in `pnpm-lock.yaml` through dockerode, so no new release enters the tree; check that the lockfile shows no other change. **Never loosen any pnpm supply-chain setting**, and add no overrides or exceptions. No chart library and no new shadcn components.
 - **Layout rules:**
   - `dockerode` is imported only by `apps/server/src/runtime/docker/client.ts` (its existing rule);
   - `tar-stream` and `@balena/dockerignore` only by `apps/server/src/images/context.ts`;
@@ -65,8 +65,8 @@
   - **never raise a timeout to make a test pass**, and never sleep.
   - **Sign-up bypass tests use a real listener** (`app.listen({port: 0})` + `fetch`), never `inject`, because `inject` normalizes dot segments.
 - **No automated test calls a live model or a real Docker daemon.** The live gates (Task 1, Task 32):
-  - read `~/.open-factory-spike/oauth-token` into the environment at run time only, use haiku, and never print or commit it;
-  - use local Docker, with `open-factory-base:dev` for the local-only base;
+  - read `~/.brownie-spike/oauth-token` into the environment at run time only, use haiku, and never print or commit it;
+  - use local Docker, with `brownie-base:dev` for the local-only base;
   - give agents only the env vars they need.
 - **UI rules** (DESIGN.md and spec §12):
   - orange (`--signal`) only for live, focused or selected things: chart bars use `--chart-2`, and the selected bar uses `--signal`;
@@ -171,10 +171,10 @@ Spec §16. Nothing is committed except a README note. **Stop and report to the l
 - Modify: `packages/harness/fixtures/README.md` (add a "Verified in S10 implementation" section)
 - Scratch (never committed): `G=$(mktemp -d)/s10-gate`
 
-- [ ] **Step 1: V1 (dockerode build).** In `$G`, write `build.mjs`. It imports `dockerode` from the server's `node_modules` (`createRequire("/Users/orlevi/projects/open-factory-wt/s10/apps/server/package.json")`) and `tar-stream`, packs a two-file context in memory (`Dockerfile` + `hello.txt`), and calls `docker.buildImage(pack, {t: "of-gate:1", pull: true, labels: {"io.open-factory.context-hash": "x"}})`, consuming the stream with `docker.modem.followProgress`. Run four cases:
-  - (a) `FROM ghcr.io/orlevii/open-factory/base:latest`, `RUN true`: succeeds, `docker image inspect of-gate:1 --format '{{json .Config.Labels}}'` shows the label;
+- [ ] **Step 1: V1 (dockerode build).** In `$G`, write `build.mjs`. It imports `dockerode` from the server's `node_modules` (`createRequire("/Users/orlevi/projects/brownie-wt/s10/apps/server/package.json")`) and `tar-stream`, packs a two-file context in memory (`Dockerfile` + `hello.txt`), and calls `docker.buildImage(pack, {t: "of-gate:1", pull: true, labels: {"io.brownie.context-hash": "x"}})`, consuming the stream with `docker.modem.followProgress`. Run four cases:
+  - (a) `FROM ghcr.io/orlevii/brownie/base:latest`, `RUN true`: succeeds, `docker image inspect of-gate:1 --format '{{json .Config.Labels}}'` shows the label;
   - (b) `RUN false`: record whether the failure arrives as an `{error}`/`errorDetail` object in the stream or as a rejection;
-  - (c) `FROM open-factory-base:dev` with `pull: true`: record the exact error text (expected: "pull access denied" or similar);
+  - (c) `FROM brownie-base:dev` with `pull: true`: record the exact error text (expected: "pull access denied" or similar);
   - (d) the same with `pull: false`: succeeds.
 
   Record each case's verbatim output line.
@@ -188,7 +188,7 @@ Spec §16. Nothing is committed except a README note. **Stop and report to the l
   - a sign-up body containing `disabledAt` is rejected or ignored (not stored);
   - after setting `disabledAt` in the adapter, sign-in returns 403 with code `USER_DISABLED` in the JSON body;
   - `getSession` returns `user.disabledAt`.
-- [ ] **Step 3: V5 (live `rate_limit_event` shapes).** Use S0's `drive.mjs` (`git -C /Users/orlevi/projects/open-factory-wt/s10 show origin/spec/s0-spikes:spikes/drive.mjs > $G/drive.mjs`). Run one haiku turn ("Reply with OK") with `CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)"`, the token read at run time and never echoed, and save the raw stream-json. `grep rate_limit_event`, then record the `rate_limit_info` keys and values (`status`, `rateLimitType`, `utilization`, `resetsAt`, and any others) with the token-free lines.
+- [ ] **Step 3: V5 (live `rate_limit_event` shapes).** Use S0's `drive.mjs` (`git -C /Users/orlevi/projects/brownie-wt/s10 show origin/spec/s0-spikes:spikes/drive.mjs > $G/drive.mjs`). Run one haiku turn ("Reply with OK") with `CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)"`, the token read at run time and never echoed, and save the raw stream-json. `grep rate_limit_event`, then record the `rate_limit_info` keys and values (`status`, `rateLimitType`, `utilization`, `resetsAt`, and any others) with the token-free lines.
 - [ ] **Step 4: Record** the results in `packages/harness/fixtures/README.md` under "Verified in S10 implementation": the Claude Code and Docker versions and the V1 a–d, V2, V3 and V5 lines. Commit `docs(harness): record S10 gate checks (V1, V2, V3, V5)`. If V5 shows an `allowed` event, also save the redacted line as `packages/harness/fixtures/rate-limit-allowed.ndjson` (Task 4 uses it). Send the V5 lines to the lead for `open-questions.md` and #43.
 
 ---
@@ -244,8 +244,8 @@ export const signUpStateSchema = z.object({ bootstrap: z.boolean(), invite: z.en
 // images.ts
 export const USER_IMAGE_NAME = /^[a-z0-9][a-z0-9_.-]{0,62}$/;
 export const isUserImageRef = (ref: string) => USER_IMAGE_NAME.test(ref);
-export const userImageTag = (name: string) => `open-factory-user/${name}:latest`;
-export const LABEL_CONTEXT_HASH = "io.open-factory.context-hash", LABEL_BUILT_AT = "io.open-factory.built-at";
+export const userImageTag = (name: string) => `brownie-user/${name}:latest`;
+export const LABEL_CONTEXT_HASH = "io.brownie.context-hash", LABEL_BUILT_AT = "io.brownie.built-at";
 export const IMAGE_STATUSES = ["no_dockerfile", "building", "failed", "not_built", "out_of_date", "built", "unknown"] as const;
 export const TEMPLATE_IMAGE_STATUSES = [...IMAGE_STATUSES, "present", "pulled_on_start"] as const;
 export const imageStatusSchema = z.object({ kind: z.enum(["user", "registry"]), name: z.string(), status: z.enum(TEMPLATE_IMAGE_STATUSES) });
@@ -688,7 +688,7 @@ Spec §10.1, F6, AC7 (the start half).
   - `apps/server/src/agents/errors.ts` (`StartFix` + `"image"`);
   - `templates/validate.ts`: `ValidationContext.userImages: Set<string>` (names whose `images/<name>/Dockerfile` exists); a bare `image:` not in the set → error `No user image ‘<name>’ (images/<name>/Dockerfile). For a Docker Hub image, write docker.io/library/<name>.` on `template.yaml` with the line of `image`;
   - `templates/template-index.ts` (fills `userImages` from a listing of `<factoryHome>/images`);
-  - `agents/runtimes.ts`: the images port. `refOf` returns `resolveImage(agent.config.image, docker.defaultImage).tag`. `ensure`: for `kind: "user"`, `imageId(tag)` undefined → throw `new AgentStartError("Image \`<name>\` isn't built. Build it in Templates → Images, or run \`open-factory images build <name>\`.", "image")`, never `pull`; registry refs behave as today. `ContainerManager.ensureImage` stays for registry refs;
+  - `agents/runtimes.ts`: the images port. `refOf` returns `resolveImage(agent.config.image, docker.defaultImage).tag`. `ensure`: for `kind: "user"`, `imageId(tag)` undefined → throw `new AgentStartError("Image \`<name>\` isn't built. Build it in Templates → Images, or run \`bwn images build <name>\`.", "image")`, never `pull`; registry refs behave as today. `ContainerManager.ensureImage` stays for registry refs;
   - `agents/agent-runtime.ts`: `imagePullFailed(message, fix?)` appends `error{fix}` (the supervisor's `pull()` passes `err instanceof AgentStartError ? err.fix : undefined`); `supervisor.ts` `done(failure)` carries the fix;
   - `agents/start.ts` (~330): `image: resolveImage(config.image, d.config.defaultImage).tag`;
   - `app.ts`: `mkdir(path.join(config.factoryHome, "images"), {recursive: true})` next to `templates` (~160).
@@ -701,7 +701,7 @@ export function resolveImage(templateImage: string | undefined, defaultImage: st
 ```
 
 - [ ] **Step 1: Failing tests:**
-  - `resolveImage("playwright", d)` → user `open-factory-user/playwright:latest`;
+  - `resolveImage("playwright", d)` → user `brownie-user/playwright:latest`;
   - `resolveImage(undefined, "ghcr.io/…:latest")` → registry, **even if the default has a bare name**;
   - `resolveImage("docker.io/library/ubuntu", d)` → registry;
   - validation: `image: ubuntu` without a folder → the exact error; with `images/ubuntu/Dockerfile` → no error;
@@ -718,7 +718,7 @@ export function resolveImage(templateImage: string | undefined, defaultImage: st
 Spec §10.2, R8. Add the two dependencies here.
 
 **Files:**
-- Modify: `apps/server/package.json` (`pnpm --filter @open-factory/server add --save-exact tar-stream@2.2.0 @balena/dockerignore@1.0.2`; if `@types/tar-stream` is needed, add the version already in the lockfile or write a minimal `declare module` in `images/tar-stream.d.ts`)
+- Modify: `apps/server/package.json` (`pnpm --filter @brownie/server add --save-exact tar-stream@2.2.0 @balena/dockerignore@1.0.2`; if `@types/tar-stream` is needed, add the version already in the lockfile or write a minimal `declare module` in `images/tar-stream.d.ts`)
 - Create: `apps/server/src/images/context.ts`, `context.test.ts`
 
 **Interfaces — Produces:**
@@ -769,7 +769,7 @@ export async function listImages(d, templates: TemplateRow[]): Promise<ImageItem
 export async function templateImageStatus(d, config: TemplateConfig | undefined, defaultImage: string): Promise<ImageStatus | undefined>;
 ```
 - **Build flow:** `contextHash` → `packContext` → `docker.buildImage(…, {tag: userImageTag(name), pull, labels: {[LABEL_CONTEXT_HASH]: hash, [LABEL_BUILT_AT]: now.toISOString()}})`.
-- **Pull failure:** a failure matching V1 (c)'s text becomes the error `Base image <ref> couldn't be pulled. If it's local-only, run \`open-factory images build <name> --no-pull\`.`
+- **Pull failure:** a failure matching V1 (c)'s text becomes the error `Base image <ref> couldn't be pulled. If it's local-only, run \`bwn images build <name> --no-pull\`.`
 - **Frames:** lines are batched every 250 ms into `image_build {name, state:"building", lines}`; at the end come `image_build {state}` and `images_changed`.
 - **Status** follows the spec §10.4 table in order. Docker errors that `dockerUnreachable(err)` recognises (it already exists in `runtimes.ts`; move it to `runtime/docker/errors.ts` if needed) → `unknown`.
 
@@ -812,13 +812,13 @@ Spec §10.5, AC7, AC8.
 
 ---
 
-### Task 21: CLI `open-factory images`
+### Task 21: CLI `bwn images`
 
 Spec §10.5.
 
 **Files:**
 - Create: `apps/cli/src/commands/images.ts`, `apps/cli/src/commands/images.test.ts`
-- Modify: `apps/cli/src/commands.ts` (`COMMANDS` adds `images`, with summary `List user images or build one: open-factory images [build <name>|--all] [--no-pull]`)
+- Modify: `apps/cli/src/commands.ts` (`COMMANDS` adds `images`, with summary `List user images or build one: bwn images [build <name>|--all] [--no-pull]`)
 
 - [ ] **Step 1: Failing tests** (the `Io` fake with `fetch` stubbed, as `cli.test.ts` does):
   - `images` prints a table (name, status, built, used by);
@@ -830,7 +830,7 @@ Spec §10.5.
 - [ ] **Step 2: Run** `pnpm vitest run apps/cli` → FAIL.
 - [ ] **Step 3: Implement** with `resolveTarget`/`readConfig`/`guardedFetch`, the way `commands/status.ts` uses them. The ndjson reader splits `response.body` on `\n`.
 - [ ] **Step 4: Run** → PASS; `pnpm typecheck`; `pnpm lint`.
-- [ ] **Step 5: Commit** `feat(cli): open-factory images and images build`.
+- [ ] **Step 5: Commit** `feat(cli): bwn images and images build`.
 
 ---
 
@@ -940,11 +940,11 @@ Spec §12.3 (U4–U10, U18).
 **Files:**
 - Create: `apps/web/src/routes/_app/agents.$slug_.usage.tsx`, `apps/web/src/features/usage/range-filter.tsx` (a native radio group with legend "Range", modelled on the Ended filter in `agents.index.tsx`), `usage-totals.tsx` (`<dl>`), `estimate-line.tsx`, `usage-tables.tsx` (by model, by task, spawned)
 - Test: `apps/web/src/test/agent-usage.test.tsx`
-- Generated: `apps/web/src/routeTree.gen.ts` (by the router plugin on `pnpm --filter @open-factory/web build` or dev)
+- Generated: `apps/web/src/routeTree.gen.ts` (by the router plugin on `pnpm --filter @brownie/web build` or dev)
 
 - [ ] **Step 1: Failing tests** (`render-in-router` + `mock-api`):
   - `?days` defaults to 30; switching to 7 updates the URL and keeps the previous data while loading;
-  - the back link reads "← @lead"; the document title is "Usage · Lead · Open Factory";
+  - the back link reads "← @lead"; the document title is "Usage · Lead · Brownie";
   - the totals `<dl>` shows "Estimated cost" enlarged and the tokens line verbatim, plus the estimate line;
   - the by-task note string, headed "By task";
   - spawned agents appear for a persistent agent only;
@@ -1089,12 +1089,12 @@ Spec §15.5, AC7, AC9.
 - Modify: root `package.json` (`"smoke:images": "node --env-file-if-exists=.env --import tsx apps/server/scripts/smoke-images.ts"`), `packages/harness/fixtures/README.md`
 
 - [ ] **Step 1: Write the script** with these steps, each asserted and printed:
-  1. Sign up the first user (bootstrap); `POST /api/credentials` with the haiku token; create `images/smoke/Dockerfile` (`FROM ghcr.io/orlevii/open-factory/base:latest` + `RUN echo smoke > /etc/smoke`) and a template `smoke-tpl` (`runtime: docker`, `image: smoke`, `model: haiku`); create agent `smoke`.
+  1. Sign up the first user (bootstrap); `POST /api/credentials` with the haiku token; create `images/smoke/Dockerfile` (`FROM ghcr.io/orlevii/brownie/base:latest` + `RUN echo smoke > /etc/smoke`) and a template `smoke-tpl` (`runtime: docker`, `image: smoke`, `model: haiku`); create agent `smoke`.
   2. Message it: the start fails with `fix: "image"` and the exact "isn't built" message; `pull` never ran (no `pulling` status seen).
-  3. Run the built CLI `node apps/cli/dist/open-factory.js images build smoke` with `OPEN_FACTORY_URL` set to the app and `OPEN_FACTORY_TOKEN` set to the user's bearer token (the `set-auth-token` header from sign-in; `config-store.ts` `resolveTarget` reads both env vars). The log streams, exit 0; `docker image inspect` shows `io.open-factory.context-hash`; `GET /api/images` → `built`.
-  4. Restart the agent (`POST /api/agents/smoke/restart`, or message it again): it starts, the container label `io.open-factory.image` = `open-factory-user/smoke:latest`, and it answers; `GET /api/agents/smoke/usage?days=7` has turns ≥ 1; the turn row has `credential_id` set; `GET /api/usage/credentials?days=7` shows the credential with a `rateLimit` (record it: V5 in situ).
+  3. Run the built CLI `node apps/cli/dist/bwn.js images build smoke` with `BROWNIE_URL` set to the app and `BROWNIE_TOKEN` set to the user's bearer token (the `set-auth-token` header from sign-in; `config-store.ts` `resolveTarget` reads both env vars). The log streams, exit 0; `docker image inspect` shows `io.brownie.context-hash`; `GET /api/images` → `built`.
+  4. Restart the agent (`POST /api/agents/smoke/restart`, or message it again): it starts, the container label `io.brownie.image` = `brownie-user/smoke:latest`, and it answers; `GET /api/agents/smoke/usage?days=7` has turns ≥ 1; the turn row has `credential_id` set; `GET /api/usage/credentials?days=7` shows the credential with a `rateLimit` (record it: V5 in situ).
   5. `touch images/smoke/new.txt` → `GET /api/images` → `out_of_date`.
-  6. A second image `FROM open-factory-base:dev`: `images build local --no-pull` → exit 0; without `--no-pull` → exit 1 with the "couldn't be pulled" sentence.
+  6. A second image `FROM brownie-base:dev`: `images build local --no-pull` → exit 0; without `--no-pull` → exit 1 with the "couldn't be pulled" sentence.
   7. Invite flow through real HTTP: `POST /api/invites` → sign up a second user with the link's token → 200; reuse → 403. Disable the second user → their bearer gets 401.
 
   Run `pnpm build && pnpm smoke:images` → all PASS. Keep the redacted output for the PR.
@@ -1132,7 +1132,7 @@ pnpm build
     - rate-limit state per credential;
     - invite-only sign-up with disable/enable;
     - live factory settings;
-    - user images built from `~/open-factory/images/` with status and the CLI.
+    - user images built from `~/brownie/images/` with status and the CLI.
   - **Why:** the S10 roadmap item. Link the spec, this plan and the decision issue #68. Closes #1 and #62.
   - **Approach** (one bullet per decision, in the form "X, rather than Y, because Z"):
     - store `turns.task_id` at close, rather than derive per query, because it freezes the attribution and is cheap to read; it is a lower bound (only turns that handled that task's messages and nothing else);

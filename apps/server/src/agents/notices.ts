@@ -1,5 +1,5 @@
-import { quoteReported } from "@open-factory/harness";
-import { type AccessCapability, capabilityName, type HandbackReason } from "@open-factory/shared";
+import { quoteReported } from "@brownie/harness";
+import { type AccessCapability, capabilityName, type HandbackReason } from "@brownie/shared";
 import { agentBrowserNotice } from "../browser/agent-browser-check.ts";
 import type { BrowserStartProblem } from "../browser/manager.ts";
 

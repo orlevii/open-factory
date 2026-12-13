@@ -1,4 +1,4 @@
-import type { ChatEntry } from "@open-factory/shared";
+import type { ChatEntry } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { Check, CircleAlert, Square } from "lucide-react";
 import { memo, useState } from "react";
@@ -57,7 +57,7 @@ export const TurnLine = memo(function TurnLine({
         aria-hidden="true"
         className="mr-2 inline-flex size-3 shrink-0 items-center justify-center"
       >
-        {text ? <text.Icon className="size-3" /> : <span className="of-tooth" />}
+        {text ? <text.Icon className="size-3" /> : <span className="bwn-tooth" />}
       </span>
       {!outcome && (
         <>

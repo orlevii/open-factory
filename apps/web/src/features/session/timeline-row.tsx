@@ -1,4 +1,4 @@
-import type { AnyEvent, FactoryEvent, SubagentProgress } from "@open-factory/shared";
+import type { AnyEvent, FactoryEvent, SubagentProgress } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";

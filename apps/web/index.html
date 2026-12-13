@@ -15,11 +15,11 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <script>
       // Resolve the theme before first paint so there is no flash. Mirrors src/lib/theme.ts:
-      // the "of-theme" key holds "light" or "dark"; absent means follow the system.
+      // the "bwn-theme" key holds "light" or "dark"; absent means follow the system.
       (() => {
         let pref = null;
         try {
-          pref = localStorage.getItem("of-theme");
+          pref = localStorage.getItem("bwn-theme");
         } catch {}
         const dark =
           pref === "dark" ||

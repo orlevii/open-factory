@@ -1,4 +1,4 @@
-import type { ProfileConfigResponse } from "@open-factory/shared";
+import type { ProfileConfigResponse } from "@brownie/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -42,7 +42,7 @@ const detail = () => ({
   },
 });
 const config = (): ProfileConfigResponse => ({
-  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
+  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/brownie/base:main" },
   doc: {
     yaml: { harness: "claude", display_name: "Designer", description: "Reviews designs." },
     settings: {},

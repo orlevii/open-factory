@@ -34,7 +34,7 @@ vi.mock("./git.ts", async (orig) => {
 
 let tmp: string;
 beforeEach(() => {
-  tmp = mkdtempSync(path.join(tmpdir(), "of-fetch-"));
+  tmp = mkdtempSync(path.join(tmpdir(), "bwn-fetch-"));
 });
 afterEach(async () => {
   // installCheckout leaves read-only trees behind.

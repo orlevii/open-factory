@@ -1,5 +1,5 @@
-import type { AnswerBody, FormRequestView } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import type { AnswerBody, FormRequestView } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { oneLine } from "../agents/notices.ts";
 import { ApiError } from "../errors.ts";
 

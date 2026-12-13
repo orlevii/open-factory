@@ -1,4 +1,4 @@
-import { apiFetch, pushDevicesSchema } from "@open-factory/shared";
+import { apiFetch, pushDevicesSchema } from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 
 /** The signed-in user's devices that take push (Settings lists them). */

@@ -1,4 +1,4 @@
-import { normaliseRef } from "@open-factory/shared";
+import { normaliseRef } from "@brownie/shared";
 import { CircleX, GitFork } from "lucide-react";
 import type { ReactNode } from "react";
 import { z } from "zod";

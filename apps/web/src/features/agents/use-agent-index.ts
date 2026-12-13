@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import type { AgentSummary } from "@brownie/shared";
 import { type QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query";
 import { useCallback, useContext, useSyncExternalStore } from "react";
 import { usePrincipal } from "@/features/principals/use-principal";

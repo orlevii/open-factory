@@ -1,6 +1,6 @@
 import { lstat, readdir, readlink, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { type LayerSource, NAME_PATTERN } from "@open-factory/shared";
+import { type LayerSource, NAME_PATTERN } from "@brownie/shared";
 import { KIT_INVALID_START } from "../agents/config-resolver.ts";
 import { canon } from "../library/forbidden.ts";
 import { type LibraryIndex, skillProblem } from "../library/library-index.ts";

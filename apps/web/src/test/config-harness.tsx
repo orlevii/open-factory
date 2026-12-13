@@ -3,7 +3,7 @@ import type {
   AgentConfigResponse,
   ProfileIssue,
   SysboxSupport,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -124,9 +124,7 @@ function useLocalDraft({
       changes: [],
       bundledSkills,
       capabilities,
-      ...(noHost
-        ? {}
-        : { host: { sysbox, defaultImage: "ghcr.io/orlevii/open-factory/base:main" } }),
+      ...(noHost ? {} : { host: { sysbox, defaultImage: "ghcr.io/orlevii/brownie/base:main" } }),
     },
     actions: {
       setFile,

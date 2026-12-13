@@ -11,7 +11,7 @@ import {
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { SkillSourceRow } from "@open-factory/db";
+import type { SkillSourceRow } from "@brownie/db";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { LibrarySweep, skillDirsInUse } from "./library-sweep.ts";
 import { SourcesService, type SourcesStore } from "./sources-service.ts";
@@ -28,7 +28,7 @@ let svc: SourcesService;
 const T0 = Date.UTC(2026, 0, 1, 12);
 
 beforeEach(() => {
-  tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "of-sweep-")));
+  tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-sweep-")));
   fh = path.join(tmp, "fh");
   mkdirSync(fh);
   nowMs = T0;

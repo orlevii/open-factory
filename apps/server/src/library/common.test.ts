@@ -21,7 +21,7 @@ test("a failed check keeps a git or validation message, redacted,", () => {
 });
 
 test("touching a staged copy makes it look fresh to the preview purge", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "of-touch-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "bwn-touch-"));
   const old = new Date(Date.now() - 3 * 60 * 60 * 1000);
   await utimes(dir, old, old);
   await touchDir(dir);

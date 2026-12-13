@@ -1,4 +1,4 @@
-import { type AgentStatus, type TreeRow, treeOrder } from "@open-factory/shared";
+import { type AgentStatus, type TreeRow, treeOrder } from "@brownie/shared";
 
 export type TreeNode = { ref: string; level: number; parent: string | null; hasChildren: boolean };
 

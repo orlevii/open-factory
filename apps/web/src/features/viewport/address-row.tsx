@@ -1,4 +1,4 @@
-import { normalizeBrowserUrl } from "@open-factory/shared/browser-config";
+import { normalizeBrowserUrl } from "@brownie/shared/browser-config";
 import { CircleAlert } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { MiddleTruncate } from "@/components/middle-truncate";

@@ -30,7 +30,7 @@ export const FACTORY_ENV_NAMES: readonly string[] = [
   "AGENT_BROWSER_CDP",
   "AGENT_BROWSER_CDP_HEADERS",
 ];
-const FACTORY_ENV_PREFIX = "OPEN_FACTORY_";
+const FACTORY_ENV_PREFIX = "BROWNIE_";
 export const isFactoryEnvName = (name: string): boolean =>
   FACTORY_ENV_NAMES.includes(name) || name.startsWith(FACTORY_ENV_PREFIX);
 
@@ -120,7 +120,7 @@ export const AGENT_REFUSED_ENV = {
     "PATH",
   ],
   // Claude Code, Codex and the credential paths (`ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` would send the credential to any host), and the factory's own.
-  prefixes: ["ANTHROPIC_", "CLAUDE_CODE_", "OPEN_FACTORY_", "CODEX_", "OPENAI_"],
+  prefixes: ["ANTHROPIC_", "CLAUDE_CODE_", "BROWNIE_", "CODEX_", "OPENAI_"],
   suffixes: ["_HELPER"],
 } as const satisfies {
   names: readonly string[];

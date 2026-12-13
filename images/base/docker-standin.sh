@@ -1,9 +1,9 @@
 #!/bin/bash
-# docker stand-in, installed as /opt/factory/bin/docker (shadows /usr/bin/docker on PATH).
+# docker stand-in, installed as /opt/brownie/bin/docker (shadows /usr/bin/docker on PATH).
 # With a working daemon it runs the real CLI; otherwise it says why Docker is not available.
 set -u
 
-if [ -e /run/open-factory/docker-failed ]; then
+if [ -e /run/brownie/docker-failed ]; then
   echo "Docker inside didn't start; see /var/log/dockerd.log." >&2
   exit 1
 fi

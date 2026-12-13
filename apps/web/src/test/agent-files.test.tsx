@@ -160,19 +160,19 @@ test("Refresh shows Refreshing… while the refetch is in flight", async () => {
   );
 });
 
-const apps = listing("projects/open-factory/apps", []);
+const apps = listing("projects/brownie/apps", []);
 const deep = {
   "": listing("", [entry("projects", "folder")]),
-  projects: listing("projects", [entry("open-factory", "folder")]),
-  "projects/open-factory": listing("projects/open-factory", [entry("apps", "folder")]),
-  "projects/open-factory/apps": apps,
+  projects: listing("projects", [entry("brownie", "folder")]),
+  "projects/brownie": listing("projects/brownie", [entry("apps", "folder")]),
+  "projects/brownie/apps": apps,
 };
 
 test("the breadcrumb links every ancestor and names the current folder", async () => {
   mockApi({ ...agentRoutes(), ...filesApi(deep, {}) });
-  renderApp(`/agents/${ref}/files/projects/open-factory/apps`, alice);
+  renderApp(`/agents/${ref}/files/projects/brownie/apps`, alice);
   const nav = await screen.findByRole("navigation", { name: "Path" });
-  for (const name of ["Files", "projects", "open-factory"])
+  for (const name of ["Files", "projects", "brownie"])
     expect(within(nav).getByRole("link", { name })).toBeInTheDocument();
   expect(within(nav).getByText("apps")).toHaveAttribute("aria-current", "page");
 });
@@ -327,21 +327,21 @@ test("a link to a file named a%41.md opens that file, not aA.md", async () => {
 test("a narrow page shows an Up button to the parent folder, a wide one does not", async () => {
   const nested = {
     ...deep,
-    "projects/open-factory/apps": listing("projects/open-factory/apps", []),
+    "projects/brownie/apps": listing("projects/brownie/apps", []),
   };
   mockApi({ ...agentRoutes(), ...filesApi(nested, {}) });
   stubPageWidth(375);
-  const narrow = renderApp(`/agents/${ref}/files/projects/open-factory/apps`, alice);
-  const up = (await screen.findAllByRole("link", { name: "open-factory" })).find(
+  const narrow = renderApp(`/agents/${ref}/files/projects/brownie/apps`, alice);
+  const up = (await screen.findAllByRole("link", { name: "brownie" })).find(
     (l) => !screen.getByRole("navigation", { name: "Path" }).contains(l),
   );
-  expect(up).toHaveAttribute("href", `/agents/${ref}/files/projects/open-factory`);
+  expect(up).toHaveAttribute("href", `/agents/${ref}/files/projects/brownie`);
   narrow.unmount();
 
   stubPageWidth(1440);
-  renderApp(`/agents/${ref}/files/projects/open-factory/apps`, alice);
+  renderApp(`/agents/${ref}/files/projects/brownie/apps`, alice);
   await screen.findByRole("navigation", { name: "Path" });
-  expect(screen.getAllByRole("link", { name: "open-factory" })).toHaveLength(1);
+  expect(screen.getAllByRole("link", { name: "brownie" })).toHaveLength(1);
 });
 
 test("a path deeper than three folders lists the middle ones under More folders", async () => {
@@ -1597,16 +1597,16 @@ test("in the drill layout a folder's row says Folder and a file's says its size"
 });
 
 test("the drill layout's strip is an Up button and a menu of every folder above", async () => {
-  mockApi({ ...agentRoutes(), ...filesApi({ ...deep, "projects/open-factory/apps": apps }, {}) });
+  mockApi({ ...agentRoutes(), ...filesApi({ ...deep, "projects/brownie/apps": apps }, {}) });
   stubPageWidth(375);
-  renderApp(`/agents/${ref}/files/projects/open-factory/apps`, alice);
+  renderApp(`/agents/${ref}/files/projects/brownie/apps`, alice);
   const nav = await screen.findByRole("navigation", { name: "Path" });
   expect(within(nav).queryAllByRole("link")).toHaveLength(0);
   await userEvent.click(within(nav).getByRole("button", { name: "More folders" }));
   for (const [name, href] of [
     ["Files", `/agents/${ref}/files`],
     ["projects", `/agents/${ref}/files/projects`],
-    ["open-factory", `/agents/${ref}/files/projects/open-factory`],
+    ["brownie", `/agents/${ref}/files/projects/brownie`],
   ] as const)
     expect(await screen.findByRole("menuitem", { name })).toHaveAttribute("href", href);
 });
@@ -1671,7 +1671,7 @@ test("a workspace markdown file opens in Source", async () => {
 });
 
 test("a workspace markdown file opens Rendered once the user picked Rendered", async () => {
-  localStorage.setItem("of-markdown-view-editable", "rendered");
+  localStorage.setItem("bwn-markdown-view-editable", "rendered");
   await openMarkdown("# Plan\n\nbody");
   expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: "todo.md" })).toBeNull();

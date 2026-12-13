@@ -1,4 +1,4 @@
-import type { Op } from "@open-factory/shared";
+import type { Op } from "@brownie/shared";
 import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Elapsed } from "@/components/elapsed";
 import { MiddleTruncate } from "@/components/middle-truncate";
@@ -105,7 +105,7 @@ export const ActivityLine = memo(function ActivityLine({
         aria-hidden="true"
         className="mr-2 inline-flex size-3 shrink-0 items-center justify-center"
       >
-        <span className="of-tooth" />
+        <span className="bwn-tooth" />
       </span>
       {startedAt !== undefined && (
         <>

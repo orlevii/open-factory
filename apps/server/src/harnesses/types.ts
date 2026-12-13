@@ -1,4 +1,4 @@
-import type { HarnessDriver } from "@open-factory/harness";
+import type { HarnessDriver } from "@brownie/harness";
 import type {
   Capabilities,
   Command,
@@ -7,7 +7,7 @@ import type {
   HarnessEvent,
   HarnessId,
   ProfileIssue,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { Effective } from "../agents/config-resolver.ts";
 import type { BundledSkill } from "../workspace/links.ts";
 import type { SafeFs } from "../workspace/safe-fs.ts";
@@ -110,7 +110,7 @@ export interface HarnessAdapter {
     /** The path in the image (`FACTORY_DOCKER_CLAUDE_BIN`, `FACTORY_DOCKER_CODEX_BIN`). */
     docker: string;
     /** The image label that carries the harness's version. */
-    imageLabel: "io.open-factory.claude.version" | "io.open-factory.codex.version";
+    imageLabel: "io.brownie.claude.version" | "io.brownie.codex.version";
   };
   harnessCapabilities: HarnessCapabilities;
   runtimes: readonly ("docker" | "local")[];

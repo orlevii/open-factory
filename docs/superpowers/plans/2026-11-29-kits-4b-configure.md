@@ -9,7 +9,7 @@
 - The identity fields become shared parts in `features/agents/identity/`. Configure's new Identity section uses them, and PR 5's Create reuses them.
 - The Configure draft (`useAgentConfigDraft`, from PR 1 Task 18) grows an identity slice beside its files.
 
-**Tech Stack:** TypeScript, Fastify, Drizzle/Postgres, Zod (`@open-factory/shared`), React 19 + TanStack Router/Query, Vitest, Biome.
+**Tech Stack:** TypeScript, Fastify, Drizzle/Postgres, Zod (`@brownie/shared`), React 19 + TanStack Router/Query, Vitest, Biome.
 
 **Spec:** `docs/superpowers/specs/2026-11-28-profiles-and-kits-design.md` §13.3a (the design, settled with the proxy and the designer), plus §13.0 and §13.3. Brief: T-5 "One page to configure an agent".
 

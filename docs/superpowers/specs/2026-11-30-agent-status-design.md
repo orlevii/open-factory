@@ -150,12 +150,12 @@ Agents see the same counts as the UI, as typed fields (decisions 8 and 12):
 
 ### 4.2 The working tooth animates
 
-- **Default: a breathing fade** (decision 14). `.of-tooth` animates `opacity` 1 → 0.7 → 1 over 2s, infinite, with `--ease-in-out` on each half, on the element itself.
+- **Default: a breathing fade** (decision 14). `.bwn-tooth` animates `opacity` 1 → 0.7 → 1 over 2s, infinite, with `--ease-in-out` on each half, on the element itself.
   - Why breathing: at 4×8px the roof rises 2.3px, so a sweep moves about 2px with a 1px band and reads as a pixel crawl. Opacity is one composited layer, while a clipped sweep can repaint every frame in Safari and Firefox.
   - It uses no `transform`, because the tooth's call sites already use `scale-75` and `-translate-y-1/2`.
 - **The comparison for Or:** the PR shows the roof sweep beside it, at the real 4×8 size and at 6×12, and Or picks in review. The sweep is a `::after` band 2px wide in a flat `color-mix(in oklch, var(--signal), white 35%)` (no gradient). It travels along the roof with `translate` over 0-55% of the loop, rests at opacity 0 over 55-100%, uses `--ease-in-out` and `animation-fill-mode: both`, and has no `will-change`.
 - **Only under `prefers-reduced-motion: no-preference`**, like the loading mark. Under reduce, the tooth is still. That's safe by default and needs no override.
-- **Exempt from `data-instant`.** The `:root[data-instant] *` rule (styles.css) sets `animation: none !important`, and every ⌘B or `]` stamp would restart every tooth's phase in a visible blink. That rule gets `:not(.of-tooth)` (and the same for `.of-tooth::after` if the sweep ships).
+- **Exempt from `data-instant`.** The `:root[data-instant] *` rule (styles.css) sets `animation: none !important`, and every ⌘B or `]` stamp would restart every tooth's phase in a visible blink. That rule gets `:not(.bwn-tooth)` (and the same for `.bwn-tooth::after` if the sweep ships).
 - **Pure CSS:** no JS, no per-instance timers, no phase syncing and no stagger. Teeth mounted at different moments are out of phase; at a 0.7 floor that stays calm. There's no cap on count, and browsers throttle offscreen animation.
 - **Every use of the tooth means working and animates**, all with the same loop: the status badge, the avatar's corner badge, a collapsed manager's working count (the smaller `scale-75` tooth too), the subagent card's Running chip, the Chat's turn line and the Session activity line.
 

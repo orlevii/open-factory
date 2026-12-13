@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { Mount } from "@open-factory/harness";
+import type { Mount } from "@brownie/harness";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AgentStartError } from "../../agents/errors.ts";
 import {
@@ -34,7 +34,7 @@ const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }
 const tmp = (p: string) => realpathSync(mkdtempSync(path.join(os.tmpdir(), p)));
 
 const AGENT = "0123456789abcdef-agent";
-const IMAGE = "open-factory-base:dev";
+const IMAGE = "brownie-base:dev";
 let ctx: MountCheckContext;
 const tools = () => path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "tools");
 let mounts: Mount[];
@@ -42,10 +42,10 @@ let docker: FakeDockerClient;
 let mgr: ContainerManager;
 
 beforeEach(() => {
-  const factoryHome = tmp("of-t23-home-");
+  const factoryHome = tmp("bwn-t23-home-");
   const workdir = path.join(factoryHome, "agents", "lead");
   mkdirSync(workdir, { recursive: true });
-  const cliBundle = path.join(tmp("of-t23-cli-"), "open-factory.js");
+  const cliBundle = path.join(tmp("bwn-t23-cli-"), "bwn.js");
   writeFileSync(cliBundle, "");
   ctx = {
     workdir,
@@ -56,7 +56,7 @@ beforeEach(() => {
     kits: [],
     cliBundle,
     factoryHome,
-    home: tmp("of-t23-userhome-"),
+    home: tmp("bwn-t23-userhome-"),
     dockerSockets: ["/var/run/docker.sock"],
   };
   mounts = [
@@ -66,7 +66,7 @@ beforeEach(() => {
   docker = new FakeDockerClient();
   docker.images.set(IMAGE, {
     id: "sha256:img1",
-    labels: { "io.open-factory.claude.version": "2.1.327" },
+    labels: { "io.brownie.claude.version": "2.1.327" },
   });
   mgr = new ContainerManager({ docker, log, uid: 501, gid: 20, imageLabels: testImageLabels });
 });
@@ -82,7 +82,7 @@ const until = async (cond: () => boolean) => {
 };
 
 const inputs = {
-  name: "open-factory-p3dh8vcn",
+  name: "brownie-p3dh8vcn",
   image: IMAGE,
   imageId: "sha256:img1",
   mounts: [
@@ -96,28 +96,28 @@ const inputs = {
   toolsDir: "/t",
 };
 
-test("a container is named open-factory-<ref>", () => {
-  expect(containerName("p3dh8vcn")).toBe("open-factory-p3dh8vcn");
+test("a container is named brownie-<ref>", () => {
+  expect(containerName("p3dh8vcn")).toBe("brownie-p3dh8vcn");
 });
 
 test("pinned create options and spec hash (changed? check the hardening, then update the pins)", () => {
   expect(createOptions(inputs)).toEqual({
-    name: "open-factory-p3dh8vcn",
+    name: "brownie-p3dh8vcn",
     Image: "sha256:img1", // the hashed id, never the (retaggable) ref
     Env: ["HOST_UID=501", "HOST_GID=20"],
     Labels: {
-      "io.open-factory.agent-id": AGENT,
-      "io.open-factory.spec-hash": "abc123",
-      "io.open-factory.image-id": "sha256:img1",
-      "io.open-factory.image": IMAGE,
+      "io.brownie.agent-id": AGENT,
+      "io.brownie.spec-hash": "abc123",
+      "io.brownie.image-id": "sha256:img1",
+      "io.brownie.image": IMAGE,
     },
     HostConfig: {
       Mounts: [
         { Type: "bind", Source: "/b", Target: CLI_BUNDLE_TARGET, ReadOnly: true },
-        { Type: "bind", Source: "/t", Target: "/opt/factory/tools", ReadOnly: false },
+        { Type: "bind", Source: "/t", Target: "/opt/brownie/tools", ReadOnly: false },
         { Type: "bind", Source: "/w", Target: "/w", ReadOnly: false },
       ],
-      Tmpfs: { "/run/open-factory": "" },
+      Tmpfs: { "/run/brownie": "" },
       ExtraHosts: ["host.docker.internal:host-gateway"],
       SecurityOpt: ["no-new-privileges:true"],
     },
@@ -125,7 +125,7 @@ test("pinned create options and spec hash (changed? check the hardening, then up
   // The hash is taken over the options themselves: any change to what a container runs with changes it.
   expect(
     specHash({ imageId: "sha256:img1", mounts: inputs.mounts, uid: 501, gid: 20, toolsDir: "/t" }),
-  ).toBe("0d4d4d68db2c92f7f3d6790fa76401d168804507ec3f1d79f0fe5db4a6c9415d");
+  ).toBe("825655433078cf69f92c7ef77acb8ab70b94e854deeb144acfa0c36e1bfcb9ad");
 });
 
 test("spec hash changes on image id, mounts and uid; not on anything else passed", () => {
@@ -192,12 +192,12 @@ test("first ensure creates with the checked mounts, starts and waits for the rea
     harnessVersions: { claude: "2.1.327" },
   });
   const create = docker.calls.find((c) => c.op === "create")?.args[0] as ContainerCreateOptions;
-  expect(create.name).toBe("open-factory-p3dh8vcn");
+  expect(create.name).toBe("brownie-p3dh8vcn");
   expect(create.Image).toBe("sha256:img1");
   expect(create.HostConfig?.Mounts?.map((m) => [m.Source, m.Target, m.ReadOnly]).sort()).toEqual(
     [
       ...mounts.map((m) => [m.source, m.target, m.readOnly]),
-      [tools(), "/opt/factory/tools", false],
+      [tools(), "/opt/brownie/tools", false],
     ].sort(),
   );
   expect(docker.calls.find((c) => c.op === "imageLabel")?.args[0]).toBe("sha256:img1");
@@ -205,7 +205,7 @@ test("first ensure creates with the checked mounts, starts and waits for the rea
   expect(ops.indexOf("create")).toBeLessThan(ops.indexOf("start"));
   expect(ops.indexOf("start")).toBeLessThan(ops.indexOf("execRun"));
   expect(docker.calls.find((c) => c.op === "execRun")?.args[1]).toEqual({
-    cmd: ["/usr/bin/test", "-f", "/run/open-factory/ready"],
+    cmd: ["/usr/bin/test", "-f", "/run/brownie/ready"],
     user: "root",
     env: ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
   });
@@ -234,7 +234,7 @@ test("every root exec names its binary by absolute path and brings a system-only
 test("the Docker inside probe is a root exec with an absolute binary and a system-only PATH", async () => {
   docker.images.set(IMAGE, {
     id: "sha256:img1",
-    labels: { "io.open-factory.claude.version": "2.1.327", [DOCKER_ENGINE_LABEL]: "27.0.1" },
+    labels: { "io.brownie.claude.version": "2.1.327", [DOCKER_ENGINE_LABEL]: "27.0.1" },
   });
   const dataDir = path.join(ctx.factoryHome, "state", "agents", "p3dh8vcn", "docker");
   await mgr.ensure({
@@ -308,7 +308,7 @@ test("re-creates on hash change, starts on match", async () => {
   expect(docker.calls.find((c) => c.op === "stop")?.args).toEqual([first.containerId, 5]);
 
   // A new grant changes the mounts and so the hash.
-  const proj = tmp("of-t23-proj-");
+  const proj = tmp("bwn-t23-proj-");
   const grantCtx = { ...ctx, grantedPaths: [proj] };
   const r3 = await mgr.ensure({
     agentId: AGENT,
@@ -351,7 +351,7 @@ test("a spec-hash change while another process runs keeps the running container;
   expect(docker.ops()).not.toContain("stop");
   expect(docker.ops()).not.toContain("remove");
   expect(docker.ops()).not.toContain("create");
-  expect(docker.containers.get("open-factory-p3dh8vcn")?.running).toBe(true);
+  expect(docker.containers.get("brownie-p3dh8vcn")?.running).toBe(true);
   expect(logged).toContain(
     "container spec changed; another process of the workspace runs, so the running container is kept",
   );
@@ -403,7 +403,7 @@ test("checkMounts runs on every ensure, including reuse of a stopped container",
 });
 
 test("a mount that isn't allowed never reaches create", async () => {
-  const home = tmp("of-t23-h-");
+  const home = tmp("bwn-t23-h-");
   await expect(
     mgr.ensure({
       agentId: AGENT,
@@ -556,7 +556,7 @@ test("stop, stopIfRunning, isRunning and listOurs", async () => {
   await mgr.stop(AGENT, "p3dh8vcn"); // a stopped container: no error
   await mgr.stop("ffffffff-none", "ghost"); // no container: no error
   expect(docker.calls.filter((c) => c.op === "listByLabel").map((c) => c.args[0])).toEqual([
-    "io.open-factory.agent-id",
+    "io.brownie.agent-id",
   ]);
 });
 
@@ -602,13 +602,13 @@ test("a ready check the daemon never answers can't outlast the 30 s deadline", a
 
 test("a container with the agent's name that the factory didn't create is never reused, stopped or removed", async () => {
   const name = containerName("p3dh8vcn");
-  const foreign: Record<string, string>[] = [{}, { "io.open-factory.agent-id": "someone-else" }];
+  const foreign: Record<string, string>[] = [{}, { "io.brownie.agent-id": "someone-else" }];
   for (const labels of foreign) {
     docker.containers.set(name, {
       id: "foreign",
       name,
       running: true,
-      labels: { ...labels, "io.open-factory.spec-hash": "copied" },
+      labels: { ...labels, "io.brownie.spec-hash": "copied" },
       opts: {},
     });
     docker.calls = [];
@@ -867,7 +867,7 @@ test("a created container has the tools folder, created 0700 and kept when the c
     expect((c.args[0] as ContainerCreateOptions).HostConfig?.Mounts).toContainEqual({
       Type: "bind",
       Source: tools(),
-      Target: "/opt/factory/tools",
+      Target: "/opt/brownie/tools",
       ReadOnly: false,
     });
   expect(statSync(path.join(tools(), "node")).isFile()).toBe(true);

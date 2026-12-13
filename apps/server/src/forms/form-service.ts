@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Db, onCommit, schema } from "@open-factory/db";
+import { type Db, onCommit, schema } from "@brownie/db";
 import {
   type AccessBlocker,
   type AccessCapability,
@@ -19,8 +19,8 @@ import {
   secretDisplayNameSchema,
   secretKeyFor,
   type UnsupportedReason,
-} from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import type { ConfigService, HumanActor } from "../agents/config-service.ts";
 import type { EventBus } from "../agents/event-bus.ts";

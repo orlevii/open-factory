@@ -1,4 +1,4 @@
-import type { AnyEvent, ServerMessage } from "@open-factory/shared";
+import type { AnyEvent, ServerMessage } from "@brownie/shared";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { json, mockApi } from "@/test/mock-api";
@@ -157,7 +157,7 @@ test("the result's note names agents as chips, never raw <@ref|handle> tokens", 
     expect(textOf(block)).toContain("@of-cpo-pricing reports to @of-cpo, like you."),
   );
   expect(block).not.toHaveTextContent("<@");
-  expect(block.querySelector(`[data-of-mention="${CPO_REF}"]`)).not.toBeNull();
+  expect(block.querySelector(`[data-bwn-mention="${CPO_REF}"]`)).not.toBeNull();
 });
 
 test("a failed start shows the tool's sentence, never Started branch", async () => {

@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { createElement, type ReactNode, useEffect, useRef, useState } from "react";
 import type { SaveBarOutcome } from "@/components/save-bar";

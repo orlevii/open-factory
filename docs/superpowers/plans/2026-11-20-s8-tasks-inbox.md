@@ -5,7 +5,7 @@
 **Goal:** Lightweight tracked work and a per-user inbox: tasks with dependencies, links, comments and history; five factory MCP task tools for every agent; `task_assigned` / `task_comment` / `task_update` messages delivered into sessions; mentions in comments reaching agents and humans; an inbox with read state, mark-all-read with exact undo, deep links to comments, and optional browser notifications; Tasks list, create and detail pages.
 
 **Architecture:**
-- `packages/shared`: `tasks.ts` (statuses, notice codes, `parseTaskKey`, input/tool/response schemas), `mentions.ts` (subpath `@open-factory/shared/mentions`, `extractMentions` over the mdast AST), message kinds and envelope/queue/inbox fields, the `task_message` wake reason, `tasks_changed` frame.
+- `packages/shared`: `tasks.ts` (statuses, notice codes, `parseTaskKey`, input/tool/response schemas), `mentions.ts` (subpath `@brownie/shared/mentions`, `extractMentions` over the mdast AST), message kinds and envelope/queue/inbox fields, the `task_message` wake reason, `tasks_changed` frame.
 - `packages/db`: one migration (five task tables, `messages.task_id`/`comment_id` with a composite FK, the CHECK rewrite, inbox kind CHECK and the unread index).
 - `apps/server/src/tasks/` (new): `TaskStore` (SQL, the lock-order header), `canChange`, `Notifier` (pure), `taskBodies` (pure), `TaskService` (the one transaction procedure of spec §13.1).
 - `apps/server` elsewhere: `senderLabel`/`toBatchRow`/`joined()`/`bootWakes`/`createHumanMessage`/`inboxPage` widened; `Router.handOffTaskRows`; five MCP tools; CLAUDE.md Tasks section; task and inbox REST routes; `EventBus.publishToUser`.
@@ -13,14 +13,14 @@
 
 **Tech Stack:** Node 24, TypeScript 7, Fastify 5, Drizzle + postgres.js (Postgres 18), Zod 4, `@modelcontextprotocol/server` 2.4.0, React 19 + TanStack Router/Query, Tailwind 4 + shadcn/ui, Vitest + Testing Library, Biome. **New direct dependencies (exact pins, already in the lockfile):** `mdast-util-from-markdown` 2.1.0, `micromark-extension-gfm` 3.0.0, `mdast-util-gfm` 3.1.0, in `packages/shared` only.
 
-**Spec:** `docs/superpowers/specs/2026-11-20-s8-tasks-inbox-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-20-s8-tasks-inbox-ui-design.md`. Decision log: https://github.com/orlevii/open-factory/issues/59. Follow-ups that are NOT S8 work: #60 (ended-assignee filter), #61 (text search), #62 (turns → tasks in S10), #47 (loop guard, touched only), #48, #49. **Read spec §7 (notifications), §13 (locking) and §14 (lifecycle) before any server task from Task 5 on.**
+**Spec:** `docs/superpowers/specs/2026-11-20-s8-tasks-inbox-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-20-s8-tasks-inbox-ui-design.md`. Decision log: https://github.com/orlevii/brownie/issues/59. Follow-ups that are NOT S8 work: #60 (ended-assignee filter), #61 (text search), #62 (turns → tasks in S10), #47 (loop guard, touched only), #48, #49. **Read spec §7 (notifications), §13 (locking) and §14 (lifecycle) before any server task from Task 5 on.**
 
 ## Global Constraints
 
 - **Working mode:** the dev works directly, test-first (red, green, commit), one commit per task, conventional message ending with the `Co-Authored-By:` line given in **your own session's system reminder** (the commit sketches below show it as `<Co-Authored-By line from your session>`; never copy a model name from this plan), and the PR body ends with that reminder's PR attribution line. Postgres must be up (`pnpm compose up -d`) for server and db tests.
 - **Verify commands** (repo root): one file `pnpm vitest run <path>`; all `pnpm test`; `pnpm typecheck`; `pnpm lint` (`pnpm lint:fix` to format). Every task's last step runs its file(s), then `pnpm typecheck` and `pnpm lint`.
-- **Dependencies:** only the three exact pins above. **Never loosen any pnpm supply-chain setting**, no overrides or exceptions; never `pnpm dlx <tool>@latest`. shadcn components: `pnpm --filter @open-factory/web exec shadcn add <component>` (none expected: `DropdownMenu` exists).
-- **Layout rules:** nothing outside `apps/server/src/mcp/` imports the MCP SDK; nothing outside `packages/harness/src/claude/` knows a stream-json field; `extractMentions` is imported only from `@open-factory/shared/mentions` (never re-exported from the barrel: the CLI imports the barrel).
+- **Dependencies:** only the three exact pins above. **Never loosen any pnpm supply-chain setting**, no overrides or exceptions; never `pnpm dlx <tool>@latest`. shadcn components: `pnpm --filter @brownie/web exec shadcn add <component>` (none expected: `DropdownMenu` exists).
+- **Layout rules:** nothing outside `apps/server/src/mcp/` imports the MCP SDK; nothing outside `packages/harness/src/claude/` knows a stream-json field; `extractMentions` is imported only from `@brownie/shared/mentions` (never re-exported from the barrel: the CLI imports the barrel).
 - **No DB triggers.** Every rule is app code.
 - **Lock order (spec §13.1), in this order, in every task transaction:** (1) unlocked read of the acted-on task; which task rows to lock is decided **from the input** (`status` present → its dependents; `depends_on` present → the dependencies it adds); (2) `pg_advisory_xact_lock(TASK_GRAPH_LOCK)` only when `depends_on` changes; (3) task rows `FOR NO KEY UPDATE` in **one** statement ordered by id, re-read dependents and lock newcomers in a second sorted statement; (4) re-read the task and run `canChange`, recipients and blocked states on the locked data; (5) agent rows `FOR SHARE` in **one** statement ordered **persistent before spawned, then id** (the caller and every agent written to or assigned), re-check live; (6) message inserts and inbox items. **Invariant (written once in `task-store.ts`'s header): tasks before agents; no transaction may lock an agent row and then wait on a task row. Never `FOR UPDATE` on `tasks`/`task_comments`; never update `tasks.id`, `tasks.number`, `task_comments.(task_id, id)`.** Every store/router/resolver call inside takes `tx`. **The transaction never awaits a runtime call** (`runtimes.load`, `statusOf`, `deliver`). Every task transaction is retried once from step 1 on `40P01`. **Write next to the invariant in the header:** the second sorted statement (newcomer dependents) is taken while already holding task locks, so it can deadlock against another transaction's first statement; that is expected and covered by the once-only retry; do not "fix" it with more locking. A second deadlock in a row is not a 500 or a thrown error: it becomes a plain error, "The task changed while you were editing it; try again." (tool error / `409 task_conflict`).
 - **Hand-offs:** after commit, through `Router.handOffTaskRows`, after `bootDone`, skipped when closed, never awaited, every promise `.catch`ed and logged.
@@ -28,7 +28,7 @@
 - **Security:** `/api/tasks*` and `/api/inbox*` use `requireUser` (a valid agent token gets 401); link `url`/`pr` targets must be `http:`/`https:` ≤ 2,000 chars; titles and link titles are plain text everywhere; bodies and comments render only through `Markdown`; identity comes from the token or session, never from input.
 - **Names and copy:** "spawned agent" in UI and agent-facing text; agents `@slug`, humans `@handle`; task keys `T-<n>`; the spec's exact sentences (copy them, don't paraphrase).
 - **Timing in tests:** await real events, drain job queues (`rt.settled()`, the harness helpers); race tests wait on `pg_stat_activity.wait_event_type = 'Lock'`; **never raise a timeout to make a test pass**; no sleeps.
-- **No automated test calls a live model.** Live checks (Task 1, Task 10, Task 23) read `~/.open-factory-spike/oauth-token` into the environment at run time only, use haiku, never print or commit it; Docker image `open-factory-base:dev`.
+- **No automated test calls a live model.** Live checks (Task 1, Task 10, Task 23) read `~/.brownie-spike/oauth-token` into the environment at run time only, use haiku, never print or commit it; Docker image `brownie-base:dev`.
 - **UI rules (DESIGN.md + UI doc):** orange only for live/focused/selected (unread dot and counts are ink/muted); status = icon + label; no list animations on live updates; keyboard actions never animate; never `transition-all`; type in rem; no toasts; undo over confirmation; longer forms validate on blur and submit.
 - `docs/product/` is gitignored and read-only: never edit it, never link it from the PR.
 
@@ -279,14 +279,14 @@ export const taskCommentBodySchema = z.object({ body: commentBodySchema });
 
 - [ ] **Step 4: Run** the test file → PASS; `pnpm typecheck`; `pnpm lint`.
 
-- [ ] **Step 5: Write the probe** `$G/probe.mjs` (run from `apps/server` so the SDK and `@open-factory/shared` resolve; tsx loads the `.ts` source):
+- [ ] **Step 5: Write the probe** `$G/probe.mjs` (run from `apps/server` so the SDK and `@brownie/shared` resolve; tsx loads the `.ts` source):
 
 ```js
 import http from "node:http";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import {
   commentTaskToolSchema, createTaskToolSchema, getTaskToolSchema, listTasksToolSchema, updateTaskToolSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 
 const seen = [];
 const ok = (name) => async (args) => {
@@ -325,13 +325,13 @@ process.on("SIGTERM", () => { console.error("SEEN", JSON.stringify(seen)); proce
 ```bash
 G=$(mktemp -d)/s8-gate; mkdir -p $G/a $G/cfg
 cat > $G/a/.mcp.json <<'EOF'
-{"mcpServers":{"factory":{"type":"http","url":"http://127.0.0.1:47814/mcp","headers":{"Authorization":"Bearer ${OPEN_FACTORY_AGENT_TOKEN}"}}}}
+{"mcpServers":{"factory":{"type":"http","url":"http://127.0.0.1:47814/mcp","headers":{"Authorization":"Bearer ${BROWNIE_AGENT_TOKEN}"}}}}
 EOF
 (cd apps/server && node --import tsx $G/probe.mjs 2> $G/server.log &) ; sleep 1
 P='Use the factory tools in this order: create_task with title "Probe", assignee "dev", depends_on ["T-7","T-8"] and links [{"kind":"pr","target":"https://github.com/a/b/pull/1"}]; get_task id "T-1"; comment_task id "T-1" body "@or done?"; update_task id "T-1" with assignee null and status "done"; list_tasks with status ["done"]. Then reply "finished".'
 cd $G/a && printf '%s\n' "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$P")}}" \
- | env -i PATH="$PATH" HOME="$HOME" CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" \
-   CLAUDE_CONFIG_DIR=$G/cfg OPEN_FACTORY_AGENT_TOKEN=tok-probe \
+ | env -i PATH="$PATH" HOME="$HOME" CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)" \
+   CLAUDE_CONFIG_DIR=$G/cfg BROWNIE_AGENT_TOKEN=tok-probe \
    claude -p --input-format stream-json --output-format stream-json --verbose --model haiku --permission-mode auto > $G/run.jsonl; cd - >/dev/null
 pkill -TERM -f "$G/probe.mjs"; sleep 1
 grep -o '"tools":\[[^]]*\]' $G/run.jsonl | head -1 | tr ',' '\n' | grep mcp__factory
@@ -441,7 +441,7 @@ git commit -m "feat(db): task tables, message task references and the CHECK rewr
 
 **Files:**
 - Create: `packages/shared/src/mentions.ts`, `packages/shared/src/mentions.test.ts`
-- Modify: `packages/shared/package.json` (exports `"./mentions": "./src/mentions.ts"`; dependencies `"mdast-util-from-markdown": "2.1.0"`, `"micromark-extension-gfm": "3.0.0"`, `"mdast-util-gfm": "3.1.0"`), `pnpm-lock.yaml` — add the dependencies through the package manager, never by hand-editing `package.json`: `pnpm --filter @open-factory/shared add --save-exact mdast-util-from-markdown@2.1.0 micromark-extension-gfm@3.0.0 mdast-util-gfm@3.1.0` (the versions already resolve, so only importer entries change — check the diff shows no version changes); add the `exports` entry by editing `package.json`
+- Modify: `packages/shared/package.json` (exports `"./mentions": "./src/mentions.ts"`; dependencies `"mdast-util-from-markdown": "2.1.0"`, `"micromark-extension-gfm": "3.0.0"`, `"mdast-util-gfm": "3.1.0"`), `pnpm-lock.yaml` — add the dependencies through the package manager, never by hand-editing `package.json`: `pnpm --filter @brownie/shared add --save-exact mdast-util-from-markdown@2.1.0 micromark-extension-gfm@3.0.0 mdast-util-gfm@3.1.0` (the versions already resolve, so only importer entries change — check the diff shows no version changes); add the `exports` entry by editing `package.json`
 
 **Interfaces — Produces:** `extractMentions(markdown: string): {names: string[]; skipped: string[]}` (`names`: without `@`, lowercase, deduped, first-appearance order, `"humans"` included as a name; `skipped`: names whose source offset didn't match, see the note below).
 
@@ -835,7 +835,7 @@ comment(actor: Actor, key: string, body: string): Promise<{ id: string; delivere
   notReached: { name: string; reason: "unknown" | "ambiguous" | "archived" | "terminated" | "reserved" | "too_many" }[] }>;
 ```
 
-Procedure: `extractMentions(body)` (from `@open-factory/shared/mentions`) before the transaction; names beyond the first 50 → `too_many`; each `skipped` name (offset mismatch, Task 3) → `not_reached` with reason `unknown` (test it). Inside the transaction (spec §13.1): lock the task row (no dependents), re-read it, resolve each name with `resolveName(tx, name)` (`humans` → all; user → user; agent → candidate; `reserved`/`none`/`ambiguous` → `not_reached`; the author → skipped silently), lock agents `FOR SHARE` (caller, assignee, candidate agents), drop ended ones into `not_reached` with their reason (the ended assignee too), insert the comment, touch the task, `plan()` with `comment`, write rows. Result `deliveredTo` = agent slugs written to (assignee included); `mentionedHumans` = `["@humans"]` or the handles.
+Procedure: `extractMentions(body)` (from `@brownie/shared/mentions`) before the transaction; names beyond the first 50 → `too_many`; each `skipped` name (offset mismatch, Task 3) → `not_reached` with reason `unknown` (test it). Inside the transaction (spec §13.1): lock the task row (no dependents), re-read it, resolve each name with `resolveName(tx, name)` (`humans` → all; user → user; agent → candidate; `reserved`/`none`/`ambiguous` → `not_reached`; the author → skipped silently), lock agents `FOR SHARE` (caller, assignee, candidate agents), drop ended ones into `not_reached` with their reason (the ended assignee too), insert the comment, touch the task, `plan()` with `comment`, write rows. Result `deliveredTo` = agent slugs written to (assignee included); `mentionedHumans` = `["@humans"]` or the handles.
 
 - [ ] **Step 1: Failing tests:**
   - AC 2 server side: `dev` comments on T-1 (assigned to `dev`, created by `@or`) "@or can you confirm?" → `or` has one unread `mention` item linking `{kind:"task", key:"T-1", commentId}`; nothing to `dev`; result `mentionedHumans: ["@or"]`.
@@ -878,7 +878,7 @@ Run as soon as the tools exist (spec §17.5): tool listing, a human-created assi
 - Create: `apps/server/scripts/smoke-tasks.ts`
 - Modify: `package.json` (`"smoke:tasks": "node --env-file-if-exists=.env --import tsx apps/server/scripts/smoke-tasks.ts"`)
 
-- [ ] **Step 1: Write the script**, copying `smoke-messaging.ts`'s scaffolding verbatim (token read from `~/.open-factory-spike/oauth-token` into a factory credential, `redact`/`say`/`ok`/`fail`, throwaway database, temp `FACTORY_HOME`, Docker on `open-factory-base:dev`, `--local` option, cleanup). Org: `dev` and `qa` (persistent, top-level), users `or` and `sam`. It talks to the app **only** through real REST routes (`app.inject` with a signed-in cookie, as `smoke-messaging.ts` does) and the agents talk through the real MCP. Steps for `--early`:
+- [ ] **Step 1: Write the script**, copying `smoke-messaging.ts`'s scaffolding verbatim (token read from `~/.brownie-spike/oauth-token` into a factory credential, `redact`/`say`/`ok`/`fail`, throwaway database, temp `FACTORY_HOME`, Docker on `brownie-base:dev`, `--local` option, cleanup). Org: `dev` and `qa` (persistent, top-level), users `or` and `sam`. It talks to the app **only** through real REST routes (`app.inject` with a signed-in cookie, as `smoke-messaging.ts` does) and the agents talk through the real MCP. Steps for `--early`:
   1. Start the app; seed templates/agents through REST.
   2. `POST /api/tasks {title:"Smoke one", body:"Read this task with get_task, then comment on it mentioning @or with one short question.", assignee:"dev"}` as `or`.
   3. Wait (poll the agent's session events through `GET /api/agents/dev/events`, at most 180 s overall, as `smoke-messaging.ts` waits) for `system/init`: assert its tools include `mcp__factory__create_task`, `update_task`, `list_tasks`, `get_task`, `comment_task`.
@@ -1026,7 +1026,7 @@ History `from`/`to` for `assignee` are rendered server-side as slugs; `depends_o
 
 **Files:**
 - Delete: `apps/web/src/routes/_app/tasks.tsx`; Create: `routes/_app/tasks.index.tsx` (`validateSearch`: `status` enum incl. `all` default `open_in_progress`, `assignee?`, `unassigned?`, `creator?`), `features/tasks/task-list.tsx`, `task-filters.tsx`, `features/tasks/task-list.test.tsx`
-- Regenerate `apps/web/src/routeTree.gen.ts` with `pnpm --filter @open-factory/web build` and commit it.
+- Regenerate `apps/web/src/routeTree.gen.ts` with `pnpm --filter @brownie/web build` and commit it.
 
 - [ ] **Step 1: Failing tests** (`renderApp` + `mockApi` from `apps/web/src/test/`): rows render per UI doc §5 (key mono, status label, assignee or "Unassigned", ended "· terminated", line 2 blocked/created/updated); each row is one link named "T-42, Plan the billing migration, In progress, blocked by T-41, assigned to @dev"; changing the Status select updates the URL search and refetches; "Created by" options are Anyone · Me · agents; empty default filter → "No open tasks." + "Show all tasks"; empty after "Show all" → "No tasks yet."; empty with another filter → "No tasks match these filters." + "Clear filters"; load more and its failure line; `tasks_changed` refetches without losing focus on a row; "New task" header action is a ghost link to `/tasks/new`.
 - [ ] **Step 2: Run** `pnpm vitest run apps/web/src/features/tasks/task-list.test.tsx` → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS; `pnpm typecheck`; `pnpm lint`.

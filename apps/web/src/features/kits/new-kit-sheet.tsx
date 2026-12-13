@@ -5,7 +5,7 @@ import {
   kitDescriptionSchema,
   NAME_PATTERN,
   RESERVED_KIT_NAMES,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";

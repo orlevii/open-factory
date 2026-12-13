@@ -1408,7 +1408,7 @@ test("Create before the installed harnesses are known says it is still checking,
 });
 
 test("Harness cards say each harness's credential state; the last used harness is preselected", async () => {
-  localStorage.setItem("of-last-harness", "codex");
+  localStorage.setItem("bwn-last-harness", "codex");
   await open(bothWorld({ credentials: [credential("a"), credential("b")] }));
   expect(radio("Claude Code")).toHaveAccessibleDescription("2 credentials");
   expect(radio("Codex")).toHaveAccessibleDescription("Not signed in");

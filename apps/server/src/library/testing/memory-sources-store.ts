@@ -1,4 +1,4 @@
-import type { SkillSourceRow } from "@open-factory/db";
+import type { SkillSourceRow } from "@brownie/db";
 import type { SourcesStore } from "../sources-service.ts";
 
 /** An in-memory `SourcesStore` for tests that run the rules without Postgres. */

@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import type { ServerMessage } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { schema } from "@brownie/db";
+import type { ServerMessage } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { and, asc, eq } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
@@ -53,7 +53,7 @@ async function setup() {
     await app.db.insert(schema.projects).values({
       id: randomUUID(),
       name,
-      hostPath: mkdtempSync(path.join(tmpdir(), `of-${name}-`)),
+      hostPath: mkdtempSync(path.join(tmpdir(), `bwn-${name}-`)),
     });
   }
   for (const key of ["gh-work", "npm"]) {
@@ -786,7 +786,7 @@ test("a profile's kit lists projects the spawner doesn't hold: the note names th
     await t.db.insert(schema.projects).values({
       id: randomUUID(),
       name,
-      hostPath: mkdtempSync(path.join(tmpdir(), `of-${name}-`)),
+      hostPath: mkdtempSync(path.join(tmpdir(), `bwn-${name}-`)),
     });
   const kit = path.join(t.factoryHome, "kits", "design");
   mkdirSync(kit, { recursive: true });

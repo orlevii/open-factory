@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { ev, FakeDriver } from "../../agents/testing/fake-driver.ts";

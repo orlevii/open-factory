@@ -1,4 +1,4 @@
-import { ApiError, handleSchema, patchMeBodySchema } from "@open-factory/shared";
+import { ApiError, handleSchema, patchMeBodySchema } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { FormField } from "@/components/form-field";

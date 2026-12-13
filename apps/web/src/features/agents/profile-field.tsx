@@ -3,7 +3,7 @@ import {
   isStrictEnvDisplayName,
   type ProfileConfig,
   type ProfileIssue,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import {

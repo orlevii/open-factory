@@ -6,7 +6,7 @@ import {
   type CredentialSummary,
   credentialSummarySchema,
   signInStatusSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 

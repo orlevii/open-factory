@@ -11,24 +11,24 @@ export const ANALYTICS_HOST = "orlevii.github.io";
 export const CONSENT_BANNER = true;
 
 // localStorage key and values for the visitor's choice.
-export const CONSENT_KEY = "of-consent";
+export const CONSENT_KEY = "bwn-consent";
 
 // Analytics is loaded in production builds only (astro build), never in dev.
 export const ANALYTICS_ENABLED = process.env.NODE_ENV === "production";
 
 // Head tags for Starlight's `head` option.
 // Basic consent mode: gtag.js is not loaded at all until the visitor accepts.
-// The inline script defines window.ofLoadAnalytics(); the banner calls it on Accept,
+// The inline script defines window.bwnLoadAnalytics(); the banner calls it on Accept,
 // and it runs straight away on later visits with a stored "granted".
 export function analyticsHead() {
   if (!ANALYTICS_ENABLED) return [];
   const start = CONSENT_BANNER
-    ? `try { if (localStorage.getItem(${JSON.stringify(CONSENT_KEY)}) === "granted") ofLoadAnalytics(); } catch (e) {}`
-    : "ofLoadAnalytics();";
+    ? `try { if (localStorage.getItem(${JSON.stringify(CONSENT_KEY)}) === "granted") bwnLoadAnalytics(); } catch (e) {}`
+    : "bwnLoadAnalytics();";
   const content = `window.dataLayer = window.dataLayer || [];
 function gtag() { dataLayer.push(arguments); }
 gtag("consent", "default", { ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied", analytics_storage: "denied" });
-window.ofLoadAnalytics = function () {
+window.bwnLoadAnalytics = function () {
   if (location.hostname !== ${JSON.stringify(ANALYTICS_HOST)} || window.ofAnalyticsLoaded) return;
   window.ofAnalyticsLoaded = true;
   gtag("consent", "update", { analytics_storage: "granted" });

@@ -1,4 +1,4 @@
-import type { profileSummarySchema } from "@open-factory/shared";
+import type { profileSummarySchema } from "@brownie/shared";
 import { expect, test } from "vitest";
 import type { z } from "zod";
 import { consentNote } from "./consent-note";

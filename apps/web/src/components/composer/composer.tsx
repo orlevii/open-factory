@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { ArrowUp, AtSign, CircleAlert, CircleStop, Paperclip, Slash } from "lucide-react";
 import {
   type ClipboardEvent,

@@ -1,5 +1,5 @@
+import { ApiError, type KitDetail, type KitFile, type ProfileIssue } from "@brownie/shared";
 import type { EditorState } from "@codemirror/state";
-import { ApiError, type KitDetail, type KitFile, type ProfileIssue } from "@open-factory/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker, useNavigate } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";

@@ -1,4 +1,4 @@
-import { ApiError, type SkillGroupsResponse } from "@open-factory/shared";
+import { ApiError, type SkillGroupsResponse } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useMemo } from "react";

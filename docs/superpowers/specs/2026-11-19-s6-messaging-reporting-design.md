@@ -43,7 +43,7 @@ From the roadmap, made testable. ACs 1–5 are proven in default CI with the fak
 
 **Out:**
 - `spawn_agent`, `terminate_agent`, ephemeral agents (S7); task tools, the `task` envelope attribute, the full Inbox (read state, mark all read, mentions, task events) (S8); `schedule_message` and pg-boss (S9);
-- an `open-factory send` CLI command (deferred, follow-up issue; §21);
+- an `bwn send` CLI command (deferred, follow-up issue; §21);
 - authenticating agents to the REST API or the CLI: agents act only through MCP (§5.1);
 - a loop guard for agent ping-pong (accepted risk, follow-up issue; §21);
 - binding replies to sends with user-message uuids (#23 stays open);
@@ -102,10 +102,10 @@ The human REST API never accepts an agent token: `requireUser` only reads the be
 ### 5.2 Per-process tokens
 
 - `AgentTokens.mint(agentId)` returns 32 random bytes (base64url) and stores `sha256(token) → {agentId, generation}` in memory, `generation` being a per-runtime launch counter, so an entry belongs to **one process**.
-- Minted by the runtime's `launch()` (it owns the generation), passed **into** `prepareStart` for `buildAgentEnv`, which sets `OPEN_FACTORY_AGENT_TOKEN` after the secrets like every factory variable (a secret can't override it; `OPEN_FACTORY_` joins the reserved secret-name prefixes). It is the only variable S6 adds to the env, for both runtimes.
+- Minted by the runtime's `launch()` (it owns the generation), passed **into** `prepareStart` for `buildAgentEnv`, which sets `BROWNIE_AGENT_TOKEN` after the secrets like every factory variable (a secret can't override it; `BROWNIE_` joins the reserved secret-name prefixes). It is the only variable S6 adds to the env, for both runtimes.
 - **Revoked** in the `exited` job of that process, whenever `launch()` returns without a running process (independent of what happens to the slot, so S5's `keepSlotAfterFailedStart` path also revokes), and for all on `app.close()`. A token from an exited process fails even if the agent already has a new one.
 - `verify(presented)` hashes the presented value, looks the hash up, compares with `crypto.timingSafeEqual`, then checks the agent row: archived → `401`.
-- The token is never logged, never put in an event, a message, a transcript row or an error. `.mcp.json` references it as `${OPEN_FACTORY_AGENT_TOKEN}`, which Claude expands from its environment (V1), so the file holds no secret and stays deterministic.
+- The token is never logged, never put in an event, a message, a transcript row or an error. `.mcp.json` references it as `${BROWNIE_AGENT_TOKEN}`, which Claude expands from its environment (V1), so the file holds no secret and stays deterministic.
 - Nothing is persisted: a server restart ends every agent process (S5 §5.7), so no valid token can outlive the map.
 
 ### 5.3 Bind list and reachability (#44)
@@ -116,7 +116,7 @@ The human REST API never accepts an agent token: `requireUser` only reads the be
 - With the local runtime allowed, the bind list must contain a loopback address (config error otherwise): local agents use `http://127.0.0.1:<agent port>/mcp`.
 - **Who can reach it:** other containers on the default bridge, not only agents. The token protects it. The README says so next to the setting, and covers compose (`FACTORY_AGENT_URL` = the service name), rootless Docker and host firewalls (`ufw allow in on docker0 to any port <agent port>`).
 - **Listening order:** the agent listener starts inside `buildApp` **before boot reconciliation** (S5 §5.7): step 6 can start agents before the human server listens, and Claude connects to MCP servers only at startup. A bind failure fails the boot with the address and the error; the failed-reconcile path (`app.ts`) and `app.close()` close it after the runtimes.
-- **URLs:** local agents `http://127.0.0.1:<agent port>/mcp`; Docker agents `<FACTORY_AGENT_URL>/mcp`, where S5's `FACTORY_AGENT_URL` now defaults to `http://host.docker.internal:<agent port>` (it pointed at the human port, which a container could never use without a browser session). `OPEN_FACTORY_URL` in containers follows it, so S5's live check `curl $OPEN_FACTORY_URL/api/status` now hits the agent listener. Upgrade note (README and PR): an S5 setup that set `FACTORY_AGENT_URL` explicitly to the human port must move it to the agent port; the factory logs a boot warning when the URL's port equals `PORT`.
+- **URLs:** local agents `http://127.0.0.1:<agent port>/mcp`; Docker agents `<FACTORY_AGENT_URL>/mcp`, where S5's `FACTORY_AGENT_URL` now defaults to `http://host.docker.internal:<agent port>` (it pointed at the human port, which a container could never use without a browser session). `BROWNIE_URL` in containers follows it, so S5's live check `curl $BROWNIE_URL/api/status` now hits the agent listener. Upgrade note (README and PR): an S5 setup that set `FACTORY_AGENT_URL` explicitly to the human port must move it to the agent port; the factory logs a boot warning when the URL's port equals `PORT`.
 - **Proof on Linux** (§17.4).
 
 ### 5.4 Startup visibility
@@ -305,9 +305,9 @@ S4's snapshot tests extend to: org section present or absent, caps, ordering, by
 
 ### 10.4 `.mcp.json` and settings
 
-- `buildMcpJson` adds `"factory": {"type": "http", "url": "<agent MCP URL>", "headers": {"Authorization": "Bearer ${OPEN_FACTORY_AGENT_TOKEN}"}}` after the template's servers (a template server named `factory` is already rejected). No `--mcp-config`/`--strict-mcp-config` (closes #25: strict mode drops plugin MCP servers).
+- `buildMcpJson` adds `"factory": {"type": "http", "url": "<agent MCP URL>", "headers": {"Authorization": "Bearer ${BROWNIE_AGENT_TOKEN}"}}` after the template's servers (a template server named `factory` is already rejected). No `--mcp-config`/`--strict-mcp-config` (closes #25: strict mode drops plugin MCP servers).
 - `permissions.deny` gains `SendMessage` and `ListAgents`, Claude Code's built-in agent-team tools, which appear in `system/init` next to the factory tools (V1) and would silently bypass the factory. The template's deny rules are kept; S4's rebuild re-asserts these at every start.
-- `autoMode.environment` gains one entry after `"$defaults"` and the template's: "The Open Factory MCP server at <exact agent MCP URL> is trusted local infrastructure this agent uses to message other agents and humans." Defence in depth (S0: approved without it).
+- `autoMode.environment` gains one entry after `"$defaults"` and the template's: "The Brownie MCP server at <exact agent MCP URL> is trusted local infrastructure this agent uses to message other agents and humans." Defence in depth (S0: approved without it).
 
 ## 11. Humans in the UI and API
 
@@ -419,7 +419,7 @@ Envelope rendering of merged groups; the mapper's `session_started.mcpServers` f
 A gated test (`FACTORY_LINUX_REACH_TEST=1`) run by a new CI job: start the agent listener with the default bind list, run a small image pinned by digest with `ContainerManager`'s network options (`ExtraHosts host.docker.internal:host-gateway`, default bridge, `no-new-privileges`), assert `200` on `/api/status` and `401` on `/mcp`, and that the port refuses connections on the runner's primary non-loopback address (AC 7). Actions pinned as the repo's workflows are.
 
 ### 17.5 Live check (`pnpm smoke:messaging`, not part of `pnpm test`)
-Real `claude`, haiku, the token file read into the environment at run time (never printed), a throwaway DB and `FACTORY_HOME`, Docker agents on `open-factory-base:dev` (local agents with `--local`), `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS=180` so an idle manager's batch can't split: `lead` with reports `a` and `b`. Steps, each asserted and printed: `a` sends to hibernated `b` with `mcp__factory__send_message` (not the built-in `SendMessage`), `b` wakes and replies (AC 1); `lead` runs a long Bash while `a` narrates and answers, and gets it as one batch after its turn (AC 2); `a` sends an urgent message while `lead` runs a long Bash (AC 3); `a` calls `list_peers` and names the right relations (AC 4); `a` messages `@humans` and both seeded users have the inbox item (AC 5); no request carried an `Origin` header (§5.1). The PR records the output.
+Real `claude`, haiku, the token file read into the environment at run time (never printed), a throwaway DB and `FACTORY_HOME`, Docker agents on `brownie-base:dev` (local agents with `--local`), `FACTORY_MEMBER_UPDATE_DEBOUNCE_SECONDS=180` so an idle manager's batch can't split: `lead` with reports `a` and `b`. Steps, each asserted and printed: `a` sends to hibernated `b` with `mcp__factory__send_message` (not the built-in `SendMessage`), `b` wakes and replies (AC 1); `lead` runs a long Bash while `a` narrates and answers, and gets it as one batch after its turn (AC 2); `a` sends an urgent message while `lead` runs a long Bash (AC 3); `a` calls `list_peers` and names the right relations (AC 4); `a` messages `@humans` and both seeded users have the inbox item (AC 5); no request carried an `Origin` header (§5.1). The PR records the output.
 
 ### 17.6 Web
 The UI doc's states.
@@ -428,7 +428,7 @@ The UI doc's states.
 
 | # | Claim | How | If wrong |
 |---|---|---|---|
-| V1 | A project `.mcp.json` HTTP server with `"headers": {"Authorization": "Bearer ${OPEN_FACTORY_AGENT_TOKEN}"}` connects headless and every request carries the env value; `system/init` lists `{name:"factory", status:"connected", source:"project"}` and also the built-in `SendMessage` and `ListAgents` tools; Claude sends `server/discover` (protocol `2026-07-28`) first, then `initialize` (`2025-11-25`), opens a `GET /mcp` and carries on when it fails. | A raw Node HTTP MCP probe; fixture `mcp-http-env-header` (+ `.server.txt`) | Write the token literally into `.mcp.json` (decision Q1 option b). |
+| V1 | A project `.mcp.json` HTTP server with `"headers": {"Authorization": "Bearer ${BROWNIE_AGENT_TOKEN}"}` connects headless and every request carries the env value; `system/init` lists `{name:"factory", status:"connected", source:"project"}` and also the built-in `SendMessage` and `ListAgents` tools; Claude sends `server/discover` (protocol `2026-07-28`) first, then `initialize` (`2025-11-25`), opens a `GET /mcp` and carries on when it fails. | A raw Node HTTP MCP probe; fixture `mcp-http-env-header` (+ `.server.txt`) | Write the token literally into `.mcp.json` (decision Q1 option b). |
 | V2 | `tools/call` carries `params._meta["claudecode/toolUseId"]`, equal to the stream's `tool_use` id. | Same probe | Link inbox items to the sender's session only. |
 | V3 | `num_nonnulls(...)` and `nullif(to_all_humans, false)` are accepted in a CHECK and enforce §12. | Self-review, Postgres 18 temp table | Spell the CHECK with `CASE`. |
 
@@ -446,7 +446,7 @@ Not verifiable on this machine: plain-Linux reachability (§17.4).
 ## 20. Product doc wording (for the lead; not edited here)
 
 - `roadmap/v0.0.1/s06-messaging-reporting.md`, `architecture/data-model.md`, `system-overview.md`: the member-update debounce is an in-memory timer rebuilt from pending rows at boot, not a pg-boss job (pg-boss waits for S9).
-- `architecture/factory-mcp.md`, `system-overview.md`: the MCP is served by a separate agent listener (`FACTORY_AGENT_PORT`; loopback plus, on Linux, the Docker bridge gateway when it is a host address; source addresses checked); the per-agent token is per process, passed as `OPEN_FACTORY_AGENT_TOKEN` and referenced by `.mcp.json`; agent tokens never authenticate the REST API; `list_peers` returns `{agents, humans}` and always lists the humans; Claude Code's built-in `SendMessage`/`ListAgents` are denied.
+- `architecture/factory-mcp.md`, `system-overview.md`: the MCP is served by a separate agent listener (`FACTORY_AGENT_PORT`; loopback plus, on Linux, the Docker bridge gateway when it is a host address; source addresses checked); the per-agent token is per process, passed as `BROWNIE_AGENT_TOKEN` and referenced by `.mcp.json`; agent tokens never authenticate the REST API; `list_peers` returns `{agents, humans}` and always lists the humans; Claude Code's built-in `SendMessage`/`ListAgents` are denied.
 - `architecture/agent-runtime.md` → Runtimes: containers reach the factory MCP via `host.docker.internal`, on Linux through the bridge-gateway bind, never `0.0.0.0` by default.
 - `architecture/context-assembly.md` → Your org: stable fields only (slug, display name, description), no status or current task, capped at 25 per list; live status from `list_peers`.
 - `concepts/message.md`: truthful senders (`member_update` is the report's own text, or a factory fact `about` it with report-controlled parts quoted; `peer_*` from `@factory`); consecutive updates from one report are one envelope with `ids`; batch order is notices, direct messages, update groups, peer events; updates pending at the manager's turn end go out then, and the debounce applies whenever the manager has no open turn (idle-warm included), from the oldest pending update.
@@ -464,7 +464,7 @@ Not verifiable on this machine: plain-Linux reachability (§17.4).
 - **Q9 loop guard** none in v0.0.1.
 - **Q11** `list_peers` always returns the humans.
 - **Q13** no cancellation of a join followed by a leave; the moved agent relies on S4's restart.
-- **Q17 CLI** `open-factory send` deferred.
+- **Q17 CLI** `bwn send` deferred.
 - **R4** a top-level agent that ends up errored notifies the humans' inbox.
 
 Revised during review (W6), the reasoning chain kept visible: **Q5** (3/5) first applied the 30 s window to every manager state. The round-1 self-review showed that delays a working manager's updates past its turn end, against the product and AC 2, so **R1** (4/5) made updates pending at a turn end due at once. The round-2 re-review showed R1 lets a chatty report drive back-to-back update-only turns, so **R5** (3/5, flagged: timing rules are where Or most often revises) applies the turn-end rule only after a turn that was not update-only; after an update-only turn the window applies.
@@ -477,4 +477,4 @@ Consumed: **#44** (agent listener, bridge-gateway bind, per-process tokens, Linu
 
 Untouched: **#23** (uuid binding; S3's pending-until-confirmed rule stands), #26, #30–#36, #39–#43, #45.
 
-Follow-ups: a loop guard for agent ping-pong (#47); `open-factory send` (#48); authenticating the in-container CLI as the agent (#49); detecting a custom Docker `host-gateway-ip` (#50).
+Follow-ups: a loop guard for agent ping-pong (#47); `bwn send` (#48); authenticating the in-container CLI as the agent (#49); detecting a custom Docker `host-gateway-ip` (#50).

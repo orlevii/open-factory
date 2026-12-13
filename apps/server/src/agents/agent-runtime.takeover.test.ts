@@ -1,14 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { localTransport } from "@open-factory/harness";
-import { createFakeCodex } from "@open-factory/harness/testing";
+import { localTransport } from "@brownie/harness";
+import { createFakeCodex } from "@brownie/harness/testing";
 import {
   BROWSER_TURNED_OFF,
   type ConfigSnapshot,
   type QueueItem,
   type ServerMessage,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import type { BrowserState } from "../browser/manager.ts";
 import { createCodexAdapter } from "../harnesses/codex/adapter.ts";

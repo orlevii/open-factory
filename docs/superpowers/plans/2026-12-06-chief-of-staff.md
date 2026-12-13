@@ -15,13 +15,13 @@ The Chief of Staff is a persistent agent with `chief_of_staff = true`, reporting
 **Spec:**
 - `docs/superpowers/specs/2026-12-06-chief-of-staff.md` (main; cited as "spec §n")
 - `docs/superpowers/specs/2026-12-06-chief-of-staff-visibility.md` (cited as "vis §n")
-- UI design: `/home/ubuntu/open-factory/agents/mwxh1qxw/workspace/handoffs/chief-of-staff-design.md` (cited as "design §n")
+- UI design: `/home/ubuntu/brownie/agents/mwxh1qxw/workspace/handoffs/chief-of-staff-design.md` (cited as "design §n")
 
 Read all three before starting. Copy, states and layout come from the design unless the spec overrides them.
 
 ## Setup (once, by the dev)
 
-- **Worktrees:** branches stack in order: `feat/chief-of-staff` (A1) → `feat/chief-of-staff-2` (A2) → … → `feat/chief-of-staff-6` (A6) → `feat/chief-of-staff-7` (B1) → `feat/chief-of-staff-8` (B2). Each lives at `/home/ubuntu/projects/open-factory/.worktrees/chief-of-staff[-N]`, created from the previous branch.
+- **Worktrees:** branches stack in order: `feat/chief-of-staff` (A1) → `feat/chief-of-staff-2` (A2) → … → `feat/chief-of-staff-6` (A6) → `feat/chief-of-staff-7` (B1) → `feat/chief-of-staff-8` (B2). Each lives at `/home/ubuntu/projects/brownie/.worktrees/chief-of-staff[-N]`, created from the previous branch.
 - **Test Postgres:** your own container, created if absent:
   `docker run -d --name cos-pg -e POSTGRES_USER=factory -e POSTGRES_PASSWORD=factory -e POSTGRES_DB=factory -p 5478:5432 postgres:18`
 - **Every test command** pins the database. **Never use :5432**: it is the live factory, and the main checkout's `.env` points at it.
@@ -29,7 +29,7 @@ Read all three before starting. Copy, states and layout come from the design unl
 - **Smoke runs:** `PORT=3178` and your own `FACTORY_HOME` (e.g. `/tmp/cos-home`). Never 3000 or 3001.
 - **Commands:** never run the full suite (2 vCPUs). Per task, run:
   - the named test files: `pnpm vitest run <files>`;
-  - a scoped typecheck: `pnpm --filter @open-factory/<server|web|shared|db> exec tsc --noEmit`;
+  - a scoped typecheck: `pnpm --filter @brownie/<server|web|shared|db> exec tsc --noEmit`;
   - lint: `pnpm biome check <changed paths>`.
 
   CI is the gate.
@@ -361,7 +361,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - `MentionPrincipal` for agent rendering gains `label?: string`. `renderMentions(..., "agent")` writes the bare label for it, with no `<@` syntax (vis §5.1).
 
 - [ ] **Step 1: Change the signatures.**
-- [ ] **Step 2: Run `pnpm --filter @open-factory/server exec tsc --noEmit`, then fix every listed call site.** Pass `req.viewer`, the tool's viewer or `SYSTEM`. Choose `SYSTEM` only for factory-internal code. Any id that comes from user input must be resolved through a by-ref lookup.
+- [ ] **Step 2: Run `pnpm --filter @brownie/server exec tsc --noEmit`, then fix every listed call site.** Pass `req.viewer`, the tool's viewer or `SYSTEM`. Choose `SYSTEM` only for factory-internal code. Any id that comes from user input must be resolved through a by-ref lookup.
 - [ ] **Step 3: Run the existing tests of the touched modules:** `apps/server/src/principals/*.test.ts`, `apps/server/src/messaging/neighborhood.test.ts`, `apps/server/src/messaging/router.test.ts`, `apps/server/src/routes/principals.test.ts`.
 - [ ] **Step 4: Commit:** `refactor: every agent lookup names its viewer`.
 
@@ -728,7 +728,7 @@ Order: Task A2.1 first, then A2.2. The required `Viewer` makes `tsc` list every 
   - `step=2` with no usable credential → step 1.
 - Create: `apps/web/src/features/onboarding/onboarding-frame.tsx`:
   - the shared layout (spec §7.3): AuthCard's `min-h-svh` and safe-area padding, the Wordmark, Sign out, "Step N of 2", heading focus on arrival;
-  - document title "Set up · Open Factory";
+  - document title "Set up · Brownie";
   - skeleton and load-failure states.
 - Test: create `apps/web/src/test/onboarding.test.tsx`.
 

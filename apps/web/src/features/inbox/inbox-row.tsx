@@ -1,4 +1,4 @@
-import { plainPreview, senderHandle } from "@open-factory/shared";
+import { plainPreview, senderHandle } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
 import { type ComponentProps, type MouseEvent, memo, type ReactNode, useMemo } from "react";
@@ -194,7 +194,7 @@ function labelOf(item: InboxItem, time: string, now: number): string {
 // A grid row's single track would stretch to the 4.5rem minimum, and the lines' auto tracks with it
 // (a two-line row's line one grew to 27px): `content-center` keeps the track at its content and
 // centres it, so line one is always one 18px line with the time on the name's baseline.
-export const LINK_CLASS = "of-row grid min-h-[4.5rem] content-center py-2 pr-2 pl-0 text-sm";
+export const LINK_CLASS = "bwn-row grid min-h-[4.5rem] content-center py-2 pr-2 pl-0 text-sm";
 
 /**
  * One inbox row: a single link, three lines, an ink dot in a fixed slot when unread.

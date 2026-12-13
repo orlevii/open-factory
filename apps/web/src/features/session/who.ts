@@ -1,4 +1,4 @@
-import { scanMentions } from "@open-factory/shared/mentions";
+import { scanMentions } from "@brownie/shared/mentions";
 
 const LABEL = /\|([^>]+)>$/;
 

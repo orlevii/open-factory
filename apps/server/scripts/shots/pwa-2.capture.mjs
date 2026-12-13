@@ -1,6 +1,6 @@
 // Shots for PWA PR 2 (see docs/shots.md): the install strip at the top of the Inbox (phone only), the iPhone
 // "Add to Home Screen" sheet, the "Install app" row in the user menu (also inside the phone nav drawer) and the
-// strip above the empty-Inbox line. Each setup seeds `of-install-hint` with two
+// strip above the empty-Inbox line. Each setup seeds `bwn-install-hint` with two
 // distinct earlier days (so the strip is due) and either dispatches a fake `beforeinstallprompt` (Android) or reports
 // an iPhone Safari 17 user agent. The strip is mobile-only, so its 1280 shots show its absence. Insets are emulated
 // at 375 as in pwa-1.capture.mjs.
@@ -36,7 +36,7 @@ const IPHONE_UA =
 async function seedHint(page) {
   await page.addInitScript(() => {
     localStorage.setItem(
-      "of-install-hint",
+      "bwn-install-hint",
       JSON.stringify({ days: ["2026-01-05", "2026-01-06"], dismissals: 0 }),
     );
   });

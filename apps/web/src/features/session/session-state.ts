@@ -9,7 +9,7 @@ import type {
   ServerMessage,
   SessionEvent,
   SubagentProgress,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { rawKey, speechCount, textRowKey } from "./rows";
 
 /** A held message you cancelled (U3 §6.4): the line "Message cancelled. Undo" shows in its place among

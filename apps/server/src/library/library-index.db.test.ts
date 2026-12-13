@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { ConfigReadModel } from "../agents/config-read-model.ts";
 import { AgentConfigStore } from "../agents/config-store.ts";

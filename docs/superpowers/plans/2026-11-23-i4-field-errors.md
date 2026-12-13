@@ -39,8 +39,8 @@
   - Forms never hand-write `outcomeKey`; they use `useOutcome()` (Task 4).
   - `AuthCard`, `FormFrame` and `InlineForm` take `ref` as a plain prop (React 19), with no `formRef` prop and no `forwardRef`.
 - **Resource rules:** only one browser evidence pass or full test suite runs at a time on this machine, because CPU is shared. Evidence passes take the harness lock (`run.sh`, `/tmp/of-u4-evidence.lock`), and a full-suite run should not overlap one. Tasks run targeted tests: `pnpm vitest run --maxWorkers=50% <paths>`. The full suite (`pnpm test -- --maxWorkers=50%`) runs only in Task 20.
-- **Evidence:** fake Claude only (`fake.mjs`). Never use real Claude credentials, never touch `~/.open-factory-spike`, and never start real agents.
-- `docs/product/` is gitignored and belongs to the owner. Read it from `/Users/orlevi/projects/open-factory/docs/product/` and never edit its docs. The only writes allowed there are evidence outputs under `ui-review/u4-evidence/i4/`.
+- **Evidence:** fake Claude only (`fake.mjs`). Never use real Claude credentials, never touch `~/.brownie-spike`, and never start real agents.
+- `docs/product/` is gitignored and belongs to the owner. Read it from `/Users/orlevi/projects/brownie/docs/product/` and never edit its docs. The only writes allowed there are evidence outputs under `ui-review/u4-evidence/i4/`.
 - **Commands** (run from the worktree root): `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test -- --maxWorkers=50%`.
 - **Commits** are conventional (`feat(web): …`, `feat(shared): …`, `feat(server): …`, `docs: …`) and end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - **TDD:** in every task, write the failing test, run it to see it fail, implement, run it to see it pass, then commit. Tests check behaviour (ARIA, focus, text, classes in the contract), not pixel values.
@@ -1247,14 +1247,14 @@ describe("I4 field errors (class contract)", () => {
 ### Task 21: Real-browser check of the acceptance criteria (evidence pass)
 
 **Files:**
-- Create (outside the repo, owner's evidence folder): `/Users/orlevi/projects/open-factory/docs/product/ui-review/u4-evidence/i4/checks/c40_field_boxes.py`, `c41_copy_lines.py`, `c42_focus_scroll.py`, `c43_motion_frames.py`. Outputs go to `../i4/shots` and `../i4/results` (`PR=i4`).
+- Create (outside the repo, owner's evidence folder): `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/i4/checks/c40_field_boxes.py`, `c41_copy_lines.py`, `c42_focus_scroll.py`, `c43_motion_frames.py`. Outputs go to `../i4/shots` and `../i4/results` (`PR=i4`).
 
 Only one evidence pass or full test suite runs at a time on this machine. `run.sh` takes the lock. Fake Claude only; never real Claude agents or credentials.
 
 - [ ] **Step 1: Snapshot the built branch.**
   ```bash
-  cd /Users/orlevi/projects/open-factory/docs/product/ui-review/u4-evidence/harness
-  ./snapshot.sh /Users/orlevi/projects/open-factory/.worktrees/i4-field-errors $TMPDIR/u4-evidence-snapshot-i4
+  cd /Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness
+  ./snapshot.sh /Users/orlevi/projects/brownie/.worktrees/i4-field-errors $TMPDIR/u4-evidence-snapshot-i4
   ```
 - [ ] **Step 2: Write `c40_field_boxes.py`** with `u4lib`:
   - Run every form in spec §4: sign-in, sign-up (bootstrap), New task, task detail editors, New and Edit schedule, New and Edit agent, New template, Add credential/project/secret (sheet and inline), the settings row forms, Factory settings, the compact popover and ConfirmDialog.

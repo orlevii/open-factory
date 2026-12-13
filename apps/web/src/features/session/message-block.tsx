@@ -1,4 +1,4 @@
-import type { MessageAttachment } from "@open-factory/shared";
+import type { MessageAttachment } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CalendarClock, Clock, Factory } from "lucide-react";

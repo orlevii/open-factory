@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import type { AgentSummary } from "@brownie/shared";
 import type { SheetSpec } from "@/features/sheets/sheet-store";
 
 export interface RankedAgent {

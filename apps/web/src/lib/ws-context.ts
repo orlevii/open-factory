@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from "@open-factory/shared";
+import type { ClientMessage, ServerMessage } from "@brownie/shared";
 import { createContext, useContext } from "react";
 import type { WsStatus } from "./ws";
 

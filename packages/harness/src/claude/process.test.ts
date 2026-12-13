@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 import { describe, expect, test, vi } from "vitest";
 import { createFakeClaude, FakeTransport } from "../../testing/index.ts";
 import { StderrTail } from "../process-support.ts";

@@ -1,19 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import {
-  type AgentRuntimeSpec,
-  localTransport,
-  RpcClient,
-  type Transport,
-} from "@open-factory/harness";
+import { type AgentRuntimeSpec, localTransport, RpcClient, type Transport } from "@brownie/harness";
 import {
   CODEX_USER_CODE,
   CODEX_VERIFICATION_URL,
   type CodexAttemptView,
   type CodexSignInState,
   MSG,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { ApiError } from "../../../errors.ts";
 
 // Spec §14. Nothing here logs or returns the user code or any auth content (the code goes only to the owner's view):
@@ -203,7 +198,7 @@ export class CodexDeviceLogin {
         rpc.request(
           "initialize",
           {
-            clientInfo: { name: "open-factory", title: "Open Factory", version: "1" },
+            clientInfo: { name: "brownie", title: "Brownie", version: "1" },
             capabilities: { experimentalApi: false },
           },
           REQUEST_MS,

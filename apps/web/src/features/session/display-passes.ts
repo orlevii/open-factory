@@ -1,4 +1,4 @@
-import type { ToolArgs } from "@open-factory/shared";
+import type { ToolArgs } from "@brownie/shared";
 import type { Row, SubagentRow, ToolRow } from "./rows";
 
 const NO_CHILDREN: readonly Row[] = Object.freeze([]);

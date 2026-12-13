@@ -29,9 +29,7 @@ try {
     const diff = spawnSync("diff", ["-r", tmp, target], { encoding: "utf8" });
     if (diff.status !== 0) {
       console.error(diff.stdout || diff.stderr);
-      console.error(
-        "codex protocol drift: run `pnpm --filter @open-factory/harness codex:protocol`",
-      );
+      console.error("codex protocol drift: run `pnpm --filter @brownie/harness codex:protocol`");
       process.exit(1);
     }
     console.log("codex protocol up to date");

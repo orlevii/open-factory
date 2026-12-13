@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";

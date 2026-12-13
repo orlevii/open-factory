@@ -4,7 +4,7 @@ import {
   type AgentConfigResponse,
   type ConfigureAgentResponse,
   IDENTITY_NOT_SAVED,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -27,7 +27,7 @@ const URL = `/api/agents/${ANA}/config`;
 const CONF = `/api/agents/${ANA}/configure`;
 const YAML = "# picked by Or\nruntime: docker\nmodel: opus # keep\n";
 const loaded = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
-  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
+  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/brownie/base:main" },
   files: {
     "agent.yaml": { content: YAML, hash: "y1" },
     "AGENTS.md": { content: "# Role\n", hash: "a1" },

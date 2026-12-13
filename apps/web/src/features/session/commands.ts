@@ -6,7 +6,7 @@ import {
   classifyInput,
   deniedReason,
   type ServerMessage,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { hashKey, type QueryClient, queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { CompletionItem, CompletionSource } from "@/components/composer/composer";

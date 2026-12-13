@@ -1,4 +1,4 @@
-import type { LiveCron } from "@open-factory/shared";
+import type { LiveCron } from "@brownie/shared";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
 /** S9 UI design §4.2: names the crons lost; the button names the action. Failures stay in the dialog's alert line. */

@@ -1,4 +1,4 @@
-import type { RateLimitState } from "@open-factory/shared";
+import type { RateLimitState } from "@brownie/shared";
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RateLimitLine } from "./rate-limit-line";

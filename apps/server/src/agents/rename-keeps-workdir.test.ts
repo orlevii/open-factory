@@ -1,5 +1,5 @@
 import path from "node:path";
-import { createFakeClaude } from "@open-factory/harness/testing";
+import { createFakeClaude } from "@brownie/harness/testing";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { makeTestApp } from "../test/helpers.ts";
 import { testRef } from "../test/principals.ts";
@@ -75,7 +75,7 @@ test("an agent renamed between two starts keeps its workdir and resumes its sess
   expect(first?.env.GIT_AUTHOR_NAME).toBe("dev");
   expect(second?.env.GIT_AUTHOR_NAME).toBe("dev-renamed");
   expect([first?.env.GIT_AUTHOR_EMAIL, second?.env.GIT_AUTHOR_EMAIL]).toEqual([
-    `${ref}@open-factory.local`,
-    `${ref}@open-factory.local`,
+    `${ref}@brownie.local`,
+    `${ref}@brownie.local`,
   ]);
 });

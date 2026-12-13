@@ -1,5 +1,5 @@
-import type { AgentRuntimeSpec, Mount } from "@open-factory/harness";
-import { isFactoryEnvName, isReservedEnvName } from "@open-factory/shared";
+import type { AgentRuntimeSpec, Mount } from "@brownie/harness";
+import { isFactoryEnvName, isReservedEnvName } from "@brownie/shared";
 import type { CredentialDelivery } from "../harnesses/types.ts";
 import type { AgentRunConfig } from "./config-resolver.ts";
 
@@ -42,7 +42,7 @@ export function buildAgentEnv(
   runtime: "local" | "docker",
 ): Record<string, string> {
   // The resolver already refuses a yaml env or secrets entry with a tier-1 name; dropping them here too keeps a name the
-  // factory owns (OPEN_FACTORY_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
+  // factory owns (BROWNIE_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
   const allowed = (m: Record<string, string>) =>
     Object.fromEntries(Object.entries(m).filter(([k]) => !isReservedEnvName(k)));
   // Env only here: a credential's files were written by its adapter and are mounted (Docker) or linked (local) by
@@ -61,10 +61,10 @@ export function buildAgentEnv(
   for (const k of extra.credential.unset ?? []) delete env[k]; // exactly one credential var, whatever a secret is called
   Object.assign(env, extra.credential.env);
   env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = extra.handle;
-  env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = `${extra.ref}@open-factory.local`;
+  env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = `${extra.ref}@brownie.local`;
   if (runtime === "docker") {
-    delete env.OPEN_FACTORY_URL;
-    if (extra.agentUrl) env.OPEN_FACTORY_URL = extra.agentUrl;
+    delete env.BROWNIE_URL;
+    if (extra.agentUrl) env.BROWNIE_URL = extra.agentUrl;
   }
   // With the setting off the names are dropped, so an agent's own env never carries them (config issue, §6.1).
   delete env.AGENT_BROWSER_CDP;
@@ -75,7 +75,7 @@ export function buildAgentEnv(
     env.AGENT_BROWSER_CDP_HEADERS = JSON.stringify({ Authorization: `Bearer ${extra.agentToken}` });
   }
   // Last, so no secret can override it. Never log it.
-  env.OPEN_FACTORY_AGENT_TOKEN = extra.agentToken;
+  env.BROWNIE_AGENT_TOKEN = extra.agentToken;
   // The list in shared is what agent configs and profiles may never set; it must name everything set here.
   for (const k of Object.keys(env))
     if (

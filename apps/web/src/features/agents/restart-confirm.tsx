@@ -1,4 +1,4 @@
-import type { RestartStatus } from "@open-factory/shared";
+import type { RestartStatus } from "@brownie/shared";
 import { useSyncExternalStore } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 

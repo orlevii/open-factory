@@ -1,5 +1,5 @@
-import { MAX_BODY_BYTES } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { MAX_BODY_BYTES } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
@@ -210,7 +210,7 @@ describe("I1 §5.1: raw session input", () => {
         })
       ).statusCode,
     ).toBe(401);
-    const token = drv.last.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+    const token = drv.last.spec.env.BROWNIE_AGENT_TOKEN as string;
     const res = await call(
       undefined,
       "POST",

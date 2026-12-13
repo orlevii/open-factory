@@ -1,7 +1,7 @@
 // Live workspace check for S4 (spec §18.4). Not part of `pnpm test`.
 // Needs Postgres (pnpm compose up -d), a real `claude` on PATH and CLAUDE_CODE_OAUTH_TOKEN in the env.
 // Uses a throwaway database, a temp FACTORY_HOME and a temp host skills dir; never touches ~/.claude
-// or ~/open-factory. Builds everything through buildApp (logger off) and drives AgentService,
+// or ~/brownie. Builds everything through buildApp (logger off) and drives AgentService,
 // CredentialService, ProjectService and the runtimes directly. Model: haiku. Never prints the token.
 import { execFileSync } from "node:child_process";
 import {
@@ -15,10 +15,10 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { createDb, MIGRATIONS_DIR, migrate } from "@open-factory/db";
-import { createTestDatabase } from "@open-factory/db/testing";
-import { createClaudeDriver, localTransport } from "@open-factory/harness";
-import type { AnyEvent } from "@open-factory/shared";
+import { createDb, MIGRATIONS_DIR, migrate } from "@brownie/db";
+import { createTestDatabase } from "@brownie/db/testing";
+import { createClaudeDriver, localTransport } from "@brownie/harness";
+import type { AnyEvent } from "@brownie/shared";
 import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { ApiError } from "../src/errors.ts";
@@ -30,7 +30,7 @@ import { byHandle } from "./by-handle.ts";
 const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
 if (!token) {
   console.error(
-    'Run with: CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" pnpm smoke:workspace',
+    'Run with: CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)" pnpm smoke:workspace',
   );
   process.exit(1);
 }
@@ -65,7 +65,7 @@ class StopRun extends Error {}
 
 // ---------- temp dirs ----------
 // realpath: macOS tmpdir is a /var symlink and Claude reports the resolved cwd.
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "of-smoke-ws-")));
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-ws-")));
 const factoryHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");

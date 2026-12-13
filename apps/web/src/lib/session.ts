@@ -1,4 +1,4 @@
-import { ApiError, apiFetch, type Me, meSchema } from "@open-factory/shared";
+import { ApiError, apiFetch, type Me, meSchema } from "@brownie/shared";
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 
 /** The signed-in user, as `GET /api/me` answers (handle and ref come from the user's principal). */

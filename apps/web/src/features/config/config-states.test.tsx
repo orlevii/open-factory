@@ -1,8 +1,4 @@
-import type {
-  AgentConfigResponse,
-  AgentSummary,
-  ConfigureAgentResponse,
-} from "@open-factory/shared";
+import type { AgentConfigResponse, AgentSummary, ConfigureAgentResponse } from "@brownie/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -45,7 +41,7 @@ const identity = (handle: string, version: string): AgentConfigResponse["identit
   version,
 });
 const cfg = (over: Partial<AgentConfigResponse> = {}): AgentConfigResponse => ({
-  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
+  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/brownie/base:main" },
   files: {
     "agent.yaml": file("runtime: docker\nmodel: sonnet\n", "h-yaml"),
     "AGENTS.md": file("You review.\n", "h-md"),

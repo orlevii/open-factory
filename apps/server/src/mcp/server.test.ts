@@ -1,4 +1,4 @@
-import { type BackgroundTask, backgroundCounts } from "@open-factory/shared";
+import { type BackgroundTask, backgroundCounts } from "@brownie/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { EventStore } from "../agents/event-store.ts";
 import { insertAgent } from "../agents/testing/rows.ts";

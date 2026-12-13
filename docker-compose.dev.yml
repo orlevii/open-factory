@@ -1,10 +1,12 @@
+name: brownie
+
 services:
   postgres:
     image: postgres:18
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: password
-      POSTGRES_DB: factory
+      POSTGRES_DB: brownie
     ports:
       - "5432:5432"
     volumes:
@@ -16,3 +18,4 @@ services:
       retries: 20
 volumes:
   pgdata:
+    name: brownie-pgdata

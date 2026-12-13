@@ -6,7 +6,7 @@
 
 **Architecture:** The server already copies a profile at create (PR 2 Task 5) and saves an agent as a profile (PR 2 Task 4, `ProfileIndex.fromAgent`). This PR makes `profile` optional on create (REST and `create_agent`), rebuilds the New agent sheet around a handle-first, defaults-first form, adds a Save as profile sheet on Configure, and renames the account sheet. No new server concepts.
 
-**Tech Stack:** TypeScript, Fastify, Zod (`@open-factory/shared`), React 19 + TanStack Router/Query, shadcn/Radix, Vitest + Testing Library, Biome.
+**Tech Stack:** TypeScript, Fastify, Zod (`@brownie/shared`), React 19 + TanStack Router/Query, shadcn/Radix, Vitest + Testing Library, Biome.
 
 **Spec:** `docs/superpowers/specs/2026-11-28-profiles-and-kits-design.md`, §17 row 5. Sections: §8.1, §8.2, §13.0, §13.1, §13.4, §13.5 (New profile unstacked), §13.8, §11 (`create_agent`), §16, §18a. The earlier plans are `docs/superpowers/plans/2026-11-29-kits-{1-agent-config,2-profiles,3-secrets,4-kits}.md`.
 

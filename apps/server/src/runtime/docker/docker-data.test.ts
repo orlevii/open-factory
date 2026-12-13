@@ -20,7 +20,7 @@ const IMAGE = "ghcr.io/example/base:test";
 const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
 function setup() {
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-docker-data-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-docker-data-")));
   const docker = new FakeDockerClient();
   const containers = new ContainerManager({ docker, log, imageLabels: testImageLabels });
   const data = new DockerData({ docker, containers, factoryHome: home, image: IMAGE, log });
@@ -187,7 +187,7 @@ describe("leftover helpers", () => {
     const other = await docker.create({ Image: IMAGE, Labels: { [LABEL_HELPER]: "/srv/other" } });
     const agent = await docker.create({
       Image: IMAGE,
-      Labels: { "io.open-factory.agent-id": "a1" },
+      Labels: { "io.brownie.agent-id": "a1" },
     });
     await docker.start(helper);
     await data.removeLeftovers();

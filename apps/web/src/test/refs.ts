@@ -1,4 +1,4 @@
-import { REF_ALPHABET } from "@open-factory/shared";
+import { REF_ALPHABET } from "@brownie/shared";
 
 /** A stable fake ref for a handle, in the real alphabet: fixtures name agents by handle, routes and caches by ref. */
 export function refFor(handle: string): string {

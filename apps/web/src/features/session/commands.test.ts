@@ -1,4 +1,4 @@
-import type { AgentCommandsResponse, Command } from "@open-factory/shared";
+import type { AgentCommandsResponse, Command } from "@brownie/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, test, vi } from "vitest";
 import { refFor } from "@/test/refs";

@@ -4,7 +4,7 @@ import {
   type Layer,
   type LayerSource,
   resolveCapabilities,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 
 const sourceKey = (s: LayerSource) => (s.kind === "kit" ? `kit:${s.name}` : s.kind);
 

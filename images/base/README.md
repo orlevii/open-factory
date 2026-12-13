@@ -1,19 +1,19 @@
-# Open Factory base image
+# Brownie base image
 
-`ghcr.io/orlevii/open-factory/base` — Ubuntu 24.04 with a full developer toolchain, Claude Code and Codex, for linux/amd64 and linux/arm64. It holds only the `open-factory` CLI (a root-owned copy in `/usr/local/bin`); the factory bind-mounts its own CLI at `/opt/factory/bin/open-factory`, which comes first on `PATH`, and reaches its MCP server over HTTP. Upgrading Claude Code or Codex means rebuilding the image.
+`ghcr.io/orlevii/brownie/base` — Ubuntu 24.04 with a full developer toolchain, Claude Code and Codex, for linux/amd64 and linux/arm64. It holds only the `bwn` CLI (a root-owned copy in `/usr/local/bin`); the factory bind-mounts its own CLI at `/opt/brownie/bin/bwn`, which comes first on `PATH`, and reaches its MCP server over HTTP. Upgrading Claude Code or Codex means rebuilding the image.
 
 ## Contents
 
 - **System:** build-essential, pkg-config, libssl-dev, libffi-dev, libyaml-dev, zlib1g-dev, curl, wget, git, gh, ripgrep, fd, jq, yq (mikefarah), unzip, zip, less, vim, htop, openssh-client, gnupg, tmux, sudo, tini; `en_US.UTF-8`; UTC (set `TZ` to change). The shell is bash
 - **mise:** `/usr/local/bin/mise`, pinned and verified against `mise.sha256`. It manages every versioned tool; see [Tools and mise](#tools-and-mise)
 - **Default tools:** Node 24 with pnpm, and Python 3.12 with uv and poetry. Node, Python and pnpm are mise system installs under `/usr/local/share/mise`, selected by `/etc/mise/config.toml`; they run offline
-- **Claude Code:** `/usr/local/bin/claude`, auto-updater disabled. The version is the `io.open-factory.claude.version` label
-- **Codex:** `/usr/local/bin/codex` and its code-mode host `/usr/local/bin/codex-code-mode-host` (Codex runs every tool through it), pinned release tarballs verified against `codex.sha256` and `codex-code-mode-host.sha256`. The version is the `io.open-factory.codex.version` label
+- **Claude Code:** `/usr/local/bin/claude`, auto-updater disabled. The version is the `io.brownie.claude.version` label
+- **Codex:** `/usr/local/bin/codex` and its code-mode host `/usr/local/bin/codex-code-mode-host` (Codex runs every tool through it), pinned release tarballs verified against `codex.sha256` and `codex-code-mode-host.sha256`. The version is the `io.brownie.codex.version` label
 - **User:** non-root `agent` (bash). Everything the image ships is root-owned and read-only; the agent writes only its tools folder, its home and its mounts. `agent` has passwordless `sudo`, but the factory runs containers with `no-new-privileges`, so it doesn't work there
 
 ## Tools and mise
 
-`/opt/factory/tools` is the tools folder. The factory mounts a per-agent host folder there that survives restarts, recreates and image upgrades; without a mount, the entrypoint gives the image's empty folder to `agent`. It holds:
+`/opt/brownie/tools` is the tools folder. The factory mounts a per-agent host folder there that survives restarts, recreates and image upgrades; without a mount, the entrypoint gives the image's empty folder to `agent`. It holds:
 
 - mise's installs, shims, cache and state (`MISE_DATA_DIR`, `MISE_CACHE_DIR`, `MISE_STATE_DIR`);
 - the uv, pip, poetry and npm caches, and the pnpm store (`$PNPM_HOME/store`);
@@ -35,30 +35,30 @@ The folders on `PATH` that the agent can write (the tools folder's shims and bin
 | `HOST_UID`, `HOST_GID` | Both or neither, integers ≥ 1. `agent` is remapped to them at start, so files written through bind mounts are owned by the host user. Unset: runs as `1000:1000` with a warning. `0`, partial or invalid values: exit 64 |
 | PID 1                  | `tini`                                                                                                                                                                                                                   |
 | Default command        | `sleep infinity` (keeps the container alive for `docker exec`)                                                                                                                                                           |
-| Ready marker           | `/run/open-factory/ready` appears once the remap for this start has finished. Launchers mount a tmpfs at `/run/open-factory` so a stop clears it                                                                         |
+| Ready marker           | `/run/brownie/ready` appears once the remap for this start has finished. Launchers mount a tmpfs at `/run/brownie` so a stop clears it                                                                         |
 | Running commands       | `docker exec -u agent -w <dir> <container> <cmd>`. A plain `docker exec` without `-u` runs as **root**                                                                                                                   |
-| CLI mount              | The factory mounts the CLI read-only at `/opt/factory/bin/open-factory` (already on `PATH`)                                                                                                                              |
+| CLI mount              | The factory mounts the CLI read-only at `/opt/brownie/bin/bwn` (already on `PATH`)                                                                                                                              |
 
 Interactive use:
 
 ```
-docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/orlevii/open-factory/base:main bash
+docker run --rm -it -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) ghcr.io/orlevii/brownie/base:main bash
 ```
 
 ## Extending
 
-Build custom images `FROM ghcr.io/orlevii/open-factory/base:<version>` (the version of the factory that runs them) and rebuild them after each factory upgrade. The image's `USER` is root, so `apt-get` works directly. Leave `USER` as root at the end.
+Build custom images `FROM ghcr.io/orlevii/brownie/base:<version>` (the version of the factory that runs them) and rebuild them after each factory upgrade. The image's `USER` is root, so `apt-get` works directly. Leave `USER` as root at the end.
 
 ```dockerfile
-FROM ghcr.io/orlevii/open-factory/base:<version>
+FROM ghcr.io/orlevii/brownie/base:<version>
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 ```
 
-The image's environment points every tool's installs and caches at the tools folder, and the factory mounts each agent's own folder over it. Anything a `RUN` step leaves in `/opt/factory/tools` is hidden at runtime, and without a mount it leaves root-owned files the agent can't write. Install system-wide instead, and keep caches out of the image:
+The image's environment points every tool's installs and caches at the tools folder, and the factory mounts each agent's own folder over it. Anything a `RUN` step leaves in `/opt/brownie/tools` is hidden at runtime, and without a mount it leaves root-owned files the agent can't write. Install system-wide instead, and keep caches out of the image:
 
 ```dockerfile
-FROM ghcr.io/orlevii/open-factory/base:<version>
+FROM ghcr.io/orlevii/brownie/base:<version>
 # A mise tool for every agent: a system install, then select it in the system config.
 RUN export MISE_DATA_DIR=/usr/local/share/mise MISE_CACHE_DIR=/tmp/mise-cache MISE_STATE_DIR=/tmp/mise-state \
  && mise install --system go@1.25 && mise reshim \
@@ -74,7 +74,7 @@ RUN UV_TOOL_DIR=/usr/local/share/uv/tools UV_TOOL_BIN_DIR=/usr/local/bin UV_CACH
 mise reads every `/etc/mise/conf.d/*.toml` after `/etc/mise/config.toml`. A Playwright browser goes to a root-owned folder:
 
 ```dockerfile
-FROM ghcr.io/orlevii/open-factory/base:<version>
+FROM ghcr.io/orlevii/brownie/base:<version>
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 RUN npm_config_cache=/tmp/npm-cache npx -y playwright install --with-deps chromium && rm -rf /tmp/npm-cache
 ```
@@ -82,14 +82,14 @@ RUN npm_config_cache=/tmp/npm-cache npx -y playwright install --with-deps chromi
 A `RUN` step that runs `node`, `npm`, `python` or `pnpm` goes through mise's shims, and mise keeps its own state in the tools folder. End the Dockerfile by emptying it:
 
 ```dockerfile
-RUN find /opt/factory/tools -mindepth 1 -delete
+RUN find /opt/brownie/tools -mindepth 1 -delete
 ```
 
-Check with `docker run --rm --entrypoint ls <image> -A /opt/factory/tools`, which should print nothing.
+Check with `docker run --rm --entrypoint ls <image> -A /opt/brownie/tools`, which should print nothing.
 
 ## agent-browser
 
-Every base image has the `agent-browser` CLI, pinned by `agent-browser-version`. It has no browser of its own: an agent with the Browser setting on drives the factory's browser container (`ghcr.io/orlevii/open-factory/browser`, see [Built-in browser](https://orlevii.github.io/open-factory/self-hosting/browser/)) through `AGENT_BROWSER_CDP`. The old `base:browser` image (the base plus a Playwright Chromium) is gone.
+Every base image has the `agent-browser` CLI, pinned by `agent-browser-version`. It has no browser of its own: an agent with the Browser setting on drives the factory's browser container (`ghcr.io/orlevii/brownie/browser`, see [Built-in browser](https://orlevii.github.io/brownie/self-hosting/browser/)) through `AGENT_BROWSER_CDP`. The old `base:browser` image (the base plus a Playwright Chromium) is gone.
 
 ## Tags
 
@@ -104,9 +104,9 @@ Every tag is a manifest list for linux/amd64 and linux/arm64. Pin a digest for f
 
 ```
 v=$(curl -fsSL https://downloads.claude.ai/claude-code-releases/latest)
-pnpm install --frozen-lockfile && pnpm --filter @open-factory/cli build   # the image copies the built CLI
-docker build -t open-factory-base:test --build-context cli=apps/cli/dist --build-arg CLAUDE_CODE_VERSION=$v --build-arg DOCKER_VERSION=$(cat images/base/docker-version) --build-arg CODEX_VERSION=$(cat images/base/codex-version) --build-arg AGENT_BROWSER_VERSION=$(cat images/base/agent-browser-version) images/base
-images/base/test/smoke.sh open-factory-base:test $v   # on macOS add SMOKE_SKIP_OWNERSHIP=1
+pnpm install --frozen-lockfile && pnpm --filter @brownie/cli build   # the image copies the built CLI
+docker build -t brownie-base:test --build-context cli=apps/cli/dist --build-arg CLAUDE_CODE_VERSION=$v --build-arg DOCKER_VERSION=$(cat images/base/docker-version) --build-arg CODEX_VERSION=$(cat images/base/codex-version) --build-arg AGENT_BROWSER_VERSION=$(cat images/base/agent-browser-version) images/base
+images/base/test/smoke.sh brownie-base:test $v   # on macOS add SMOKE_SKIP_OWNERSHIP=1
 ```
 
 The contract checks need GNU coreutils `timeout` on PATH (on macOS: `brew install coreutils`; `gtimeout` alone is not enough unless aliased).

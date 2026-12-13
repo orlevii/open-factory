@@ -1,4 +1,4 @@
-import type { MessageRow } from "@open-factory/db";
+import type { MessageRow } from "@brownie/db";
 
 /**
  * U3 §6.4 (Q26, D2): the message isn't the caller's to cancel or restore. Only a `kind = 'message'` row the session

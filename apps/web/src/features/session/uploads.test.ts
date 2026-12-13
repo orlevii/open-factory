@@ -1,4 +1,4 @@
-import type { MessageAttachment, SessionEvent } from "@open-factory/shared";
+import type { MessageAttachment, SessionEvent } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { NETWORK_ERROR } from "@/components/composer/composer";
 import { FakeXhr, file, holdFrames, installFakeXhr, lastXhr } from "@/test/fake-xhr";

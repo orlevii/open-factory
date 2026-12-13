@@ -1,4 +1,4 @@
-import { statusSchema } from "@open-factory/shared";
+import { statusSchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type postgres from "postgres";
 import { FACTORY_VERSION } from "../version.ts";

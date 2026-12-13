@@ -1,4 +1,4 @@
-import { agentResponseSchema, createChiefOfStaffBodySchema } from "@open-factory/shared";
+import { agentResponseSchema, createChiefOfStaffBodySchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { signedInUser } from "../auth/scope.ts";
 

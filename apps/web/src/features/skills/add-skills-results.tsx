@@ -1,4 +1,4 @@
-import type { foundSkillSchema } from "@open-factory/shared";
+import type { foundSkillSchema } from "@brownie/shared";
 import { memo, useCallback, useId, useState } from "react";
 import type { z } from "zod";
 import { Button } from "@/components/ui/button";

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { RuntimeJournal } from "@open-factory/db";
+import type { RuntimeJournal } from "@brownie/db";
 
 const run = promisify(execFile);
 

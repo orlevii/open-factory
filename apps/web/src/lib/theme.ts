@@ -5,7 +5,7 @@ export type ThemePreference = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 
 /** Per-browser storage key. index.html reads the same key before first paint; keep them in sync. */
-export const THEME_STORAGE_KEY = "of-theme";
+export const THEME_STORAGE_KEY = "bwn-theme";
 
 /** Browser chrome colour per theme: the steel and graphite grounds in styles.css. */
 const THEME_COLOR: Record<ResolvedTheme, string> = { light: "#F2F4F5", dark: "#15171A" };

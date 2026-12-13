@@ -30,15 +30,15 @@ export const browserRunDir = (factoryHome: string, ref: string) =>
 /** The inner Docker's data folder (`/var/lib/docker`) of a Docker inside agent. Under state, never in the workdir. */
 export const dockerDataDir = (factoryHome: string, ref: string) =>
   path.join(agentStateDir(factoryHome, ref), "docker");
-/** The agent's tools folder (mise installs, caches), bound read-write at `/opt/factory/tools`. Under state, never in the workdir. */
+/** The agent's tools folder (mise installs, caches), bound read-write at `/opt/brownie/tools`. Under state, never in the workdir. */
 export const toolsDir = (factoryHome: string, ref: string) =>
   path.join(agentStateDir(factoryHome, ref), "tools");
 
 /** `<home>/state/workspaces/<ownerRef>/keys`: the workspace's Codex key files, one per process; mounted once. */
 export const workspaceKeysDir = (factoryHome: string, ownerRef: string) =>
   path.join(factoryHome, "state", "workspaces", ownerRef, "keys");
-/** `<workdir>/.of-keys`: where the owner's `keys/` folder is mounted, read-only, in its container. */
-export const workspaceKeysMount = (workdir: string) => path.join(workdir, ".of-keys");
+/** `<workdir>/.bwn-keys`: where the owner's `keys/` folder is mounted, read-only, in its container. */
+export const workspaceKeysMount = (workdir: string) => path.join(workdir, ".bwn-keys");
 
 /** `<home>/kits`: every kit's folder (spec §5.1). Never mounted. */
 export const kitsDir = (factoryHome: string) => path.join(factoryHome, "kits");

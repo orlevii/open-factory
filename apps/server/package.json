@@ -1,14 +1,14 @@
 {
-  "name": "@open-factory/server",
+  "name": "@brownie/server",
   "private": true,
   "type": "module",
   "dependencies": {
     "@fastify/static": "^10.1.11",
     "@fastify/websocket": "^11.3.7",
     "@modelcontextprotocol/server": "2.4.0",
-    "@open-factory/db": "workspace:*",
-    "@open-factory/harness": "workspace:*",
-    "@open-factory/shared": "workspace:*",
+    "@brownie/db": "workspace:*",
+    "@brownie/harness": "workspace:*",
+    "@brownie/shared": "workspace:*",
     "better-auth": "^1.7.25",
     "dockerode": "^5.0.1",
     "drizzle-orm": "^0.45.4",

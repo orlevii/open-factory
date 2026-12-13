@@ -1,7 +1,7 @@
 /** Constants and helpers the skill-source services share (spec §6.2, §9.4). */
 import { createHash } from "node:crypto";
 import { stat, utimes } from "node:fs/promises";
-import { cutGraphemes } from "@open-factory/shared";
+import { cutGraphemes } from "@brownie/shared";
 import { ApiError } from "../errors.ts";
 import { redactOutput } from "../redact.ts";
 import { GitError } from "./git.ts";

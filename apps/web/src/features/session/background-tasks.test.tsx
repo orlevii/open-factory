@@ -1,4 +1,4 @@
-import type { AgentSummary, BackgroundTask } from "@open-factory/shared";
+import type { AgentSummary, BackgroundTask } from "@brownie/shared";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";

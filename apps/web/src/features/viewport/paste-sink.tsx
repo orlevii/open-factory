@@ -1,4 +1,4 @@
-import { VIEWPORT_PASTE_MAX } from "@open-factory/shared";
+import { VIEWPORT_PASTE_MAX } from "@brownie/shared";
 import { type RefObject, useEffect, useLayoutEffect } from "react";
 import { keysHintId } from "./desktop-input";
 import { agentName, useViewport } from "./viewport-context";

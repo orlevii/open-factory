@@ -13,7 +13,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type Actor,
   actsAsHuman,
@@ -46,7 +46,7 @@ import {
   profileYamlShape,
   resolveCapabilities,
   touchesLocalRuntime,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";

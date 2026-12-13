@@ -1,4 +1,4 @@
-import { type CredentialSummary, HARNESSES, type HarnessId } from "@open-factory/shared";
+import { type CredentialSummary, HARNESSES, type HarnessId } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Check } from "lucide-react";

@@ -1,4 +1,4 @@
-import { ApiError, type InviteItem, type UserAdminItem } from "@open-factory/shared";
+import { ApiError, type InviteItem, type UserAdminItem } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleSlash, Plus } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";

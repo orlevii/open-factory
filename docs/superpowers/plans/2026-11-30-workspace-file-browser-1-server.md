@@ -4,7 +4,7 @@
 
 **Goal (part 1):** the shared schemas and the four server routes, behind a signed-in session, that follow links by design (spec §4, §6). Part 2 (`2026-11-30-workspace-file-browser-2-web.md`) builds the web page on top. **Whole feature:** a Files page per agent at `/agents/<ref>/files/<path>`: browse the workspace tree (following every link), view text, preview images, edit and save text with the base-hash conflict check, and download any file.
 
-**Architecture:** A new server module `apps/server/src/files/` (plain `fs` that follows links, by design) behind four signed-in-human routes under `/api/agents/:ref/files` (`list`, `file`, `raw`, `PUT file`). Zod schemas and the 1 MiB text cap live in `@open-factory/shared`. The web gets one splat route `agents.$ref_.files.$.tsx`, a `features/files/` folder (tree, listing, path strip, open-file views, a draft hook), a shared conflict block extracted from the profile editor, and small changes to the shared code editor (wrapping, special-character tokens, a lazy language by file name).
+**Architecture:** A new server module `apps/server/src/files/` (plain `fs` that follows links, by design) behind four signed-in-human routes under `/api/agents/:ref/files` (`list`, `file`, `raw`, `PUT file`). Zod schemas and the 1 MiB text cap live in `@brownie/shared`. The web gets one splat route `agents.$ref_.files.$.tsx`, a `features/files/` folder (tree, listing, path strip, open-file views, a draft hook), a shared conflict block extracted from the profile editor, and small changes to the shared code editor (wrapping, special-character tokens, a lazy language by file name).
 
 **Tech Stack:** TypeScript, Fastify + fastify-type-provider-zod, Zod, Postgres (tests only), React 19, TanStack Router/Query, CodeMirror 6 (`@codemirror/language-data` new), Tailwind 4 container queries, Vitest + Testing Library, Biome.
 
@@ -14,7 +14,7 @@
 
 ## Before Task 1: environment
 
-- [ ] Work in a worktree: `git -C /home/ubuntu/projects/open-factory worktree add .worktrees/files-1 -b files/1-server spec/files-file-browser`, then `cd /home/ubuntu/projects/open-factory/.worktrees/files-1 && pnpm install` (your own `node_modules`; never share one).
+- [ ] Work in a worktree: `git -C /home/ubuntu/projects/brownie worktree add .worktrees/files-1 -b files/1-server spec/files-file-browser`, then `cd /home/ubuntu/projects/brownie/.worktrees/files-1 && pnpm install` (your own `node_modules`; never share one).
 - [ ] Test Postgres (never :5432): `docker run -d --name pg-files -e POSTGRES_PASSWORD=password -p 5444:5432 postgres:18` (if it exists: `docker start pg-files`). Then `export DATABASE_URL=postgres://postgres:password@localhost:5444/postgres` in every shell that runs server tests.
 - [ ] Baseline: `pnpm lint 2>&1 | tail -3` shows **57 warnings** and no errors. Record it; the branch must not add warnings.
 - [ ] The host has 7 GB: run one heavy job at a time (never the full suite, a build and a dev server together).
@@ -82,7 +82,7 @@ export function parseWalkedPath(raw: string): string[];          // segments
 export function resolveWalked(workdir: string, segments: string[]): string; // path.join(workdir, ...segments)
 ```
 
-- [ ] **Step 1: failing test.** `test.each(["/etc", "a/../b", "..", "./a", "a//b", "a/", "a\0b"])("%j is refused as invalid_path", …)` expecting a thrown `ApiError` with `status 400`, `code "invalid_path"`; `test.each([["", []], ["projects/open-factory/a b#1%.md", ["projects","open-factory","a b#1%.md"]], [".claude-config", [".claude-config"]]])("%j parses to its segments", …)`.
+- [ ] **Step 1: failing test.** `test.each(["/etc", "a/../b", "..", "./a", "a//b", "a/", "a\0b"])("%j is refused as invalid_path", …)` expecting a thrown `ApiError` with `status 400`, `code "invalid_path"`; `test.each([["", []], ["projects/brownie/a b#1%.md", ["projects","brownie","a b#1%.md"]], [".claude-config", [".claude-config"]]])("%j parses to its segments", …)`.
 - [ ] **Step 2:** `pnpm vitest run apps/server/src/files/walked-path.test.ts` → FAIL.
 - [ ] **Step 3:** implement (split on `/`; reject leading `/`, empty, `.`, `..`, NUL; `ApiError` from `apps/server/src/errors.ts`).
 - [ ] **Step 4:** → PASS. **Step 5:** commit `feat(server): walked workspace paths`.
@@ -230,7 +230,7 @@ Save algorithm, under `KeyLock` (`profiles/key-lock.ts`, one instance per `Works
 
 ### Task 8: Server wrap-up check
 
-- [ ] **Step 1:** `pnpm --filter @open-factory/server exec tsc --noEmit` → clean. `pnpm biome check apps/server/src/files apps/server/src/routes/files.ts apps/server/src/http` → no new warnings.
+- [ ] **Step 1:** `pnpm --filter @brownie/server exec tsc --noEmit` → clean. `pnpm biome check apps/server/src/files apps/server/src/routes/files.ts apps/server/src/http` → no new warnings.
 - [ ] **Step 2:** `git diff spec/files-file-browser -- apps/server/src/workspace apps/server/src/kits apps/server/src/profiles apps/server/src/mcp` → only `apps/server/src/workspace/files.ts`'s `writeAtomic` (the optional mode and its doc comment). Everything else is untouched (the hardened paths).
 - [ ] **Step 3:** commit fixes, if any.
 
@@ -251,7 +251,7 @@ Save algorithm, under `KeyLock` (`profiles/key-lock.ts`, one instance per `Works
 
 ### Task 8P: PR body
 
-- [ ] **Step 1:** write `/home/ubuntu/projects/open-factory/.worktrees/files-1-pr-body.md` (never committed) following `.github/pull_request_template.md`, every section filled, template comments removed:
+- [ ] **Step 1:** write `/home/ubuntu/projects/brownie/.worktrees/files-1-pr-body.md` (never committed) following `.github/pull_request_template.md`, every section filled, template comments removed:
   - Title line: `feat(server): workspace file routes (list, read, raw, save) that follow links`.
   - What / Why: link the spec and both plans; "Part 1 of 2 of the workspace file browser; stacked on spec/files-file-browser (itself on status/2-ui, #232); ships in the same deploy. Part 2 adds the web page."
   - A short section **The boundary** summarising spec §4: only `apps/server/src/files/` follows links, why, what stays untouched, and the tests that pin it (the link-outside-workspace test, the 401 sweep).

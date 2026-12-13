@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type ConfigDoc, describeChanges, resolveCapabilities } from "@open-factory/shared";
+import { type ConfigDoc, describeChanges, resolveCapabilities } from "@brownie/shared";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
 import { fakeKitRefs, noKitSaves } from "../kits/testing/fake-kits.ts";
@@ -458,7 +458,7 @@ test("a GitHub update writes config_changed for every agent using the skill and 
 });
 
 test("a profile whose skill became missing shows the issue after libraryChanged, not before", async () => {
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-lib-cc-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-lib-cc-")));
   const src = path.join(home, "src");
   mkdirSync(path.join(src, "tdd"), { recursive: true });
   writeFileSync(path.join(src, "tdd", "SKILL.md"), "---\nname: tdd\n---\n# tdd\n");

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type Actor,
   CREDENTIAL_CHANGED,
@@ -7,7 +7,7 @@ import {
   type CredentialSummary,
   type HarnessId,
   MSG,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { and, eq, sql } from "drizzle-orm";
 import type { ConfigAgent, ConfigReadModel } from "../agents/config-read-model.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";

@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { emptyDoc, FACTORY_ENV_NAMES } from "@open-factory/shared";
+import { emptyDoc, FACTORY_ENV_NAMES } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import {
@@ -135,7 +135,7 @@ test.each([
     "factory env in secrets",
     {
       "profile.yaml":
-        "harness: claude\ndescription: Leads.\ndisplay_name: X\nsecrets:\n  OPEN_FACTORY_X: github-token\n",
+        "harness: claude\ndescription: Leads.\ndisplay_name: X\nsecrets:\n  BROWNIE_X: github-token\n",
     },
     /^Reserved by the factory\.$/,
   ],
@@ -416,7 +416,7 @@ test("a skill both listed and bundled is the in-layer pick-one issue (§7.2), an
 });
 
 test("validateEffective never echoes an env name that fails the name rule", async () => {
-  const bad = "OPEN_FACTORY_sk-ant-SECRET0123";
+  const bad = "BROWNIE_sk-ant-SECRET0123";
   const issues = await validateEffective(
     { ...baseDoc(), yaml: { ...baseDoc().yaml, env: { [bad]: "v" } } },
     ctx,

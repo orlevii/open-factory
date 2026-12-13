@@ -1,5 +1,5 @@
-import type { AgentSummary } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import type { AgentSummary } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { useQuery } from "@tanstack/react-query";
 import { holderOf } from "@/features/session/status-badge";
 import { sessionQueryOptions } from "@/lib/session";

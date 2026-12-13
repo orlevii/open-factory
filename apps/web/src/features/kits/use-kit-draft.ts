@@ -6,7 +6,7 @@ import {
   type ProfileIssue,
   type PutKitFilesBody,
   profileIssueSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";

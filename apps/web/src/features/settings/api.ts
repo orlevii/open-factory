@@ -15,7 +15,7 @@ import {
   secretSummarySchema,
   secretsListSchema,
   usersAdminListSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 

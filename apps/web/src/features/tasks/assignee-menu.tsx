@@ -1,4 +1,4 @@
-import type { TaskAgent } from "@open-factory/shared";
+import type { TaskAgent } from "@brownie/shared";
 import { AttributedSender } from "@/components/attributed-sender";
 import type { ComboOption } from "@/components/ui/combobox";
 import { AgentCombobox } from "@/features/agents/agent-combobox";

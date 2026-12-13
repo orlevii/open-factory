@@ -6,7 +6,7 @@ import {
   type HarnessId,
   type HarnessModel,
   type Onboarding,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CircleAlert, Pencil } from "lucide-react";

@@ -1,4 +1,4 @@
-import { normaliseRef } from "@open-factory/shared";
+import { normaliseRef } from "@brownie/shared";
 
 /** A mention-looking token in text: `<@ref>` or `<@ref|label>` (the label is ignored). Whether the ref is real is `normaliseRef`'s call. */
 const MENTION = /<@([0-9A-Za-z]{8})(?:\|[^<>\n]*)?>/g;
@@ -14,7 +14,7 @@ function split(node: MdNode): MdNode[] | undefined {
     if (!principalRef) continue;
     const start = m.index ?? 0;
     if (start > at) out.push({ type: "text", value: value.slice(at, start) });
-    out.push({ type: "mention", data: { hName: "of-mention", hProperties: { principalRef } } });
+    out.push({ type: "mention", data: { hName: "bwn-mention", hProperties: { principalRef } } });
     at = start + m[0].length;
   }
   if (out.length === 0) return undefined;
@@ -38,7 +38,7 @@ function walk(node: MdNode): void {
   }
 }
 
-/** Turns `<@ref>` text into `of-mention` elements that `Markdown` renders as chips. Never inside code. */
+/** Turns `<@ref>` text into `bwn-mention` elements that `Markdown` renders as chips. Never inside code. */
 export function remarkMentions() {
   return (tree: MdNode) => walk(tree);
 }

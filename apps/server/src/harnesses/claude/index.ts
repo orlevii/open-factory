@@ -1,6 +1,6 @@
 import path from "node:path";
-import type { HarnessDriver } from "@open-factory/harness";
-import { CLAUDE_BUILTINS, HARNESSES } from "@open-factory/shared";
+import type { HarnessDriver } from "@brownie/harness";
+import { CLAUDE_BUILTINS, HARNESSES } from "@brownie/shared";
 import { FIELD_MSG } from "../../field-messages.ts";
 import { claudeConfigDirOf } from "../../workspace/paths.ts";
 import type { HarnessAdapter } from "../types.ts";
@@ -72,7 +72,7 @@ export function createClaudeAdapter(o: {
       name: "claude",
       host: o.bins.host,
       docker: o.bins.docker,
-      imageLabel: "io.open-factory.claude.version",
+      imageLabel: "io.brownie.claude.version",
     },
     harnessCapabilities: meta.capabilities,
     runtimes: meta.runtimes,

@@ -1,4 +1,4 @@
-import { mentionOf } from "@open-factory/shared/mentions";
+import { mentionOf } from "@brownie/shared/mentions";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type { AgentRuntime } from "../agents/agent-runtime.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";

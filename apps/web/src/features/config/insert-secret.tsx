@@ -1,4 +1,4 @@
-import { isStrictEnvDisplayName } from "@open-factory/shared";
+import { isStrictEnvDisplayName } from "@brownie/shared";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";

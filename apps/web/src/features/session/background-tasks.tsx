@@ -1,4 +1,4 @@
-import { type AgentSummary, backgroundNoun } from "@open-factory/shared";
+import { type AgentSummary, backgroundNoun } from "@brownie/shared";
 import { type RefObject, useCallback } from "react";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";

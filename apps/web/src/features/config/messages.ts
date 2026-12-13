@@ -1,4 +1,4 @@
-import { CONFIG_MSG, isStrictEnvDisplayName, MODEL_MSG } from "@open-factory/shared";
+import { CONFIG_MSG, isStrictEnvDisplayName, MODEL_MSG } from "@brownie/shared";
 
 /** Field notes of the Configuration form (I4 rules: at most 40 characters, no interpolated value). */
 export const CONFIG_FIELD_MSG = {
@@ -325,7 +325,7 @@ export const DOCKER_SETTING_COPY = {
   noEngineLink: "Run settings → Image",
   didntStart: "Docker inside didn't start last time; see the agent's session.",
   docsLink: "How to install Sysbox",
-  docsUrl: "https://orlevii.github.io/open-factory/self-hosting/docker-inside/",
+  docsUrl: "https://orlevii.github.io/brownie/self-hosting/docker-inside/",
   on: "On",
   off: "Off",
   dataLabel: "Docker data",

@@ -1,12 +1,12 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type AgentStatus,
   type FactCode,
   MAX_BODY_BYTES,
   type QueueItem,
   type RefusalCode,
-} from "@open-factory/shared";
-import { agentMentionOf, unknownRefError } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { agentMentionOf, unknownRefError } from "@brownie/shared/mentions";
 import { and, eq, inArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { AgentStartError } from "../agents/errors.ts";

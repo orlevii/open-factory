@@ -23,7 +23,7 @@ A fake app-server replays the spike's recorded traffic. The base image gains a p
   - version `0.172.0`;
   - tarballs `https://github.com/openai/codex/releases/download/rust-v0.172.0/codex-{x86_64,aarch64}-unknown-linux-musl.tar.gz`;
   - sha256 `a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392` (x86_64) and `0b99526c185a4425fe96a2214fb7b6a6a7f7c1471883b7afbebe97e15e83e79e` (aarch64);
-  - image label `io.open-factory.codex.version`.
+  - image label `io.brownie.codex.version`.
 - **Thread settings, always:** `approvalPolicy: "never"`, `sandbox: "danger-full-access"`. `model` is sent only when set, and `effort` only on `turn/start` when set.
 - **Codex home:** `CODEX_HOME = <workspace>/.codex-home` (mode 0700), never under `/tmp`.
 - **Key file:**
@@ -109,7 +109,7 @@ If a name differs in the merged PR 2/3 code, use the merged name. The behaviour 
 - Produces: types imported as `import type { ServerNotification, ClientRequest, ThreadItem, … } from "./protocol/index.ts"`, and `v2` types from `./protocol/v2/index.ts`.
 
 - [ ] **Step 1:** Write `codex-protocol.mjs`. It reads `images/base/codex-version`, checks that `$FACTORY_CODEX_BIN --version` (default `codex`) prints `codex-cli <version>` and exits 1 naming both versions otherwise, then runs `codex app-server generate-ts --out <tmp>` and replaces `src/codex/protocol/` with the output. With `--check`, it diffs instead and exits 1 on any difference.
-- [ ] **Step 2:** Run `pnpm --filter @open-factory/harness codex:protocol`. Expected: about 98 root and 703 `v2/` files written, and `pnpm --filter @open-factory/harness typecheck` passes. Exclude `src/codex/protocol/` from Biome lint.
+- [ ] **Step 2:** Run `pnpm --filter @brownie/harness codex:protocol`. Expected: about 98 root and 703 `v2/` files written, and `pnpm --filter @brownie/harness typecheck` passes. Exclude `src/codex/protocol/` from Biome lint.
 - [ ] **Step 3:** Add a CI job that installs `@openai/codex@$(cat images/base/codex-version)` and runs `codex:protocol --check`.
 - [ ] **Step 4:** Run `node packages/harness/scripts/codex-protocol.mjs --check` locally. Expected: exit 0. Change one generated file and run it again. Expected: exit 1. Revert.
 - [ ] **Step 5: Commit** `chore(harness): pin Codex 0.172.0 and vendor its app-server protocol types`.
@@ -245,7 +245,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
   - stdio: `{command:"node", args:["s.js"], env:{GH_TOKEN:"${GH_TOKEN}", LEVEL:"debug"}}` → `{command:"node", args:["s.js"], env:{LEVEL:"debug"}, env_vars:["GH_TOKEN"]}`.
   - Refusals (`test.each`): `env:{FOO:"${BAR}"}`, `args:["--t","${T}"]` and `env:{A:"x${B}"}` → the issue `MCP server sentry in kit monitoring uses a header Codex can't express.` (the server and layer from the source).
   - http: `headers:{Authorization:"Bearer ${TOK}"}` → `bearer_token_env_var:"TOK"`. `headers:{"X-Key":"${K}"}` → `env_http_headers:{"X-Key":"K"}`. `headers:{"X-Key":"pre-${K}"}` → refused.
-  - factory: `{url, bearer_token_env_var:"OPEN_FACTORY_AGENT_TOKEN"}`, always present.
+  - factory: `{url, bearer_token_env_var:"BROWNIE_AGENT_TOKEN"}`, always present.
   - `renderConfigToml` output parsed back with a TOML parser equals the Global Constraints object exactly (approval, sandbox, store, history, shell policy, features, web_search, mcp). A value-like secret never appears: render with env containing `sk-test-SECRET` and assert the string is absent.
   - `renderRules([["git","push","--force"],["rm","-rf","/"]])` → two `prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")` lines with JSON-quoted tokens. A token with `"` and `\` is escaped. Check with `codex execpolicy check --rules <file> git push --force` → `"decision":"forbidden"` (free, local) in a test gated on `FACTORY_CODEX_BIN` being present.
 - [ ] **Step 2:** Run `pnpm vitest run apps/server/src/harnesses/codex`. Expected: FAIL.
@@ -331,7 +331,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
 
 **Interfaces:**
 - Consumes: Tasks 3–9.
-- Produces: `codexAdapter: HarnessAdapter`, registered under `"codex"`. It's available when `FACTORY_CODEX_BIN --version` succeeds at boot and the image label `io.open-factory.codex.version` is present.
+- Produces: `codexAdapter: HarnessAdapter`, registered under `"codex"`. It's available when `FACTORY_CODEX_BIN --version` succeeds at boot and the image label `io.brownie.codex.version` is present.
 
 - [ ] **Step 1: Write the failing tests:**
   - assembled (real Postgres, fake Codex through the local transport, as the Claude assembled tests do):
@@ -377,7 +377,7 @@ Fixture format: keep the spike's `{dir, t, line}` records. The fake replays only
   - arch → triple;
   - download `codex-<triple>.tar.gz`, check its sha256 against `codex.sha256` (`COPY` it in) with `sha256sum -c`;
   - extract and `install -m 0755 codex /usr/local/bin/codex`;
-  - label `io.open-factory.codex.version="${CODEX_VERSION}"`.
+  - label `io.brownie.codex.version="${CODEX_VERSION}"`.
   
   The image description says "Claude Code and Codex".
 - [ ] **Step 2:** `check-binaries.sh` runs `claude --version` and `codex --version` inside the image and compares them with the pins. Call it from the build workflow after the build.
@@ -467,7 +467,7 @@ The factory MCP server links a `send_message` to the calling tool row through Cl
   - (e) a restart → the next message continues the same thread (`agents.session_id` unchanged, earlier context recalled);
   - (f) an interrupt during `sleep 20` → the interrupted marker and an idle agent.
 - [ ] **Step 4:** Save the server-side traffic for this run as scrubbed fixtures, and `grep -E 'sk-[A-Za-z0-9_-]{8,}'` must find nothing. Stop and delete the throwaway home, the DB container and the agent container.
-- [ ] **Step 4b: Real Claude Code session in the same factory** (free with the OAuth token, no of-cto OK needed). Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.open-factory-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `FACTORY_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Create a Claude Code agent next to the Codex one, send a hello and one shell command, and check that its Session view is unchanged. Note it in the PR body.
+- [ ] **Step 4b: Real Claude Code session in the same factory** (free with the OAuth token, no of-cto OK needed). Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.brownie-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `FACTORY_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Create a Claude Code agent next to the Codex one, send a hello and one shell command, and check that its Session view is unchanged. Note it in the PR body.
 - [ ] **Step 5: Commit** `test(harness): Codex end-to-end fixtures from the real run`. Report the token usage to of-cto.
 
 ### Task 16: Docs

@@ -1,5 +1,5 @@
-import { ApiError, type TaskActivity, type TaskDetail } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { ApiError, type TaskActivity, type TaskDetail } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {

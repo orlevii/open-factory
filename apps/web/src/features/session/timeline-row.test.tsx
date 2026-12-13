@@ -3,7 +3,7 @@ import {
   BROWSER_TURNED_ON,
   DOCKER_TURNED_ON,
   type SessionEvent,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -115,7 +115,7 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     {
       type: "container",
       action: "created",
-      image: "open-factory-base:dev",
+      image: "brownie-base:dev",
       imageId: "sha256:1",
     },
     { type: "container", action: "recreated", image: "x", imageId: "sha256:2" },
@@ -147,7 +147,7 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     "Resumed after the server restarted",
     "Started a new session",
     "New session started by @or. Earlier history stays above; the agent no longer remembers it.",
-    "Container created (open-factory-base:dev)",
+    "Container created (brownie-base:dev)",
     "Container re-created: image or mounts changed",
     "Stopped 2 leftover processes",
     "Stopped 1 leftover process",
@@ -808,9 +808,9 @@ test("touch: a press in a row's gutter opens its menu; the row, not the gutter, 
 
 test("prose is never a long-press region: a press on message text does nothing", () => {
   const { card } = pressTimeline();
-  const prose = card.querySelector<HTMLElement>(".prose-of") as HTMLElement;
+  const prose = card.querySelector<HTMLElement>(".prose-bwn") as HTMLElement;
   expect(prose).not.toBeNull();
-  for (const p of document.querySelectorAll(".prose-of")) {
+  for (const p of document.querySelectorAll(".prose-bwn")) {
     expect(p.closest("[data-longpress-region]")).toBeNull();
     expect(p.querySelector("[data-longpress-region]")).toBeNull();
   }
@@ -1013,7 +1013,7 @@ test.each([
   );
   // A person is never a chip with a handle (DESIGN.md: people by name, chips for agents).
   if (name === "@dev")
-    expect(container.querySelector(`[data-of-mention="${refFor("dev")}"]`)).not.toBeNull();
+    expect(container.querySelector(`[data-bwn-mention="${refFor("dev")}"]`)).not.toBeNull();
   else expect(container.textContent).not.toContain("@dana");
 });
 

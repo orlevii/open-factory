@@ -1,5 +1,5 @@
-import type { ServerMessage } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import type { ServerMessage } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { makeTestApp, runtimeOf, signUp } from "../test/helpers.ts";

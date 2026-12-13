@@ -1,4 +1,4 @@
-import type { Hunk, SearchResult } from "@open-factory/shared";
+import type { Hunk, SearchResult } from "@brownie/shared";
 
 /*
  * Harness-neutral bounds on a tool's detail (spec §9.1), so a large file or output is cut the same way whichever

@@ -10,7 +10,7 @@
 3. delete is refused through PR 1's config read model;
 4. `create_profile` gains `from_agent`, the server side of Save as profile.
 
-**Tech Stack:** TypeScript, Fastify, Drizzle/Postgres, Zod (`@open-factory/shared`), React 19 + TanStack Router/Query, Vitest, Biome.
+**Tech Stack:** TypeScript, Fastify, Drizzle/Postgres, Zod (`@brownie/shared`), React 19 + TanStack Router/Query, Vitest, Biome.
 
 **Spec:** `docs/superpowers/specs/2026-11-28-profiles-and-kits-design.md`, §17 row 2. Sections: §5.1, §5.2, §5.5 (profiles table), §8.1 (create copies a profile), §8.2 (server side only), §9 (`profile` param and listing, no kits), §11 (profile tools), §12 (`/api/profiles`), §13.0, §13.5, §14 (profile row), §18a.
 
@@ -102,7 +102,7 @@
   - `spawnAgentToolSchema(["designer"])` accepts `{ profile: "designer", … }` and refuses `template`.
 - [ ] **Step 2:** `pnpm vitest run packages/shared/src/profiles.test.ts` → FAIL.
 - [ ] **Step 3:** Implement. Fix compile errors in `packages/shared` only; server and web follow in their tasks.
-- [ ] **Step 4:** Re-run → PASS; `pnpm --filter @open-factory/shared exec tsc --noEmit` clean.
+- [ ] **Step 4:** Re-run → PASS; `pnpm --filter @brownie/shared exec tsc --noEmit` clean.
 - [ ] **Step 5:** Commit `feat(shared)!: profile.yaml and profile shapes replace templates`.
 
 ## Phase B — Database
@@ -111,7 +111,7 @@
 
 **Files:**
 - Modify: `packages/db/src/schema/factory.ts` (`templates` → `profiles`; drop `last_valid`, `last_valid_hash`; `config` typed `ProfileIndexed`), `packages/db/src/index.ts`
-- Generated: `packages/db/migrations/<next>.sql` via `pnpm --filter @open-factory/db generate`
+- Generated: `packages/db/migrations/<next>.sql` via `pnpm --filter @brownie/db generate`
 
 **Interfaces:**
 - Produces: `schema.profiles { name pk, path, config: ProfileIndexed | null, issues, contentHash, valid, scannedAt }`, where `ProfileIndexed = ProfileConfig & { bundledSkills: string[] }` (the real folder names under `skills/`, replacing `last_valid`'s `local_skill_names`). `type ProfileRow`.
@@ -389,14 +389,14 @@ Apply react-best-practices:
   - **A6:** "a profile's `avatar.svg`, copied at create".
   - **Forms:** "template's folder" → "profile's folder".
 - [ ] **Step 2:** `README.md`/`AGENTS.md`: templates → profiles (layout `profiles/<name>/profile.yaml`, required description, copy on create).
-- [ ] **Step 3:** Smoke scripts compile (`pnpm --filter @open-factory/server exec tsc --noEmit`).
+- [ ] **Step 3:** Smoke scripts compile (`pnpm --filter @brownie/server exec tsc --noEmit`).
 - [ ] **Step 4:** Commit `docs: profiles replace templates`.
 
 ## Phase F — Close
 
 ### Task 15: No template left behind
 
-- [ ] **Step 1:** Run `git grep -nI -i "template" -- apps packages ':!**/routeTree.gen.ts' | grep -v -i "template literal\|database template\|datistemplate\|of_tmpl_\|is_template"`. Every remaining hit is either a generic use (string templates, Postgres template DBs) or fixed now.
+- [ ] **Step 1:** Run `git grep -nI -i "template" -- apps packages ':!**/routeTree.gen.ts' | grep -v -i "template literal\|database template\|datistemplate\|bwn_tmpl_\|is_template"`. Every remaining hit is either a generic use (string templates, Postgres template DBs) or fixed now.
 - [ ] **Step 2:** Commit any fixes, `refactor: remove remaining template references`.
 
 ### Task 16: Whole-branch review

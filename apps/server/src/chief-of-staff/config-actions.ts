@@ -1,4 +1,4 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type Actor,
   type Capabilities,
@@ -6,7 +6,7 @@ import {
   HARNESS_POLICIES,
   harnessIdSchema,
   stripUnsafeText,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { eq, inArray } from "drizzle-orm";
 import { hiddenOwnerLabels } from "../principals/hidden-agents.ts";
 import { viewerOfActor } from "../principals/viewer.ts";

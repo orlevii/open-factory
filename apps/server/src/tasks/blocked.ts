@@ -1,4 +1,4 @@
-import type { TaskStatus } from "@open-factory/shared";
+import type { TaskStatus } from "@brownie/shared";
 
 const settled = (s: TaskStatus) => s === "done" || s === "cancelled";
 

@@ -1,4 +1,4 @@
-import type { Capabilities, LayerSource } from "@open-factory/shared";
+import type { Capabilities, LayerSource } from "@brownie/shared";
 
 /** The effective MCP servers (spec §7.2): the winners of the default kit, the kits and the agent's own mcp.json. */
 export type EffectiveMcp = Capabilities["mcpServers"];
@@ -118,6 +118,6 @@ export function toCodexMcp(
     }
   }
   if (issues.length) return { ok: false, issues };
-  tables.factory = { url: factory.url, bearer_token_env_var: "OPEN_FACTORY_AGENT_TOKEN" };
+  tables.factory = { url: factory.url, bearer_token_env_var: "BROWNIE_AGENT_TOKEN" };
   return { ok: true, tables };
 }

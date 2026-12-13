@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import type { Actor } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { Actor } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { agentRecords } from "../principals/principal-store.ts";

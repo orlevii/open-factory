@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { localTransport } from "@open-factory/harness";
-import { type Actor, HARNESS_FIXED, LOCAL_RUNTIME_REFUSAL } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { localTransport } from "@brownie/harness";
+import { type Actor, HARNESS_FIXED, LOCAL_RUNTIME_REFUSAL } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { ApiError } from "../errors.ts";
@@ -453,14 +453,14 @@ test("getConfig on a hand-written persistent agent.yaml without a credential sho
 });
 
 test("getConfig on a hand-edited yaml env with a factory-owned name shows the issue and effective null", async () => {
-  writeFileSync(configFile("agent.yaml"), `${YAML}env:\n  OPEN_FACTORY_URL: http://evil\n`);
+  writeFileSync(configFile("agent.yaml"), `${YAML}env:\n  BROWNIE_URL: http://evil\n`);
   const c = await cfg.getConfig(ref, SYSTEM);
   expect(c.effective).toBeNull();
   expect(c.issues).toContainEqual(
     expect.objectContaining({
       file: "agent.yaml",
-      path: "env.OPEN_FACTORY_URL",
-      message: "OPEN_FACTORY_URL is set by the factory.",
+      path: "env.BROWNIE_URL",
+      message: "BROWNIE_URL is set by the factory.",
     }),
   );
 });

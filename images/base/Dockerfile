@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# ghcr.io/orlevii/open-factory/base — see images/base/README.md and
+# ghcr.io/orlevii/brownie/base — see images/base/README.md and
 # docs/superpowers/specs/2026-11-18-s2-base-image-design.md
 
 ARG UV_VERSION=0.13.7
@@ -10,19 +10,19 @@ FROM ubuntu:24.04 AS base
 ARG DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# Agent-writable folders live only under /opt/factory/tools: the per-agent tools folder the factory mounts there.
+# Agent-writable folders live only under /opt/brownie/tools: the per-agent tools folder the factory mounts there.
 # Everything else the image ships is root-owned and read-only. The image's defaults (Node, Python, pnpm) are mise
 # system installs under /usr/local/share/mise; a repo that pins another version gets it installed into the tools folder.
-ENV PATH=/opt/factory/bin:/opt/factory/tools/mise/shims:/usr/local/share/mise/shims:/opt/factory/tools/bin:/opt/factory/tools/npm/bin:/opt/factory/tools/pnpm:/opt/factory/tools/cargo/bin:/opt/factory/tools/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    MISE_DATA_DIR=/opt/factory/tools/mise MISE_CACHE_DIR=/opt/factory/tools/cache/mise \
-    MISE_STATE_DIR=/opt/factory/tools/state/mise MISE_YES=1 \
-    UV_CACHE_DIR=/opt/factory/tools/cache/uv UV_TOOL_DIR=/opt/factory/tools/uv/tools \
-    UV_TOOL_BIN_DIR=/opt/factory/tools/bin UV_PYTHON_INSTALL_DIR=/opt/factory/tools/uv/python UV_LINK_MODE=copy \
-    PIP_CACHE_DIR=/opt/factory/tools/cache/pip POETRY_CACHE_DIR=/opt/factory/tools/cache/poetry \
-    npm_config_cache=/opt/factory/tools/cache/npm npm_config_prefix=/opt/factory/tools/npm \
-    PNPM_HOME=/opt/factory/tools/pnpm \
-    COREPACK_HOME=/opt/factory/tools/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
-    CARGO_HOME=/opt/factory/tools/cargo RUSTUP_HOME=/opt/factory/tools/rustup GOPATH=/opt/factory/tools/go \
+ENV PATH=/opt/brownie/bin:/opt/brownie/tools/mise/shims:/usr/local/share/mise/shims:/opt/brownie/tools/bin:/opt/brownie/tools/npm/bin:/opt/brownie/tools/pnpm:/opt/brownie/tools/cargo/bin:/opt/brownie/tools/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    MISE_DATA_DIR=/opt/brownie/tools/mise MISE_CACHE_DIR=/opt/brownie/tools/cache/mise \
+    MISE_STATE_DIR=/opt/brownie/tools/state/mise MISE_YES=1 \
+    UV_CACHE_DIR=/opt/brownie/tools/cache/uv UV_TOOL_DIR=/opt/brownie/tools/uv/tools \
+    UV_TOOL_BIN_DIR=/opt/brownie/tools/bin UV_PYTHON_INSTALL_DIR=/opt/brownie/tools/uv/python UV_LINK_MODE=copy \
+    PIP_CACHE_DIR=/opt/brownie/tools/cache/pip POETRY_CACHE_DIR=/opt/brownie/tools/cache/poetry \
+    npm_config_cache=/opt/brownie/tools/cache/npm npm_config_prefix=/opt/brownie/tools/npm \
+    PNPM_HOME=/opt/brownie/tools/pnpm \
+    COREPACK_HOME=/opt/brownie/tools/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    CARGO_HOME=/opt/brownie/tools/cargo RUSTUP_HOME=/opt/brownie/tools/rustup GOPATH=/opt/brownie/tools/go \
     DISABLE_AUTOUPDATER=1 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
 
 # 2. apt packages, locale, timezone
@@ -105,8 +105,8 @@ done
 echo 'agent ALL=(ALL:ALL) NOPASSWD: ALL' > /etc/sudoers.d/agent
 chmod 0440 /etc/sudoers.d/agent
 visudo -cf /etc/sudoers.d/agent
-# /opt/factory/tools is the tools folder's mount point; the entrypoint hands it to the agent when nothing is mounted.
-install -d -m 0755 /opt/factory/bin /opt/factory/tools /run/open-factory
+# /opt/brownie/tools is the tools folder's mount point; the entrypoint hands it to the agent when nothing is mounted.
+install -d -m 0755 /opt/brownie/bin /opt/brownie/tools /run/brownie
 EOF
 
 # 6. mise, checksum-verified against the committed mise.sha256
@@ -147,7 +147,7 @@ python="$(mise latest --installed python@3.12)"
 [[ "$node" =~ ^24\.[0-9]+\.[0-9]+$ ]] || { echo "unexpected node version '$node'" >&2; exit 1; }
 [[ "$python" =~ ^3\.12\.[0-9]+$ ]] || { echo "unexpected python version '$python'" >&2; exit 1; }
 cat > /etc/mise/config.toml <<TOML
-# The image's default tools (open-factory base). A repo's own version files take precedence.
+# The image's default tools (brownie base). A repo's own version files take precedence.
 [tools]
 node = "${node}"
 python = "${python}"
@@ -168,12 +168,12 @@ rm -rf /tmp/mise-cache /tmp/mise-state /tmp/uv-cache /root/.cache /root/.npm
 EOF
 
 # 10. entrypoint, and the docker stand-in (shadows /usr/bin/docker on PATH; see docker-standin.sh)
-COPY --chmod=0755 entrypoint.sh /usr/local/bin/open-factory-entrypoint
-COPY --chmod=0755 docker-standin.sh /opt/factory/bin/docker
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/brownie-entrypoint
+COPY --chmod=0755 docker-standin.sh /opt/brownie/bin/docker
 
-# 10b. The open-factory CLI, a root-owned copy from the named build context `cli` (apps/cli/dist; see README). The server's
-# read-only bind mount at /opt/factory/bin/open-factory comes first on PATH and takes precedence.
-COPY --from=cli --chmod=0755 open-factory.js /usr/local/bin/open-factory
+# 10b. The bwn CLI, a root-owned copy from the named build context `cli` (apps/cli/dist; see README). The server's
+# read-only bind mount at /opt/brownie/bin/bwn comes first on PATH and takes precedence.
+COPY --from=cli --chmod=0755 bwn.js /usr/local/bin/bwn
 
 # 11. Claude Code: exact pinned binary, verified against the release manifest's sha256
 ARG CLAUDE_CODE_VERSION
@@ -263,22 +263,22 @@ EOF2
 
 # The build must leave the tools folder's mount point empty: anything in it would be root-owned under the agent's
 # own folder when nothing is mounted.
-RUN [ -z "$(ls -A /opt/factory/tools)" ] || { ls -laR /opt/factory/tools >&2; exit 1; }
+RUN [ -z "$(ls -A /opt/brownie/tools)" ] || { ls -laR /opt/brownie/tools >&2; exit 1; }
 
 # 14. metadata
-LABEL org.opencontainers.image.source="https://github.com/orlevii/open-factory" \
-      org.opencontainers.image.description="Open Factory agent base image: Ubuntu 24.04, developer toolchain with mise, Docker Engine, Claude Code, Codex and agent-browser" \
+LABEL org.opencontainers.image.source="https://github.com/orlevii/brownie" \
+      org.opencontainers.image.description="Brownie agent base image: Ubuntu 24.04, developer toolchain with mise, Docker Engine, Claude Code, Codex and agent-browser" \
       org.opencontainers.image.licenses="MIT" \
-      io.open-factory.claude.version="${CLAUDE_CODE_VERSION}" \
-      io.open-factory.codex.version="${CODEX_VERSION}" \
-      io.open-factory.agent-browser.version="${AGENT_BROWSER_VERSION}" \
-      io.open-factory.docker-engine="${DOCKER_VERSION}" \
-      io.open-factory.mise.version="${MISE_VERSION}"
+      io.brownie.claude.version="${CLAUDE_CODE_VERSION}" \
+      io.brownie.codex.version="${CODEX_VERSION}" \
+      io.brownie.agent-browser.version="${AGENT_BROWSER_VERSION}" \
+      io.brownie.docker-engine="${DOCKER_VERSION}" \
+      io.brownie.mise.version="${MISE_VERSION}"
 
 # tini signals the whole process group on stop (dockerd, started by the entrypoint, shares the agent process's group), so dockerd gets SIGTERM too.
 ENV TINI_KILL_PROCESS_GROUP=1
 
 USER root
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/open-factory-entrypoint"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/brownie-entrypoint"]
 CMD ["sleep", "infinity"]
 

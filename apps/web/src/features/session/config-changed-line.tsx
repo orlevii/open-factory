@@ -3,7 +3,7 @@ import {
   BROWSER_TURNED_ON,
   capabilityHeading,
   DOCKER_TURNED_ON,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { InlineMentions } from "@/components/mention/inline-mentions";

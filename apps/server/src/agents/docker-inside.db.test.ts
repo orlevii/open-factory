@@ -1,10 +1,10 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { createClaudeDriver, localTransport } from "@open-factory/harness";
-import { createFakeClaude } from "@open-factory/harness/testing";
-import type { ServerMessage } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { createClaudeDriver, localTransport } from "@brownie/harness";
+import { createFakeClaude } from "@brownie/harness/testing";
+import type { ServerMessage } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
@@ -54,8 +54,8 @@ import { noForward, noopTokens, sendAs, silentLog } from "./testing/runtime-harn
  */
 
 const KEY = "k".repeat(40);
-const IMAGE = "open-factory-base:dev";
-const CLAUDE_LABEL = "io.open-factory.claude.version";
+const IMAGE = "brownie-base:dev";
+const CLAUDE_LABEL = "io.brownie.claude.version";
 const vault = new Vault(KEY);
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let store: EventStore;
@@ -109,9 +109,9 @@ async function setup(o: {
   seq += 1;
   await t.sql`delete from agents`;
   await t.sql`delete from credentials`;
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-dinside-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-dinside-")));
   const hs = realpathSync(mkdtempSync(path.join(tmpdir(), "hs-")));
-  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "of.js");
+  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "bwn.js");
   writeFileSync(cliBundle, "//");
   const handle = `dinside-${seq}`;
   await t.db.insert(schema.credentials).values({

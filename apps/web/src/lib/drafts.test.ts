@@ -13,7 +13,7 @@ import {
 } from "./drafts";
 
 const KEY = sessionDraftKey("dev");
-const stored = () => localStorage.getItem("of-draft:v1:session:dev");
+const stored = () => localStorage.getItem("bwn-draft:v1:session:dev");
 
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.useRealTimers());
@@ -37,7 +37,7 @@ function storageEvent(oldText: string | null, newText: string | null) {
   act(() => {
     window.dispatchEvent(
       new StorageEvent("storage", {
-        key: "of-draft:v1:session:dev",
+        key: "bwn-draft:v1:session:dev",
         oldValue: enc(oldText),
         newValue: enc(newText),
         storageArea: localStorage,
@@ -184,7 +184,7 @@ test("storage that throws (private mode) leaves the hook working", () => {
 
 test("the chat's draft holds text and recipients; each write keeps the other", () => {
   const key = chatDraftKey("dev");
-  const raw = () => localStorage.getItem("of-draft:v1:chat:dev");
+  const raw = () => localStorage.getItem("bwn-draft:v1:chat:dev");
   writeRecipients(key, ["ops"]);
   expect(JSON.parse(raw() as string)).toMatchObject({ text: "", recipients: ["ops"] });
   writeDraft(key, "hi");
@@ -200,7 +200,7 @@ test("stored recipients are validated on read: a string[] under ten (the chat's 
   const key = chatDraftKey("dev");
   const put = (recipients: unknown) =>
     localStorage.setItem(
-      "of-draft:v1:chat:dev",
+      "bwn-draft:v1:chat:dev",
       JSON.stringify({ text: "hi", at: Date.now(), recipients }),
     );
   put(["a", 1]);

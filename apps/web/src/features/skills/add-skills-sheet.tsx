@@ -5,7 +5,7 @@ import {
   normalizeRepo,
   normalizeSubpath,
   type sourcePreviewSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { z } from "zod";

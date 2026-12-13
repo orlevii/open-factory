@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 19, TanStack Router 1.170 / Query 5.107, Radix (`radix-ui` 1.8.1), Tailwind 4.3.5 + tw-animate-css, **Vaul 1.1.2 (new, exact pin)**, Vitest 5 + Testing Library (jsdom), Fastify 5 (one server file), Biome.
 
-**Spec:** `docs/superpowers/specs/2026-11-21-u1-ui-foundation-design.md`. The spec wins over this plan on any conflict. Decision log: https://github.com/orlevii/open-factory/issues/77. Follow-ups that are NOT U1 work and stay open: #78–#83.
+**Spec:** `docs/superpowers/specs/2026-11-21-u1-ui-foundation-design.md`. The spec wins over this plan on any conflict. Decision log: https://github.com/orlevii/brownie/issues/77. Follow-ups that are NOT U1 work and stay open: #78–#83.
 
 The four spec self-contradictions found while planning (§2.3, §12.4, §12.5, §13) have been corrected in the spec. The DESIGN.md detail-title row is `| Detail title (task, in the page body) | Archivo | 20 / 28 | 650 |`.
 
@@ -19,11 +19,11 @@ The four spec self-contradictions found while planning (§2.3, §12.4, §12.5, �
 - **React rule:** every task that touches `apps/web` says "Implementer and reviewer invoke `vercel-react-best-practices` and follow it". This is binding (React + Vite + TanStack, not Next.js: skip server-component and Next-only rules).
 - **TDD:** each task writes the failing test first, runs it red, implements, runs it green, then runs `pnpm typecheck` and `pnpm lint` before committing.
 - **Commands** (from the worktree root):
-  - one web file: `pnpm --filter @open-factory/web exec vitest run <path relative to apps/web>`;
+  - one web file: `pnpm --filter @brownie/web exec vitest run <path relative to apps/web>`;
   - one server file: `pnpm vitest run apps/server/src/<file>.test.ts`;
   - all tests: `pnpm test`; types: `pnpm typecheck`; lint: `pnpm lint` (`pnpm lint:fix` formats); at the end `pnpm lint:ci` and `pnpm build`.
 - **Commits:** conventional message, ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (or the model the implementer actually runs as). The PR body ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
-- **Dependencies:** only `vaul@1.1.2`, added with `pnpm --filter @open-factory/web add --save-exact vaul@1.1.2`. Its `@radix-ui/react-dialog ^1.1.1` resolves to the `1.3.1` already in `pnpm-lock.yaml`. **Never loosen any pnpm supply-chain setting**, no overrides, no exceptions. No `cmdk`, no Sonner, no new shadcn components beyond those written here.
+- **Dependencies:** only `vaul@1.1.2`, added with `pnpm --filter @brownie/web add --save-exact vaul@1.1.2`. Its `@radix-ui/react-dialog ^1.1.1` resolves to the `1.3.1` already in `pnpm-lock.yaml`. **Never loosen any pnpm supply-chain setting**, no overrides, no exceptions. No `cmdk`, no Sonner, no new shadcn components beyond those written here.
 - **Tokens and copy (verbatim from the spec):**
   - `--float-edge`: light `oklch(0.80 0.006 255)`, dark `oklch(0.38 0.008 255)`, increased contrast = `var(--input)`.
   - Avatars: `oklch(0.62 0.07 H)` light / `oklch(0.70 0.07 H)` dark, H = 120, 180, 205, 230, 270, 295, 320, 345.
@@ -66,7 +66,7 @@ U1 ships as five stacked PRs (owner review). Each branch is created from the pre
 | 4 | `u1/4-timeline` (`u1/3-consumers`) | `refactor(web): timeline render performance` | 29–31, V4 |
 | 5 | `u1/5-perceived-speed` (`u1/4-timeline`) | `fix(web): render pages from cached summaries while details load` | 33, 34, V5 |
 
-Boundaries follow the owner's split with one adjustment: PR 3's title drops the `(web)` scope because Task 27 changes `apps/server/src/errors.ts` (AGENTS.md: no scope when a PR spans several). No dependency forced a task across a boundary: PR 1 needs nothing from later PRs (Task 6's rem breakpoint is code; its DESIGN.md wording lands with Task 1 in PR 2); PR 2's primitives need only PR 1; PR 3's consumers need PR 2's primitives (Select, SegmentedControl, Spinner, `runInstant`, `.of-row`); PR 4's memoized `Markdown` keeps the `variant` prop Task 22 adds in PR 3; PR 5 needs Task 4's loaders and the static `Skeleton`. Task numbers are kept for cross-references; execute in the order the sections below list them.
+Boundaries follow the owner's split with one adjustment: PR 3's title drops the `(web)` scope because Task 27 changes `apps/server/src/errors.ts` (AGENTS.md: no scope when a PR spans several). No dependency forced a task across a boundary: PR 1 needs nothing from later PRs (Task 6's rem breakpoint is code; its DESIGN.md wording lands with Task 1 in PR 2); PR 2's primitives need only PR 1; PR 3's consumers need PR 2's primitives (Select, SegmentedControl, Spinner, `runInstant`, `.bwn-row`); PR 4's memoized `Markdown` keeps the `variant` prop Task 22 adds in PR 3; PR 5 needs Task 4's loaders and the static `Skeleton`. Task numbers are kept for cross-references; execute in the order the sections below list them.
 
 ---
 
@@ -91,7 +91,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 
 ```ts
 // apps/web/src/lib/query-client.test.ts
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { z } from "zod";
 import { createQueryClient, shouldRetry } from "./query-client";
@@ -125,13 +125,13 @@ test("production defaults, overridable for tests", () => {
 });
 ```
 
-- [ ] **Step 2: Red** (`pnpm --filter @open-factory/web exec vitest run src/lib/query-client.test.ts`: module not found).
+- [ ] **Step 2: Red** (`pnpm --filter @brownie/web exec vitest run src/lib/query-client.test.ts`: module not found).
 
 - [ ] **Step 3: Implement.**
 
 ```ts
 // apps/web/src/lib/query-client.ts
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { type DefaultOptions, QueryClient } from "@tanstack/react-query";
 import { ZodError } from "zod";
 
@@ -158,7 +158,7 @@ export function createQueryClient(overrides?: DefaultOptions): QueryClient {
 ```
   `main.tsx`: `const queryClient = createQueryClient();` (drop the inline client and the `ApiError` import). `render-app.tsx:16`: `const queryClient = createQueryClient({ queries: { retry: false } });`.
 
-- [ ] **Step 4: Green**, then the whole web suite: `pnpm --filter @open-factory/web exec vitest run`. Tests that now fail because data stays fresh for 30s are fixed by asserting the real behaviour (an explicit `invalidateQueries`, or seeding the cache), **never** by overriding `staleTime` back to 0. Then `pnpm typecheck`, `pnpm lint`.
+- [ ] **Step 4: Green**, then the whole web suite: `pnpm --filter @brownie/web exec vitest run`. Tests that now fail because data stays fresh for 30s are fixed by asserting the real behaviour (an explicit `invalidateQueries`, or seeding the cache), **never** by overriding `staleTime` back to 0. Then `pnpm typecheck`, `pnpm lint`.
 
 - [ ] **Step 5: Commit** `fix(web): one query client for the app and tests; retry 408/429, never schema errors`.
 
@@ -358,7 +358,7 @@ DESIGN.md is reviewed as text, against spec §12, not pinned by a test (owner re
 Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 
 **Files:**
-- Modify: `apps/web/src/styles.css` (`:root` ~66-150, `:root[data-theme="dark"]` 152-205, both `prefers-contrast` blocks 209-235, `.of-ignite` 247-261, `.prose-of` 264-361, the base layer 403-468)
+- Modify: `apps/web/src/styles.css` (`:root` ~66-150, `:root[data-theme="dark"]` 152-205, both `prefers-contrast` blocks 209-235, `.bwn-ignite` 247-261, `.prose-of` 264-361, the base layer 403-468)
 - Create: `apps/web/src/test/ui-contract.test.ts`
 
 - [ ] **Step 1: Write the failing contract test.** It reads `styles.css` and the source tree as text. Per the owner review, `ui-contract.test.ts` holds **only** forbidden-pattern scans and the two behavioural CSS gates below; token values, the row recipe, the status-dot transition and the task-list accent are reviewed as code and checked in the manual screenshots, never restated in a test.
@@ -383,10 +383,10 @@ export function sourceFiles(dir = SRC): string[] {
 
 describe("styles.css", () => {
   test("the loading mark animates only when motion is allowed", () => {
-    const gate = css.match(/@media \(prefers-reduced-motion: no-preference\)\s*{[^}]*\.of-ignite\s*{[^}]*animation:\s*of-ignite/);
+    const gate = css.match(/@media \(prefers-reduced-motion: no-preference\)\s*{[^}]*\.bwn-ignite\s*{[^}]*animation:\s*bwn-ignite/);
     expect(gate).not.toBeNull();
     const outside = css.replace(/@media \(prefers-reduced-motion: no-preference\)\s*{[\s\S]*?}\s*}/g, "");
-    expect(outside).not.toMatch(/\.of-ignite\s*{[^}]*animation/);
+    expect(outside).not.toMatch(/\.bwn-ignite\s*{[^}]*animation/);
   });
   test("keyboard-opened overlays never animate", () => {
     expect(css).toMatch(/\[data-instant\],\s*\[data-instant\] \*\s*{[^}]*animation:\s*none !important/);
@@ -394,23 +394,23 @@ describe("styles.css", () => {
 });
 ```
 
-- [ ] **Step 2: Run red.** `pnpm --filter @open-factory/web exec vitest run src/test/ui-contract.test.ts` → FAIL.
+- [ ] **Step 2: Run red.** `pnpm --filter @brownie/web exec vitest run src/test/ui-contract.test.ts` → FAIL.
 
 - [ ] **Step 3: Edit `styles.css`.**
   - `@theme inline`: add `--color-float-edge: var(--float-edge);` and `--color-avatar-1` … `--color-avatar-8: var(--avatar-N);`.
   - `:root`: `--float-edge: oklch(0.80 0.006 255);` and `--avatar-1: oklch(0.62 0.07 120);` … `--avatar-8: oklch(0.62 0.07 345);`. Dark (`:root[data-theme="dark"]`): `--float-edge: oklch(0.38 0.008 255);`, `--avatar-N: oklch(0.7 0.07 H)`. Both `prefers-contrast: more` blocks: `--float-edge: var(--input);`.
-  - Loading mark (replace lines 247-261 and delete `.of-ignite { animation: none; }` from the base reduced-motion block at ~464):
+  - Loading mark (replace lines 247-261 and delete `.bwn-ignite { animation: none; }` from the base reduced-motion block at ~464):
     ```css
-    @keyframes of-ignite {
+    @keyframes bwn-ignite {
       0% { clip-path: inset(0 100% 0 0); opacity: 1; }
       60% { clip-path: inset(0); }
       85% { opacity: 1; }
       100% { clip-path: inset(0); opacity: 0; }
     }
     /* Still and lit by default; it only animates when motion is allowed (DESIGN.md → The pitch). */
-    .of-ignite { clip-path: inset(0); }
+    .bwn-ignite { clip-path: inset(0); }
     @media (prefers-reduced-motion: no-preference) {
-      .of-ignite { animation: of-ignite 1.2s var(--ease-out) infinite; }
+      .bwn-ignite { animation: bwn-ignite 1.2s var(--ease-out) infinite; }
     }
     ```
   - Prose overflow (after the `.prose-of` token block):
@@ -423,11 +423,11 @@ describe("styles.css", () => {
   - Rows, in a new `@layer components { … }` block:
     ```css
     @layer components {
-      .of-row { transition: background-color 150ms var(--ease-out); }
-      @media (hover: hover) and (pointer: fine) { .of-row:hover { background: var(--accent); } }
-      .of-row:active { background: color-mix(in oklch, var(--accent), var(--foreground) 6%); transition-duration: 0ms; }
-      @media (pointer: coarse) { .of-row:active { transition-delay: 80ms; } }
-      .of-row:focus-visible { outline-offset: -2px; }
+      .bwn-row { transition: background-color 150ms var(--ease-out); }
+      @media (hover: hover) and (pointer: fine) { .bwn-row:hover { background: var(--accent); } }
+      .bwn-row:active { background: color-mix(in oklch, var(--accent), var(--foreground) 6%); transition-duration: 0ms; }
+      @media (pointer: coarse) { .bwn-row:active { transition-delay: 80ms; } }
+      .bwn-row:focus-visible { outline-offset: -2px; }
       [data-status-dot] { transition: background-color 150ms var(--ease-out); }
     }
     ```
@@ -443,7 +443,7 @@ describe("styles.css", () => {
     }
     ```
 
-- [ ] **Step 4: Run green**, plus `pnpm --filter @open-factory/web exec vitest run` (the whole web suite still passes), `pnpm typecheck`, `pnpm lint`. The reviewer checks the token, prose, row and status-dot edits against spec §5.2, §6.8, §7.2, §8.3 by reading the diff.
+- [ ] **Step 4: Run green**, plus `pnpm --filter @brownie/web exec vitest run` (the whole web suite still passes), `pnpm typecheck`, `pnpm lint`. The reviewer checks the token, prose, row and status-dot edits against spec §5.2, §6.8, §7.2, §8.3 by reading the diff.
 
 - [ ] **Step 5: Commit** `feat(web): U1 tokens, loading mark, prose wrapping and row recipe`.
 
@@ -684,7 +684,7 @@ test("no utility hides or replaces the focus ring", () => {
 
 - [ ] **Step 2: Red** (lists the files above).
 
-- [ ] **Step 3: Implement.** Remove `outline-none`/`outline-hidden` and the `focus-visible:ring-*` halos at every listed site. Row links (`agent-tree`, `task-list`, `inbox-row`, `template-list`, `issue-list`) take `.of-row` (which carries the inset outline offset) and drop `hover:bg-sidebar-accent`; sidebar menu buttons and sub-buttons get `focus-visible:outline-offset-[-2px]`; usage table rows and chart bars rely on the base outline (`focus-visible:outline-offset-[-2px]` on full-width rows). `tabs.tsx:81` content: drop `outline-none`.
+- [ ] **Step 3: Implement.** Remove `outline-none`/`outline-hidden` and the `focus-visible:ring-*` halos at every listed site. Row links (`agent-tree`, `task-list`, `inbox-row`, `template-list`, `issue-list`) take `.bwn-row` (which carries the inset outline offset) and drop `hover:bg-sidebar-accent`; sidebar menu buttons and sub-buttons get `focus-visible:outline-offset-[-2px]`; usage table rows and chart bars rely on the base outline (`focus-visible:outline-offset-[-2px]` on full-width rows). `tabs.tsx:81` content: drop `outline-none`.
 
 - [ ] **Step 4: Green**, whole web suite, typecheck, lint. **Step 5: Commit** `fix(web): visible focus everywhere; rows take an inset ring`.
 
@@ -932,7 +932,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 **Interfaces:**
 - Produces: `Drawer` (`direction?: "bottom" | "left"`, `autoFocus` default `true`, plus Vaul Root props), `DrawerContent`, `DrawerHeader`, `DrawerTitle`, `DrawerDescription`, `DrawerBody`, `DrawerFooter`, `DrawerClose`.
 
-- [ ] **Step 1: Add the dependency.** `pnpm --filter @open-factory/web add --save-exact vaul@1.1.2`. Check `git diff pnpm-lock.yaml`: only `vaul@1.1.2` is new (its `@radix-ui/react-dialog` resolves to the existing `1.3.1`). If anything else changes, stop and report. Never touch supply-chain settings.
+- [ ] **Step 1: Add the dependency.** `pnpm --filter @brownie/web add --save-exact vaul@1.1.2`. Check `git diff pnpm-lock.yaml`: only `vaul@1.1.2` is new (its `@radix-ui/react-dialog` resolves to the existing `1.3.1`). If anything else changes, stop and report. Never touch supply-chain settings.
 
 - [ ] **Step 2: Failing test.**
 
@@ -1448,7 +1448,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 - Modify: `routes/_app/index.tsx:23`; `features/inbox/inbox-row.tsx:137` (row grid)
 
 **Interfaces:**
-- Consumes: `agentsQueryOptions` (`features/session/api.ts:48`), `StatusBadge` (`features/session/status-badge.tsx:67`), `.of-row`, `Skeleton`.
+- Consumes: `agentsQueryOptions` (`features/session/api.ts:48`), `StatusBadge` (`features/session/status-badge.tsx:67`), `.bwn-row`, `Skeleton`.
 - Produces: `HomeAgents(): JSX.Element`; pure `orderHomeAgents(agents: AgentSummary[]): AgentSummary[]` (exported for tests).
 
 - [ ] **Step 1: Failing tests.**
@@ -1505,7 +1505,7 @@ export function HomeAgents() {
   // …render the first 8 of `shown`, and "All {N} agents" when `shown.length > 8`…
 }
 ```
-  Panel container: `onPointerEnter={() => { setHovered(true); engage(); }}`, `onPointerLeave={() => { setHovered(false); release(false, focusWithin); }}`, `onFocus={() => { setFocusWithin(true); engage(); }}`, `onBlur={(e) => { if (e.currentTarget.contains(e.relatedTarget as Node)) return; setFocusWithin(false); release(hovered, false); }}`. Extra tests: the pointer leaving while focus stays inside keeps the order frozen; an agent appearing while frozen is appended last; hovering before the query resolves still renders rows when it does. Row: `<Link to="/agents/$slug" params={{ slug }} className="of-row flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5">` with `<StatusBadge status={a.status} size="short" … />` (shrink-0), the name `min-w-0 truncate` with `title`, `@slug` `min-w-0 truncate font-mono text-muted-foreground`. `StatusBadge`/`statusLabel` know only `AgentStatus`, so a stuck or restart-pending agent gets a second visible short label after the badge: `<span className="shrink-0 text-[0.8125rem] text-warning-text">Stuck</span>` (use `text-muted-foreground` if no warning text token exists) or "Restart pending", mirroring `agent-tree.tsx:149`; the test asserts the label text, not only the dot. `index.tsx:23`: `<HomeAgents />`. `inbox-row.tsx:137`: the row wrapper becomes `grid grid-cols-[minmax(0,1fr)_auto] gap-2`.
+  Panel container: `onPointerEnter={() => { setHovered(true); engage(); }}`, `onPointerLeave={() => { setHovered(false); release(false, focusWithin); }}`, `onFocus={() => { setFocusWithin(true); engage(); }}`, `onBlur={(e) => { if (e.currentTarget.contains(e.relatedTarget as Node)) return; setFocusWithin(false); release(hovered, false); }}`. Extra tests: the pointer leaving while focus stays inside keeps the order frozen; an agent appearing while frozen is appended last; hovering before the query resolves still renders rows when it does. Row: `<Link to="/agents/$slug" params={{ slug }} className="bwn-row flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5">` with `<StatusBadge status={a.status} size="short" … />` (shrink-0), the name `min-w-0 truncate` with `title`, `@slug` `min-w-0 truncate font-mono text-muted-foreground`. `StatusBadge`/`statusLabel` know only `AgentStatus`, so a stuck or restart-pending agent gets a second visible short label after the badge: `<span className="shrink-0 text-[0.8125rem] text-warning-text">Stuck</span>` (use `text-muted-foreground` if no warning text token exists) or "Restart pending", mirroring `agent-tree.tsx:149`; the test asserts the label text, not only the dot. `index.tsx:23`: `<HomeAgents />`. `inbox-row.tsx:137`: the row wrapper becomes `grid grid-cols-[minmax(0,1fr)_auto] gap-2`.
 
 - [ ] **Step 4: Green** (+ `test/empty-states.test.tsx`), typecheck, lint. **Step 5: Commit** `fix(web): Home lists real agents, needs-attention first, stable under the pointer`.
 
@@ -1590,7 +1590,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 - [ ] **Step 2: Red** (`pnpm vitest run apps/server/src/errors.test.ts`; web file).
 - [ ] **Step 3: Implement.**
   - `errors.ts`: `const first = err.validation?.[0]?.message; … message: first ?? "Invalid request"`.
-  - `composer.tsx`: `import { MAX_BODY_BYTES } from "@open-factory/shared";` (export it from the package index if it isn't); in `send()`, before `setSending(true)`: `const bytes = new TextEncoder().encode(sent.trim()).length; if (bytes > MAX_BODY_BYTES) { setError(\`This message is ${Math.ceil(bytes / 1024)} KB; the limit is 64 KB. Shorten it to send.\`); return; }`. Labels: `const urgentNow = urgent && agent.turnOpen;` the button contains `<span className="grid"><span className={cn("[grid-area:1/1]", urgentNow && "invisible")}>Send</span><span className={cn("[grid-area:1/1]", !urgentNow && "invisible")} aria-hidden={!urgentNow}>Send urgent</span></span>` with `aria-label={urgentNow ? "Send urgent" : "Send"}`; the hint `<p>` renders whenever `urgent` (reserving the line) and its text only when `agent.turnOpen`.
+  - `composer.tsx`: `import { MAX_BODY_BYTES } from "@brownie/shared";` (export it from the package index if it isn't); in `send()`, before `setSending(true)`: `const bytes = new TextEncoder().encode(sent.trim()).length; if (bytes > MAX_BODY_BYTES) { setError(\`This message is ${Math.ceil(bytes / 1024)} KB; the limit is 64 KB. Shorten it to send.\`); return; }`. Labels: `const urgentNow = urgent && agent.turnOpen;` the button contains `<span className="grid"><span className={cn("[grid-area:1/1]", urgentNow && "invisible")}>Send</span><span className={cn("[grid-area:1/1]", !urgentNow && "invisible")} aria-hidden={!urgentNow}>Send urgent</span></span>` with `aria-label={urgentNow ? "Send urgent" : "Send"}`; the hint `<p>` renders whenever `urgent` (reserving the line) and its text only when `agent.turnOpen`.
 - [ ] **Step 4: Green**, `pnpm test` for both files, typecheck, lint. **Step 5: Commit** `fix: composer copy, a 64 KB check before sending, validation messages without schema paths`.
 
 ---

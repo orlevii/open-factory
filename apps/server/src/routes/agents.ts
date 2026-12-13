@@ -1,5 +1,5 @@
-import { schema } from "@open-factory/db";
-import { neutraliseEnvelopeTags } from "@open-factory/harness";
+import { schema } from "@brownie/db";
+import { neutraliseEnvelopeTags } from "@brownie/harness";
 import {
   type Actor,
   agentCommandsResponseSchema,
@@ -30,8 +30,8 @@ import {
   restartAgentResponseSchema,
   startBranchBodySchema,
   stopCronsResponseSchema,
-} from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { eq } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";

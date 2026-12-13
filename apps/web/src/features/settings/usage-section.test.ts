@@ -1,4 +1,4 @@
-import type { AgentUsageRow, Totals } from "@open-factory/shared";
+import type { AgentUsageRow, Totals } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { groupAgents } from "./usage-section";
 

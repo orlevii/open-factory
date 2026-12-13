@@ -1,4 +1,4 @@
-import type { AnyEvent } from "@open-factory/shared";
+import type { AnyEvent } from "@brownie/shared";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -172,7 +172,7 @@ test("quiet rows have no tooth and no spinner", () => {
       }
     />,
   );
-  expect(container.querySelector(".of-tooth, [role=progressbar], .animate-spin")).toBeNull();
+  expect(container.querySelector(".bwn-tooth, [role=progressbar], .animate-spin")).toBeNull();
 });
 
 test("a plan update reads Updated plan and lists its steps when opened", async () => {

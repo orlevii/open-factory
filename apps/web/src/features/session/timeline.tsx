@@ -1,4 +1,4 @@
-import type { SubagentProgress } from "@open-factory/shared";
+import type { SubagentProgress } from "@brownie/shared";
 import { CircleAlert } from "lucide-react";
 import {
   type KeyboardEvent,

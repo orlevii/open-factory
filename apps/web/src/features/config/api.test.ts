@@ -1,8 +1,4 @@
-import type {
-  AgentConfigResponse,
-  AgentDetail,
-  ConfigureAgentResponse,
-} from "@open-factory/shared";
+import type { AgentConfigResponse, AgentDetail, ConfigureAgentResponse } from "@brownie/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 import { agentDetailQueryOptions } from "@/features/session/api";
@@ -30,7 +26,7 @@ test("config queries are keyed per agent and profile and never served stale", ()
 });
 
 const before = (): AgentConfigResponse => ({
-  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
+  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/brownie/base:main" },
   files: {
     "agent.yaml": { content: "runtime: docker\n", hash: "h1" },
     "AGENTS.md": absent,

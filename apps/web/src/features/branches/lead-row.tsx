@@ -1,4 +1,4 @@
-import type { AgentSummary, VisiblePrincipalItem } from "@open-factory/shared";
+import type { AgentSummary, VisiblePrincipalItem } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -83,7 +83,7 @@ function ChipLink({ p }: { p: VisiblePrincipalItem }) {
     <Link
       to="/agents/$ref/chat"
       params={{ ref: p.ref }}
-      data-of-mention={p.ref}
+      data-bwn-mention={p.ref}
       data-handle={p.handle}
       className={cn(CHIP, HOVER, "flex min-w-0 items-center", ended && "text-muted-foreground")}
     >

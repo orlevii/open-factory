@@ -6,7 +6,7 @@ import {
   type profileSummarySchema,
   type SpawnRefusal,
   spawnCheck,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus, TriangleAlert } from "lucide-react";

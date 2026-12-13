@@ -35,7 +35,7 @@ function openPage({ theme = null, prefersDark = false, finePointer = true, fetch
         }),
       });
       Object.defineProperty(window, "localStorage", {
-        value: { getItem: (key: string) => (key === "of-theme" ? theme : null) },
+        value: { getItem: (key: string) => (key === "bwn-theme" ? theme : null) },
       });
     },
   });
@@ -127,8 +127,11 @@ describe("offline page", () => {
     ["light", "light", true],
     [null, "dark", true],
     [null, "light", false],
-  ])("theme from of-theme %s resolves %s (OS prefers dark: %s)", (theme, expected, prefersDark) => {
-    const { document } = openPage({ theme, prefersDark });
-    expect(document.documentElement.dataset.theme).toBe(expected);
-  });
+  ])(
+    "theme from bwn-theme %s resolves %s (OS prefers dark: %s)",
+    (theme, expected, prefersDark) => {
+      const { document } = openPage({ theme, prefersDark });
+      expect(document.documentElement.dataset.theme).toBe(expected);
+    },
+  );
 });

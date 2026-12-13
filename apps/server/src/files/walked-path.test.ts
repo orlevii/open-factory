@@ -19,7 +19,7 @@ describe("parseWalkedPath", () => {
 
   test.each([
     ["", []],
-    ["projects/open-factory/a b#1%.md", ["projects", "open-factory", "a b#1%.md"]],
+    ["projects/brownie/a b#1%.md", ["projects", "brownie", "a b#1%.md"]],
     [".claude-config", [".claude-config"]],
   ])("%j parses to its segments", (raw, segments) => {
     expect(parseWalkedPath(raw)).toEqual(segments);

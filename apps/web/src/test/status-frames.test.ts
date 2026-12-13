@@ -1,4 +1,4 @@
-import type { AgentSummary, ServerMessage } from "@open-factory/shared";
+import type { AgentSummary, ServerMessage } from "@brownie/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

@@ -3,7 +3,7 @@ import {
   declineBodySchema,
   formPickerFeedSchema,
   formRequestResponseSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { signedInActor, signedInUser } from "../auth/scope.ts";

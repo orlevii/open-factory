@@ -1,4 +1,4 @@
-import { VIEWPORT_DEVICE_MAX } from "@open-factory/shared";
+import { VIEWPORT_DEVICE_MAX } from "@brownie/shared";
 import { iosVersion } from "@/features/install/install-state";
 import { deviceName } from "@/features/notifications/device-name";
 

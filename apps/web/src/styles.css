@@ -344,13 +344,13 @@
    bay: a vertical wall on the right, a 30° roof rising to it (rise = run × tan 30° ≈ 0.577). Four
    points, so it stays crisp at 6px. It breathes (opacity 1 → 0.7 → 1, 2s, the same at every size) while the agent works,
    and only under no-preference: reduced motion holds it still. */
-@keyframes of-tooth-breathe {
+@keyframes bwn-tooth-breathe {
   50% {
     opacity: 0.7;
   }
 }
 
-.of-tooth {
+.bwn-tooth {
   width: 6px;
   height: 12px;
   background: var(--signal);
@@ -359,8 +359,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .of-tooth {
-    animation: of-tooth-breathe 2s var(--ease-in-out) infinite;
+  .bwn-tooth {
+    animation: bwn-tooth-breathe 2s var(--ease-in-out) infinite;
   }
 }
 
@@ -393,12 +393,12 @@
 
 /* An action row is one 18px line (28px with its padding), chip or not: a Mention chip's avatar sits top-aligned 1px
    into the line, 16px tall, instead of on the baseline 0.2em down, where it pushed the line box a pixel taller. */
-[data-action-row] [data-of-mention] > span > [aria-hidden="true"] {
+[data-action-row] [data-bwn-mention] > span > [aria-hidden="true"] {
   vertical-align: top;
   line-height: 0;
   margin-top: 1px;
 }
-[data-action-row] [data-of-mention] :is([data-agent-avatar], [data-human-avatar]) {
+[data-action-row] [data-bwn-mention] :is([data-agent-avatar], [data-human-avatar]) {
   vertical-align: top;
 }
 
@@ -573,7 +573,7 @@
   transition-duration: 150ms;
 }
 
-@keyframes of-ignite {
+@keyframes bwn-ignite {
   0% {
     clip-path: inset(0 100% 0 0);
     opacity: 1;
@@ -590,17 +590,17 @@
   }
 }
 /* Still and lit by default; it only animates when motion is allowed (DESIGN.md → The pitch). */
-.of-ignite {
+.bwn-ignite {
   clip-path: inset(0);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .of-ignite {
-    animation: of-ignite 1.2s var(--ease-out) infinite;
+  .bwn-ignite {
+    animation: bwn-ignite 1.2s var(--ease-out) infinite;
   }
 }
 
 /* Markdown prose mapped to our tokens. The tokens switch with the media query, so no prose-invert. */
-.prose-of {
+.prose-bwn {
   --tw-prose-body: var(--foreground);
   --tw-prose-headings: var(--foreground);
   --tw-prose-lead: var(--muted-foreground);
@@ -624,81 +624,81 @@
   letter-spacing: 0;
 }
 /* Archivo headings: tracking −0.015em at 20px and above, −0.01em at 15–17px, 0 at 14px and below. */
-.prose-of :where(h1, h2, h3, h4) {
+.prose-bwn :where(h1, h2, h3, h4) {
   font-family: var(--font-heading);
   letter-spacing: -0.01em;
   font-weight: 650;
 }
-.prose-of :where(h1) {
+.prose-bwn :where(h1) {
   font-size: 1.25rem;
   line-height: 1.75rem;
   letter-spacing: -0.015em;
 }
-.prose-of :where(h2) {
+.prose-bwn :where(h2) {
   font-size: 1.0625rem;
   line-height: 1.5rem;
 }
-.prose-of :where(h3, h4) {
+.prose-bwn :where(h3, h4) {
   font-size: 0.9375rem;
   line-height: 1.5rem;
 }
 /* Demoted: a task body, comment, or any speaker's markdown in a session: 17 / 16 / 15, so nothing
    in it outranks the page title. */
-.prose-of-detail :where(h1) {
+.prose-bwn-detail :where(h1) {
   font-size: 1.0625rem;
   line-height: 1.5rem;
   letter-spacing: -0.01em;
 }
-.prose-of-detail :where(h2) {
+.prose-bwn-detail :where(h2) {
   font-size: 1rem;
   line-height: 1.5rem;
   letter-spacing: -0.01em;
 }
-.prose-of-detail :where(h3, h4) {
+.prose-bwn-detail :where(h3, h4) {
   font-size: 0.9375rem;
   line-height: 1.5rem;
   letter-spacing: -0.01em;
 }
-/* Work tier (tool output rendered as markdown): 13/20, headings 14 / 13 / 13. A modifier on .prose-of,
+/* Work tier (tool output rendered as markdown): 13/20, headings 14 / 13 / 13. A modifier on .prose-bwn,
    so every overflow rule above and below still applies. */
-.prose-of.prose-of-work {
+.prose-bwn.prose-bwn-work {
   font-size: 0.8125rem;
   line-height: 1.25rem;
 }
-.prose-of.prose-of-work :where(h1) {
+.prose-bwn.prose-bwn-work :where(h1) {
   font-size: 0.875rem;
   line-height: 1.25rem;
   letter-spacing: 0;
 }
-.prose-of.prose-of-work :where(h2, h3, h4) {
+.prose-bwn.prose-bwn-work :where(h2, h3, h4) {
   font-size: 0.8125rem;
   line-height: 1.25rem;
   letter-spacing: 0;
 }
-.prose-of :where(a) {
+.prose-bwn :where(a) {
   /* at rest the underline is the text colour at about 40%; signal orange only on hover */
   text-decoration-color: color-mix(in oklch, currentColor 40%, transparent);
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
   transition: text-decoration-color 150ms;
 }
-.prose-of :where(a):hover {
+.prose-bwn :where(a):hover {
   text-decoration-color: var(--signal);
 }
 
 /* long words, URLs and paths wrap instead of widening the page; table cells break only when they must */
-.prose-of :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, dt, dd) {
+.prose-bwn :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, dt, dd) {
   overflow-wrap: anywhere;
 }
-.prose-of :is(a, :not(pre) > code):not(td *, th *) {
+.prose-bwn :is(a, :not(pre) > code):not(td *, th *) {
   overflow-wrap: anywhere;
 }
-.prose-of :is(td, th) {
+.prose-bwn :is(td, th) {
   overflow-wrap: break-word;
 }
 
 /* inline code: no backticks, quiet chip */
-.prose-of :where(:not(pre) > code) {
+.prose-bwn :where(:not(pre) > code) {
   font-size: 0.8125rem;
   font-weight: 400;
   padding: 0.1em 0.35em;
@@ -706,13 +706,13 @@
   background: var(--code-bg);
   border: 1px solid var(--code-border);
 }
-.prose-of :where(:not(pre) > code)::before,
-.prose-of :where(:not(pre) > code)::after {
+.prose-bwn :where(:not(pre) > code)::before,
+.prose-bwn :where(:not(pre) > code)::after {
   content: none;
 }
 
 /* blocks: unhighlighted <pre> and Shiki <pre> look identical */
-.prose-of :where(pre) {
+.prose-bwn :where(pre) {
   font-size: 0.8125rem;
   line-height: 1.55;
   padding: 0.75rem 1rem;
@@ -723,57 +723,57 @@
   overflow-x: auto;
 }
 /* prose-sm sizes every code at 0.857em, the fenced code included: inside a pre it takes the pre's 13/1.55. */
-.prose-of :where(pre code) {
+.prose-bwn :where(pre code) {
   font-size: inherit;
   line-height: inherit;
 }
 
 /* A `---` separator sits at the paragraph rhythm, not prose-sm's ~3em: in chat it is common. Unlayered,
    so it also beats typography's first/last-child resets; those are restated for an hr at either end. */
-.prose-of :where(hr) {
+.prose-bwn :where(hr) {
   margin-block: 1em;
 }
-.prose-of > :where(hr):first-child {
+.prose-bwn > :where(hr):first-child {
   margin-top: 0;
 }
-.prose-of > :where(hr):last-child {
+.prose-bwn > :where(hr):last-child {
   margin-bottom: 0;
 }
 
 /* tables */
-.prose-of .md-table {
+.prose-bwn .md-table {
   overflow-x: auto;
   margin-block: 1.25em;
 }
-.prose-of .md-table table {
+.prose-bwn .md-table table {
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
-.prose-of :where(thead th) {
+.prose-bwn :where(thead th) {
   background: var(--muted);
   font-weight: 500;
   padding: 0.4rem 0.75rem;
 }
-.prose-of :where(tbody td) {
+.prose-bwn :where(tbody td) {
   padding: 0.4rem 0.75rem;
 }
 
 /* GFM task lists */
-.prose-of :where(li.task-list-item) {
+.prose-bwn :where(li.task-list-item) {
   list-style: none;
   padding-left: 0;
 }
-.prose-of :where(ul.contains-task-list) {
+.prose-bwn :where(ul.contains-task-list) {
   padding-left: 0.25rem;
 }
-.prose-of :where(input[type="checkbox"]) {
+.prose-bwn :where(input[type="checkbox"]) {
   accent-color: var(--foreground);
   margin: 0 0.5em 0 0;
   vertical-align: -0.1em;
 }
 
 /* mermaid: always a light paper card (design §7.4) */
-.prose-of .md-diagram {
+.prose-bwn .md-diagram {
   background: var(--diagram-bg);
   border: 1px solid var(--code-border);
   border-radius: var(--radius);
@@ -781,14 +781,14 @@
   overflow-x: auto;
   color-scheme: light;
 }
-.prose-of .md-diagram svg {
+.prose-bwn .md-diagram svg {
   margin-inline: auto;
   max-width: 100%;
   height: auto;
 }
 
 /* Shiki dual-theme output: spans switch to the dark token colors with the dark theme. The block
-   background comes from .prose-of pre (--code-bg), not from Shiki. */
+   background comes from .prose-bwn pre (--code-bg), not from Shiki. */
 [data-theme="dark"] .shiki,
 [data-theme="dark"] .shiki span {
   /* biome-ignore lint/complexity/noImportantStyles: must beat Shiki's inline light-theme styles. */
@@ -845,7 +845,7 @@
     transition-duration: 0s !important;
   }
   [data-instant]:not(:root),
-  :root[data-instant] *:not(.of-tooth) {
+  :root[data-instant] *:not(.bwn-tooth) {
     /* biome-ignore lint/complexity/noImportantStyles: must beat every component animation. */
     animation: none !important;
   }
@@ -882,29 +882,29 @@
 }
 
 @layer components {
-  .of-row {
+  .bwn-row {
     transition: background-color 150ms var(--ease-out);
   }
   @media (hover: hover) and (pointer: fine) {
-    .of-row:hover {
+    .bwn-row:hover {
       background: var(--accent);
     }
   }
   /* The current row keeps its selected surface under hover (hover would otherwise lighten it). */
-  .of-row:is([aria-current="true"], [aria-current="page"]),
-  .of-row:is([aria-current="true"], [aria-current="page"]):hover {
+  .bwn-row:is([aria-current="true"], [aria-current="page"]),
+  .bwn-row:is([aria-current="true"], [aria-current="page"]):hover {
     background-color: var(--selected);
   }
-  .of-row:active {
+  .bwn-row:active {
     background: color-mix(in oklch, var(--accent), var(--foreground) 6%);
     transition-duration: 0ms;
   }
   @media (pointer: coarse) {
-    .of-row:active {
+    .bwn-row:active {
       transition-delay: 80ms;
     }
   }
-  .of-row:focus-visible {
+  .bwn-row:focus-visible {
     outline-offset: -2px;
   }
   /* Only the chrome a long-press opens a menu from: no callout, no selection. Prose stays selectable,
@@ -924,16 +924,16 @@
   }
   /* A sidebar row's ⋯ takes the place of its counts, instantly, only for a fine hovering pointer;
      coarse pointers never show it (long-press is U4's). */
-  .of-row-more {
+  .bwn-row-more {
     display: none;
   }
   @media (hover: hover) and (pointer: fine) {
-    [data-agent-row]:hover .of-row-more,
-    [data-agent-row][data-menu-open] .of-row-more {
+    [data-agent-row]:hover .bwn-row-more,
+    [data-agent-row][data-menu-open] .bwn-row-more {
       display: inline-flex;
     }
-    [data-agent-row]:hover .of-row-count,
-    [data-agent-row][data-menu-open] .of-row-count {
+    [data-agent-row]:hover .bwn-row-count,
+    [data-agent-row][data-menu-open] .bwn-row-count {
       display: none;
     }
   }
@@ -964,7 +964,7 @@
    `data-pressed` 80ms into the press, so a scroll never flashes it; a timeline row's box is its card
    or block, never the gutter. Outside any @layer, so it wins over a row's own background utility
    (a selected or menu-open fill). */
-.of-row[data-pressed],
+.bwn-row[data-pressed],
 [data-row-box][data-pressed],
 [data-row-wrap] [data-row][data-pressed],
 [data-row-wrap] [data-message-block][data-pressed] {
@@ -1062,7 +1062,7 @@
 
 /* Avatar with a status badge: punches a round hole (--hole across) centred on the badge's box
    (--mark, its longest side) at the bottom-right. */
-.of-avatar-cut {
+.bwn-avatar-cut {
   mask-image: radial-gradient(
     circle at calc(100% - var(--mark) / 2) calc(100% - var(--mark) / 2),
     transparent calc(var(--hole) / 2),

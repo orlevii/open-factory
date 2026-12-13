@@ -1,4 +1,4 @@
-import type { ServerMessage } from "@open-factory/shared";
+import type { ServerMessage } from "@brownie/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";

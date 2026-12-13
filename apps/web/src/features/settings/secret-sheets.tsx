@@ -1,4 +1,4 @@
-import type { SecretSummary } from "@open-factory/shared";
+import type { SecretSummary } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { SheetBody, SheetFooter } from "@/components/ui/sheet";

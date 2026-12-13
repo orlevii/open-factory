@@ -1,8 +1,8 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { localTransport } from "@open-factory/harness";
-import { createFakeCodex, type FakeCodexScenario } from "@open-factory/harness/testing";
+import { localTransport } from "@brownie/harness";
+import { createFakeCodex, type FakeCodexScenario } from "@brownie/harness/testing";
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";

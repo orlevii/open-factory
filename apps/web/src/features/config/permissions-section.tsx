@@ -1,4 +1,4 @@
-import type { HarnessId } from "@open-factory/shared";
+import type { HarnessId } from "@brownie/shared";
 import { type ComponentType, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { CodexPermissionsForm, CodexPermissionsNote } from "./codex-permissions-form";

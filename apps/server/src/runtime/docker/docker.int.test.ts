@@ -5,7 +5,7 @@ import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import {
   createFakeClaude,
   type FakeClaude,
@@ -14,8 +14,8 @@ import {
   fakeClaudeIn,
   installFakeClaude,
   type WorkdirFakeClaude,
-} from "@open-factory/harness/testing";
-import type { AnyEvent } from "@open-factory/shared";
+} from "@brownie/harness/testing";
+import type { AnyEvent } from "@brownie/shared";
 import Docker from "dockerode";
 import { eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -32,7 +32,7 @@ import { containerName, LABEL_AGENT_ID, READY_MARKER } from "./containers.ts";
 import { harnessPidFile } from "./exec-transport.ts";
 
 /**
- * The Docker runtime against a real daemon and the local `open-factory-base:dev` image (spec §17), through the
+ * The Docker runtime against a real daemon and the local `brownie-base:dev` image (spec §17), through the
  * production wiring: buildApp (or the real server entry), the dockerode adapter, ContainerManager, the exec transport,
  * the Claude driver, AgentRuntimes and the Supervisor. The fake claude reaches the container through the real paths
  * only: it is copied into the agent's workdir (a checked mount at path parity), `FACTORY_DOCKER_CLAUDE_BIN` points at
@@ -42,7 +42,7 @@ import { harnessPidFile } from "./exec-transport.ts";
 const enabled = process.env.FACTORY_DOCKER_TESTS === "1";
 const docker = enabled ? describe : describe.skip;
 
-const IMAGE = "open-factory-base:dev";
+const IMAGE = "brownie-base:dev";
 /** makeTestApp's FACTORY_SECRET_KEY: the child server must open the same vault and sessions. */
 const SECRET_KEY = "t".repeat(40);
 const REPO_ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
@@ -151,7 +151,7 @@ function writeProfile(home: string, name: string, yaml: string) {
 
 /** A host git repo with one commit, at its realpath (projects are stored that way). */
 function gitRepo(): string {
-  const repo = tmp("of-repo-");
+  const repo = tmp("bwn-repo-");
   const git = (...a: string[]) =>
     execFileSync("git", ["-C", repo, ...a], { env: { ...process.env, LC_ALL: "C" } });
   git("init", "-q", "-b", "main");
@@ -170,9 +170,9 @@ async function setup(o: {
   grant?: boolean;
   local?: FakeClaude;
 }): Promise<World> {
-  const home = tmp("of-dint-");
+  const home = tmp("bwn-dint-");
   const handle = "dock";
-  const cliBundle = path.join(tmp("of-cli-"), "open-factory.js");
+  const cliBundle = path.join(tmp("bwn-cli-"), "bwn.js");
   writeFileSync(cliBundle, "// cli\n");
   const env: Record<string, string> = {
     FACTORY_HOME: home,
@@ -253,9 +253,9 @@ async function setup(o: {
  * spawner lacks).
  */
 async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
-  const home = tmp("of-dspawn-");
+  const home = tmp("bwn-dspawn-");
   const repo = gitRepo();
-  const cliBundle = path.join(tmp("of-cli-"), "open-factory.js");
+  const cliBundle = path.join(tmp("bwn-cli-"), "bwn.js");
   writeFileSync(cliBundle, "// cli\n");
   const env: Record<string, string> = {
     FACTORY_HOME: home,
@@ -428,7 +428,7 @@ async function turnOpen(w: World, body = "long job") {
   await until(async () => expect((await runtime(w)).live().turnOpen).toBe(true));
 }
 
-docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000 }, () => {
+docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, () => {
   test("hardened container: ready marker, -u agent, sudo fails", async () => {
     const w = await setup({ scenario: "reply" });
     await idle(w);
@@ -440,7 +440,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
     expect(c.HostConfig.CapAdd ?? []).toEqual([]);
     expect(c.HostConfig.NetworkMode).not.toBe("host");
     expect(c.HostConfig.PidMode ?? "").toBe("");
-    expect(c.HostConfig.Tmpfs).toEqual({ "/run/open-factory": "" });
+    expect(c.HostConfig.Tmpfs).toEqual({ "/run/brownie": "" });
     expect(c.HostConfig.ExtraHosts).toEqual(["host.docker.internal:host-gateway"]);
     const sources = (c.Mounts ?? []).map((m) => m.Source);
     expect(sources).toContain(w.workdir);
@@ -470,7 +470,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", { timeout: 120_000
       CLAUDE_CONFIG_DIR: path.join(w.workdir, ".claude-config"),
       FAKE_CLAUDE_DIR: w.fake.dir,
       // The agent listener's port: the OS chooses it for the test app.
-      OPEN_FACTORY_URL: `http://host.docker.internal:${w.app.agentListener.port}`,
+      BROWNIE_URL: `http://host.docker.internal:${w.app.agentListener.port}`,
     });
     for (const k of ["DATABASE_URL", "FACTORY_SECRET_KEY", "FACTORY_HOME"])
       expect(start?.env).not.toHaveProperty(k);

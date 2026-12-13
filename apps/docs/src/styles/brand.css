@@ -1,10 +1,10 @@
-/* Open Factory docs palette: Cobalt (option A, softer band). Cool blue grounds and one deep navy band on the landing page.
+/* Brownie docs palette: Cobalt (option A, softer band). Cool blue grounds and one deep navy band on the landing page.
    Signal Orange #FF5A1F is for interaction only (links, hover, focus, the Blog nav item, card icons). It is never a ground
    and never a title. The logo files keep their own colours. */
 :root {
   --sl-font: "Geist Variable", system-ui, sans-serif;
   --sl-font-mono: "Geist Mono Variable", ui-monospace, monospace;
-  --of-heading-font: "Archivo Variable", "Geist Variable", system-ui, sans-serif;
+  --bwn-heading-font: "Archivo Variable", "Geist Variable", system-ui, sans-serif;
 
   /* Dark is the default theme block in Starlight: navy ground. */
   --sl-color-white: #ebeff4;
@@ -23,10 +23,10 @@
   /* Ink on Signal Orange for buttons and active items. */
   --sl-color-text-invert: #14161a;
 
-  --of-band: #0c1f45;
-  --of-band-text: #f1f5fc;
-  --of-edge: #546480;
-  --of-plate: #131d2e;
+  --bwn-band: #0c1f45;
+  --bwn-band-text: #f1f5fc;
+  --bwn-edge: #546480;
+  --bwn-plate: #131d2e;
 }
 
 :root[data-theme="light"] {
@@ -48,10 +48,10 @@
   /* Starlight points orange text at the bright accent, which is under 3:1 on the ground, so text uses accent-high. */
   --sl-color-text-accent: var(--sl-color-accent-high);
 
-  --of-band: #122d62;
-  --of-band-text: #f1f5fc;
-  --of-edge: #7787a2;
-  --of-plate: #fbfcff;
+  --bwn-band: #122d62;
+  --bwn-band-text: #f1f5fc;
+  --bwn-edge: #7787a2;
+  --bwn-plate: #fbfcff;
 }
 
 h1,
@@ -62,7 +62,7 @@ h5,
 h6,
 .site-title,
 .hero h1 {
-  font-family: var(--of-heading-font);
+  font-family: var(--bwn-heading-font);
 }
 
 /* Landing page: the first screen shows the product. A compact hero over the app screenshot, on the same two edges. */
@@ -94,7 +94,7 @@ h6,
 }
 
 /* One entrance on load: the hero parts rise in order, the screenshot last. Opacity only when motion is reduced. */
-@keyframes of-rise {
+@keyframes bwn-rise {
   from {
     opacity: 0;
     transform: translateY(8px);
@@ -104,7 +104,7 @@ h6,
     transform: none;
   }
 }
-@keyframes of-fade {
+@keyframes bwn-fade {
   from {
     opacity: 0;
   }
@@ -116,7 +116,7 @@ h6,
 :root .hero .tagline,
 :root .hero .actions,
 :root .hero-shot {
-  animation: of-rise 300ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: bwn-rise 300ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 :root .hero .tagline {
   animation-delay: 60ms;
@@ -132,7 +132,7 @@ h6,
   :root .hero .tagline,
   :root .hero .actions,
   :root .hero-shot {
-    animation-name: of-fade;
+    animation-name: bwn-fade;
   }
 }
 
@@ -175,41 +175,41 @@ h6,
 /* Landing page band: one full-bleed navy band behind the four cards. The content stays on the hero's edges; the band's
    ground reaches the viewport edges with a 100vmax box-shadow that clip-path trims to the sides, so no negative margins
    and no horizontal scroll. No entrance animation (the hero has the page's one). Landing page only. */
-:root .of-band {
+:root .bwn-band {
   margin-top: 3rem;
   padding-block: 3.5rem;
-  color: var(--of-band-text);
-  background: var(--of-band);
-  box-shadow: 0 0 0 100vmax var(--of-band);
+  color: var(--bwn-band-text);
+  background: var(--bwn-band);
+  box-shadow: 0 0 0 100vmax var(--bwn-band);
   clip-path: inset(0 -100vmax);
 }
-:root .sl-markdown-content .of-band + * {
+:root .sl-markdown-content .bwn-band + * {
   margin-top: 2rem;
 }
-:root .of-band .card {
-  background: color-mix(in oklab, var(--of-band), white 8%);
-  border: 1px solid color-mix(in oklab, var(--of-band), white 20%);
+:root .bwn-band .card {
+  background: color-mix(in oklab, var(--bwn-band), white 8%);
+  border: 1px solid color-mix(in oklab, var(--bwn-band), white 20%);
   border-radius: 0.625rem;
   box-shadow: none;
-  color: var(--of-band-text);
+  color: var(--bwn-band-text);
 }
-:root .of-band .card .title {
-  color: var(--of-band-text);
-  font-family: var(--of-heading-font);
+:root .bwn-band .card .title {
+  color: var(--bwn-band-text);
+  font-family: var(--bwn-heading-font);
   font-weight: 700;
 }
-:root .of-band .card .icon {
+:root .bwn-band .card .icon {
   color: var(--sl-color-accent);
   background: transparent;
   border: 0;
 }
-:root .of-band .card .body {
-  color: var(--of-band-text);
+:root .bwn-band .card .body {
+  color: var(--bwn-band-text);
   opacity: 0.82;
 }
 @media (hover: hover) and (pointer: fine) {
-  :root .sl-markdown-content .of-band .card:hover {
-    border-color: color-mix(in oklab, var(--of-band), white 36%);
+  :root .sl-markdown-content .bwn-band .card:hover {
+    border-color: color-mix(in oklab, var(--bwn-band), white 36%);
   }
 }
 

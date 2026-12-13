@@ -1,4 +1,4 @@
-import { ApiError, type FolderListing, type OpenFile } from "@open-factory/shared";
+import { ApiError, type FolderListing, type OpenFile } from "@brownie/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { LinkOptions } from "@tanstack/react-router";
 import {
@@ -114,7 +114,7 @@ test("the view choice is stored in localStorage", async () => {
   renderBrowser(fakeRoot(md("# Patterns")), "/s/a.md");
   await screen.findByRole("heading", { name: "Patterns" });
   await userEvent.click(screen.getByRole("radio", { name: "Source" }));
-  expect(localStorage.getItem("of-markdown-view-readonly")).toBe("source");
+  expect(localStorage.getItem("bwn-markdown-view-readonly")).toBe("source");
 });
 
 test("front matter renders as a table row", async () => {
@@ -235,9 +235,9 @@ test("the choice is remembered for its own kind of root only", () => {
 test("another tab's choice arrives as a storage event", () => {
   const { result } = renderHook(() => useMarkdownView(), hookFor(readOnly()));
   expect(result.current[0]).toBe("rendered");
-  localStorage.setItem("of-markdown-view-readonly", "source");
+  localStorage.setItem("bwn-markdown-view-readonly", "source");
   act(() => {
-    window.dispatchEvent(new StorageEvent("storage", { key: "of-markdown-view-readonly" }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "bwn-markdown-view-readonly" }));
   });
   expect(result.current[0]).toBe("source");
 });

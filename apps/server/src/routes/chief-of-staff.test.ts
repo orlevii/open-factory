@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { createFakeCodex } from "@open-factory/harness/testing";
-import { refOf } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { createFakeCodex } from "@brownie/harness/testing";
+import { refOf } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";

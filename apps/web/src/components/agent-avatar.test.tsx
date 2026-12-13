@@ -1,4 +1,4 @@
-import { type AgentStatus, agentStatusSchema } from "@open-factory/shared";
+import { type AgentStatus, agentStatusSchema } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
@@ -49,7 +49,7 @@ test.each(["idle", "hibernated", "terminated"])("no badge at rest: %s", (s) => {
 
 test("no badge hole without a status", () => {
   const { container } = render(<AgentAvatar color={null} agentRef={refFor("a")} size={20} />);
-  expect(container.querySelector(".of-avatar-cut")).toBeNull();
+  expect(container.querySelector(".bwn-avatar-cut")).toBeNull();
 });
 
 function px(v: string | null | undefined) {
@@ -58,7 +58,7 @@ function px(v: string | null | undefined) {
 
 function badgeGeometry(container: HTMLElement) {
   const mark = container.querySelector<HTMLElement | SVGElement>("[data-status-mark]");
-  const cut = container.querySelector<HTMLElement>(".of-avatar-cut");
+  const cut = container.querySelector<HTMLElement>(".bwn-avatar-cut");
   if (!mark || !cut) throw new Error("no badge");
   const w = px(mark.style.width || mark.getAttribute("width"));
   const h = px(mark.style.height || mark.getAttribute("height"));
@@ -107,7 +107,7 @@ test.each(agentStatusSchema.options)("%s: a hole exactly when there is a badge",
     <AgentAvatar color={null} agentRef={refFor("a")} size={20} status={s} />,
   );
   const mark = container.querySelector("[data-status-mark]") !== null;
-  expect(container.querySelector(".of-avatar-cut") !== null).toBe(mark);
+  expect(container.querySelector(".bwn-avatar-cut") !== null).toBe(mark);
 });
 
 test("no face's parts share a React key (eyes, mouth and accessory are siblings)", () => {

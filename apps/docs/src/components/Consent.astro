@@ -3,7 +3,7 @@ import { ANALYTICS_ENABLED, CONSENT_BANNER, CONSENT_KEY } from "../analytics.mjs
 
 // Copy lives here, in one place.
 const TEXT =
-  "We use cookies to count visits to these docs. The Open Factory app itself sends no telemetry.";
+  "We use cookies to count visits to these docs. The Brownie app itself sends no telemetry.";
 const ACCEPT = "Accept";
 const DECLINE = "Decline";
 const PRIVACY = "Privacy";
@@ -41,8 +41,8 @@ const show = ANALYTICS_ENABLED && CONSENT_BANNER;
       try {
         localStorage.setItem(key, choice);
       } catch {}
-      const w = window as unknown as { ofLoadAnalytics?: () => void; gtag?: (...a: unknown[]) => void };
-      if (choice === "granted") w.ofLoadAnalytics?.();
+      const w = window as unknown as { bwnLoadAnalytics?: () => void; gtag?: (...a: unknown[]) => void };
+      if (choice === "granted") w.bwnLoadAnalytics?.();
       else {
         // Withdrawn after accepting: stop measuring now, drop the GA cookies, and later pages never load it.
         w.gtag?.("consent", "update", { analytics_storage: "denied" });

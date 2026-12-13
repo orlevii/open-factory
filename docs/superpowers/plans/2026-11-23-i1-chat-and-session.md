@@ -8,12 +8,12 @@
 
 **Tech Stack:** TypeScript pnpm monorepo; Fastify, Drizzle + Postgres, pg-boss, better-auth 1.7.25 (server); React 19 + Vite, TanStack Router and Query (web); Zod schemas in `packages/shared`; Vitest; Biome.
 
-**Spec:** `docs/superpowers/specs/2026-11-23-i1-chat-and-session-design.md` (read it with this plan; § numbers below are the spec's). Decisions issue: #135. Product docs (`docs/product/`) are gitignored: read them from the main checkout `/Users/orlevi/projects/open-factory/docs/product/`, and apply the product-doc edits listed in each PR there (never in the worktree), naming them in the PR description.
+**Spec:** `docs/superpowers/specs/2026-11-23-i1-chat-and-session-design.md` (read it with this plan; § numbers below are the spec's). Decisions issue: #135. Product docs (`docs/product/`) are gitignored: read them from the main checkout `/Users/orlevi/projects/brownie/docs/product/`, and apply the product-doc edits listed in each PR there (never in the worktree), naming them in the PR description.
 
 ## Global Constraints
 
-- Pre-release, ADR 0028: no compatibility code, no shims, no aliases for old shapes, no data migration or backfill. Migrations are `pnpm --filter @open-factory/db generate` output only (no reserved rows: `RESERVED_HANDLES` is the one owner). **Reset local data** (drop the database, recreate agents) before the first boot of PR 1.
-- Never run real Claude. No spike credentials; never read `~/.open-factory-spike`. The fake Claude only.
+- Pre-release, ADR 0028: no compatibility code, no shims, no aliases for old shapes, no data migration or backfill. Migrations are `pnpm --filter @brownie/db generate` output only (no reserved rows: `RESERVED_HANDLES` is the one owner). **Reset local data** (drop the database, recreate agents) before the first boot of PR 1.
+- Never run real Claude. No spike credentials; never read `~/.brownie-spike`. The fake Claude only.
 - Server DB tests (anything using `makeTestApp`, `createTestDb`, `seedTestAgent` or a runtime harness with a DB) **run only in CI**: the local Postgres role is unavailable. Locally run unit tests that need no DB, `pnpm typecheck`, `pnpm lint`, and the web tests. Each task that adds DB tests says so; push and read CI for them.
 - Every task touching `apps/web`: **Implementer and reviewer invoke `vercel-react-best-practices` and follow it.** (React + Vite + TanStack Router/Query: skip Next-only rules.)
 - Forms follow I4 (`2026-11-23-i4-field-errors-design.md`): reserved note line, `useFieldErrors`, copy ≤ 40 chars in `MSG`/`FIELD_MSG`/`FORM_MSG`. I1 adds no form; existing sign-up and New agent field errors keep their codes.
@@ -34,7 +34,7 @@
 | 3 | `i1/3-chat-inbox` | `i1/2-raw-session` | `i1/2-raw-session` |
 | 4 | `i1/4-send-command` | `i1/3-chat-inbox` | `i1/3-chat-inbox` |
 
-All in `/Users/orlevi/projects/open-factory/.worktrees/spec-i1`. When a lower branch changes (review fixes, base moved), merge it upward (`git merge`, never rebase).
+All in `/Users/orlevi/projects/brownie/.worktrees/spec-i1`. When a lower branch changes (review fixes, base moved), merge it upward (`git merge`, never rebase).
 
 ---
 
@@ -79,7 +79,7 @@ export const handles = pgTable(
 );
 ```
   and `.references(() => handles.handle)` on `agents.slug` and `users.handle` (keep their unique indexes).
-- [ ] **Step 4:** `pnpm --filter @open-factory/db generate` (generated output only; nothing appended).
+- [ ] **Step 4:** `pnpm --filter @brownie/db generate` (generated output only; nothing appended).
 - [ ] **Step 5:** `apps/server/src/test/handles.ts`: `claimTestHandle(db, handle, kind)` = `db.insert(handles).values({handle, kind}).onConflictDoNothing()`. Call it before every direct insert into `agents`/`users` in `insertAgent`, `seedTestAgent`, `runtime-harness.ts` and the smoke scripts.
 - [ ] **Step 6:** `pnpm typecheck && pnpm lint`. DB tests run in CI only (push the branch later in Task 1.15).
 - [ ] **Step 7:** Commit `feat(db): handles table claimed by agents and users`.
@@ -283,15 +283,15 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 ### Task 1.13: Fake Claude learns `$mcp`
 
 **Files:**
-- Modify (main checkout, gitignored product material): `/Users/orlevi/projects/open-factory/docs/product/ui-review/u4-evidence/harness/fake.mjs` (the browser harness's fake; `up.sh` wraps it as `FACTORY_CLAUDE_BIN`). `packages/harness/testing/fake-claude.mjs` is the server tests' fake and is not used by the harness; leave it.
+- Modify (main checkout, gitignored product material): `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness/fake.mjs` (the browser harness's fake; `up.sh` wraps it as `FACTORY_CLAUDE_BIN`). `packages/harness/testing/fake-claude.mjs` is the server tests' fake and is not used by the harness; leave it.
 
-- [ ] **Step 1:** Add a directive `{"$mcp": {"tool": "send_message", "args": {...}}}`: read the agent's `.mcp.json` in `cwd` (`mcpServers.factory.url`), `POST` JSON-RPC `tools/call` with `Authorization: Bearer ${process.env.OPEN_FACTORY_AGENT_TOKEN}` and `Accept: application/json, text/event-stream`, log `{kind: "mcp", tool, status, body}`. Also emit a matching `tool_use` assistant line first with `name: "mcp__factory__<tool>"` and the args, then the `tool_result` from the response, so the Session shows the call.
+- [ ] **Step 1:** Add a directive `{"$mcp": {"tool": "send_message", "args": {...}}}`: read the agent's `.mcp.json` in `cwd` (`mcpServers.factory.url`), `POST` JSON-RPC `tools/call` with `Authorization: Bearer ${process.env.BROWNIE_AGENT_TOKEN}` and `Accept: application/json, text/event-stream`, log `{kind: "mcp", tool, status, body}`. Also emit a matching `tool_use` assistant line first with `name: "mcp__factory__<tool>"` and the args, then the `tool_result` from the response, so the Session shows the call.
 - [ ] **Step 2:** Demo check: through `run.sh` with one check script `docs/product/ui-review/i1-evidence/checks/c00_list_send.py` that queues `$mcp send_message {to: ["@or", "@bob"]}` on `ada` and asserts bob's session shows an envelope with `to="@or @bob"` and Or's Inbox has the message. Note the results path in the PR.
 - [ ] **Step 3:** Nothing to commit in the worktree (gitignored); record the fake's change in the PR description.
 
 ### Task 1.14: Product docs for PR 1 (main checkout)
 
-- [ ] Edit in `/Users/orlevi/projects/open-factory/docs/product/`: `concepts/message.md`, `concepts/user.md` (L17-18), `concepts/task.md` (L38), `concepts/reporting-line.md`, `architecture/factory-mcp.md`, `architecture/context-assembly.md`, `architecture/data-model.md` (`handles`, `recipients`), `architecture/permissions.md` (L40), `behavior/tasks.md`, `behavior/inbox.md`, and the task doc's AC ("a `@humans` mention is posted and reported as not reached"). Replace "Planned in v0.0.2" notes for what PR 1 delivers. List each file in the PR body.
+- [ ] Edit in `/Users/orlevi/projects/brownie/docs/product/`: `concepts/message.md`, `concepts/user.md` (L17-18), `concepts/task.md` (L38), `concepts/reporting-line.md`, `architecture/factory-mcp.md`, `architecture/context-assembly.md`, `architecture/data-model.md` (`handles`, `recipients`), `architecture/permissions.md` (L40), `behavior/tasks.md`, `behavior/inbox.md`, and the task doc's AC ("a `@humans` mention is posted and reported as not reached"). Replace "Planned in v0.0.2" notes for what PR 1 delivers. List each file in the PR body.
 
 ### Task 1.15: PR 1 review, verification, PR, CI
 
@@ -430,7 +430,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 - Test: `apps/web/src/features/session/composer.test.tsx`
 
 - [ ] **Step 1: Failing tests:** placeholder "Raw input to Claude · / for commands"; at rest the hint "Goes to Claude as typed · Message Ada in Chat" (the link goes to `/agents/ada/chat` — until PR 3 it targets `/agents/ada`, and PR 3 updates the test); with a turn open "Runs after the current turn."; toolbar has `/` and no `@` or attach; a dropped file shows "Files can be sent from the chat"; ⌥Enter sends like Enter; typing `/clear ` shows the reason in the note slot and Send is held; `/news-digest` shows nothing while typed; Enter on `/context` while the commands query is pending POSTs `/input` with `/context`; a pasted `/context` + Enter POSTs `/input`; an empty list + `/context` POSTs `/input`; Esc closes the menu, else stops the turn.
-- [ ] **Step 2:** Implement. The denied-command note and (PR 3) the Chat's leading-`/` note come from the identity-stable `/` source's `textNote(text)`; the lowercase known-name `Set` is built once per commands data (a WeakMap keyed on the query data object), never per keystroke; no effects. Drafts: rename `agentDraftKey` to `sessionDraftKey` (`session:<slug>` under `of-draft:v1:`), no alias.
+- [ ] **Step 2:** Implement. The denied-command note and (PR 3) the Chat's leading-`/` note come from the identity-stable `/` source's `textNote(text)`; the lowercase known-name `Set` is built once per commands data (a WeakMap keyed on the query data object), never per keystroke; no effects. Drafts: rename `agentDraftKey` to `sessionDraftKey` (`session:<slug>` under `bwn-draft:v1:`), no alias.
 - [ ] **Step 3:** web tests; typecheck; lint. Commit `feat(web): the session composer writes raw input`.
 
 ### Task 2.11: Web: one node from Sending to the `operator_input` row
@@ -548,7 +548,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
   - Scroll and pin per view: a module-level per-slug map (`features/agents/view-memory.ts`: `{chat?: {top, pinned}, session?: {top, pinned}}`) restored on mount; the Session's events refetch on return (accepted).
   - Chat child loader with `loaderDeps: ({search}) => ({message: search.message})`: on `preload`, `prefetchInfiniteQuery`; when the chat is cached, start a non-awaited fetch; await only when uncached. Keys `["chat", slug]` and `["chat", slug, "around", id]`.
 - [ ] **Step 1: Failing tests:** `/agents/ada` redirects to `/agents/ada/chat` (replace); a sidebar row links to `/chat`; a session-event link goes to `/session?event=`; titles per view; the sidebar row is active on both children; the header does not re-render on a `?event=` change or a chat refetch (render count); a Chat → Session → Chat switch restores the chat's scroll and pin from the map.
-- [ ] **Step 2:** Implement (the route tree `apps/web/src/routeTree.gen.ts` is checked in: regenerate it with `pnpm --filter @open-factory/web build` and commit it).
+- [ ] **Step 2:** Implement (the route tree `apps/web/src/routeTree.gen.ts` is checked in: regenerate it with `pnpm --filter @brownie/web build` and commit it).
 - [ ] **Step 3:** web tests; commit `feat(web): an agent opens as its chat; the session has its own route`.
 
 ### Task 3.8: Web: shared header with the view switch
@@ -612,14 +612,14 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 
 **Files:**
 - Create: `apps/web/src/features/chat/chat-composer.tsx`, `recipients.tsx` (the "To:" row and chips), `apps/web/src/features/chat/recipient-source.ts` (`@` source: live agents minus the chat's agent and added ones; rows "Add @dev as recipient"; menu note)
-- Modify: `apps/web/src/lib/drafts.ts` (`of-draft:chat:<slug>` stores `{text, recipients, at}`), `apps/web/src/components/composer/composer.tsx` (a `recipients` slot above the text; Stop driven by a `stopVisible` prop)
+- Modify: `apps/web/src/lib/drafts.ts` (`bwn-draft:chat:<slug>` stores `{text, recipients, at}`), `apps/web/src/components/composer/composer.tsx` (a `recipients` slot above the text; Stop driven by a `stopVisible` prop)
 - Test: `apps/web/src/features/chat/chat-composer.test.tsx`
 
-- [ ] **Step 1: Failing tests:** no "To:" row with one recipient; accepting `@dev` opens "To: Ada [@dev ×]", removes the typed token, announces "Also sending to @dev", placeholder "Message Ada and 1 other"; Backspace in an empty box selects then removes the last chip ("Removed @dev"); max 10; recipients survive a remount from the draft; with two recipients the paperclip is `aria-disabled` and pressing it shows "Files go to one agent at a time"; `/context` shows "Commands run in the session · Open session" only for a known command or an unloaded list, and the link writes the text into `of-draft:session:ada`; Stop shows only while `working`; Esc stops that turn; ⌥Enter urgent; refused recipients each show "Not sent to @x: …" in the note slot; the chat's agent refused keeps the draft; toolbar `@` + attach, no `/`.
+- [ ] **Step 1: Failing tests:** no "To:" row with one recipient; accepting `@dev` opens "To: Ada [@dev ×]", removes the typed token, announces "Also sending to @dev", placeholder "Message Ada and 1 other"; Backspace in an empty box selects then removes the last chip ("Removed @dev"); max 10; recipients survive a remount from the draft; with two recipients the paperclip is `aria-disabled` and pressing it shows "Files go to one agent at a time"; `/context` shows "Commands run in the session · Open session" only for a known command or an unloaded list, and the link writes the text into `bwn-draft:session:ada`; Stop shows only while `working`; Esc stops that turn; ⌥Enter urgent; refused recipients each show "Not sent to @x: …" in the note slot; the chat's agent refused keeps the draft; toolbar `@` + attach, no `/`.
 - [ ] **Step 2:** Implement:
   - POST `/api/messages`; the optimistic block is a tail item of the chat's entries keyed by `clientMessageId`, the key its server row takes (H1).
   - Recipients are data: `Composer` props `recipients: readonly Recipient[]` and a stable `onRecipientsChange`; the Composer renders the "To:" row (M3).
-  - Drafts (M8): `chatDraftKey(slug)` under `of-draft:v1:`; recipients validated on read (`string[]`, ≤ 10, else dropped); the key is removed only when text and recipients are both empty; "Open session" writes `sessionDraftKey(slug)` in its click handler.
+  - Drafts (M8): `chatDraftKey(slug)` under `bwn-draft:v1:`; recipients validated on read (`string[]`, ≤ 10, else dropped); the key is removed only when text and recipients are both empty; "Open session" writes `sessionDraftKey(slug)` in its click handler.
   - Commit `feat(web): the chat composer`.
 
 ### Task 3.13: Web: Inbox chat rows and list stability
@@ -722,7 +722,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 
 ### Task 5.3: Real-browser evidence of the acceptance criteria with a UI
 
-- [ ] Use `/Users/orlevi/projects/open-factory/docs/product/ui-review/u4-evidence/harness` through its `run.sh` lock (one pass at a time on this machine; fake Claude only, never real agents). Snapshot the built `i1/4-send-command` (`./snapshot.sh /Users/orlevi/projects/open-factory/.worktrees/spec-i1 $TMPDIR/u4-evidence-snapshot-i1`); write checks under `docs/product/ui-review/i1-evidence/checks/` (main checkout). Drive agents with `$mcp` (send_message, send_command) and raw directives.
+- [ ] Use `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness` through its `run.sh` lock (one pass at a time on this machine; fake Claude only, never real agents). Snapshot the built `i1/4-send-command` (`./snapshot.sh /Users/orlevi/projects/brownie/.worktrees/spec-i1 $TMPDIR/u4-evidence-snapshot-i1`); write checks under `docs/product/ui-review/i1-evidence/checks/` (main checkout). Drive agents with `$mcp` (send_message, send_command) and raw directives.
 - [ ] **AC table** (in the PR 3 and PR 4 bodies): every AC in spec §2 with how it is shown. ACs with a UI get a browser check, in **Chromium and WebKit** headless (`U4_ENGINE=webkit`). Server-only ACs cite their CI tests instead (the database namespace AC 6, `list_peers` AC 7, `send_command` refusals AC 22, the envelope bytes of AC 2/4 and the like).
 - [ ] **Matrix:** the full `u4lib` matrix (320, 390, 1024, 1440; light and dark; 200% text) only on the layout-sensitive views: the Chat, the Chat composer with recipients, the header switch at 320/390, Inbox chat rows and the reading pane (AC 1, 3, 15-17, 19, 23). Every other UI check at one width (1440) and one theme (light), in both engines.
 - [ ] **Recordings:** frame-by-frame (Playwright `page.video` or `requestAnimationFrame` screenshots at 16ms) of the working→outcome swap and the raw Sending→row handoff; assert no blank frame and one element.

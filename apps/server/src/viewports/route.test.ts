@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import type { ViewportServerMessage } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { ViewportServerMessage } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";

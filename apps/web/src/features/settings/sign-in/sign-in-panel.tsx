@@ -1,4 +1,4 @@
-import { type AttemptView, MSG } from "@open-factory/shared";
+import { type AttemptView, MSG } from "@brownie/shared";
 import { cn } from "cn";
 import { CircleAlert, Copy, ExternalLink } from "lucide-react";
 import { type RefObject, useId } from "react";

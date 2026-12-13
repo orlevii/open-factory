@@ -240,7 +240,7 @@ test("insertMention shifts a mention that follows the typed query", () => {
 test.each([
   [
     "an HTML chip keeps the text around it",
-    { html: `see <span data-of-mention="${ADA}">@ada</span> please`, text: "see @ada please" },
+    { html: `see <span data-bwn-mention="${ADA}">@ada</span> please`, text: "see @ada please" },
     "see @ada please",
     [[4, 8]],
   ],
@@ -261,17 +261,17 @@ test.each([
 
 test("fromClipboard takes the chip from the HTML, not the raw text beside it", () => {
   const t = fromClipboard(
-    { html: `<span data-of-mention="${BOB}">@bob</span>`, text: "@bob" },
+    { html: `<span data-bwn-mention="${BOB}">@bob</span>`, text: "@bob" },
     handleOf,
   );
   expect(serialise(t)).toBe(`<@${BOB}>`);
 });
 
-test("toClipboard writes the handles as text and each mention as a data-of-mention span", () => {
+test("toClipboard writes the handles as text and each mention as a data-bwn-mention span", () => {
   const t: Mentioned = { text: "hi @ada & more", ranges: [{ start: 3, end: 7, ref: ADA }] };
   expect(toClipboard(t, 0, t.text.length)).toEqual({
     text: "hi @ada & more",
-    html: `hi <span data-of-mention="${ADA}">@ada</span> &amp; more`,
+    html: `hi <span data-bwn-mention="${ADA}">@ada</span> &amp; more`,
   });
 });
 

@@ -23,7 +23,7 @@ describe("social cards", () => {
     const long = "A very long headline that keeps going across several lines ".repeat(4);
     for (const [title, meta] of [
       [DEFAULT_TITLE, DEFAULT_META],
-      [long, "Or Levi, Open Factory CMO · Dec 3, 2026"],
+      [long, "Or Levi, Brownie CMO · Dec 3, 2026"],
       ["Agents", "Concepts"],
     ] as const) {
       const png = await renderCard(title, meta);
@@ -33,11 +33,11 @@ describe("social cards", () => {
   });
 
   it("builds absolute card URLs under the site's base path", () => {
-    expect(cardUrl("https://orlevii.github.io", "/open-factory", "concepts/agents")).toBe(
-      "https://orlevii.github.io/open-factory/og/concepts/agents.png",
+    expect(cardUrl("https://orlevii.github.io", "/brownie", "concepts/agents")).toBe(
+      "https://orlevii.github.io/brownie/og/concepts/agents.png",
     );
-    expect(cardUrl(new URL("https://orlevii.github.io/"), "/open-factory/", "default")).toBe(
-      "https://orlevii.github.io/open-factory/og/default.png",
+    expect(cardUrl(new URL("https://orlevii.github.io/"), "/brownie/", "default")).toBe(
+      "https://orlevii.github.io/brownie/og/default.png",
     );
   });
 
@@ -51,7 +51,7 @@ describe("social cards", () => {
   it("writes the meta line for docs pages and posts", () => {
     expect(sectionName("self-hosting/configuration")).toBe("Self-hosting");
     expect(sectionName("index")).toBeUndefined();
-    expect(authorNames(["orlevi", "cmo"])).toBe("Or Levi, Open Factory CMO");
+    expect(authorNames(["orlevi", "cmo"])).toBe("Or Levi, Brownie CMO");
     expect(formatDate(new Date("2026-12-03T23:59:00Z"))).toBe("Dec 3, 2026");
   });
 });

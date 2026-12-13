@@ -76,7 +76,7 @@ export function pwaIcons(): Plugin {
   };
 
   return {
-    name: "open-factory:pwa-icons",
+    name: "brownie:pwa-icons",
     generateBundle() {
       for (const [file, source] of icons()) {
         this.emitFile({ type: "asset", fileName: `icons/${file}`, source });

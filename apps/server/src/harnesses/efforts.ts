@@ -1,5 +1,5 @@
-import type { ConfigDoc, HarnessId } from "@open-factory/shared";
-import { harnessIdSchema } from "@open-factory/shared";
+import type { ConfigDoc, HarnessId } from "@brownie/shared";
+import { harnessIdSchema } from "@brownie/shared";
 import type { EffortLookup } from "../agents/config-validate.ts";
 import type { HarnessRegistry } from "./types.ts";
 

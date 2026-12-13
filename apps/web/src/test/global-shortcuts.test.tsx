@@ -161,7 +161,7 @@ test("the Single-key shortcuts switch turns them off, persists, and the sheet st
   expect(sw).toBeChecked();
   await userEvent.click(sw);
   expect(sw).not.toBeChecked();
-  expect(localStorage.getItem("of-single-keys")).toBe("off");
+  expect(localStorage.getItem("bwn-single-keys")).toBe("off");
   press("c");
   expect(router.state.location.pathname).toBe("/inbox");
   // With the switch off, ? and g sequences do nothing either, and the palette still opens the sheet.

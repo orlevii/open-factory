@@ -5,10 +5,10 @@ Refreshed by the tech lead on 2026-12-08 against `origin/feat/docker-inside` at 
 ## Base: PR 1 alone, not a merge of PR 2
 - `feat/docker-inside-3` stacks on `feat/docker-inside` only. PR 2 (#350) is based on main and not merged yet. Merging an unmerged branch into PR 3 would put PR 2's diff into PR 3's review and tie the two stacks together.
 - PR 3 needs nothing from PR 2's files. It needs only the **contract**, fixed in PR 2 and mirrored here as server constants:
-  - the image label `io.open-factory.docker-engine` (`images/base/Dockerfile` on PR 2, step 14);
+  - the image label `io.brownie.docker-engine` (`images/base/Dockerfile` on PR 2, step 14);
   - the env `DOCKER_INSIDE`: `1`, `unavailable:no_sysbox` or `unavailable:unknown`;
-  - the marker `/run/open-factory/docker-failed`, which the entrypoint writes when dockerd doesn't come up; the container still becomes ready (proxy C1).
-- Every test uses the fake Docker client (`apps/server/src/runtime/docker/testing/fake-docker.ts`). The smoke test (Task 3.8) uses the image already on the host, `ghcr.io/orlevii/open-factory/base:latest`. **No local image build in PR 3.**
+  - the marker `/run/brownie/docker-failed`, which the entrypoint writes when dockerd doesn't come up; the container still becomes ready (proxy C1).
+- Every test uses the fake Docker client (`apps/server/src/runtime/docker/testing/fake-docker.ts`). The smoke test (Task 3.8) uses the image already on the host, `ghcr.io/orlevii/brownie/base:latest`. **No local image build in PR 3.**
 - Or merges PR 2 before PR 3; the PR body says so.
 
 ## Scope (CTO, 2026-12-08)
@@ -69,7 +69,7 @@ Refreshed by the tech lead on 2026-12-08 against `origin/feat/docker-inside` at 
 - Test: "approving docker writes config_changed with the docker line and requestedBy".
 
 ### 6. The smoke test on this host (Task 3.8, replaced)
-- Ports **5483** (Postgres) and **3183** (server); `FACTORY_HOME=/tmp/docker-inside-home-p3`; `FACTORY_DEFAULT_IMAGE=ghcr.io/orlevii/open-factory/base:latest` (the old image, which has no Docker Engine and no stand-in). Never `--privileged`, and no build.
+- Ports **5483** (Postgres) and **3183** (server); `FACTORY_HOME=/tmp/docker-inside-home-p3`; `FACTORY_DEFAULT_IMAGE=ghcr.io/orlevii/brownie/base:latest` (the old image, which has no Docker Engine and no stand-in). Never `--privileged`, and no build.
 - Create a Docker-runtime agent with `docker.enabled: true`. Check:
   - `docker inspect` (piped through `tr -d '\000'`): no `Runtime` override, no `/var/lib/docker` bind, `DOCKER_INSIDE=unavailable:no_sysbox`;
   - the agent got exactly one `docker_inside_unavailable` notice, and a restart sends no second one;

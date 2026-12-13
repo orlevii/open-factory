@@ -1,4 +1,4 @@
-import { type HarnessId, harnessIdSchema } from "@open-factory/shared";
+import { type HarnessId, harnessIdSchema } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { credentialsQueryOptions, harnessesQueryOptions } from "@/features/settings/api";
@@ -11,7 +11,7 @@ export type HarnessOption = {
   credentialCount: number;
 };
 
-const LAST_KEY = "of-last-harness";
+const LAST_KEY = "bwn-last-harness";
 
 function parseLast(raw: string): HarnessId | undefined {
   const parsed = harnessIdSchema.safeParse(raw);

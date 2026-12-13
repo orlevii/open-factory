@@ -1,4 +1,4 @@
-import type { ChatEntry } from "@open-factory/shared";
+import type { ChatEntry } from "@brownie/shared";
 import { type Ref, useCallback } from "react";
 import { formatTime } from "@/features/session/format";
 import { RowMenu, type RowMenuHandle, type RowMenuItem } from "@/features/session/row-menu";

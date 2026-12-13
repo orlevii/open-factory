@@ -1,4 +1,4 @@
-import type { QueueItem } from "@open-factory/shared";
+import type { QueueItem } from "@brownie/shared";
 import { type RawPending, type Row, rawKey } from "./rows";
 import { type CancelledEntry, queueView, type SendingBlock } from "./session-state";
 

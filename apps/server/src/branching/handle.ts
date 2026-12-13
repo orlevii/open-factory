@@ -1,5 +1,5 @@
-import { type Db, schema } from "@open-factory/db";
-import { HANDLE_PATTERN, RESERVED_HANDLES } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import { HANDLE_PATTERN, RESERVED_HANDLES } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";

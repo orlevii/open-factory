@@ -1,4 +1,4 @@
-import type { AgentDetail, AgentSummary, ServerMessage, TaskEnded } from "@open-factory/shared";
+import type { AgentDetail, AgentSummary, ServerMessage, TaskEnded } from "@brownie/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { branchesQueryKey } from "@/features/branches/api";

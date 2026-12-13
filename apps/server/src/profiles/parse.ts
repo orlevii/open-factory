@@ -1,4 +1,4 @@
-import { codexTomlSchema, type ProfileIssue, schemaIssueMessage } from "@open-factory/shared";
+import { codexTomlSchema, type ProfileIssue, schemaIssueMessage } from "@brownie/shared";
 import { parse as parseToml, TomlError } from "smol-toml";
 import { isMap, isSeq, LineCounter, parseDocument } from "yaml";
 import { redactOutput } from "../redact.ts";

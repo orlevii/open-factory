@@ -4,7 +4,7 @@ import {
   createFakeCodex,
   type FakeCodexLogEntry,
   type FakeCodexScenario,
-} from "@open-factory/harness/testing";
+} from "@brownie/harness/testing";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { makeTestApp, runtimeOf } from "../../test/helpers.ts";
 

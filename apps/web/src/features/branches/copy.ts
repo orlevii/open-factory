@@ -1,4 +1,4 @@
-import type { AgentSummary, BranchEndedHow } from "@open-factory/shared";
+import type { AgentSummary, BranchEndedHow } from "@brownie/shared";
 
 /**
  * Branches UI copy (design §9), word for word. Every string is confirmed by the CPO (2026-12-10); a later rename comes

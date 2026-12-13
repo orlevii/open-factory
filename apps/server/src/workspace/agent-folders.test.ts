@@ -13,13 +13,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { FACTORY_ENV_NAMES, RESERVED_SETTINGS_KEYS } from "@open-factory/shared";
+import { FACTORY_ENV_NAMES, RESERVED_SETTINGS_KEYS } from "@brownie/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { checkAgentFrontmatter, checkProjectSettings, scrubAgentFolders } from "./agent-folders.ts";
 
 let wd: string;
 beforeEach(() => {
-  wd = realpathSync(mkdtempSync(path.join(tmpdir(), "of-folders-")));
+  wd = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-folders-")));
   mkdirSync(path.join(wd, ".claude"), { recursive: true });
 });
 
@@ -27,7 +27,7 @@ const put = (rel: string, text: string) => {
   mkdirSync(path.dirname(path.join(wd, rel)), { recursive: true });
   writeFileSync(path.join(wd, rel), text);
 };
-const outside = () => realpathSync(mkdtempSync(path.join(tmpdir(), "of-outside-")));
+const outside = () => realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-outside-")));
 
 /** `{ a: { b: {} } }` for "a.b": the settings object that sets exactly that key. */
 const settingWith = (dotted: string): Record<string, unknown> => {
@@ -63,7 +63,7 @@ describe("checkProjectSettings", () => {
     );
   });
 
-  test.each(["OPEN_FACTORY_URL", ...FACTORY_ENV_NAMES])("env.%s fails", async (name) => {
+  test.each(["BROWNIE_URL", ...FACTORY_ENV_NAMES])("env.%s fails", async (name) => {
     put(".claude/settings.json", JSON.stringify({ env: { [name]: "x" } }));
     await expect(checkProjectSettings(wd)).rejects.toThrow(`sets env.${name}, which`);
   });

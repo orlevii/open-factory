@@ -202,7 +202,7 @@ The layers, in order, are `kits/default`, then each kit in the agent's `kits:` l
 
 One module owns the env-name rules, with two tiers:
 
-1. **Reserved for everyone**: the factory-owned names (`isFactoryEnvName`: `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, git identity, `DISABLE_*UPDATE*`, `OPEN_FACTORY_*`), process-critical names (`PATH`, `HOME`, `USER`, `SHELL`, `TMPDIR`, `LD_*`, `DYLD_*`) and the `ENV_NAME` syntax. Refused in `env:`, `secrets:` and MCP server `env`, whoever writes.
+1. **Reserved for everyone**: the factory-owned names (`isFactoryEnvName`: `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, git identity, `DISABLE_*UPDATE*`, `BROWNIE_*`), process-critical names (`PATH`, `HOME`, `USER`, `SHELL`, `TMPDIR`, `LD_*`, `DYLD_*`) and the `ENV_NAME` syntax. Refused in `env:`, `secrets:` and MCP server `env`, whoever writes.
 2. **Refused for agent actors**: today's `AGENT_REFUSED_ENV` (proxies, TLS, loaders such as `NODE_OPTIONS`, `ANTHROPIC_*`, `CLAUDE_CODE_*`, `*_HELPER`) and `${X}` references to them. A human may still set `HTTPS_PROXY` or a Claude Code tuning variable (`CLAUDE_CODE_MAX_OUTPUT_TOKENS`) in a kit or agent, as they can in `settings.json` today. (Tech-lead call: a single list for everyone would take those away from humans.)
 
 `isReservedSecretName`, `isFactoryEnvName` and `isRefusedEnv` merge into this one module.
@@ -310,7 +310,7 @@ A Docker agent gets `workspace/` (rw), its granted projects (rw), the Library sk
 
 ### 10.3a Kits and the local runtime
 
-A kit's `mcp.json` server or bundled skill is an unsandboxed host command on a local-runtime agent. So I7 rule 7 extends to kits: an agent actor can't write a kit carried by any local-runtime agent (non-terminated, archived included) or local profile. The refusal reads "Kit x is carried by local-runtime agent @y; only a human can change it." It lives in the same `touchesLocalRuntime` predicate every write service calls. Accepted consequence, confirmed by Or (§18a): in a factory with a local agent, `default` is human-only. **For now**: a narrower rule (e.g. allowing agent writes to the parts that can't run code) is a possible later relaxation (§20). Env tier 1 always includes the names the factory injects (credential, config dir, `OPEN_FACTORY_*`), so no kit can replace an agent's credential.
+A kit's `mcp.json` server or bundled skill is an unsandboxed host command on a local-runtime agent. So I7 rule 7 extends to kits: an agent actor can't write a kit carried by any local-runtime agent (non-terminated, archived included) or local profile. The refusal reads "Kit x is carried by local-runtime agent @y; only a human can change it." It lives in the same `touchesLocalRuntime` predicate every write service calls. Accepted consequence, confirmed by Or (§18a): in a factory with a local agent, `default` is human-only. **For now**: a narrower rule (e.g. allowing agent writes to the parts that can't run code) is a possible later relaxation (§20). Env tier 1 always includes the names the factory injects (credential, config dir, `BROWNIE_*`), so no kit can replace an agent's credential.
 
 ### 10.4 Why manage_org can't be minted
 

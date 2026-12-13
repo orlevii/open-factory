@@ -19,7 +19,7 @@ test("path parity; the CLI bundle read-only at the fixed target", () => {
       grantedPaths: ["/code/app"],
       skillPaths: ["/real/skills/grilling"],
       bundledSkillPaths: ["/fh/agents/a/config/skills/x"],
-      cliBundle: "/repo/apps/cli/dist/open-factory.js",
+      cliBundle: "/repo/apps/cli/dist/bwn.js",
     }),
   ).toEqual([
     { source: "/w", target: "/w", readOnly: false },
@@ -31,8 +31,8 @@ test("path parity; the CLI bundle read-only at the fixed target", () => {
       readOnly: true,
     },
     {
-      source: "/repo/apps/cli/dist/open-factory.js",
-      target: "/opt/factory/bin/open-factory",
+      source: "/repo/apps/cli/dist/bwn.js",
+      target: "/opt/brownie/bin/bwn",
       readOnly: true,
     },
   ]);
@@ -52,7 +52,7 @@ let inputs: Parameters<typeof buildMounts>[0];
 let ctx: MountCheckContext;
 
 beforeEach(() => {
-  home = tmp("of-mounts-");
+  home = tmp("bwn-mounts-");
   const workdir = path.join(home, "agents/lead/workspace");
   for (const d of [
     workdir,
@@ -64,7 +64,7 @@ beforeEach(() => {
     mkdirSync(d, { recursive: true });
   const repo = tmp("repo-");
   const skill = tmp("skill-");
-  const cliBundle = path.join(tmp("cli-"), "open-factory.js");
+  const cliBundle = path.join(tmp("cli-"), "bwn.js");
   writeFileSync(cliBundle, "//");
   inputs = {
     workdir,
@@ -125,9 +125,9 @@ test.each([
 
 test("allows exactly the declared kinds with the right read-only flags", async () => {
   await expect(checkMounts(buildMounts(inputs), ctx)).resolves.toEqual(buildMounts(inputs));
-  expect(
-    buildMounts(inputs).find((m) => m.target === "/opt/factory/bin/open-factory"),
-  ).toMatchObject({ readOnly: true });
+  expect(buildMounts(inputs).find((m) => m.target === "/opt/brownie/bin/bwn")).toMatchObject({
+    readOnly: true,
+  });
   expect(buildMounts(inputs).find((m) => m.source === inputs.workdir)).toMatchObject({
     readOnly: false,
   });
@@ -179,11 +179,11 @@ test("returns the realpath, so Docker binds the checked path and not a swappable
   ).resolves.toEqual([{ source: repo, target: repo, readOnly: false }]);
   await expect(
     checkMounts(
-      [{ source: inputs.cliBundle, target: "/opt/factory/bin/open-factory", readOnly: true }],
+      [{ source: inputs.cliBundle, target: "/opt/brownie/bin/bwn", readOnly: true }],
       ctx,
     ),
   ).resolves.toEqual([
-    { source: inputs.cliBundle, target: "/opt/factory/bin/open-factory", readOnly: true },
+    { source: inputs.cliBundle, target: "/opt/brownie/bin/bwn", readOnly: true },
   ]);
 });
 
@@ -226,7 +226,7 @@ test("forbids the account's home even when HOME points elsewhere", async () => {
   ).rejects.toThrow(`Mount ${real} isn't allowed: it is the host home directory.`);
 });
 
-// Spec §10.3. The default layout: FACTORY_HOME is `<HOME>/open-factory`, so the host home is its parent.
+// Spec §10.3. The default layout: FACTORY_HOME is `<HOME>/brownie`, so the host home is its parent.
 describe("bundled skills", () => {
   let hostHome: string;
   let configDir: string;
@@ -243,7 +243,7 @@ describe("bundled skills", () => {
 
   beforeEach(() => {
     hostHome = tmp("host-home-");
-    const factory = path.join(hostHome, "open-factory");
+    const factory = path.join(hostHome, "brownie");
     configDir = path.join(factory, "agents/lead/config");
     skill = path.join(configDir, "skills/x");
     const workdir = path.join(factory, "agents/lead/workspace");
@@ -251,7 +251,7 @@ describe("bundled skills", () => {
       mkdirSync(d, { recursive: true });
     writeFileSync(path.join(configDir, "AGENTS.md"), "persona");
     mkdirSync(path.join(hostHome, ".ssh"));
-    const cliBundle = path.join(tmp("cli-"), "open-factory.js");
+    const cliBundle = path.join(tmp("cli-"), "bwn.js");
     writeFileSync(cliBundle, "//");
     bctx = {
       workdir,
@@ -404,7 +404,7 @@ describe("kit skills", () => {
 
   beforeEach(() => {
     hostHome = tmp("host-home-");
-    factory = path.join(hostHome, "open-factory");
+    factory = path.join(hostHome, "brownie");
     gh = path.join(factory, "kits/github/skills/gh");
     const workdir = path.join(factory, "agents/lead/workspace");
     for (const d of [
@@ -416,7 +416,7 @@ describe("kit skills", () => {
     ])
       mkdirSync(d, { recursive: true });
     mkdirSync(path.join(hostHome, ".ssh"));
-    const cliBundle = path.join(tmp("cli-"), "open-factory.js");
+    const cliBundle = path.join(tmp("cli-"), "bwn.js");
     writeFileSync(cliBundle, "//");
     kctx = {
       workdir,
@@ -504,7 +504,7 @@ describe("GitHub skills", () => {
 
   beforeEach(() => {
     hostHome = tmp("host-home-");
-    const factory = path.join(hostHome, "open-factory");
+    const factory = path.join(hostHome, "brownie");
     gh = path.join(factory, "state/library/github");
     const workdir = path.join(factory, "agents/lead/workspace");
     for (const d of [
@@ -514,7 +514,7 @@ describe("GitHub skills", () => {
     ])
       mkdirSync(d, { recursive: true });
     mkdirSync(path.join(hostHome, ".ssh/acme-skills/abc123/grilling"), { recursive: true });
-    const cliBundle = path.join(tmp("cli-"), "open-factory.js");
+    const cliBundle = path.join(tmp("cli-"), "bwn.js");
     writeFileSync(cliBundle, "//");
     gctx = {
       workdir,
@@ -612,7 +612,7 @@ describe("a harness credential file (spec §8.1)", () => {
   });
 
   test("checkMounts accepts its own output with a symlinked FACTORY_HOME (the launcher re-checks the real paths)", async () => {
-    const link = path.join(tmp("of-link-"), "fh");
+    const link = path.join(tmp("bwn-link-"), "fh");
     symlinkSync(home, link);
     const via = (p: string) => path.join(link, path.relative(home, p));
     const linked: MountCheckContext = {
@@ -700,7 +700,7 @@ describe("a harness credential file (spec §8.1)", () => {
 });
 
 describe("a Codex workspace's key folder (spec §8.1, B1)", () => {
-  const target = () => path.join(inputs.workdir, ".of-keys");
+  const target = () => path.join(inputs.workdir, ".bwn-keys");
   const keys = (owner = "lead") => path.join(home, "state/workspaces", owner, "keys");
   const declared = (hostPath = keys(), readOnly = true, mountTarget = target()) => ({
     ...ctx,
@@ -724,7 +724,7 @@ describe("a Codex workspace's key folder (spec §8.1, B1)", () => {
     writeFileSync(path.join(keys(), "lead.json"), "");
   });
 
-  test("exactly the owner's keys/ folder is allowed, read-only, at <workdir>/.of-keys", async () => {
+  test("exactly the owner's keys/ folder is allowed, read-only, at <workdir>/.bwn-keys", async () => {
     await expect(checkMounts([mount()], declared())).resolves.toEqual([mount()]);
   });
 

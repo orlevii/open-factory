@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CODEX_IGNORED, type HarnessEvent, harnessEventSchema } from "@open-factory/shared";
+import { CODEX_IGNORED, type HarnessEvent, harnessEventSchema } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import type { LiveEvent } from "../live.ts";
 import { type CodexMapper, createCodexMapper } from "./mapper.ts";

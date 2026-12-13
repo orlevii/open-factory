@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
  * tab adopts another tab's write only when its own text is the value that write replaced, so it never
  * wipes what it typed itself and never resurrects sent text.
  */
-const PREFIX = "of-draft:v1:";
+const PREFIX = "bwn-draft:v1:";
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const THROTTLE_MS = 150;
 

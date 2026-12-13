@@ -2,43 +2,43 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build an empty but real Open Factory: a pnpm TypeScript monorepo with a Fastify server, Postgres/Drizzle, better-auth email/password sign-up with handles, an authenticated WebSocket skeleton, a React shell with empty screens, markdown components, the `open-factory` CLI (`login`/`status`/`logout`), and green CI.
+**Goal:** Build an empty but real Brownie: a pnpm TypeScript monorepo with a Fastify server, Postgres/Drizzle, better-auth email/password sign-up with handles, an authenticated WebSocket skeleton, a React shell with empty screens, markdown components, the `bwn` CLI (`login`/`status`/`logout`), and green CI.
 
 **Architecture:** One Node process (Fastify) serves `/api` (REST, better-auth at `/api/auth/*`, WebSocket at `/api/ws`) and the built SPA. Workspace packages (`packages/shared`, `packages/db`) are TS source with no build step. esbuild bundles the server and the CLI, and Vite builds the web app. Migrations run at boot through one `migrate()`.
 
 **Tech Stack:** Node 24, pnpm, TypeScript (latest, 7.x), Fastify 5, better-auth (bearer plugin), Drizzle ORM + drizzle-kit + postgres.js, Zod 4, fastify-type-provider-zod, @fastify/websocket, @fastify/static, React 19, Vite, TanStack Router (file-based) + Query, Tailwind 4 + shadcn/ui, react-markdown + remark-gfm + Shiki + mermaid, esbuild, Vitest + Testing Library, Biome.
 
-**Spec:** `docs/superpowers/specs/2026-11-18-s1-foundation-design.md` (read it first; it wins over this plan on any conflict). Decision log: https://github.com/orlevii/open-factory/issues/3. Follow-ups that are NOT S1 work: #1 (close sign-up), #2 (password reset).
+**Spec:** `docs/superpowers/specs/2026-11-18-s1-foundation-design.md` (read it first; it wins over this plan on any conflict). Decision log: https://github.com/orlevii/brownie/issues/3. Follow-ups that are NOT S1 work: #1 (close sign-up), #2 (password reset).
 
 ## Global Constraints
 
 - **Versions rule:** add every dependency with `pnpm add <pkg>@latest` (or `pnpm add -D <pkg>@latest`), and verify with `npm view <pkg> version` that the lockfile has the latest. Never hand-pin versions. The only pinned version is the Docker image `postgres:18` (compose and CI).
 - **API drift:** the code in this plan targets the versions current on 2026-11-18 (fastify 5.12, better-auth 1.7.25, drizzle-orm 0.45, zod 4.6, vite 8, vitest 5.1, @tanstack/react-router 1.170, tailwindcss 4.3, typescript 7.0). If a snippet doesn't compile against the installed latest, check the library docs (context7 `query-docs`) and adapt it. Keep the behavior; don't change the design.
-- All packages are ESM (`"type": "module"`), `engines.node >= 24`. Package scope: `@open-factory/*`.
+- All packages are ESM (`"type": "module"`), `engines.node >= 24`. Package scope: `@brownie/*`.
 - `packages/*` have no build step. `exports` point at `.ts` source.
 - Biome is the only lint/format tool. No ESLint or Prettier.
 - No dotenv. Node `--env-file-if-exists=.env` loads env.
-- Env vars: `DATABASE_URL` (required), `FACTORY_SECRET_KEY` (required, >= 32 chars, the placeholder is rejected), `FACTORY_HOME` (default `~/open-factory`, resolved, not created), `PUBLIC_URL` (default `http://localhost:${PORT}`), `DEV_WEB_ORIGIN` (default `http://localhost:5173`, trusted only when `NODE_ENV !== "production"`), `PORT` (default 3000), `HOST` (default `127.0.0.1`), `LOG_LEVEL` (default `info`), `NODE_ENV`.
+- Env vars: `DATABASE_URL` (required), `FACTORY_SECRET_KEY` (required, >= 32 chars, the placeholder is rejected), `FACTORY_HOME` (default `~/brownie`, resolved, not created), `PUBLIC_URL` (default `http://localhost:${PORT}`), `DEV_WEB_ORIGIN` (default `http://localhost:5173`, trusted only when `NODE_ENV !== "production"`), `PORT` (default 3000), `HOST` (default `127.0.0.1`), `LOG_LEVEL` (default `info`), `NODE_ENV`.
 - Placeholder secret in `.env.example`: `change-me-to-a-random-string-of-32-chars-or-more`.
 - Factory error shape: `{ error: { code, message } }`. `/api/auth/*` keeps better-auth's own `{ code, message }`.
 - Handles: 2–32 chars, `^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$`, not in `RESERVED_HANDLES = ["humans", "me", "scheduler"]`, synchronous schema only.
 - better-auth tables are plural (`usePlural: true`): `users`, `sessions`, `accounts`, `verifications`. `users.handle` is `text not null` with a unique index.
 - Empty-state copy (exact): Inbox "Nothing in your inbox.", Agents "No agents yet.", Tasks "No tasks yet.", Templates "No templates yet.", Schedules "No schedules yet.", Settings "Nothing to configure yet."
-- CLI config: `${XDG_CONFIG_HOME:-~/.config}/open-factory/cli.json`, file mode 0600, dir 0700. `OPEN_FACTORY_URL` and `OPEN_FACTORY_TOKEN` override the file.
+- CLI config: `${XDG_CONFIG_HOME:-~/.config}/brownie/cli.json`, file mode 0600, dir 0700. `BROWNIE_URL` and `BROWNIE_TOKEN` override the file.
 - Out of scope: invites, closing sign-up, password reset, WS topics/subscriptions, agent tokens, Playwright, OpenAPI, a `db:migrate` script, creating `FACTORY_HOME`, a dev route for markdown.
 - Commit after every task with a conventional message ending in `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## File Structure
 
 ```
-package.json                     root: name open-factory, version 0.1.0, private, scripts, engines, packageManager
+package.json                     root: name brownie, version 0.1.0, private, scripts, engines, packageManager
 pnpm-workspace.yaml              apps/*, packages/*
 tsconfig.base.json               strict ESM base
 biome.json                       lint+format; ignores dist, routeTree.gen.ts, migrations meta
 vitest.config.ts                 test.projects (node + web jsdom)
 .env.example / .gitignore / docker-compose.dev.yml / README.md
 .github/workflows/ci.yml
-scripts/smoke-cli.sh             CI smoke: built server + `open-factory status`
+scripts/smoke-cli.sh             CI smoke: built server + `bwn status`
 scripts/build.mjs                root build orchestration (server, cli, web, copy assets)
 
 packages/shared/src/
@@ -115,7 +115,7 @@ apps/cli/
 
 **Interfaces:**
 
-- Produces: root scripts `typecheck`, `lint`, `lint:fix`, `lint:ci`, `test`. Package names `@open-factory/shared`, `@open-factory/db`, `@open-factory/harness`, `@open-factory/server`, `@open-factory/cli`.
+- Produces: root scripts `typecheck`, `lint`, `lint:fix`, `lint:ci`, `test`. Package names `@brownie/shared`, `@brownie/db`, `@brownie/harness`, `@brownie/server`, `@brownie/cli`.
 
 - [ ] **Step 1: Root files**
 
@@ -123,13 +123,13 @@ apps/cli/
 
 ```json
 {
-  "name": "open-factory",
+  "name": "brownie",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {
-    "dev": "pnpm --parallel --filter @open-factory/server --filter @open-factory/web dev",
+    "dev": "pnpm --parallel --filter @brownie/server --filter @brownie/web dev",
     "build": "node scripts/build.mjs",
     "start": "node --env-file-if-exists=.env apps/server/dist/index.js",
     "test": "vitest run",
@@ -137,7 +137,7 @@ apps/cli/
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "lint:ci": "biome ci .",
-    "db:generate": "pnpm --filter @open-factory/db generate"
+    "db:generate": "pnpm --filter @brownie/db generate"
   }
 }
 ```
@@ -188,7 +188,7 @@ coverage/
 DATABASE_URL=postgres://factory:factory@localhost:5432/factory
 # Generate with: openssl rand -base64 32
 FACTORY_SECRET_KEY=change-me-to-a-random-string-of-32-chars-or-more
-# FACTORY_HOME=~/open-factory
+# FACTORY_HOME=~/brownie
 # PUBLIC_URL=http://localhost:3000
 # PORT=3000
 # HOST=127.0.0.1
@@ -225,7 +225,7 @@ Each `packages/<name>/package.json`, here `shared` (same shape for `db`, `harnes
 
 ```json
 {
-  "name": "@open-factory/shared",
+  "name": "@brownie/shared",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -242,7 +242,7 @@ Each package `tsconfig.json` (non-web):
 }
 ```
 `packages/harness/src/index.ts`: `export {};`. `packages/shared/src/index.ts` and `packages/db/src/index.ts`: `export {};` for now.
-`apps/server/package.json` and `apps/cli/package.json`: same shape with name `@open-factory/server` / `@open-factory/cli`, without `exports`, `src/index.ts` = `export {};`.
+`apps/server/package.json` and `apps/cli/package.json`: same shape with name `@brownie/server` / `@brownie/cli`, without `exports`, `src/index.ts` = `export {};`.
 
 - [ ] **Step 3: Install toolchain at latest**
 
@@ -343,7 +343,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 - [ ] **Step 1: Install zod**
 
-`pnpm --filter @open-factory/shared add zod@latest && npm view zod version`
+`pnpm --filter @brownie/shared add zod@latest && npm view zod version`
 
 - [ ] **Step 2: Failing tests**
 
@@ -601,13 +601,13 @@ export * from "./ws.ts";
   - `createDb(url: string): { db: Db; sql: postgres.Sql; close(): Promise<void> }`, `type Db = PostgresJsDatabase<typeof schema>`
   - `migrate(url: string, migrationsFolder: string): Promise<void>`
   - `MIGRATIONS_DIR: string` (absolute path to `packages/db/migrations`, valid when running from source)
-  - `createTestDatabase(): Promise<{ url: string; drop(): Promise<void> }>` from `@open-factory/db/testing` (reads `process.env.DATABASE_URL`, default `postgres://factory:factory@localhost:5432/factory`)
+  - `createTestDatabase(): Promise<{ url: string; drop(): Promise<void> }>` from `@brownie/db/testing` (reads `process.env.DATABASE_URL`, default `postgres://factory:factory@localhost:5432/factory`)
 
 - [ ] **Step 1: Install**
 
 ```bash
-pnpm --filter @open-factory/db add drizzle-orm@latest postgres@latest
-pnpm --filter @open-factory/db add -D drizzle-kit@latest
+pnpm --filter @brownie/db add drizzle-orm@latest postgres@latest
+pnpm --filter @brownie/db add -D drizzle-kit@latest
 npm view drizzle-orm version && npm view drizzle-kit version && npm view postgres version
 ```
 `packages/db/package.json` gets:
@@ -814,7 +814,7 @@ const DEFAULT_URL = "postgres://factory:factory@localhost:5432/factory";
 /** Creates a throwaway database on DATABASE_URL's server. Call drop() in afterAll. */
 export async function createTestDatabase(): Promise<{ url: string; drop(): Promise<void> }> {
   const base = new URL(process.env.DATABASE_URL ?? DEFAULT_URL);
-  const name = `of_test_${randomBytes(6).toString("hex")}`;
+  const name = `bwn_test_${randomBytes(6).toString("hex")}`;
   const admin = postgres(base.toString(), { max: 1, onnotice: () => {} });
   await admin.unsafe(`create database "${name}"`);
   await admin.end();
@@ -860,7 +860,7 @@ export * as schema from "./schema/index.ts";
   - `deriveKey(root: string, purpose: "better-auth" | "secret-encryption"): Buffer` (32 bytes), `authSecret(root: string): string` (base64url of the `"better-auth"` key)
   - `FACTORY_VERSION: string`
 
-- [ ] **Step 1: Install**: `pnpm --filter @open-factory/server add zod@latest`
+- [ ] **Step 1: Install**: `pnpm --filter @brownie/server add zod@latest`
 
 - [ ] **Step 2: Failing tests**
 
@@ -885,7 +885,7 @@ describe("loadConfig", () => {
       publicOrigin: "http://localhost:3000",
       devWebOrigin: "http://localhost:5173",
       isProduction: false,
-      factoryHome: path.join(os.homedir(), "open-factory"),
+      factoryHome: path.join(os.homedir(), "brownie"),
     });
   });
   test("PUBLIC_URL defaults follow PORT; FACTORY_HOME expands ~ and resolves", () => {
@@ -979,7 +979,7 @@ const envSchema = z.object({
       (v) => v !== PLACEHOLDER_SECRET,
       "is still the .env.example placeholder; generate one with `openssl rand -base64 32`",
     ),
-  FACTORY_HOME: z.string().min(1).default("~/open-factory"),
+  FACTORY_HOME: z.string().min(1).default("~/brownie"),
   PUBLIC_URL: httpUrl.optional(),
   DEV_WEB_ORIGIN: httpUrl.default("http://localhost:5173"),
   PORT: z.coerce.number({ message: "must be a port number" }).int().min(0).max(65535).default(3000),
@@ -1020,7 +1020,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 import { hkdfSync } from "node:crypto";
 
 export type KeyPurpose = "better-auth" | "secret-encryption";
-const SALT = "open-factory/v1";
+const SALT = "<fixed HKDF salt: see apps/server/src/crypto/keys.ts, never renamed>";
 
 /** The one place subkeys are derived from FACTORY_SECRET_KEY (HKDF-SHA256, 32 bytes). */
 export function deriveKey(root: string, purpose: KeyPurpose): Buffer {
@@ -1078,8 +1078,8 @@ export const FACTORY_VERSION: string =
 - [ ] **Step 1: Install**
 
 ```bash
-pnpm --filter @open-factory/server add fastify@latest better-auth@latest fastify-type-provider-zod@latest drizzle-orm@latest postgres@latest "@open-factory/shared@workspace:*" "@open-factory/db@workspace:*"
-pnpm --filter @open-factory/server add -D pino-pretty@latest
+pnpm --filter @brownie/server add fastify@latest better-auth@latest fastify-type-provider-zod@latest drizzle-orm@latest postgres@latest "@brownie/shared@workspace:*" "@brownie/db@workspace:*"
+pnpm --filter @brownie/server add -D pino-pretty@latest
 npm view fastify version && npm view better-auth version && npm view fastify-type-provider-zod version
 ```
 `drizzle-orm`, `postgres` and `zod` are direct server deps on purpose: the bundle keeps them external (spec §3). Accept pnpm's peer auto-install or warnings for `@fastify/swagger`/`openapi-types` (spec §14 note). Do not use them.
@@ -1089,9 +1089,9 @@ npm view fastify version && npm view better-auth version && npm view fastify-typ
 `apps/server/src/test/helpers.ts`:
 
 ```ts
-import { createDb, migrate, MIGRATIONS_DIR } from "@open-factory/db";
-import { createTestDatabase } from "@open-factory/db/testing";
-import type { Me, SignUpInput } from "@open-factory/shared";
+import { createDb, migrate, MIGRATIONS_DIR } from "@brownie/db";
+import { createTestDatabase } from "@brownie/db/testing";
+import type { Me, SignUpInput } from "@brownie/shared";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../app.ts";
 import { loadConfig } from "../config.ts";
@@ -1279,7 +1279,7 @@ describe("sign-up and /api/me", () => {
 `apps/server/src/auth/options.ts` (pure, so better-auth's schema generator can import it without env):
 
 ```ts
-import { handleSchema } from "@open-factory/shared";
+import { handleSchema } from "@brownie/shared";
 import { APIError, type BetterAuthOptions } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import { bearer } from "better-auth/plugins";
@@ -1332,7 +1332,7 @@ If the installed better-auth's `APIError` doesn't accept a custom `code` in the 
 `apps/server/src/auth/auth.ts`:
 
 ```ts
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { eq } from "drizzle-orm";
@@ -1432,7 +1432,7 @@ export const notFoundBody = { error: { code: "not_found", message: "Not found" }
 `apps/server/src/routes/status.ts`:
 
 ```ts
-import { statusSchema } from "@open-factory/shared";
+import { statusSchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type postgres from "postgres";
 import { FACTORY_VERSION } from "../version.ts";
@@ -1453,7 +1453,7 @@ export const statusRoutes: FastifyPluginAsyncZod<{ sql: postgres.Sql }> = async 
 `apps/server/src/routes/me.ts`:
 
 ```ts
-import { meSchema } from "@open-factory/shared";
+import { meSchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { requireUser } from "../auth/require-user.ts";
 
@@ -1501,7 +1501,7 @@ export async function authRoutes(app: FastifyInstance) {
 `apps/server/src/app.ts`:
 
 ```ts
-import type { Db } from "@open-factory/db";
+import type { Db } from "@brownie/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
   serializerCompiler,
@@ -1586,7 +1586,7 @@ Fastify's default logger does not log request bodies. Keep it that way.
 - Consumes: `getUser` (Task 5), `clientMessageSchema`, `ServerMessage` (Task 2), `app.config`.
 - Produces: `wsRoutes(app)`. (No socket registry and no heartbeat in S1. Both are deferred to S3.)
 
-- [ ] **Step 1: Install**: `pnpm --filter @open-factory/server add @fastify/websocket@latest && pnpm --filter @open-factory/server add -D ws@latest @types/ws@latest`
+- [ ] **Step 1: Install**: `pnpm --filter @brownie/server add @fastify/websocket@latest && pnpm --filter @brownie/server add -D ws@latest @types/ws@latest`
 
 - [ ] **Step 2: Failing test** `apps/server/src/ws/ws.test.ts`:
 ```ts
@@ -1654,7 +1654,7 @@ test.each([
 
 ```ts
 import websocket from "@fastify/websocket";
-import { clientMessageSchema, type ServerMessage } from "@open-factory/shared";
+import { clientMessageSchema, type ServerMessage } from "@brownie/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { getUser } from "../auth/require-user.ts";
 
@@ -1716,7 +1716,7 @@ In `app.ts`, register `await app.register(wsRoutes);` after `meRoutes`, and remo
 - Consumes: `buildApp`, `loadConfig`, `ConfigError`, `migrate`, `createDb`.
 - Produces: `registerStatic(app, webRoot: string | undefined)`; build outputs `apps/server/dist/index.js`, `apps/server/dist/migrations/`, `apps/server/dist/public/`; root `pnpm build` = `node scripts/build.mjs`; `apps/server` `dev` script.
 
-- [ ] **Step 1: Install**: `pnpm --filter @open-factory/server add @fastify/static@latest`
+- [ ] **Step 1: Install**: `pnpm --filter @brownie/server add @fastify/static@latest`
 
 - [ ] **Step 2: Failing test** `apps/server/src/static.test.ts`:
 ```ts
@@ -1728,7 +1728,7 @@ import { makeTestApp } from "./test/helpers.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 beforeAll(async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "of-web-"));
+  const dir = mkdtempSync(path.join(os.tmpdir(), "bwn-web-"));
   writeFileSync(path.join(dir, "index.html"), "<!doctype html><div id=app></div>");
   writeFileSync(path.join(dir, "app.js"), "console.log(1)");
   t = await makeTestApp({ webRoot: dir });
@@ -1786,7 +1786,7 @@ In `app.ts`, replace the trailing `app.setNotFoundHandler(...)` with `await regi
 
 ```ts
 import { fileURLToPath } from "node:url";
-import { createDb, MIGRATIONS_DIR, migrate } from "@open-factory/db";
+import { createDb, MIGRATIONS_DIR, migrate } from "@brownie/db";
 import { buildApp } from "./app.ts";
 import { ConfigError, loadConfig } from "./config.ts";
 
@@ -1872,9 +1872,9 @@ import { cpSync, existsSync, rmSync } from "node:fs";
 
 const run = (cmd) => execSync(cmd, { stdio: "inherit" });
 rmSync("apps/server/dist", { recursive: true, force: true });
-run("pnpm --filter @open-factory/server build");
-run("pnpm --filter @open-factory/cli build");
-if (existsSync("apps/web/package.json")) run("pnpm --filter @open-factory/web build");
+run("pnpm --filter @brownie/server build");
+run("pnpm --filter @brownie/cli build");
+if (existsSync("apps/web/package.json")) run("pnpm --filter @brownie/web build");
 cpSync("packages/db/migrations", "apps/server/dist/migrations", { recursive: true });
 if (existsSync("apps/web/dist"))
   cpSync("apps/web/dist", "apps/server/dist/public", { recursive: true });
@@ -1915,8 +1915,8 @@ Expected: `{"version":"0.1.0","db":"ok"}`. Then check the placeholder rejection:
 
 ```bash
 mkdir -p apps/web && cd apps/web
-pnpm init   # then set name "@open-factory/web", private, type module, version 0.1.0
-pnpm add react@latest react-dom@latest @tanstack/react-router@latest @tanstack/react-query@latest better-auth@latest zod@latest "@open-factory/shared@workspace:*"
+pnpm init   # then set name "@brownie/web", private, type module, version 0.1.0
+pnpm add react@latest react-dom@latest @tanstack/react-router@latest @tanstack/react-query@latest better-auth@latest zod@latest "@brownie/shared@workspace:*"
 pnpm add -D vite@latest @vitejs/plugin-react@latest @tanstack/router-plugin@latest tailwindcss@latest @tailwindcss/vite@latest @types/react@latest @types/react-dom@latest jsdom@latest @testing-library/react@latest @testing-library/user-event@latest @testing-library/jest-dom@latest
 npm view vite version && npm view @tanstack/react-router version && npm view tailwindcss version
 ```
@@ -2080,7 +2080,7 @@ test("on close with a session it reconnects with backoff", async () => {
 Implement `apps/web/src/lib/ws.ts`:
 
 ```ts
-import { type ServerMessage, serverMessageSchema } from "@open-factory/shared";
+import { type ServerMessage, serverMessageSchema } from "@brownie/shared";
 
 export interface WsOptions {
   onUnauthenticated(): void;
@@ -2171,7 +2171,7 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 ```
-`index.html`: a standard Vite html with `<div id="root"></div>`, `<script type="module" src="/src/main.tsx">` and `<title>Open Factory</title>`.
+`index.html`: a standard Vite html with `<div id="root"></div>`, `<script type="module" src="/src/main.tsx">` and `<title>Brownie</title>`.
 
 `src/routes/__root.tsx`: `createRootRouteWithContext<{ queryClient: QueryClient }>()({ component: () => <Outlet /> })`.
 
@@ -2261,7 +2261,7 @@ It links to `/sign-in`. `src/routes/sign-in.tsx` follows the same pattern with e
 - [ ] **Step 5: Generate and commit the route tree, then verify**
 
 ```bash
-pnpm --filter @open-factory/web build          # generates src/routeTree.gen.ts and dist/
+pnpm --filter @brownie/web build          # generates src/routeTree.gen.ts and dist/
 git add apps/web/src/routeTree.gen.ts
 pnpm typecheck && pnpm lint && pnpm vitest run apps/web
 pnpm build                                     # root build now copies web dist to apps/server/dist/public
@@ -2284,7 +2284,7 @@ Manual smoke check: run `npm start`, open http://localhost:3000. You're redirect
 
 - Produces: `<Markdown source: string />`, `<MarkdownEditor value: string onChange(v: string) />`. Not mounted on any route (Q12).
 
-- [ ] **Step 1: Install**: `pnpm --filter @open-factory/web add react-markdown@latest remark-gfm@latest shiki@latest mermaid@latest && pnpm --filter @open-factory/web add -D @tailwindcss/typography@latest`, then add `@plugin "@tailwindcss/typography";` to `src/styles.css`.
+- [ ] **Step 1: Install**: `pnpm --filter @brownie/web add react-markdown@latest remark-gfm@latest shiki@latest mermaid@latest && pnpm --filter @brownie/web add -D @tailwindcss/typography@latest`, then add `@plugin "@tailwindcss/typography";` to `src/styles.css`.
 
 - [ ] **Step 2: Failing tests**
 
@@ -2555,7 +2555,7 @@ Biome flags `dangerouslySetInnerHTML`. Add a `// biome-ignore lint/security/noDa
 
 ---
 
-### Task 10: `open-factory` CLI
+### Task 10: `bwn` CLI
 
 **Files:**
 
@@ -2567,12 +2567,12 @@ Biome flags `dangerouslySetInnerHTML`. Add a `// biome-ignore lint/security/noDa
 - Consumes: `apiFetch`, `ApiError`, `meSchema`, `statusSchema` (Task 2); server routes.
 - Produces:
   - `configPath(env): string`; `readConfig(env): Promise<CliConfig>`; `writeConfig(env, c: CliConfig): Promise<void>` where `CliConfig = { url?: string; token?: string }`
-  - `resolveTarget(env, cfg): { url: string; token?: string }` (`OPEN_FACTORY_URL`/`OPEN_FACTORY_TOKEN` win, then the file, then `http://localhost:3000`)
+  - `resolveTarget(env, cfg): { url: string; token?: string }` (`BROWNIE_URL`/`BROWNIE_TOKEN` win, then the file, then `http://localhost:3000`)
   - `interface Io { out(s: string): void; err(s: string): void; ask(q: string, def?: string): Promise<string>; askHidden(q: string): Promise<string>; env: NodeJS.ProcessEnv; fetch: typeof fetch }`
   - `run(argv: string[], io: Io): Promise<number>` (exit code)
   - `CLI_VERSION`
 
-- [ ] **Step 1: Package setup**: `pnpm --filter @open-factory/cli add "@open-factory/shared@workspace:*"`. Scripts: `"build": "node build.mjs"`. Add `"bin": { "open-factory": "./dist/open-factory.js" }`.
+- [ ] **Step 1: Package setup**: `pnpm --filter @brownie/cli add "@brownie/shared@workspace:*"`. Scripts: `"build": "node build.mjs"`. Add `"bin": { "bwn": "./dist/bwn.js" }`.
 
 - [ ] **Step 2: Failing tests**
 
@@ -2586,9 +2586,9 @@ import { expect, test } from "vitest";
 import { configPath, readConfig, resolveTarget, writeConfig } from "./config-store.ts";
 
 test("XDG path, 0600 file, 0700 dir, round trip", async () => {
-  const xdg = mkdtempSync(path.join(os.tmpdir(), "of-xdg-"));
+  const xdg = mkdtempSync(path.join(os.tmpdir(), "bwn-xdg-"));
   const env = { XDG_CONFIG_HOME: xdg };
-  expect(configPath(env)).toBe(path.join(xdg, "open-factory", "cli.json"));
+  expect(configPath(env)).toBe(path.join(xdg, "brownie", "cli.json"));
   expect(await readConfig(env)).toEqual({});
   await writeConfig(env, { url: "http://h:1", token: "t" });
   expect(await readConfig(env)).toEqual({ url: "http://h:1", token: "t" });
@@ -2597,13 +2597,13 @@ test("XDG path, 0600 file, 0700 dir, round trip", async () => {
 });
 
 test("defaults to ~/.config without XDG_CONFIG_HOME", () => {
-  expect(configPath({})).toBe(path.join(os.homedir(), ".config", "open-factory", "cli.json"));
+  expect(configPath({})).toBe(path.join(os.homedir(), ".config", "brownie", "cli.json"));
 });
 
 test("env overrides win over the file", () => {
   expect(
     resolveTarget(
-      { OPEN_FACTORY_URL: "http://e", OPEN_FACTORY_TOKEN: "et" },
+      { BROWNIE_URL: "http://e", BROWNIE_TOKEN: "et" },
       { url: "http://f", token: "ft" },
     ),
   ).toEqual({ url: "http://e", token: "et" });
@@ -2644,7 +2644,7 @@ afterAll(async () => {
 function io(answers: string[] = [], extraEnv: Record<string, string> = {}) {
   const out: string[] = [];
   const err: string[] = [];
-  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "of-cli-")), ...extraEnv };
+  const env = { XDG_CONFIG_HOME: mkdtempSync(path.join(os.tmpdir(), "bwn-cli-")), ...extraEnv };
   return {
     out,
     err,
@@ -2661,7 +2661,7 @@ function io(answers: string[] = [], extraEnv: Record<string, string> = {}) {
 }
 
 test("status before login: server version, not logged in, exit 0", async () => {
-  const h = io([], { OPEN_FACTORY_URL: url });
+  const h = io([], { BROWNIE_URL: url });
   expect(await run(["status"], h.io)).toBe(0);
   const text = h.out.join("\n");
   expect(text).toMatch(/^Server version: 0\.1\.0$/m);
@@ -2695,7 +2695,7 @@ test("login with a wrong password fails with exit 1", async () => {
 });
 
 test("unreachable server: status exits 1 with a plain message; logout still clears the token", async () => {
-  const h = io([], { OPEN_FACTORY_URL: "http://127.0.0.1:1" });
+  const h = io([], { BROWNIE_URL: "http://127.0.0.1:1" });
   expect(await run(["status"], h.io)).toBe(1);
   expect(h.err.join("\n")).toMatch(/Cannot reach server at http:\/\/127\.0\.0\.1:1/);
   expect(await run(["logout"], h.io)).toBe(0);
@@ -2730,7 +2730,7 @@ export interface CliConfig {
 type Env = Record<string, string | undefined>;
 
 export const configPath = (env: Env) =>
-  path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "open-factory", "cli.json");
+  path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "brownie", "cli.json");
 
 export async function readConfig(env: Env): Promise<CliConfig> {
   try {
@@ -2753,8 +2753,8 @@ export function resolveTarget(
   cfg: CliConfig,
 ): { url: string; token: string | undefined } {
   return {
-    url: (env.OPEN_FACTORY_URL || cfg.url || "http://localhost:3000").replace(/\/$/, ""),
-    token: env.OPEN_FACTORY_TOKEN || cfg.token || undefined,
+    url: (env.BROWNIE_URL || cfg.url || "http://localhost:3000").replace(/\/$/, ""),
+    token: env.BROWNIE_TOKEN || cfg.token || undefined,
   };
 }
 ```
@@ -2762,7 +2762,7 @@ export function resolveTarget(
 `apps/cli/src/client.ts`:
 
 ```ts
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 
 export class UnreachableError extends Error {}
 
@@ -2856,7 +2856,7 @@ export interface Command {
 export const COMMANDS: Command[] = [
   {
     name: "login",
-    summary: "Log in to a factory server: open-factory login [--url <url>]",
+    summary: "Log in to a factory server: bwn login [--url <url>]",
     run: login,
   },
   { name: "logout", summary: "Log out and forget the stored token", run: logout },
@@ -2897,7 +2897,7 @@ import { COMMANDS, type Io } from "../commands.ts";
 export function help(io: Io): number {
   io.out("Usage: of <command> [options]\n\nCommands:");
   for (const c of COMMANDS) io.out(`  ${c.name.padEnd(8)} ${c.summary}`);
-  io.out("\nEnvironment: OPEN_FACTORY_URL, OPEN_FACTORY_TOKEN override the stored config.");
+  io.out("\nEnvironment: BROWNIE_URL, BROWNIE_TOKEN override the stored config.");
   return 0;
 }
 ```
@@ -2906,7 +2906,7 @@ export function help(io: Io): number {
 
 ```ts
 import { parseArgs } from "node:util";
-import { ApiError, apiFetch, meSchema } from "@open-factory/shared";
+import { ApiError, apiFetch, meSchema } from "@brownie/shared";
 import { guardedFetch } from "../client.ts";
 import type { Io } from "../commands.ts";
 import { readConfig, resolveTarget, writeConfig } from "../config-store.ts";
@@ -2983,7 +2983,7 @@ export async function logout(_args: string[], io: Io): Promise<number> {
 `apps/cli/src/commands/status.ts`:
 
 ```ts
-import { apiFetch, meSchema, statusSchema } from "@open-factory/shared";
+import { apiFetch, meSchema, statusSchema } from "@brownie/shared";
 import { guardedFetch, isUnauthorized } from "../client.ts";
 import { CLI_VERSION, type Io } from "../commands.ts";
 import { readConfig, resolveTarget } from "../config-store.ts";
@@ -3037,7 +3037,7 @@ import { build } from "esbuild";
 const rootPkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 await build({
   entryPoints: ["src/index.ts"],
-  outfile: "dist/open-factory.js",
+  outfile: "dist/bwn.js",
   bundle: true,
   platform: "node",
   format: "esm",
@@ -3049,9 +3049,9 @@ await build({
 ```
 Remove the CLI guard in `scripts/build.mjs`.
 
-- [ ] **Step 5: Run, expect PASS**: `pnpm vitest run apps/cli`. Then run the bundle by hand: `pnpm build && npm start &`, then `node apps/cli/dist/open-factory.js status` prints `Server version: 0.1.0`. Next, run `node apps/cli/dist/open-factory.js login` interactively, check that the password isn't echoed, then run `logout`.
+- [ ] **Step 5: Run, expect PASS**: `pnpm vitest run apps/cli`. Then run the bundle by hand: `pnpm build && npm start &`, then `node apps/cli/dist/bwn.js status` prints `Server version: 0.1.0`. Next, run `node apps/cli/dist/bwn.js login` interactively, check that the password isn't echoed, then run `logout`.
 
-- [ ] **Step 6: Typecheck, lint, commit**: `feat(cli): open-factory login/status/logout with XDG config and env overrides`
+- [ ] **Step 6: Typecheck, lint, commit**: `feat(cli): bwn login/status/logout with XDG config and env overrides`
 
 ---
 
@@ -3069,7 +3069,7 @@ Remove the CLI guard in `scripts/build.mjs`.
 - [ ] **Step 1: Smoke script** `scripts/smoke-cli.sh`:
 ```bash
 #!/usr/bin/env bash
-# Starts the built server, runs the built `open-factory status`, and checks the server version line.
+# Starts the built server, runs the built `bwn status`, and checks the server version line.
 set -euo pipefail
 expected="$(node -p "require('./package.json').version")"
 node apps/server/dist/index.js > /tmp/of-server.log 2>&1 &
@@ -3079,7 +3079,7 @@ for _ in $(seq 1 60); do
   curl -sf "http://127.0.0.1:${PORT:-3000}/api/status" > /dev/null && break
   sleep 0.5
 done
-out="$(OPEN_FACTORY_URL="http://127.0.0.1:${PORT:-3000}" node apps/cli/dist/open-factory.js status)"
+out="$(BROWNIE_URL="http://127.0.0.1:${PORT:-3000}" node apps/cli/dist/bwn.js status)"
 echo "$out"
 echo "$out" | grep -qx "Server version: ${expected}" || { echo "server version line mismatch"; cat /tmp/of-server.log; exit 1; }
 ```
@@ -3143,7 +3143,7 @@ Use the latest major tags of the actions (check each action's README). `pnpm/act
   5. Running on a server: set `HOST=0.0.0.0` **and** `PUBLIC_URL=https://your.host`, put TLS in front, and open the app at exactly `PUBLIC_URL` (`localhost` ≠ `127.0.0.1`). Sign-up is open in this version (see #1).
   6. Secret key: `FACTORY_SECRET_KEY` derives the session-signing key and the future secret-encryption key. Rotating it signs everyone out and requires re-encrypting stored secrets.
   7. Development: `pnpm dev` (server on :3000, Vite on :5173 with proxy; open :5173), `pnpm test` (needs the compose Postgres), `pnpm typecheck`, `pnpm lint` / `lint:fix`, `pnpm db:generate` after schema changes.
-  8. CLI: `node apps/cli/dist/open-factory.js login|status|logout|help`, the config path, and `OPEN_FACTORY_URL`/`OPEN_FACTORY_TOKEN`.
+  8. CLI: `node apps/cli/dist/bwn.js login|status|logout|help`, the config path, and `BROWNIE_URL`/`BROWNIE_TOKEN`.
   9. Limitations: no password reset (#2).
 
 - [ ] **Step 4: Verify everything locally the way CI does**: `pnpm install --frozen-lockfile && pnpm lint:ci && pnpm typecheck && pnpm test && pnpm build && scripts/smoke-cli.sh`
@@ -3156,12 +3156,12 @@ Use the latest major tags of the actions (check each action's README). `pnpm/act
 
 **Files:** none (PR description only).
 
-- [ ] **Step 1: Fresh-clone run.** In a new temp dir: `git clone <repo> && cd open-factory && git checkout <impl-branch>`, then do exactly the README quickstart with a clean Postgres volume (`docker compose -f docker-compose.dev.yml down -v` first).
+- [ ] **Step 1: Fresh-clone run.** In a new temp dir: `git clone <repo> && cd brownie && git checkout <impl-branch>`, then do exactly the README quickstart with a clean Postgres volume (`docker compose -f docker-compose.dev.yml down -v` first).
 - [ ] **Step 2: Walk the ACs (spec §2) and note each result:**
   1. Open http://localhost:3000. Sign up as `alice`. You land on the dashboard with empty Inbox and Agents panels.
   2. In a private window, sign up as `bob` with a different email. Same app, no role differences.
   3. Sign up again with handle `alice`: a handle-field error. With alice's email: an email-field error. With handle `humans`: rejected.
   4. CI on the PR is green (link the run).
-  5. `node apps/cli/dist/open-factory.js status` shows the server version and "Not logged in". `login` as alice, then `status` shows "Logged in as @alice". `logout`, then `status` shows "Not logged in".
+  5. `node apps/cli/dist/bwn.js status` shows the server version and "Not logged in". `login` as alice, then `status` shows "Logged in as @alice". `logout`, then `status` shows "Not logged in".
   6. Every nav item shows its empty-state line. Sign out returns to `/sign-in`. Visiting `/agents` while signed out redirects to `/sign-in`.
 - [ ] **Step 3:** Paste the checklist with ✅/❌ and any notes into the PR description under "Manual acceptance check". Mention that roadmap AC1 wording differs (install + build + `.env` step, decision Q5 in #3) and that the local `docs/product/roadmap/v0.0.1/s01-foundation.md` should be updated to match (the product docs are not tracked in git).

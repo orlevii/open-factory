@@ -1,4 +1,4 @@
-import type { InboxItem } from "@open-factory/shared";
+import type { InboxItem } from "@brownie/shared";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";

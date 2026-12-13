@@ -1,4 +1,4 @@
-import type { AnyEvent } from "@open-factory/shared";
+import type { AnyEvent } from "@brownie/shared";
 import { ChevronRight } from "lucide-react";
 import { formatTokens } from "./format";
 import { CodePlate, instantOnKeyboard } from "./quiet-line";

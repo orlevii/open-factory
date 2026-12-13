@@ -1,4 +1,4 @@
-import type { AgentDetail, BackgroundTask } from "@open-factory/shared";
+import type { AgentDetail, BackgroundTask } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { codexEfforts } from "@open-factory/shared";
+import { codexEfforts } from "@brownie/shared";
 import type { ModelInfo } from "../types.ts";
 
 const TIMEOUT_MS = 10_000;
@@ -84,7 +84,7 @@ async function listModels(bin: string): Promise<ModelInfo[]> {
       return Promise.race([answer, gone]);
     };
     await call("initialize", {
-      clientInfo: { name: "open-factory", title: "Open Factory", version: "1" },
+      clientInfo: { name: "brownie", title: "Brownie", version: "1" },
       capabilities: { experimentalApi: false },
     });
     child.stdin.write(`${JSON.stringify({ method: "initialized", params: {} })}\n`);

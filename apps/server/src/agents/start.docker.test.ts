@@ -2,10 +2,10 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { createClaudeDriver, localTransport } from "@open-factory/harness";
-import { createFakeClaude, type FakeScenario } from "@open-factory/harness/testing";
-import type { AnyEvent } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { createClaudeDriver, localTransport } from "@brownie/harness";
+import { createFakeClaude, type FakeScenario } from "@brownie/harness/testing";
+import type { AnyEvent } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
@@ -71,7 +71,7 @@ vi.mock("./workspace-owner.ts", async () => {
 });
 
 const KEY = "k".repeat(40);
-const IMAGE = "open-factory-base:dev";
+const IMAGE = "brownie-base:dev";
 const vault = new Vault(KEY);
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let store: EventStore;
@@ -137,9 +137,9 @@ async function setup(
   seq += 1;
   await t.sql`delete from agents`;
   await t.sql`delete from credentials`;
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-dstart-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-dstart-")));
   const hs = realpathSync(mkdtempSync(path.join(tmpdir(), "hs-")));
-  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "of.js");
+  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "bwn.js");
   writeFileSync(cliBundle, "//");
   const handle = `dock-${seq}`;
   await t.db.insert(schema.credentials).values({
@@ -190,7 +190,7 @@ async function setup(
   const docker = new FakeDockerClient();
   docker.images.set(IMAGE, {
     id: "sha256:img1",
-    labels: { "io.open-factory.claude.version": "2.1.327" },
+    labels: { "io.brownie.claude.version": "2.1.327" },
   });
   // A non-root host user whatever runs the tests.
   const containers = new ContainerManager({
@@ -350,7 +350,7 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   const env = Object.fromEntries(o.env.map((kv) => kv.split(/=(.*)/s).slice(0, 2)));
   expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-1");
   expect(env.CLAUDE_CONFIG_DIR).toBe(path.join(w.workdir, ".claude-config"));
-  expect(env.OPEN_FACTORY_URL).toMatch(/^http:\/\/host\.docker\.internal:/);
+  expect(env.BROWNIE_URL).toMatch(/^http:\/\/host\.docker\.internal:/);
   // HOME is the explicit identity value, never the server's own.
   expect(env.HOME).toBe("/home/agent");
   for (const k of ["PATH", "DATABASE_URL", "FACTORY_SECRET_KEY"]) expect(env).not.toHaveProperty(k);
@@ -517,7 +517,7 @@ test("the closing latch aborts an in-flight pull; nothing starts", async () => {
 async function leaveContainerFrom(w: World, image: string) {
   await w.docker.create({
     name: containerName(w.ref),
-    Labels: { [LABEL_AGENT_ID]: w.agent.id, "io.open-factory.image": image },
+    Labels: { [LABEL_AGENT_ID]: w.agent.id, "io.brownie.image": image },
   });
 }
 const imageNotices = (w: World) =>
@@ -526,7 +526,7 @@ const imageNotices = (w: World) =>
 
 test("after the default image moved to a new tag, a default-image agent pulls it, is recreated and is told once", async () => {
   const w = await setup();
-  await leaveContainerFrom(w, "open-factory-base:0.0.3");
+  await leaveContainerFrom(w, "brownie-base:0.0.3");
   w.docker.images.delete(IMAGE); // the new tag isn't local yet
   await idleAgent(w);
   expect(w.docker.calls.filter((c) => c.op === "pull").map((c) => c.args[0])).toEqual([IMAGE]);
@@ -544,8 +544,8 @@ test("after the default image moved to a new tag, a default-image agent pulls it
 });
 
 test("an agent on a custom image gets no update notice when its container is recreated", async () => {
-  const w = await setup("reply", "open-factory-base:custom");
-  await leaveContainerFrom(w, "open-factory-base:0.0.3");
+  const w = await setup("reply", "brownie-base:custom");
+  await leaveContainerFrom(w, "brownie-base:0.0.3");
   await idleAgent(w);
   expect(w.docker.ops()).toContain("remove");
   expect(await imageNotices(w)).toEqual([]);
@@ -760,7 +760,7 @@ test("Restart of a stop_failed Docker agent with its process left: the escalatio
 test("a missing image that can't be pulled fails the start with a plain message", async () => {
   const w = await setup();
   w.docker.images.clear();
-  w.docker.pullError = new Error("manifest for open-factory-base:dev not found: manifest unknown");
+  w.docker.pullError = new Error("manifest for brownie-base:dev not found: manifest unknown");
   const message = `Image \`${IMAGE}\` isn't available locally and couldn't be pulled.`;
   await send(w);
   await until(() => expect(w.rt.live().status).toBe("errored"));

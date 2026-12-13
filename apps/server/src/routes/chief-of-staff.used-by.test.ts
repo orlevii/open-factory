@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import type { AgentsUsage, CredentialsUsage, DailyUsage, Totals } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { AgentsUsage, CredentialsUsage, DailyUsage, Totals } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { insertTurn } from "../agents/testing/rows.ts";
@@ -75,7 +75,7 @@ beforeAll(async () => {
   ).toBe(201);
   for (const name of ["acme", "private"])
     expect((await as("owner", "POST", "/api/kits", { name })).statusCode).toBe(201);
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "of-cos-repo-")));
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-cos-repo-")));
   expect(
     (await as("owner", "POST", "/api/projects", { name: "repo", hostPath: dir })).statusCode,
   ).toBe(201);

@@ -1,4 +1,4 @@
-import { ApiError, normaliseRef } from "@open-factory/shared";
+import { ApiError, normaliseRef } from "@brownie/shared";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { ResourceNotFound } from "@/components/route-states";
 import { NO_AGENT_LINE } from "@/features/config/messages";

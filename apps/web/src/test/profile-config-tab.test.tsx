@@ -1,4 +1,4 @@
-import type { ConfigDoc, ProfileConfigResponse } from "@open-factory/shared";
+import type { ConfigDoc, ProfileConfigResponse } from "@brownie/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -43,7 +43,7 @@ const DOC: ConfigDoc = {
   mcp: { mcpServers: {} },
 };
 const tcfg = (over: Partial<ProfileConfigResponse> = {}): ProfileConfigResponse => ({
-  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
+  host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/brownie/base:main" },
   doc: DOC,
   hashes: { "profile.yaml": "h-y1", "settings.json": "h-s1", "codex.toml": null, "mcp.json": null },
   issues: [],

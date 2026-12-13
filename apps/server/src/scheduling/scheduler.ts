@@ -1,5 +1,5 @@
-import type { Db, ScheduleRow } from "@open-factory/db";
-import { countRuns, latestAtOrBefore, nextRun } from "@open-factory/shared";
+import type { Db, ScheduleRow } from "@brownie/db";
+import { countRuns, latestAtOrBefore, nextRun } from "@brownie/shared";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore } from "../agents/event-store.ts";

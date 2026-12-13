@@ -1,4 +1,4 @@
-import type { ProfileIssue, SecretSummary } from "@open-factory/shared";
+import type { ProfileIssue, SecretSummary } from "@brownie/shared";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -88,7 +88,7 @@ test("one This agent group: literals and ENV: key secrets, counted once; a secre
 });
 
 test.each([
-  ["OPEN_FACTORY_TOKEN", "Reserved by the factory."],
+  ["BROWNIE_TOKEN", "Reserved by the factory."],
   ["PATH", "Reserved by the factory."],
   ["bad-name", "Use A–Z, 0–9 and _."],
 ])("the env name %s is refused: %s", async (name, message) => {

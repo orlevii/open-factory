@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { createDb, MIGRATIONS_DIR, migrate } from "@open-factory/db";
+import { createDb, MIGRATIONS_DIR, migrate } from "@brownie/db";
 import { buildApp } from "./app.ts";
 import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { refreshMainImages } from "./runtime/docker/refresh-main.ts";

@@ -1,4 +1,4 @@
-import type { SysboxSupport } from "@open-factory/shared";
+import type { SysboxSupport } from "@brownie/shared";
 import { withTimeout } from "../../with-timeout.ts";
 import type { DockerClient } from "./client.ts";
 

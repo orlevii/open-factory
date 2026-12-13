@@ -1,4 +1,4 @@
-import { type AgentConfigResponse, HARNESSES, type HarnessId } from "@open-factory/shared";
+import { type AgentConfigResponse, HARNESSES, type HarnessId } from "@brownie/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -152,7 +152,7 @@ test("with no effective config (a profile) the placeholder is the server's defau
   await screen.findByRole("heading", { level: 2, name: "Run settings" });
   expect(screen.getByRole("textbox", { name: "Image" })).toHaveAttribute(
     "placeholder",
-    "ghcr.io/orlevii/open-factory/base:main",
+    "ghcr.io/orlevii/brownie/base:main",
   );
 });
 

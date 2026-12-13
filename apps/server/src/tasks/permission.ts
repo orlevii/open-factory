@@ -1,4 +1,4 @@
-import { actsAsHuman, type Actor as SharedActor } from "@open-factory/shared";
+import { actsAsHuman, type Actor as SharedActor } from "@brownie/shared";
 
 /** Who acts on a task (spec §4.1): the shared actor, with the human's user id too, which task rows and events key on. */
 export type Actor =

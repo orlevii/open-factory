@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { claudeProjectDirName } from "@open-factory/harness";
+import { claudeProjectDirName } from "@brownie/harness";
 import { vi } from "vitest";
 import { ev, type FakeDriver } from "../agents/testing/fake-driver.ts";
 import { type makeTestApp, runtimeOf } from "../test/helpers.ts";

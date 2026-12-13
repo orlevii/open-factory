@@ -9,8 +9,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createFakeCodex, type FakeCodexLogEntry } from "@open-factory/harness/testing";
-import type { Actor } from "@open-factory/shared";
+import { createFakeCodex, type FakeCodexLogEntry } from "@brownie/harness/testing";
+import type { Actor } from "@brownie/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SYSTEM } from "../principals/viewer.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
@@ -321,7 +321,7 @@ describe("a runtime change keeps the Codex thread", () => {
   test("Docker to Local and back, by a human, resumes the same thread id", async () => {
     const docker = new FakeDockerClient();
     // The Docker start mounts the factory CLI bundle: any file will do for the fake.
-    const cli = path.join(mkdtempSync(path.join(tmpdir(), "cli-")), "of.js");
+    const cli = path.join(mkdtempSync(path.join(tmpdir(), "cli-")), "bwn.js");
     writeFileSync(cli, "//");
     const d = await makeTestApp({
       docker,
@@ -335,8 +335,8 @@ describe("a runtime change keeps the Codex thread", () => {
       docker.images.set(d.config.defaultImage, {
         id: "sha256:img1",
         labels: {
-          "io.open-factory.claude.version": "2.1.327",
-          "io.open-factory.codex.version": "0.172.0",
+          "io.brownie.claude.version": "2.1.327",
+          "io.brownie.codex.version": "0.172.0",
         },
       });
       const who = await d.signUpUser({ handle: "or" });
@@ -401,7 +401,7 @@ describe("a runtime change keeps the Codex thread", () => {
       // Docker: a link to this process's file through the keys/ folder's mount; local: to that file on the host.
       const linkOf = (to: "local" | "docker") =>
         to === "docker"
-          ? path.join(d.seededWorkdir("cx-rt"), ".of-keys", `${ref}.json`)
+          ? path.join(d.seededWorkdir("cx-rt"), ".bwn-keys", `${ref}.json`)
           : path.join(d.factoryHome, "state", "workspaces", ref, "keys", `${ref}.json`);
       expect(readlinkSync(path.join(dockerEnvHome, "auth.json"))).toBe(linkOf("docker"));
 

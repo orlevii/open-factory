@@ -1,4 +1,4 @@
-import type { BranchInfo } from "@open-factory/shared";
+import type { BranchInfo } from "@brownie/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -41,7 +41,7 @@ beforeEach(() => {
   handle = "of-cpo";
   briefCalls = 0;
   // Agent details also reads the brief (its Branch block): closed, so only the lead row is asked.
-  localStorage.setItem("of-agent-details", "closed");
+  localStorage.setItem("bwn-agent-details", "closed");
   briefReply = () => json(info());
   vi.stubGlobal(
     "fetch",

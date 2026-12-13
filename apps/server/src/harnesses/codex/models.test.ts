@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createFakeCodex } from "@open-factory/harness/testing";
+import { createFakeCodex } from "@brownie/harness/testing";
 import { expect, onTestFinished, test } from "vitest";
 import { codexModelHooks } from "./adapter.ts";
 import { codexModels } from "./models.ts";
@@ -71,7 +71,7 @@ test("a second call for the same binary version doesn't start Codex again", asyn
 });
 
 test("the --version probe runs once per binary, not once per call", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "of-codex-ver-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "bwn-codex-ver-"));
   const bin = path.join(dir, "codex");
   const count = path.join(dir, "count");
   writeFileSync(

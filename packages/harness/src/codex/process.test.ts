@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { createFakeCodex, FakeTransport } from "../../testing/index.ts";
 import { renderEnvelopes } from "../envelope.ts";
@@ -222,7 +222,7 @@ test("a fresh start: initialize, initialized, thread/start; session_started wait
   await until(() => server.requested("thread/start").length);
   expect(server.requests[0]).toMatchObject({
     method: "initialize",
-    params: { clientInfo: { name: "open-factory" }, capabilities: { experimentalApi: false } },
+    params: { clientInfo: { name: "brownie" }, capabilities: { experimentalApi: false } },
   });
   expect(server.notifications).toEqual([{ method: "initialized", params: {} }]);
   const [threadStart] = server.requested("thread/start");

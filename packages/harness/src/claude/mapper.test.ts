@@ -1,11 +1,6 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import {
-  anyEventSchema,
-  type HarnessEvent,
-  type Hunk,
-  toolDetailSchema,
-} from "@open-factory/shared";
+import { anyEventSchema, type HarnessEvent, type Hunk, toolDetailSchema } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import type { LiveEvent } from "../live.ts";
 import { FIXTURES_DIR, fixtureNames, readFixture } from "../test-fixtures.ts";

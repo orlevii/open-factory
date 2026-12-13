@@ -1,4 +1,4 @@
-import type { CredentialSummary } from "@open-factory/shared";
+import type { CredentialSummary } from "@brownie/shared";
 import { type UseQueryResult, useIsMutating, useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "@tanstack/react-router";
 import { useState } from "react";

@@ -75,13 +75,13 @@ export function startInstallWatch(): void {
   window.addEventListener("appinstalled", () => {
     installedEvent = true;
     stashed = undefined;
-    writeHint("of-install-hint", decided(readHint("of-install-hint")));
+    writeHint("bwn-install-hint", decided(readHint("bwn-install-hint")));
     refresh();
   });
-  writeHint("of-install-hint", recordDay(readHint("of-install-hint"), new Date()));
+  writeHint("bwn-install-hint", recordDay(readHint("bwn-install-hint"), new Date()));
   // The notify hint counts the days the installed app is used, so its first launch is already day one.
   if (isStandalone())
-    writeHint("of-notify-hint", recordDay(readHint("of-notify-hint"), new Date()));
+    writeHint("bwn-notify-hint", recordDay(readHint("bwn-notify-hint"), new Date()));
   refresh();
 }
 

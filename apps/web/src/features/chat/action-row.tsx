@@ -1,5 +1,5 @@
-import type { ChatEntry, SensitiveVerb, TaskStatus } from "@open-factory/shared";
-import { TASK_STATUSES } from "@open-factory/shared";
+import type { ChatEntry, SensitiveVerb, TaskStatus } from "@brownie/shared";
+import { TASK_STATUSES } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, CircleAlert, type LucideIcon } from "lucide-react";
 import { memo, type ReactNode, useState } from "react";
@@ -28,7 +28,7 @@ const isStatus = (s: string | null): s is TaskStatus =>
  *  speaker avatar's column); 2px apart is the caller's gap. A mention chip in it moves to the next line whole: one
  *  broken at a hyphen splits its background across two lines (the shared chip may break, in prose). */
 const LINE =
-  "group/action flex min-w-0 items-start py-[5px] pr-8 pl-8 text-[0.8125rem] leading-[1.125rem] text-muted-foreground [&_[data-of-mention]]:whitespace-nowrap";
+  "group/action flex min-w-0 items-start py-[5px] pr-8 pl-8 text-[0.8125rem] leading-[1.125rem] text-muted-foreground [&_[data-bwn-mention]]:whitespace-nowrap";
 /** A link inside a row: medium ink with a resting underline (the text's colour at 40%), so it reads as one on touch
  *  and not by colour alone; a gone subject is medium muted text with none. */
 const LINK =

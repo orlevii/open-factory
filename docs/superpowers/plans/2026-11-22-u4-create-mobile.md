@@ -14,17 +14,17 @@
 
 - Five stacked PRs (spec §17). PR1's base is `u3/5-shared-composer` (#117). Each PR leaves the app working and depends on no later PR. PR4 is droppable as a unit; PR5 never depends on PR4's code.
 - Every task that touches `apps/web`: **Implementer and reviewer invoke `vercel-react-best-practices` and follow it.** (Repeated in each such task.) The stack is React 19 + Vite + TanStack Router/Query, not Next.js: skip server-component and Next-specific rules.
-- **Dependencies:** only `sonner@2.0.8` (PR1) and the CodeMirror set in spec §12.1 (PR4), added with `pnpm --filter @open-factory/web add --save-exact <pkg>@<version>`. The effective supply-chain policy is pnpm 12.21.0's default `minimumReleaseAge` of 1440 minutes (the repo sets none). Record `pnpm --version`, `pnpm config get minimumReleaseAge` (prints `undefined` → the default applies) and each version's publish date (`npm view <pkg> time --json`) in the PR body. **Never loosen any pnpm supply-chain setting**, no overrides or exceptions; if an install is blocked, stop and report to `main`.
+- **Dependencies:** only `sonner@2.0.8` (PR1) and the CodeMirror set in spec §12.1 (PR4), added with `pnpm --filter @brownie/web add --save-exact <pkg>@<version>`. The effective supply-chain policy is pnpm 12.21.0's default `minimumReleaseAge` of 1440 minutes (the repo sets none). Record `pnpm --version`, `pnpm config get minimumReleaseAge` (prints `undefined` → the default applies) and each version's publish date (`npm view <pkg> time --json`) in the PR body. **Never loosen any pnpm supply-chain setting**, no overrides or exceptions; if an install is blocked, stop and report to `main`.
 - **Resource rules (the machine was overloaded during U3):**
   1. Only one headless-browser evidence pass runs at a time across all devs: every pass takes the lock `/tmp/of-u4-evidence.lock` (`mkdir`, released in a `trap`), see Task 14.
   2. Evidence passes and full-suite runs never overlap: the full suite also takes the lock. Locally Vitest runs with `--maxWorkers=50%`.
   3. Every evidence pass kills its browser, server, Vite and throwaway DB when it ends (`trap … EXIT`/`finally`) and leaves no headless browser of its own behind: it kills only its own process group (never a global `pkill`, which would kill other teams' passes), and its leak check looks at that group (`pgrep -g $PGID` prints nothing).
   4. Tasks run targeted tests (`pnpm vitest run --maxWorkers=50% <paths>`); the full suite (`pnpm test -- --maxWorkers=50%`) runs only at PR end.
-- **Evidence passes** use a throwaway database and `FACTORY_HOME`, the fake Claude from the U3 harness (`FACTORY_CLAUDE_BIN` → `fake.mjs`), **never real Claude credentials** and never `~/.open-factory-spike`. Each is budgeted (stated per PR) with **one** fix round; anything left goes to the PR body as a finding or a follow-up issue.
+- **Evidence passes** use a throwaway database and `FACTORY_HOME`, the fake Claude from the U3 harness (`FACTORY_CLAUDE_BIN` → `fake.mjs`), **never real Claude credentials** and never `~/.brownie-spike`. Each is budgeted (stated per PR) with **one** fix round; anything left goes to the PR body as a finding or a follow-up issue.
 - TDD where logic is pure or hook-shaped: write the failing test, run it, implement, run it, commit. Tests check behaviour, not DESIGN.md prose or token values.
 - Copy is exact as the spec quotes it (sentence case, no exclamation marks).
 - Sheets are never URLs. No task adds a `?sheet=` param (Q1).
-- `docs/product/` is gitignored and the owner's: no task edits the behaviour docs (follow-up #122). Evidence files go to `/Users/orlevi/projects/open-factory/docs/product/ui-review/u4-evidence/pr<N>/` (as U3 did).
+- `docs/product/` is gitignored and the owner's: no task edits the behaviour docs (follow-up #122). Evidence files go to `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/pr<N>/` (as U3 did).
 - Commands (repo root of the worktree): `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test -- --maxWorkers=50%`; one file: `pnpm vitest run --maxWorkers=50% <path>`.
 - Commit messages are conventional (`feat(web): …`, `feat(server): …`, `feat(shared): …`, `docs: …`) and end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - PR bodies follow `.github/pull_request_template.md` (What, Why, Approach as "<decision>, rather than <alternative>, because <reason>", Changes by area; template comments removed), link the spec and #118, and end with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Never merge.
@@ -80,7 +80,7 @@
 
 # PR 1 — `u4/1-sheets`: tasks and schedules in sheets, toasts
 
-Setup (once, dev A): `cd /Users/orlevi/projects/open-factory && git fetch && git worktree add .worktrees/u4-a -b u4/1-sheets origin/u3/5-shared-composer && cd .worktrees/u4-a && pnpm install`. Later PRs branch in the same worktree (`git checkout -b u4/2-agent-sheets`).
+Setup (once, dev A): `cd /Users/orlevi/projects/brownie && git fetch && git worktree add .worktrees/u4-a -b u4/1-sheets origin/u3/5-shared-composer && cd .worktrees/u4-a && pnpm install`. Later PRs branch in the same worktree (`git checkout -b u4/2-agent-sheets`).
 
 ### Task 1: Sheet store
 
@@ -267,7 +267,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 - (§10.1) `notify()` holds toasts while a modal layer is open and shows them when the last one closes (spec §10.1); this is the Step 3 "held" test.
 
 **Files:**
-- Modify: `apps/web/package.json` (via `pnpm --filter @open-factory/web add --save-exact sonner@2.0.8`), `pnpm-lock.yaml`, `apps/web/src/routes/_app.tsx` (mount `<Toaster />`), `apps/web/src/styles.css` (unlayered `!important` block after the Vaul block), `apps/web/src/components/composer/composer.tsx` (accept `docked?: boolean`; when docked, register its height)
+- Modify: `apps/web/package.json` (via `pnpm --filter @brownie/web add --save-exact sonner@2.0.8`), `pnpm-lock.yaml`, `apps/web/src/routes/_app.tsx` (mount `<Toaster />`), `apps/web/src/styles.css` (unlayered `!important` block after the Vaul block), `apps/web/src/components/composer/composer.tsx` (accept `docked?: boolean`; when docked, register its height)
 - Modify: `apps/web/src/features/session/session-view.tsx:237`, `apps/web/src/features/inbox/inbox-pane.tsx:200` (`<Composer docked …>`)
 - Create: `apps/web/src/components/ui/toaster.tsx`, `apps/web/src/lib/composer-height.ts`
 - Test: `apps/web/src/components/ui/toaster.test.tsx`, `apps/web/src/lib/composer-height.test.ts`
@@ -292,7 +292,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
   ```
 
 - [ ] **Step 1: Record the policy:** `pnpm --version` (expect 12.21.0), `pnpm config get minimumReleaseAge`, `npm view sonner@2.0.8 time --json | grep '"2.0.8"'`. Save the three lines for the PR body.
-- [ ] **Step 2: Install:** `pnpm --filter @open-factory/web add --save-exact sonner@2.0.8`. If blocked: stop and report to `main`. Check `apps/web/package.json` shows `"sonner": "2.0.8"` (no caret).
+- [ ] **Step 2: Install:** `pnpm --filter @brownie/web add --save-exact sonner@2.0.8`. If blocked: stop and report to `main`. Check `apps/web/package.json` shows `"sonner": "2.0.8"` (no caret).
 - [ ] **Step 3: Failing tests:** `notify` shows text and an Undo that runs once (second click ignored); a failing undo shows the server message; with an open modal (`<div role="dialog" data-state="open">`) a toast is held and appears after the modal is removed; duration for a 120-char text is 7200ms; two registered elements of 80 and 120px (stubbed `ResizeObserver`) → `--composer-h: 120px`, unregister b → 80px, unregister a → 0px, and a resize that keeps the max writes nothing. (No grep or guard test: the version is exact-pinned and the CSS block's comment says to re-check on upgrade; which outcomes toast is enforced in review against spec §10.2.)
 - [ ] **Step 4–5:** Implement; PASS.
 - [ ] **Step 6:** Commit `feat(web): toasts through Sonner, held under modals and above composers`.
@@ -450,9 +450,9 @@ Implements §14 (Overlays, Toasts, Motion → Durations, Gesture UI's Sonner lin
 
 Implements §16 (evidence rules). A: 1, 2, 5, 6, 9.
 
-**Files (outside the repo):** `/Users/orlevi/projects/open-factory/docs/product/ui-review/u4-evidence/harness/` (shared by every U4 pass), `…/u4-evidence/pr1/{shots,results,findings.md}`.
+**Files (outside the repo):** `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness/` (shared by every U4 pass), `…/u4-evidence/pr1/{shots,results,findings.md}`.
 
-- [ ] **Step 1: Harness (first pass only):** copy `/Users/orlevi/projects/open-factory/docs/product/ui-review/u3-evidence/pr5/harness/` to `…/u4-evidence/harness/` and adapt `env.sh` (ports 3480/3481, DB `u4_evidence`, `WORK=$TMPDIR/u4-evidence-work`, `REPO` = the worktree under test). Wrap `up.sh`/`down.sh` in a runner:
+- [ ] **Step 1: Harness (first pass only):** copy `/Users/orlevi/projects/brownie/docs/product/ui-review/u3-evidence/pr5/harness/` to `…/u4-evidence/harness/` and adapt `env.sh` (ports 3480/3481, DB `u4_evidence`, `WORK=$TMPDIR/u4-evidence-work`, `REPO` = the worktree under test). Wrap `up.sh`/`down.sh` in a runner:
 
 ```bash
 #!/usr/bin/env bash
@@ -513,7 +513,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 - Test: `apps/web/src/features/agents/derive-slug.test.ts`
 
 **Interfaces:**
-- Produces: `foldLetters(s: string): string`; `deriveSlug(name: string, taken: ReadonlySet<string>): string`; `useTakenNames(enabled: boolean): ReadonlySet<string> | undefined` (agent slugs active + archived — today's `useTakenSlugs` at `agent-form.tsx:92-103`, moved here — plus human handles from the people source U3's `@` completion loads (`components/composer/mentions.ts`), plus `RESERVED_SLUGS` from `@open-factory/shared`; `undefined` until all lists answered; memoized on the three `data` references).
+- Produces: `foldLetters(s: string): string`; `deriveSlug(name: string, taken: ReadonlySet<string>): string`; `useTakenNames(enabled: boolean): ReadonlySet<string> | undefined` (agent slugs active + archived — today's `useTakenSlugs` at `agent-form.tsx:92-103`, moved here — plus human handles from the people source U3's `@` completion loads (`components/composer/mentions.ts`), plus `RESERVED_SLUGS` from `@brownie/shared`; `undefined` until all lists answered; memoized on the three `data` references).
 
 - [ ] **Step 1: Failing tests:**
 
@@ -823,7 +823,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 - (M6) Agents-page rows get long-press inside the memoized `AgentTreeRow` (Task 24).
 
 **Files:**
-- Modify: `apps/web/src/features/agents/sidebar-tree.tsx` (row handlers; open the shared menu for that row with `anchor`), `apps/web/src/features/agents/agent-tree.tsx`, `apps/web/src/features/schedules/schedule-row.tsx`, the Settings row components, `apps/web/src/features/session/speaker-line.tsx`, `apps/web/src/features/session/tool-call-row.tsx` (summary line), `apps/web/src/features/session/row-chrome.tsx` (gutter), `apps/web/src/styles.css` (`[data-longpress-region] { -webkit-touch-callout: none; user-select: none }` under `@media (pointer: coarse)`; `[data-pressed]` → the 6% deeper fill on the row's own box: `.of-row[data-pressed]` and the timeline row's card/block `[data-row-box][data-pressed]`)
+- Modify: `apps/web/src/features/agents/sidebar-tree.tsx` (row handlers; open the shared menu for that row with `anchor`), `apps/web/src/features/agents/agent-tree.tsx`, `apps/web/src/features/schedules/schedule-row.tsx`, the Settings row components, `apps/web/src/features/session/speaker-line.tsx`, `apps/web/src/features/session/tool-call-row.tsx` (summary line), `apps/web/src/features/session/row-chrome.tsx` (gutter), `apps/web/src/styles.css` (`[data-longpress-region] { -webkit-touch-callout: none; user-select: none }` under `@media (pointer: coarse)`; `[data-pressed]` → the 6% deeper fill on the row's own box: `.bwn-row[data-pressed]` and the timeline row's card/block `[data-row-box][data-pressed]`)
 - Test: `apps/web/src/test/sidebar-tree.test.tsx`, `apps/web/src/test/agents-list.test.tsx`, `apps/web/src/features/session/timeline-row.test.tsx`
 
 - [ ] **Step 1: Failing tests:** a 500ms touch press on a sidebar row opens its menu (and does not navigate); on an Agents-page row, a schedule row and a Settings row likewise; on a speaker line and a tool summary line it opens the row menu; on message prose (`.prose-of`) nothing happens and no `data-longpress-region` is on prose; `data-pressed` lands on the card for a timeline press; mouse presses do nothing.
@@ -905,7 +905,7 @@ Implements §16. A: 7, 8, 9.
 
 # PR 4 — `u4/4-template-editor`: CodeMirror template editor (dev B, droppable)
 
-Setup (dev B, at once): `cd /Users/orlevi/projects/open-factory && git fetch && git worktree add .worktrees/u4-b -b u4/4-template-editor origin/u3/5-shared-composer && cd .worktrees/u4-b && pnpm install`. Rebase onto `u4/3-mobile` when it is pushed (see Delivery). Every commit in this PR is confined to the files below so the PR can be dropped as a unit.
+Setup (dev B, at once): `cd /Users/orlevi/projects/brownie && git fetch && git worktree add .worktrees/u4-b -b u4/4-template-editor origin/u3/5-shared-composer && cd .worktrees/u4-b && pnpm install`. Rebase onto `u4/3-mobile` when it is pushed (see Delivery). Every commit in this PR is confined to the files below so the PR can be dropped as a unit.
 
 ### Task 38: Install the CodeMirror packages
 
@@ -914,7 +914,7 @@ Implements §12.1. A: 10.
 **Files:** `apps/web/package.json`, `pnpm-lock.yaml`
 
 - [ ] **Step 1: Record the policy, then pin the listed versions:** `pnpm --version`; `pnpm config get minimumReleaseAge` (`undefined` → pnpm 12.21.0's default of 1440 minutes). The listed versions: `@codemirror/state@6.7.6 @codemirror/view@6.43.15 @codemirror/language@6.13.1 @codemirror/commands@6.11.1 @codemirror/lang-yaml@6.1.3 @codemirror/lang-json@6.0.2 @codemirror/lang-markdown@6.5.2 @codemirror/lint@6.9.8 @lezer/highlight@1.2.5`; record each one's publish date (`npm view <pkg> time --json`). Pin the listed versions. If one is younger than the policy's 1440 minutes at install time, use the newest version that satisfies the policy, record it, and never bypass the policy.
-- [ ] **Step 2:** `pnpm --filter @open-factory/web add --save-exact <the nine>`. If blocked by the policy: stop and report to `main`. Check every entry in `apps/web/package.json` has no caret.
+- [ ] **Step 2:** `pnpm --filter @brownie/web add --save-exact <the nine>`. If blocked by the policy: stop and report to `main`. Check every entry in `apps/web/package.json` has no caret.
 - [ ] **Step 3:** Commit `chore(web): add the official CodeMirror 6 packages, exact-pinned`.
 
 ### Task 39: Syntax colour tokens
@@ -984,7 +984,7 @@ Implementer and reviewer invoke `vercel-react-best-practices` and follow it.
 
 Implements §12.6, decision 23. A: 10.
 
-**Files (outside the repo):** `/Users/orlevi/projects/open-factory/docs/product/ui-review/u4-evidence/pr4/{checks.py,shots,results,findings.md}`.
+**Files (outside the repo):** `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/pr4/{checks.py,shots,results,findings.md}`.
 
 - [ ] **Step 1:** `run.sh checks.py` against `.worktrees/u4-b` (the lock serializes it with dev A's passes). Seed one template with a 200-line `template.yaml`. Each check runs twice: once on this branch's build and once on the textarea baseline, built from the base branch (`git worktree add .worktrees/u4-baseline <base>` from the repo root, per AGENTS.md → `pnpm install --frozen-lockfile && pnpm build`, served by a second server on another port; the baseline worktree (`git worktree remove --force .worktrees/u4-baseline`) and its server are removed by the same `trap`). No runtime switch between editors is added to the app.
   1. **Typing:** type the 200-line YAML at one key per frame (`page.keyboard.type(text, { delay: 16 })`) in Chromium and WebKit; record dropped characters (final doc vs input) and key-to-paint latency (`performance.now()` in a `keydown` listener → next `requestAnimationFrame` after the DOM mutation, p95). Pass: 0 dropped; p95 within 16.7ms of the textarea's.

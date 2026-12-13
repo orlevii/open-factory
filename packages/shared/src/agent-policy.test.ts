@@ -205,7 +205,7 @@ describe("rule 4: env names and references", () => {
     "GIT_ASKPASS_HELPER",
     "NODE_OPTIONS",
     "PATH",
-    "OPEN_FACTORY_AGENT_TOKEN",
+    "BROWNIE_AGENT_TOKEN",
   ])("%s is refused in yaml env, yaml secrets and an MCP server's env", (name) => {
     const want = [`${name} can only be set by a human.`];
     expect(messages(edited((d) => (d.yaml.env = { [name]: "x" })))).toEqual(want);

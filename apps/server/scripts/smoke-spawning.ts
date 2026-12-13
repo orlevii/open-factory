@@ -1,7 +1,7 @@
 // Live spawning check for S7 (spec §17). Not part of `pnpm test`.
 // Needs Postgres (pnpm compose up -d), a real `claude` on the host PATH (credential verification runs there), the OAuth
-// token in ~/.open-factory-spike/oauth-token and, for Docker agents (the default), Docker with the local image
-// open-factory-base:dev and the CLI bundle (pnpm build). `--local` runs the agents on the host instead
+// token in ~/.brownie-spike/oauth-token and, for Docker agents (the default), Docker with the local image
+// brownie-base:dev and the CLI bundle (pnpm build). `--local` runs the agents on the host instead
 // (FACTORY_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a factory
 // credential and is never printed: everything this script prints goes through `redact`.
 // Uses a throwaway database and a temp FACTORY_HOME; the human server and the agent listener listen on loopback.
@@ -28,9 +28,9 @@ import net, { type AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
-import { createDb, MIGRATIONS_DIR, migrate } from "@open-factory/db";
-import { createTestDatabase } from "@open-factory/db/testing";
-import { type AnyEvent, type Envelope, refOf, type SessionEvent } from "@open-factory/shared";
+import { createDb, MIGRATIONS_DIR, migrate } from "@brownie/db";
+import { createTestDatabase } from "@brownie/db/testing";
+import { type AnyEvent, type Envelope, refOf, type SessionEvent } from "@brownie/shared";
 import Docker from "dockerode";
 import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
@@ -40,8 +40,8 @@ import { A_HUMAN } from "../src/test/principals.ts";
 import { byHandle } from "./by-handle.ts";
 
 const LOCAL = process.argv.includes("--local");
-const IMAGE = "open-factory-base:dev";
-const TOKEN_FILE = path.join(homedir(), ".open-factory-spike", "oauth-token");
+const IMAGE = "brownie-base:dev";
+const TOKEN_FILE = path.join(homedir(), ".brownie-spike", "oauth-token");
 const SPAWN = "mcp__factory__spawn_agent";
 const TERMINATE = "mcp__factory__terminate_agent";
 const SEND = "mcp__factory__send_message";
@@ -93,7 +93,7 @@ async function step<T>(name: string, fn: () => Promise<T>): Promise<T> {
 
 // ---------- temp dirs ----------
 // realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths.
-const root = realpathSync(mkdtempSync(path.join(tmpdir(), "of-smoke-spawn-")));
+const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-spawn-")));
 const factoryHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
 const hostSkillsDir = path.join(hostClaudeDir, "skills");

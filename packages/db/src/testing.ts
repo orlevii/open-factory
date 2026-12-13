@@ -4,7 +4,7 @@ import path from "node:path";
 import postgres from "postgres";
 import { MIGRATIONS_DIR, migrate } from "./migrate.ts";
 
-const DEFAULT_URL = "postgres://factory:factory@localhost:5432/factory";
+const DEFAULT_URL = "postgres://brownie:brownie@localhost:5432/brownie";
 
 export interface TestDatabase {
   url: string;
@@ -43,7 +43,7 @@ async function createDatabase(name: string, template?: string): Promise<TestData
 
 /** Creates an empty throwaway database on DATABASE_URL's server. Call drop() in afterAll. */
 export function createTestDatabase(): Promise<TestDatabase> {
-  return createDatabase(`of_test_${randomBytes(6).toString("hex")}`);
+  return createDatabase(`bwn_test_${randomBytes(6).toString("hex")}`);
 }
 
 /** The migrations folder's content hash: a changed or added migration gets a new template. */
@@ -70,7 +70,7 @@ let templateName: Promise<string> | undefined;
  */
 function migratedTemplate(): Promise<string> {
   templateName ??= (async () => {
-    const name = `of_tmpl_${migrationsHash(MIGRATIONS_DIR)}`;
+    const name = `bwn_tmpl_${migrationsHash(MIGRATIONS_DIR)}`;
     const admin = adminConnection();
     try {
       await admin`select pg_advisory_lock(hashtext(${name}))`;
@@ -102,8 +102,8 @@ function migratedTemplate(): Promise<string> {
  * template and dropping one forces a checkpoint; under a parallel run a drop took ~0.4 s, a reset takes ~25 ms.
  * The pool is per migrations folder, shared by every worker and every run on the same migrations.
  */
-const POOL = "of_pool_";
-const poolOf = (template: string) => `${POOL}${template.slice("of_tmpl_".length)}_`;
+const POOL = "bwn_pool_";
+const poolOf = (template: string) => `${POOL}${template.slice("bwn_tmpl_".length)}_`;
 
 /** This process's admin connection: it holds the claims' advisory locks and runs the pool's admin statements. */
 let holder: postgres.Sql | undefined;

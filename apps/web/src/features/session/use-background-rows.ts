@@ -1,4 +1,4 @@
-import type { Background, BackgroundTask, TaskEnded } from "@open-factory/shared";
+import type { Background, BackgroundTask, TaskEnded } from "@brownie/shared";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTaskEnded } from "@/features/agents/status-frames";
 

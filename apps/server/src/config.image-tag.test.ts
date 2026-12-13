@@ -11,15 +11,15 @@ describe("FACTORY_IMAGE_TAG", () => {
   test("unset: the build's tag makes both default images", () => {
     const c = loadConfig(ok);
     expect(c.imageTag).toBe("0.0.3");
-    expect(c.defaultImage).toBe("ghcr.io/orlevii/open-factory/base:0.0.3");
-    expect(c.browserImage).toBe("ghcr.io/orlevii/open-factory/browser:0.0.3");
+    expect(c.defaultImage).toBe("ghcr.io/orlevii/brownie/base:0.0.3");
+    expect(c.browserImage).toBe("ghcr.io/orlevii/brownie/browser:0.0.3");
   });
 
   test("main: a release build tracks the :main images", () => {
     const c = loadConfig({ ...ok, FACTORY_IMAGE_TAG: "main" });
     expect(c.imageTag).toBe("main");
-    expect(c.defaultImage).toBe("ghcr.io/orlevii/open-factory/base:main");
-    expect(c.browserImage).toBe("ghcr.io/orlevii/open-factory/browser:main");
+    expect(c.defaultImage).toBe("ghcr.io/orlevii/brownie/base:main");
+    expect(c.browserImage).toBe("ghcr.io/orlevii/brownie/browser:main");
   });
 
   test("an explicit image wins over the tag, each on its own", () => {
@@ -29,7 +29,7 @@ describe("FACTORY_IMAGE_TAG", () => {
       FACTORY_DEFAULT_IMAGE: "ghcr.io/acme/agent:7",
     });
     expect(c.defaultImage).toBe("ghcr.io/acme/agent:7");
-    expect(c.browserImage).toBe("ghcr.io/orlevii/open-factory/browser:main");
+    expect(c.browserImage).toBe("ghcr.io/orlevii/brownie/browser:main");
     expect(
       loadConfig({ ...ok, FACTORY_BROWSER_IMAGE: "ghcr.io/acme/browser:2" }).browserImage,
     ).toBe("ghcr.io/acme/browser:2");

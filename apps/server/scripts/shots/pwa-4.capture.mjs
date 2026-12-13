@@ -28,7 +28,7 @@ const IPHONE_UA =
  * Setup step factory: installs the browser fakes before the app's scripts run on every load.
  * `permission`: the Notification permission; `request`: what requestPermission does ("granted", "denied" or
  * "never" for a prompt nobody answers); `subscribe`: "ok" or "fail"; `held`: a subscription the browser already
- * holds (with `of-push` set, so the store treats the switch as ours); `push: false` removes PushManager;
+ * holds (with `bwn-push` set, so the store treats the switch as ours); `push: false` removes PushManager;
  * `ua`: a user agent; `standalone`: report the installed app.
  */
 const browser =
@@ -49,7 +49,7 @@ const browser =
               ? { ...real("(min-width: 0px)"), matches: true, media: q }
               : real(q);
         }
-        if (cfg.held) localStorage.setItem("of-push", "1");
+        if (cfg.held) localStorage.setItem("bwn-push", "1");
         let current = cfg.held ? { endpoint: "https://push.example/this-device" } : null;
         const make = (endpoint, key) => ({
           endpoint,
@@ -370,7 +370,7 @@ export default {
         insets,
         browser({ permission: "granted", subscribe: "fail" }),
         async (page) => {
-          await page.addInitScript(() => localStorage.setItem("of-push", "1"));
+          await page.addInitScript(() => localStorage.setItem("bwn-push", "1"));
         },
         reloaded,
         openSheet,
@@ -501,7 +501,7 @@ export default {
           // An earlier day of use, so the strip is due on first paint.
           await page.addInitScript(() =>
             localStorage.setItem(
-              "of-notify-hint",
+              "bwn-notify-hint",
               JSON.stringify({ days: ["2026-01-05"], dismissals: 0 }),
             ),
           );

@@ -1,4 +1,4 @@
-import { HARNESSES, type HarnessId, harnessIdSchema } from "@open-factory/shared";
+import { HARNESSES, type HarnessId, harnessIdSchema } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";

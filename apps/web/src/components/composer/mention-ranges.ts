@@ -1,5 +1,5 @@
-import { normaliseRef } from "@open-factory/shared";
-import { mentionOf, scanMentions } from "@open-factory/shared/mentions";
+import { normaliseRef } from "@brownie/shared";
+import { mentionOf, scanMentions } from "@brownie/shared/mentions";
 import { BLOCKS } from "@/components/mention/copy-mentions";
 
 /** One mention in the text: `[start, end)` covers its `@handle`, `ref` is the principal it stands for. */
@@ -152,7 +152,7 @@ export function deleteMentionAt(
 /** The chips in a clipboard HTML fragment, with the text around them. Undefined when it holds no chip. */
 function fromChipHtml(html: string, handleOf: (ref: string) => string): Mentioned | undefined {
   const body = new DOMParser().parseFromString(html, "text/html").body;
-  if (!body.querySelector("[data-of-mention]")) return undefined;
+  if (!body.querySelector("[data-bwn-mention]")) return undefined;
   let text = "";
   const ranges: MentionRange[] = [];
   const walk = (node: Node): void => {
@@ -161,7 +161,7 @@ function fromChipHtml(html: string, handleOf: (ref: string) => string): Mentione
       return;
     }
     if (!(node instanceof Element)) return;
-    const ref = normaliseRef(node.getAttribute("data-of-mention") ?? "");
+    const ref = normaliseRef(node.getAttribute("data-bwn-mention") ?? "");
     if (ref) {
       const label = `@${handleOf(ref)}`;
       ranges.push({ start: text.length, end: text.length + label.length, ref });
@@ -190,7 +190,7 @@ export function fromClipboard(
 }
 
 /**
- * The text in `[start, end)` as plain text, and as HTML with each whole mention in it as a `data-of-mention` span. Callers
+ * The text in `[start, end)` as plain text, and as HTML with each whole mention in it as a `data-bwn-mention` span. Callers
  * snap the selection first (`snapSelection`); a mention the selection only partly covers is written as plain text.
  */
 export function toClipboard(
@@ -203,7 +203,7 @@ export function toClipboard(
   for (const r of [...t.ranges].sort(byStart)) {
     if (r.start < at || r.end > end) continue;
     html += escapeHtml(t.text.slice(at, r.start));
-    html += `<span data-of-mention="${r.ref}">${escapeHtml(t.text.slice(r.start, r.end))}</span>`;
+    html += `<span data-bwn-mention="${r.ref}">${escapeHtml(t.text.slice(r.start, r.end))}</span>`;
     at = r.end;
   }
   html += escapeHtml(t.text.slice(at, end));

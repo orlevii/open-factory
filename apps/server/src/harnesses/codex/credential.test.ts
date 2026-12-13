@@ -17,7 +17,7 @@ import { deliverCodexAccount, deliverCodexKey, releaseCodexKey } from "./credent
 
 let state: string;
 beforeEach(() => {
-  state = mkdtempSync(path.join(tmpdir(), "of-codex-cred-"));
+  state = mkdtempSync(path.join(tmpdir(), "bwn-codex-cred-"));
 });
 afterEach(() => rmSync(state, { recursive: true, force: true }));
 
@@ -44,7 +44,7 @@ test("delivery writes exactly the apikey json at mode 0600 and names the bind mo
   expect(d.files).toEqual([
     {
       hostPath: path.dirname(file()),
-      mountTarget: "/ws/.of-keys",
+      mountTarget: "/ws/.bwn-keys",
       readOnly: true,
       keys: { file: "r1.json", link: "/ws/.codex-home/auth.json" },
     },

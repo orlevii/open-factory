@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
-import type { Mount } from "@open-factory/harness";
+import type { Mount } from "@brownie/harness";
 import type { ContainerCreateOptions } from "./client.ts";
 import { DOCKER_INSIDE_RUNTIME } from "./sysbox.ts";
 
 export const EXTRA_HOSTS = ["host.docker.internal:host-gateway"];
 export const SECURITY_OPT = ["no-new-privileges:true"];
-export const TMPFS: Record<string, string> = { "/run/open-factory": "" };
+export const TMPFS: Record<string, string> = { "/run/brownie": "" };
 /** Where the inner Docker keeps its state (T-11 spec §6.5); the data folder is mounted here when Docker inside is on. */
 export const DOCKER_DATA_TARGET = "/var/lib/docker";
 /** Where the agent's tools folder is mounted (T-12): mise keeps its installs and caches here. */
-export const TOOLS_TARGET = "/opt/factory/tools";
+export const TOOLS_TARGET = "/opt/brownie/tools";
 
 /**
  * A container's Docker inside mode (T-11 spec §6.7): `on` runs under Sysbox with the data folder; `unavailable:*` runs

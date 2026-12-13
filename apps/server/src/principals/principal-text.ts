@@ -7,7 +7,7 @@ import {
   renderMentions,
   scanMentions,
   unknownRefError,
-} from "@open-factory/shared/mentions";
+} from "@brownie/shared/mentions";
 import { ApiError, FieldError } from "../errors.ts";
 import { principalsByHandles, principalsByRefs, type Tx } from "./principal-store.ts";
 import type { Viewer } from "./viewer.ts";

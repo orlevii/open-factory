@@ -4,7 +4,7 @@ import {
   capabilityName,
   formStateWord,
   secretsAsked,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { formatClockTime } from "@/features/session/format";
 import type { InboxItem } from "./api";
 

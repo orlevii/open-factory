@@ -53,13 +53,13 @@ This plan was written before I1, I2 and I5 existed in code. It was re-checked ag
 - **Reset step**, stated in every PR body: none beyond I2's and I5's. Existing rows get the column defaults (`manage_org = false`, `description_by = null`).
 - **Builds on I1–I6, now in code.** The names this plan uses (find them by name; line numbers drift):
   - I2: `ConfigDoc`, `AgentOverlay`, `agentOverlaySchema`, `FACTORY_ENV_NAMES`, `isFactoryEnvName` (`packages/shared/src/config.ts`); `mergeConfig`, `overlayVersion`, `canonicalJson`, `yamlPart`, `LOCAL_SKILL_NAMES` (`config-merge.ts`); `describeChanges(ConfigSnapshot, ConfigSnapshot)`, `describeDocChanges`, `summarizeChanges` (`config-changes.ts`); `validateEffective`, `overlayIssues`, `overlaySchemaIssues`, `validateTemplate` (`apps/server/src/templates/validate.ts`); `ConfigResolver.effective(row): Effective {doc, config, templateSkills, library}` and `libraryOf(doc)` (`agents/config-resolver.ts`); `ConfigChanges.overlaySaved`, `templateChanged`, `libraryChanged` (`agents/config-changes.ts`); `AgentService.putConfig(slug, body, by)`, `getConfig`; `AgentRuntimes.requestRestart(id, {changes?, wake?, current?})`, `recordConfigNotice`, `startedOf`, `loadedPluginsOf`; `EventStore.createNotice` and its `config_changed` merge; `TemplateIndex` (`locks: KeyLock`, `indexLocked`, CAS dispatch, `writeConfig`, `FILE_CHANGE`, `TemplateChange`).
-  - I5: `RESERVED_SETTINGS_KEYS`, `PLUGIN_SETTINGS_KEYS` (`packages/shared/src/settings-keys.ts`); `pinOf`, `checkPinRef`, `acceptedPins`, `effectivePlugins`, `PLUGIN_REF_PATTERN` (`packages/shared/src/library.ts`); `pinRefFor` (`apps/web/src/features/config/plugin-pin.tsx`) and `declarationFor` (`plugins-field.tsx`), both moved to shared in A1; `LibraryIndex.marketplaces()`, `marketplaceDir`, `catalogAt`, `skills()`, `resolveSkill` (`apps/server/src/library/library-index.ts`); `PluginsIndex.list()` (`plugins-index.ts`); `MarketplaceRow` (`@open-factory/db`). There is no `PluginStore`.
+  - I5: `RESERVED_SETTINGS_KEYS`, `PLUGIN_SETTINGS_KEYS` (`packages/shared/src/settings-keys.ts`); `pinOf`, `checkPinRef`, `acceptedPins`, `effectivePlugins`, `PLUGIN_REF_PATTERN` (`packages/shared/src/library.ts`); `pinRefFor` (`apps/web/src/features/config/plugin-pin.tsx`) and `declarationFor` (`plugins-field.tsx`), both moved to shared in A1; `LibraryIndex.marketplaces()`, `marketplaceDir`, `catalogAt`, `skills()`, `resolveSkill` (`apps/server/src/library/library-index.ts`); `PluginsIndex.list()` (`plugins-index.ts`); `MarketplaceRow` (`@brownie/db`). There is no `PluginStore`.
   - I1: `sendCommandTool` (`mcp/tools/send-command.ts`); `Router.send(from, to[], body, urgent, opts)`; `rawInFlight` in `AgentRuntime`; `@` handles.
   
   If a name still differs, use the implemented name and note it in the PR body. Don't add an adapter.
 - **Copy is verbatim from the spec.** Refusal sentences, notice texts, CLAUDE.md lines and help text all come from the spec. Copy them, don't paraphrase.
 - **Secret safety.** No tool result, event, notice or log holds a secret or credential value or a host path. `describeChanges` lines only (I2 Q10).
-- **No real Claude.** Never run real Claude and never read `~/.open-factory-spike` or the real `~/.claude`. Tests and evidence use fake Claude (`packages/harness/testing/fake-claude.mjs`); `makeTestApp` already points `FACTORY_CLAUDE_BIN` at a fake that passes I5's version floor. The live run of AC 10 is Or's (#166).
+- **No real Claude.** Never run real Claude and never read `~/.brownie-spike` or the real `~/.claude`. Tests and evidence use fake Claude (`packages/harness/testing/fake-claude.mjs`); `makeTestApp` already points `FACTORY_CLAUDE_BIN` at a fake that passes I5's version floor. The live run of AC 10 is Or's (#166).
 - **Database tests.** Server tests need Postgres (`DATABASE_URL`). Get a database only through `makeTestApp` or `createTestDb` (`apps/server/src/test/helpers.ts`), which copy a template migrated once per migration set. Never migrate your own database in a test. Where the local Postgres role is unavailable, run the pure unit tests and the web tests you touched and read CI for the DB suites. Name new DB-only test files `*.db.test.ts`, as I5 did.
 - **Testing standards (AGENTS.md).** Every new or changed test follows AGENTS.md "Testing standards": observable behaviour, failure cases and security boundaries, no existence-only tests, no implementation details, no CSS-class assertions, every test can fail, mock only boundaries, one behaviour per test, no tombstones (so no "grep finds no `not_errored`" test). The per-task reviewer checks this.
 - **Tests per task, full suite per Part.** Each implementer and reviewer runs only the test files it created or changed (`pnpm vitest run <files>`) or `pnpm test:related <changed source files>`. The full suite, `pnpm typecheck`, `pnpm lint` and `pnpm build` run once at the end of each Part (A10, B4, C5); CI is the full check. A task may run `pnpm typecheck` when it renames or deletes an exported symbol. There is no heavy-job lock; browser evidence still uses the U4 harness's own `run.sh` lock.
@@ -72,7 +72,7 @@ This plan was written before I1, I2 and I5 existed in code. It was re-checked ag
 
 ## Branches
 
-All work happens in the worktree `/Users/orlevi/projects/open-factory/.worktrees/spec-i7`.
+All work happens in the worktree `/Users/orlevi/projects/brownie/.worktrees/spec-i7`.
 
 - **Part A, `i7/1-manage-org`:** cut from `spec/i7-agents-managing-agents`, which already has `origin/i5/3-polish-docs` merged; merge it again first.
 - **Part B, `i7/2-template-tools`:** cut from `i7/1-manage-org`.
@@ -81,7 +81,7 @@ All work happens in the worktree `/Users/orlevi/projects/open-factory/.worktrees
 Before each push, merge the branch below again (never rebase). Each PR is stacked on the one below, opened **ready for review** (not draft) once its final review is fixed and CI is green, and must be retargeted after the PR below merges. Say so in each PR body.
 
 ```bash
-cd /Users/orlevi/projects/open-factory/.worktrees/spec-i7
+cd /Users/orlevi/projects/brownie/.worktrees/spec-i7
 git fetch origin
 git merge --no-edit origin/i5/3-polish-docs
 git checkout -b i7/1-manage-org
@@ -182,7 +182,7 @@ export const AGENT_EDITABLE: {
 export const ADD_ONLY: readonly string[]; // permissions.deny, permissions.ask, autoMode.soft_deny, autoMode.hard_deny
 export const AGENT_REFUSED_ENV: {
   names: readonly string[];      // proxy/TLS ∪ loaders (spec §6.2 rule 4), compared upper-cased
-  prefixes: readonly string[];   // "ANTHROPIC_", "CLAUDE_CODE_", "OPEN_FACTORY_"
+  prefixes: readonly string[];   // "ANTHROPIC_", "CLAUDE_CODE_", "BROWNIE_"
   suffixes: readonly string[];   // "_HELPER"
 };
 export function isRefusedEnv(name: string): boolean;                 // case-insensitive; also isFactoryEnvName(name.toUpperCase())
@@ -221,7 +221,7 @@ export const LOCAL_RUNTIME_REFUSAL = "Local-runtime agents and templates can onl
     - `GIT_ASKPASS_HELPER`;
     - `NODE_OPTIONS`;
     - `PATH`;
-    - `OPEN_FACTORY_AGENT_TOKEN`.
+    - `BROWNIE_AGENT_TOKEN`.
     
     `LOG_LEVEL` passes.
     
@@ -575,7 +575,7 @@ There is no `id` on `Notification` and no `now` parameter; tests use fake timers
 
 Spec §12 (the PR 1 parts), §14.
 
-- [ ] **Step 1: Product docs.** Update the gitignored docs in the main checkout `/Users/orlevi/projects/open-factory/docs/product/`:
+- [ ] **Step 1: Product docs.** Update the gitignored docs in the main checkout `/Users/orlevi/projects/brownie/docs/product/`:
   - `architecture/factory-mcp.md`: the org tools table (PR 1 tools), per-caller registration with the call-time check, and a "Planned in v0.0.2" note updated;
   - `concepts/agent.md`: `manage_org` and who sets it;
   - `concepts/reporting-line.md`: the manager notices about agent-made changes;
@@ -603,7 +603,7 @@ Spec §12 (the PR 1 parts), §14.
   DB suites: read CI.
 - [ ] **Step 4: Evidence (fake Claude only).**
   - Write `docs/product/ui-review/i7-evidence/org_tools.ts` (main checkout). It starts the dev server with fake Claude, creates one agent with `manage_org`, mints its token by starting it (fake Claude), and drives the agent listener with `mcp-client.ts` through AC 1–8 and 15. It records each call and result in `results.md`.
-  - Screenshots through the U4 harness (`/Users/orlevi/projects/open-factory/docs/product/ui-review/u4-evidence/harness/run.sh`, its own lock): the Edit agent switch and a merged toast at 1440 and 390px, in light and dark, Chromium and WebKit.
+  - Screenshots through the U4 harness (`/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness/run.sh`, its own lock): the Edit agent switch and a merged toast at 1440 and 390px, in light and dark, Chromium and WebKit.
 - [ ] **Step 5: Push and PR.**
   - Merge `origin/i5/3-polish-docs` again, then push `i7/1-manage-org`.
   - Open the PR **ready for review** (not draft) once Steps 2–4 are done, base = `i5/3-polish-docs`.

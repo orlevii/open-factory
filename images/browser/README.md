@@ -34,11 +34,11 @@ docker run --rm --user 4242:4242 \
   --cap-drop ALL --security-opt no-new-privileges --init --shm-size 1g \
   -p 127.0.0.1:9410:9410 \
   -v /tmp/bp:/profile -v /tmp/token:/run/browser/token:ro \
-  open-factory-browser:test
+  brownie-browser:test
 curl -H 'Authorization: Bearer secret' http://127.0.0.1:9410/json/version
 ```
 
-Smoke test: `docker build -t open-factory-browser:test images/browser && images/browser/test/smoke.sh open-factory-browser:test` (needs docker, curl, jq and node 24).
+Smoke test: `docker build -t brownie-browser:test images/browser && images/browser/test/smoke.sh brownie-browser:test` (needs docker, curl, jq and node 24).
 
 ## Seccomp
 

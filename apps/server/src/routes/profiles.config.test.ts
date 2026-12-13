@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { ServerMessage } from "@open-factory/shared";
+import type { ServerMessage } from "@brownie/shared";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { fileHash } from "../profiles/profile-index.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
@@ -91,7 +91,7 @@ test("GET carries the host's Sysbox support, read from the daemon", async () => 
   await reset();
   expect((await call("GET")).json().host).toEqual({
     sysbox: "present",
-    defaultImage: expect.stringMatching(/^ghcr\.io\/orlevii\/open-factory\/base:/),
+    defaultImage: expect.stringMatching(/^ghcr\.io\/orlevii\/brownie\/base:/),
   });
 });
 
@@ -195,7 +195,7 @@ test("validation never echoes a secret value, key or url", async () => {
     expect(r.body).not.toContain("hunter2");
   };
   await leaks((d) => {
-    d.settings = { env: { [`${SECRET}`]: "hunter2", OPEN_FACTORY_X: SECRET } };
+    d.settings = { env: { [`${SECRET}`]: "hunter2", BROWNIE_X: SECRET } };
   });
   await leaks((d) => {
     d.mcp.mcpServers = {

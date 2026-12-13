@@ -7,8 +7,8 @@ export type MarkdownView = "rendered" | "source";
 type Kind = "editable" | "readonly";
 
 const KEYS: Record<Kind, string> = {
-  editable: "of-markdown-view-editable",
-  readonly: "of-markdown-view-readonly",
+  editable: "bwn-markdown-view-editable",
+  readonly: "bwn-markdown-view-readonly",
 };
 const DEFAULTS: Record<Kind, MarkdownView> = { editable: "source", readonly: "rendered" };
 const listeners = new Set<() => void>();
@@ -62,7 +62,7 @@ function write(kind: Kind, v: MarkdownView) {
 }
 
 /** How markdown files show, remembered per browser for each kind of root: Source in editable roots, Rendered in
- *  read-only ones, until the user picks (localStorage "of-markdown-view-editable" / "-readonly"); synced across tabs. */
+ *  read-only ones, until the user picks (localStorage "bwn-markdown-view-editable" / "-readonly"); synced across tabs. */
 export function useMarkdownView(): [MarkdownView, (v: MarkdownView) => void] {
   const kind: Kind = useFileRoot().save ? "editable" : "readonly";
   const view = useSyncExternalStore(

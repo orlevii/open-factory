@@ -117,7 +117,7 @@ The schema change in Task 1 breaks the build of every consumer until Tasks 2–9
   - `"an edit result keeps hunks in the one format"`: parse a detail with `files:[{path:"/a", change:"update", hunks:[{oldStart:1,oldLines:1,newStart:1,newLines:1,lines:["-a","+b"]}]}]` → success, hunks equal input.
   - `"usage accepts a null cost"`: `costUsd: null` → success; `costUsd: "1"` → failure.
   - `"a notice needs its native type"`: no `nativeType` → failure.
-- [ ] **Step 2: Run** `pnpm --filter @open-factory/shared test -- tool-ops events` → FAIL (module missing).
+- [ ] **Step 2: Run** `pnpm --filter @brownie/shared test -- tool-ops events` → FAIL (module missing).
 - [ ] **Step 3: Implement** the schemas above. Delete `tool-meta.ts` and its export.
 - [ ] **Step 4: Run** the same command → PASS.
 - [ ] **Step 5: Commit** `refactor(shared)!: neutral harness event model (operations, one hunk format, typed records)`.
@@ -146,7 +146,7 @@ The schema change in Task 1 breaks the build of every consumer until Tasks 2–9
 - The Claude stream mapper sets `itemKey = \`${messageId}:${index}\`` and `message_stop.itemKeyPrefix = \`${messageId}:\``. `tool_start.op` comes from `claudeOp(name)` (Task 3's `ops.ts`; build that function first in this task if needed, since it's a pure name → op map).
 
 - [ ] **Step 1: Update the stream tests** (existing cases in `live.test.ts`, moved to `stream.test.ts`). Each expected `{messageId, index}` becomes `{itemKey: "msg_…:0"}`. Add `"a Bash tool_start carries op shell"`: expect `{type:"tool_start", op:"shell", name:"Bash"}`.
-- [ ] **Step 2: Run** `pnpm --filter @open-factory/harness test -- stream` → FAIL.
+- [ ] **Step 2: Run** `pnpm --filter @brownie/harness test -- stream` → FAIL.
 - [ ] **Step 3: Implement** the move and the renames.
 - [ ] **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `refactor(harness): neutral live events keyed by itemKey and op`.
@@ -215,9 +215,9 @@ The schema change in Task 1 breaks the build of every consumer until Tasks 2–9
   - `"every ignored type has a reason"`: `for (const [k, why] of IGNORED) expect(why.trim()).not.toBe("")`. This is a rule check; it fails when an entry is added without a reason.
   - `"a mid-turn write is accepted at the next top-level tool result"` (`midturn-messages-absorbed.jsonl`): after `markInputPending(state)`, the first top-level `tool_result` is followed by exactly one `input_accepted`, and a nested `tool_result` yields none.
   - `"a background Monitor reports kind monitor with its redacted URL"` (`background-monitor-keeps-process-alive.jsonl`).
-- [ ] **Step 2: Run** `pnpm --filter @open-factory/harness test -- ops mapper` → FAIL.
+- [ ] **Step 2: Run** `pnpm --filter @brownie/harness test -- ops mapper` → FAIL.
 - [ ] **Step 3: Implement** `ops.ts` and the mapper changes. Add `markInputPending(s: MapperState): void` to `mapper.ts`, called by `ClaudeProcess.send`.
-- [ ] **Step 4: Run** → PASS. Then `pnpm --filter @open-factory/harness test -- -u mapper` to regenerate the snapshot, and **read the snapshot diff**: only renames, `args`/`detail` and the new kinds may change.
+- [ ] **Step 4: Run** → PASS. Then `pnpm --filter @brownie/harness test -- -u mapper` to regenerate the snapshot, and **read the snapshot diff**: only renames, `args`/`detail` and the new kinds may change.
 - [ ] **Step 5: Commit** `refactor(harness)!: the Claude adapter maps to operations, one hunk format and typed records`.
 
 ---
@@ -235,8 +235,8 @@ The schema change in Task 1 breaks the build of every consumer until Tasks 2–9
 - Consumed by: Task 3's `claudeDetail`.
 
 - [ ] **Step 1: Move the parser test cases** (pure-function cases only; rendering cases stay in web) into `read-result.test.ts` and `search-result.test.ts`. Add `"a Grep error string parses to nothing"`: `parseSearch("ripgrep: regex parse error", "content")` → `undefined` (Review Focus 2).
-- [ ] **Step 2: Run** `pnpm --filter @open-factory/harness test -- read-result search-result` → FAIL (modules missing).
-- [ ] **Step 3: Move the code**, delete it from the web files, and export the types the web still needs from `@open-factory/shared` (`SearchResult` via `tool-ops.ts`).
+- [ ] **Step 2: Run** `pnpm --filter @brownie/harness test -- read-result search-result` → FAIL (modules missing).
+- [ ] **Step 3: Move the code**, delete it from the web files, and export the types the web still needs from `@brownie/shared` (`SearchResult` via `tool-ops.ts`).
 - [ ] **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `refactor: Read and Grep result parsing moves from the browser into the Claude adapter`.
 
@@ -287,7 +287,7 @@ The schema change in Task 1 breaks the build of every consumer until Tasks 2–9
 ### Task 7: `turns` columns and nullable cost (§10.5, §8.4)
 
 **Files:**
-- Modify: `packages/db/src/schema/agents.ts:140-148`. Then `pnpm --filter @open-factory/db generate` to produce the migration; commit the generated SQL as is.
+- Modify: `packages/db/src/schema/agents.ts:140-148`. Then `pnpm --filter @brownie/db generate` to produce the migration; commit the generated SQL as is.
 - Modify: `apps/server/src/agents/event-store.ts` (`closeTurnWith`), `apps/server/src/usage/usage-service.ts`, `packages/shared/src/usage.ts`
 - Modify (web): `apps/web/src/features/usage/usage-totals.tsx`, `usage-tables.tsx`, `usage-chart.tsx`, `settings/usage-section.tsx`, `agents/agent-tree.tsx`, `tasks/task-detail.tsx`, `session/agent-details.tsx`, `session/timeline-row.tsx` (footer)
 - Test: `usage-service.test.ts` (real Postgres), `usage-totals.test.tsx`, the footer test in `timeline-row.test.tsx`
@@ -388,7 +388,7 @@ The schema change in Task 1 breaks the build of every consumer until Tasks 2–9
 - [ ] **Step 3: Update** those goldens (`-u`), and commit them with the diff quoted in the commit body.
 - [ ] **Step 4: Run** the Global Constraints grep (no Claude tool names outside tests in `apps/web/src`) → no output. Run `grep -rn "tool-meta\|toolMetaOf\|structuredPatch" apps packages --include='*.ts' --include='*.tsx' | grep -v fixtures` → only the Claude adapter (`claude/ops.ts`).
 - [ ] **Step 5: Run** `pnpm test` (the full suite, one heavy job) → PASS, then `pnpm lint` → clean.
-- [ ] **Step 5b: Real Claude Code session on the built app.** Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.open-factory-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `FACTORY_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Same check as PR 2's Step 3b (a hello, then one shell command and one file edit), now through the neutral event model: the Session view shows the text, the shell row and the diff exactly as PR 2's screenshot (compare side by side). The new persisted events in that run (`tool_call` with `args.op`, clean `tool_result.text`) are inspected in the DB, never with the token in view. Note it in the PR body.
+- [ ] **Step 5b: Real Claude Code session on the built app.** Token rules (Or, 2026-11-30): the real Claude Code OAuth token is the file `/home/ubuntu/.brownie-oauth-token`. Use it **only by path**: read it into a credential of a throwaway test factory (own `PORT`, never 3000/3001; own `FACTORY_HOME`; own Postgres on port 5445, never :5432). Never print it, `cat` it to a terminal, or copy it into the repo, logs, fixtures or screenshots. Keep the session short: a hello and one tool call. One heavy job at a time (the full suite, the build and the browser don't overlap). Same check as PR 2's Step 3b (a hello, then one shell command and one file edit), now through the neutral event model: the Session view shows the text, the shell row and the diff exactly as PR 2's screenshot (compare side by side). The new persisted events in that run (`tool_call` with `args.op`, clean `tool_result.text`) are inspected in the DB, never with the token in view. Note it in the PR body.
 - [ ] **Step 6: Commit** `test: Claude Code parity goldens hold through the neutral event model (retry rows added)`.
 
 ---

@@ -1,6 +1,6 @@
 import { chmod, rm } from "node:fs/promises";
 import path from "node:path";
-import { codexPermissions } from "@open-factory/shared";
+import { codexPermissions } from "@brownie/shared";
 import { linkSkills } from "../../workspace/links.ts";
 import { WorkspaceError } from "../../workspace/safe-fs.ts";
 import type { CredentialFile, PreparedWorkspace, WorkspaceContext } from "../types.ts";
@@ -35,7 +35,7 @@ function insideWorkdir(workdir: string, abs: string): string {
 
 /**
  * A folder of per-process key files (an API key, spec §8.1, B1): `CODEX_HOME/auth.json` is a link to this process's
- * file in it. Docker: through the folder's read-only mount (`<workdir>/.of-keys`, made here as an empty folder so the
+ * file in it. Docker: through the folder's read-only mount (`<workdir>/.bwn-keys`, made here as an empty folder so the
  * agent's user owns it rather than Docker; on the host it is emptied, as nothing but the mount belongs there); local: to
  * the key file on the host. Anything else the agent left at either path is replaced.
  */

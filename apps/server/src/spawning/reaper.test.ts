@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { refOf } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { schema } from "@brownie/db";
+import { refOf } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AgentRuntime } from "../agents/agent-runtime.ts";
@@ -384,7 +384,7 @@ test("workspace deleted after the grace, not when pinned; unpin after grace dele
   await a.rt.settled();
   await b.rt.settled();
   const ws = s.t.app.workspace;
-  const outside = mkdtempSync(path.join(tmpdir(), "of-outside-"));
+  const outside = mkdtempSync(path.join(tmpdir(), "bwn-outside-"));
   writeFileSync(path.join(outside, "keep.txt"), "not the agent's");
   symlinkSync(outside, path.join(ws.workdir(a.ref), "planted"));
   // The factory-owned state folder (persona backups live there once a reset happened).

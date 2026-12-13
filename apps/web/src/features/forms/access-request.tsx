@@ -5,7 +5,7 @@ import {
   blockerLine,
   capabilityHeading,
   type FormRequestView,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import {
   Check,
   CircleAlert,

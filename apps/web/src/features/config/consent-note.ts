@@ -3,7 +3,7 @@ import {
   type HarnessId,
   isStrictEnvDisplayName,
   type profileSummarySchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { z } from "zod";
 
 type ProfileSummary = z.infer<typeof profileSummarySchema>;

@@ -1,4 +1,4 @@
-import { AVATAR_HUES } from "@open-factory/shared";
+import { AVATAR_HUES } from "@brownie/shared";
 import { type KeyboardEvent, type MouseEvent, memo, useRef } from "react";
 import { AgentAvatar, partsFor } from "@/components/agent-avatar";
 import { FieldShell } from "@/components/field-shell";

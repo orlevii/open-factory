@@ -1,4 +1,4 @@
-import type { CapabilityView, CapabilityViewKit, LayerSource } from "@open-factory/shared";
+import type { CapabilityView, CapabilityViewKit, LayerSource } from "@brownie/shared";
 import { type ReactNode, useCallback, useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FIELD_PATHS } from "./fields";

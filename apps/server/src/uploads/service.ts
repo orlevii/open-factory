@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { type Db, schema, type UploadRow } from "@open-factory/db";
-import type { MessageAttachment } from "@open-factory/shared";
+import { type Db, schema, type UploadRow } from "@brownie/db";
+import type { MessageAttachment } from "@brownie/shared";
 import { and, count, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import { type ConfigResolver, effectiveProjects } from "../agents/config-resolver.ts";

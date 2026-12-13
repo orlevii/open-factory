@@ -224,7 +224,7 @@
 :root .page .sl-blog-author {
   gap: 0;
 }
-/* Several authors read as a list: "Or Levi, Open Factory CMO". */
+/* Several authors read as a list: "Or Levi, Brownie CMO". */
 :root .page .sl-blog-author:not(:last-child)::after {
   content: ",";
   color: var(--sl-color-gray-3);
@@ -372,7 +372,7 @@
   }
   :root .page .right-sidebar-panel h2 {
     margin: 0 0 0.75rem;
-    font-family: var(--of-heading-font);
+    font-family: var(--bwn-heading-font);
     font-size: 0.875rem;
     font-weight: 650;
     color: var(--sl-color-white);

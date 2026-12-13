@@ -3,7 +3,7 @@ import {
   type ServerMessage,
   type SessionEvent,
   taskCommentBodySchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

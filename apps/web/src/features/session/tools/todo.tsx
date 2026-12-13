@@ -1,4 +1,4 @@
-import type { PlanStep } from "@open-factory/shared";
+import type { PlanStep } from "@brownie/shared";
 import { Check } from "lucide-react";
 import type { ToolRow } from "../rows";
 

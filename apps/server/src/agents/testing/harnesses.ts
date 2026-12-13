@@ -1,4 +1,4 @@
-import type { HarnessDriver } from "@open-factory/harness";
+import type { HarnessDriver } from "@brownie/harness";
 import { createClaudeAdapter } from "../../harnesses/claude/index.ts";
 import { createHarnessRegistry } from "../../harnesses/registry.ts";
 import type { HarnessRegistry } from "../../harnesses/types.ts";

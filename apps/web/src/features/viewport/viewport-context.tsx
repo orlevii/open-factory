@@ -5,7 +5,7 @@ import type {
   ViewportInput,
   ViewportPhase,
   viewportPausingForSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { createContext, type ReactNode, type RefObject, useContext, useMemo, useRef } from "react";
 import type { z } from "zod";
 import { type PhoneKeyboard, usePhoneKeyboardState } from "./phone-keyboard";

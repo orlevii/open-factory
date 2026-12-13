@@ -1,5 +1,5 @@
-import type { AgentConfigResponse, SysboxSupport } from "@open-factory/shared";
-import { AGENT_CONFIG_FILES, type AgentConfigFile } from "@open-factory/shared";
+import type { AgentConfigResponse, SysboxSupport } from "@brownie/shared";
+import { AGENT_CONFIG_FILES, type AgentConfigFile } from "@brownie/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -118,7 +118,7 @@ test("a held checkbox ignores click and Space, stays focusable, and is described
   );
   expect(screen.getByRole("link", { name: /^How to install Sysbox/ })).toHaveAttribute(
     "href",
-    "https://orlevii.github.io/open-factory/self-hosting/docker-inside/",
+    "https://orlevii.github.io/brownie/self-hosting/docker-inside/",
   );
   await userEvent.click(box);
   expect(box).toHaveAttribute("aria-checked", "false");
@@ -215,7 +215,7 @@ function openAgent(
   },
 ) {
   config = {
-    host: { sysbox, defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
+    host: { sysbox, defaultImage: "ghcr.io/orlevii/brownie/base:main" },
     files: {
       "agent.yaml": file(yaml, "h-yaml"),
       "AGENTS.md": file("You review.\n", "h-md"),

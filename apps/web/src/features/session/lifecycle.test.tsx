@@ -1,5 +1,5 @@
-import type { AgentSummary, QueueItem, ServerMessage } from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+import type { AgentSummary, QueueItem, ServerMessage } from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";

@@ -1,4 +1,4 @@
-import { scanMentions } from "@open-factory/shared/mentions";
+import { scanMentions } from "@brownie/shared/mentions";
 
 /** Who did a session event's thing, from its `by` or `subject.left.by`: a mention names its principal by ref (rendered as a
  *  `Mention`, so it shows the current handle), `@factory` is the inactivity TTL ("after 3 days without activity", never

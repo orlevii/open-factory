@@ -1,4 +1,4 @@
-import { scanMentions } from "@open-factory/shared/mentions";
+import { scanMentions } from "@brownie/shared/mentions";
 import { Fragment, useMemo } from "react";
 import { Mention } from "./mention";
 

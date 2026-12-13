@@ -1,10 +1,10 @@
-import type { Db } from "@open-factory/db";
+import type { Db } from "@brownie/db";
 import {
   createInviteResponseSchema,
   inviteItemSchema,
   signUpStateSchema,
   usersAdminListSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { signedInUser } from "../auth/scope.ts";

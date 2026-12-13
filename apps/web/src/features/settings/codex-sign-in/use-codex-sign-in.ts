@@ -1,4 +1,4 @@
-import { ApiError, type CodexAttemptView } from "@open-factory/shared";
+import { ApiError, type CodexAttemptView } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { inboxQueryKey } from "@/features/inbox/api";

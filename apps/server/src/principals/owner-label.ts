@@ -1,4 +1,4 @@
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import type { Tx } from "./principal-store.ts";
 
 /** A name is free text: drop the characters that could open a mention or break out of an envelope attribute. */

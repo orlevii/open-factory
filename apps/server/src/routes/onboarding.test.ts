@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { schema } from "@open-factory/db";
-import { HARNESSES, refOf } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { HARNESSES, refOf } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 import { chiefOfStaffId } from "../chief-of-staff/chief-of-staff-service.ts";

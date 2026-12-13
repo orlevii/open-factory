@@ -1,5 +1,5 @@
-import { type Db, schema } from "@open-factory/db";
-import type { PrincipalItem } from "@open-factory/shared";
+import { type Db, schema } from "@brownie/db";
+import type { PrincipalItem } from "@brownie/shared";
 import { and, eq, inArray, type SQL } from "drizzle-orm";
 import type { AgentConfigStore } from "../agents/config-store.ts";
 import type { EventBus } from "../agents/event-bus.ts";

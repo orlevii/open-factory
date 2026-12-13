@@ -1,4 +1,4 @@
-import type { HarnessCapabilities } from "@open-factory/shared";
+import type { HarnessCapabilities } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { testRef } from "../test/principals.ts";
 import {

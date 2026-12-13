@@ -36,7 +36,7 @@ export function vapidSubject(publicUrl: string): string {
   } catch {
     // not a URL
   }
-  return "mailto:noreply@open-factory.invalid";
+  return "mailto:noreply@brownie.invalid";
 }
 
 /** Thin adapter over `web-push`: a push-service answer is a status, a network error is rethrown. */

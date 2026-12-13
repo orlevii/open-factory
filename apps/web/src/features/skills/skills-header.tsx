@@ -1,4 +1,4 @@
-import { apiFetch, type SkillGroupsResponse } from "@open-factory/shared";
+import { apiFetch, type SkillGroupsResponse } from "@brownie/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCw } from "lucide-react";
 import { type ReactNode, useState } from "react";

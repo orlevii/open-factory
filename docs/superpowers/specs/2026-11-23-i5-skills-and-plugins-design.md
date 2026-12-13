@@ -75,8 +75,8 @@ Each criterion names the PR that makes it true (§17).
     - every MCP server, with its full command and args, or its full URL;
     - dependencies;
     - every other code-running part;
-    - "parts Open Factory can't show".
-    Then it lists "Needs from the image" (the programs those parts call, with "The agent's image (or this machine, for a local agent) must provide these. Open Factory doesn't install or test them."), skills, commands and agents, and the provenance: marketplace, the commit Skills read, version, and each user's pin. A hook script inside the plugin opens from its first line with View file.
+    - "parts Brownie can't show".
+    Then it lists "Needs from the image" (the programs those parts call, with "The agent's image (or this machine, for a local agent) must provide these. Brownie doesn't install or test them."), skills, commands and agents, and the provenance: marketplace, the commit Skills read, version, and each user's pin. A hook script inside the plugin opens from its first line with View file.
 12. (PR 2) Versions:
     - a pinned plugin stays on its pin across restarts (`ref` plus `autoUpdate: false`);
     - moving a template's pin shows the diff of every plugin it changes before the draft changes, and saving restarts the agents that use it, which then run the new pin;
@@ -366,7 +366,7 @@ The collision with template-local skills stays (§5.2).
 - **what Claude Code is told at start:** the factory-owned plugin keys through `--settings` and the plugin env (§7.3);
 - **what a human sees before picking:** the plugin's contents, read from the factory's own read-only checkout of the marketplace (§7.8).
 
-Measured on 2026-11-24 (main, G1 item 20, `open-factory-base:dev`, Claude Code 2.1.327; the G1 run on 2.1.331 agrees: `superpowers` add 1.27–1.42 s and install 1.01–1.50 s, official-marketplace add 1.9–2.6 s and install 0.4–0.5 s, a second install 0.3–0.4 s, no `node_modules/` for the official plugins, fixture plugins with preinstall/postinstall scripts ran none, all in a container-local plugins dir, so a bind-mounted dir on macOS Docker Desktop may be slower; first run:  three cold runs each, no credentials): a cold install of a typical plugin costs about 2.5–4 s including the marketplace clone (`superpowers-marketplace` add 1.35–1.48 s plus `superpowers` install 1.04–1.24 s; `claude-plugins-official` add 2.1–2.5 s plus install 0.4–0.5 s; `marker` with a real npm dependency install 0.53–0.61 s, `node_modules/` present). A second install of an installed plugin costs about 0.3–0.4 s. #56's "tens of seconds" doesn't hold for these. Caveat: `marker`'s dependency is tiny; heavy or native dependency trees are unmeasured.
+Measured on 2026-11-24 (main, G1 item 20, `brownie-base:dev`, Claude Code 2.1.327; the G1 run on 2.1.331 agrees: `superpowers` add 1.27–1.42 s and install 1.01–1.50 s, official-marketplace add 1.9–2.6 s and install 0.4–0.5 s, a second install 0.3–0.4 s, no `node_modules/` for the official plugins, fixture plugins with preinstall/postinstall scripts ran none, all in a container-local plugins dir, so a bind-mounted dir on macOS Docker Desktop may be slower; first run:  three cold runs each, no credentials): a cold install of a typical plugin costs about 2.5–4 s including the marketplace clone (`superpowers-marketplace` add 1.35–1.48 s plus `superpowers` install 1.04–1.24 s; `claude-plugins-official` add 2.1–2.5 s plus install 0.4–0.5 s; `marker` with a real npm dependency install 0.53–0.61 s, `node_modules/` present). A second install of an installed plugin costs about 0.3–0.4 s. #56's "tens of seconds" doesn't hold for these. Caveat: `marker`'s dependency is tiny; heavy or native dependency trees are unmeasured.
 
 ### 7.1 The registry
 
@@ -462,7 +462,7 @@ Measured on 2026-11-24 (main, G1 item 20, `open-factory-base:dev`, Claude Code 2
 - **What can be a tag pin.** `checkPinRef` accepts a full lower-case 40-hex commit, or a tag name by the §6.2 ref-format rules (at most 64 characters, not `refs/…`). It refuses any other string of seven or more hex digits (an abbreviated or upper-case sha, which git would resolve by prefix), so a tag whose name is purely hex-looking or numeric (`1234567`, `20240101`, `deadbeef`) can't be a tag pin; such a marketplace is pinned to the commit, or Latest.
 - **Latest is a warning, not an error:** "Plugin x@y follows the latest acme: new code runs at each restart without review."
 - **Overlay** (`settings.enabledPlugins`, unioned by I2's object merge). Each key's marketplace must be declared by the **template**: "Marketplace acme isn't declared by template dev." (I2 S2). Overlay plugins run at the template's pin. `extraKnownMarketplaces` stays an error in overlays, so an agent can't repin.
-- **Refused sources.** A key whose catalog entry uses a refused source (§7.7) is an error: "Plugin x@y uses a command source, which Open Factory doesn't install."
+- **Refused sources.** A key whose catalog entry uses a refused source (§7.7) is an error: "Plugin x@y uses a command source, which Brownie doesn't install."
 - **A pin Skills hasn't read** is a warning: "Skills hasn't read acme at a1b2c3d; fetch it in Skills." Saves never touch the network.
 - **Schema.** `templateYamlSchema` and `overlayTemplateSchema` drop `plugins`, and `TemplateConfig.plugins` is deleted. Readers call `effectivePlugins(doc)`. The old "enabledPlugins is ignored" warning is deleted.
 - **Form writes.** Selecting a plugin in template mode sets `enabledPlugins[key] = true` and, if needed, the pinned declaration above. Removing the last plugin of a marketplace leaves its declaration in place.
@@ -498,7 +498,7 @@ Measured on 2026-11-24 (main, G1 item 20, `open-factory-base:dev`, Claude Code 2
 - any entry with `headersHelper`;
 - `archive` without `sha256`.
 
-The message is "Plugin x@y uses a <kind> source, which Open Factory doesn't install."
+The message is "Plugin x@y uses a <kind> source, which Brownie doesn't install."
 
 **Refused marketplace sources:** `url`, `file`, `npm` and `settings`. Only `github`, `git` and `directory` are accepted.
 
@@ -515,9 +515,9 @@ The message is "Plugin x@y uses a <kind> source, which Open Factory doesn't inst
   - `monitors/monitors.json`;
   - `bin/` executables (exec bit, top two levels);
   - a `package.json`, shown as "Installs Node dependencies".
-- **Needs from the image:** the programs the code-running parts call, so an operator can check the agent's image: the first word of each hook and status-line command (after `bash -c`/`sh -c`, the first word of the script), each stdio MCP server's command, each LSP command, `node` for a `package.json`, and `bin/` itself. It is a best-effort list of names (`node`, `npx`, `uvx`, `bun`, `python3`…), shown with the note "The agent's image (or this machine, for a local agent) must provide these. Open Factory doesn't install or test them." `${CLAUDE_PLUGIN_ROOT}/…` paths are the plugin's own files, not needs.
+- **Needs from the image:** the programs the code-running parts call, so an operator can check the agent's image: the first word of each hook and status-line command (after `bash -c`/`sh -c`, the first word of the script), each stdio MCP server's command, each LSP command, `node` for a `package.json`, and `bin/` itself. It is a best-effort list of names (`node`, `npx`, `uvx`, `bun`, `python3`…), shown with the note "The agent's image (or this machine, for a local agent) must provide these. Brownie doesn't install or test them." `${CLAUDE_PLUGIN_ROOT}/…` paths are the plugin's own files, not needs.
 - **By name:** skills, commands, agents, output styles, plus the custom paths `plugin.json` declares.
-- **`unshown`:** every part that couldn't be read is listed in "This plugin has parts Open Factory can't show: <list>" (Q15.1, Break B2). That covers an unknown `plugin.json` key, a link (`hooks/hooks.json (a link)`), JSON over the cap, unparseable JSON, and a walk stopped at 2,000 files. "Runs no hooks or servers." appears only when everything was read and nothing runs. `contentsSummary` carries an `unshown` count.
+- **`unshown`:** every part that couldn't be read is listed in "This plugin has parts Brownie can't show: <list>" (Q15.1, Break B2). That covers an unknown `plugin.json` key, a link (`hooks/hooks.json (a link)`), JSON over the cap, unparseable JSON, and a walk stopped at 2,000 files. "Runs no hooks or servers." appears only when everything was read and nothing runs. `contentsSummary` carries an `unshown` count.
 - **`files`:** each `${CLAUDE_PLUGIN_ROOT}/<rel>` that a hook or MCP command references and that resolves to a regular file inside the root (realpath and `lstat`). This drives **View file**. `GET …/file?path=` returns at most 256 KB of text, refuses links and binaries, and serves only paths in this list.
 - **An external source not fetched yet** shows "Contents not read yet" with **Read contents**, which runs the §7.5 fetch.
 
@@ -542,7 +542,7 @@ The result is cached in memory by checkout path, which is immutable per commit.
 - **Running commands** (every key the settings reference marks "Any file" and describes as running a command or executable, checked against the shipped version's settings reference):
   - `hooks`, `statusLine`, `fileSuggestion`;
   - `apiKeyHelper`, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper`.
-- **`env`:** any entry whose name `isFactoryEnvName` accepts (`FACTORY_ENV_NAMES` or the `OPEN_FACTORY_` prefix), so a project `env` can't redirect `CLAUDE_CODE_PLUGIN_CACHE_DIR` or change the auto-update rules.
+- **`env`:** any entry whose name `isFactoryEnvName` accepts (`FACTORY_ENV_NAMES` or the `BROWNIE_` prefix), so a project `env` can't redirect `CLAUDE_CODE_PLUGIN_CACHE_DIR` or change the auto-update rules.
 
 Templates and overlays keep I2's rules (templates are trusted operator input; overlays refuse the factory keys). The start check (§7.3) refuses **every** key in this list in agent-writable project and local settings. The plan's first PR 1 task re-reads the shipped version's settings reference and updates the list, and a test pins it.
 
@@ -801,10 +801,10 @@ A peek is a right peek sheet (480px, no scrim), and a bottom drawer below `md`:
   - **MCP servers:** the kind, the full command, args and env, or the full URL with header names;
   - **dependencies;**
   - **LSP, status line, monitors, executables, Node dependencies;**
-  - **"This plugin has parts Open Factory can't show: …".**
+  - **"This plugin has parts Brownie can't show: …".**
 
   With nothing in it, the section reads "Runs no hooks or servers."
-- **Needs from the image** (§7.8), right after Runs code when it isn't empty: the program names as a wrapping mono run, then the note "The agent's image (or this machine, for a local agent) must provide these. Open Factory doesn't install or test them."
+- **Needs from the image** (§7.8), right after Runs code when it isn't empty: the program names as a wrapping mono run, then the note "The agent's image (or this machine, for a local agent) must provide these. Brownie doesn't install or test them."
 - **While the detail query loads**, static skeleton rows render at their real heights from `contentsSummary` counts, so the section doesn't jump.
 - **Provides:** skills, commands, agents and output styles, in wrapping mono runs. Past 20 per kind: "Show all 34".
 - **Provenance:** marketplace, its source, and the commit Skills read (a copy button, as above), or "Local folder, live"; "Can't be pinned: it follows its own source." when that applies; "Also on this host (1.2.0)".
@@ -1012,8 +1012,8 @@ G1 covers only plugins from public marketplaces that install like superpowers (O
 The plan's first PR 2 tasks turn this into scripts (`scripts/g1/run.sh`, `scripts/g1/timing.sh`) plus a fixture recipe. This section fixes what they must prove, and how.
 
 **Setup:**
-- **Everything runs inside throwaway containers from the pinned agent image** (`open-factory-base` at the pin), never on the host. Nothing is installed on Or's machine. `run.sh` refuses to run on the host, and checks `claude --version` against `images/base/claude-code-version`.
-- **Credentials** only for the items that start a session, and only as an env var Or passes (`CLAUDE_CODE_OAUTH_TOKEN`); never a mounted credentials file, never `~/.claude` or `~/.open-factory-spike`. Plugin commands (`claude plugin …`) run with no credential.
+- **Everything runs inside throwaway containers from the pinned agent image** (`brownie-base` at the pin), never on the host. Nothing is installed on Or's machine. `run.sh` refuses to run on the host, and checks `claude --version` against `images/base/claude-code-version`.
+- **Credentials** only for the items that start a session, and only as an env var Or passes (`CLAUDE_CODE_OAUTH_TOKEN`); never a mounted credentials file, never `~/.claude` or `~/.brownie-spike`. Plugin commands (`claude plugin …`) run with no credential.
 - **The agent's plugins dir** is a host temp dir `$P`, mounted read-write at the same path, with `CLAUDE_CODE_PLUGIN_CACHE_DIR=$P`, as §7.2 builds it. Items that test persistence reuse `$P` across `docker run`s; all others start from an empty `$P`.
 - **The agent runs exactly as §7.3 builds it:** `CLAUDE_CONFIG_DIR=$AG` (inside the container, fresh per run unless the item says otherwise), an empty `skills/`, `DISABLE_AUTOUPDATER=1`, `FORCE_AUTOUPDATE_PLUGINS=1` only where the item is about Latest, `--settings "$(cat $S/plugin-settings.json)"`, and a workdir with no `.claude/settings*.json`.
 - **Fixtures, without a GitHub account where possible:**
@@ -1241,7 +1241,7 @@ Three stacked PRs on I3's last branch, in a line: `i5/1-library-skills` → `i5/
 - **ADR 0024:** the I5 consequences: S2 kept (Q5); Add its marketplace for host plugins (Q7); per-agent installs by Claude Code at start, pinned by default, Latest explicit (P1–P6); `ref` is the pin; skills-directory plugins refused (R3).
 - **Data model:** the two tables.
 - **Agent runtime:** the plugin env (`CLAUDE_CODE_PLUGIN_CACHE_DIR`, `DISABLE_AUTOUPDATER`, `FORCE_AUTOUPDATE_PLUGINS` for Latest), the reserved env names, the version floor, the `plugin_not_loaded` event and notice.
-- **Base image:** Claude Code pinned to 2.1.331 in `images/base/claude-code-version` (no release-age wait for this pin while pre-release), and the version label; plugin runtimes (`node`, `npx`, `uvx`, `bun` and whatever a plugin's hooks call) must be baked into an agent image; Open Factory doesn't provide or test them.
+- **Base image:** Claude Code pinned to 2.1.331 in `images/base/claude-code-version` (no release-age wait for this pin while pre-release), and the version label; plugin runtimes (`node`, `npx`, `uvx`, `bun` and whatever a plugin's hooks call) must be baked into an agent image; Brownie doesn't provide or test them.
 - **Issue #56** (plugin install cost): re-scope or close. Measured cold installs are about 2.5–4 s per plugin including the marketplace clone, about 0.3 s when installed (§7 note); heavy or native dependency trees are unmeasured.
 - **I6 path help:** the I5 fields now exist. The README replaces `FACTORY_HOST_SKILLS_DIR` with `FACTORY_HOST_CLAUDE_DIR`.
 - **Factory MCP (I7 note):** Library tools are read-only, and `enabledPlugins` is a code-running key.

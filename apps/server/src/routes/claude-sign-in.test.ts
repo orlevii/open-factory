@@ -2,8 +2,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { MSG } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { MSG } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { signUp } from "../test/helpers.ts";
@@ -367,7 +367,7 @@ describe.skipIf(!hasPython)("claude sign-in routes (fake CLI)", () => {
 
 describe("python3 missing (AC10)", () => {
   it("GET says unavailable, POST is 503 sign_in_unavailable, paste still works", async () => {
-    const empty = mkdtempSync(path.join(tmpdir(), "of-no-python-"));
+    const empty = mkdtempSync(path.join(tmpdir(), "bwn-no-python-"));
     // Every sign-in spawn (the probe and the bridge) sees a PATH with no python3 on it.
     const noPython = ((cmd: string, args: readonly string[], opts: { env?: NodeJS.ProcessEnv }) =>
       spawn(cmd, args, { ...opts, env: { ...opts?.env, PATH: empty } })) as unknown as typeof spawn;

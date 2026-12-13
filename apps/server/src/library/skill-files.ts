@@ -6,7 +6,7 @@
 import { constants, type ReadStream } from "node:fs";
 import { type FileHandle, lstat, open, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
-import type { FileEntry, FolderListing, OpenFile } from "@open-factory/shared";
+import type { FileEntry, FolderListing, OpenFile } from "@brownie/shared";
 import { ApiError } from "../errors.ts";
 import { parseWalkedPath } from "../files/walked-path.ts";
 import { fileHash } from "../profiles/profile-index.ts";

@@ -1,6 +1,6 @@
-import type { Db } from "@open-factory/db";
-import type { Actor } from "@open-factory/shared";
-import { actsAsHuman, restartAgentToolSchema } from "@open-factory/shared";
+import type { Db } from "@brownie/db";
+import type { Actor } from "@brownie/shared";
+import { actsAsHuman, restartAgentToolSchema } from "@brownie/shared";
 import type { AgentRuntime } from "../../agents/agent-runtime.ts";
 import type { ConfigResolver } from "../../agents/config-resolver.ts";
 import {

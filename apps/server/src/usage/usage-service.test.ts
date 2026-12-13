@@ -1,4 +1,4 @@
-import type { Totals, UsageDays } from "@open-factory/shared";
+import type { Totals, UsageDays } from "@brownie/shared";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { insertAgent, insertTurn } from "../agents/testing/rows.ts";
 import { SYSTEM } from "../principals/viewer.ts";

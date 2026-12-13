@@ -1,4 +1,4 @@
-import type { AgentSummary, ServerMessage } from "@open-factory/shared";
+import type { AgentSummary, ServerMessage } from "@brownie/shared";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -219,7 +219,7 @@ test("terminated while viewing: popovers close, the read-only line takes focus, 
   await vi.waitFor(() =>
     expect(screen.queryByRole("button", { name: "Copy unsent message" })).toBeNull(),
   );
-  expect(localStorage.getItem(`of-draft:v1:agent:${REF}`)).toBeNull();
+  expect(localStorage.getItem(`bwn-draft:v1:agent:${REF}`)).toBeNull();
   // The detail was refetched for the header's dates.
   expect(await screen.findByText(/Terminated by/)).toBeInTheDocument();
 });

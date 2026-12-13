@@ -1,4 +1,4 @@
-import type { BackgroundTask, TaskEnded } from "@open-factory/shared";
+import type { BackgroundTask, TaskEnded } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { Activity, Bot, CircleAlert, CircleDashed, Ellipsis, SquareTerminal } from "lucide-react";
 import { memo } from "react";

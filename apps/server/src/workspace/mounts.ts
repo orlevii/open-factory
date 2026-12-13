@@ -1,13 +1,13 @@
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
-import type { Mount } from "@open-factory/harness";
+import type { Mount } from "@brownie/harness";
 import { ACCOUNT_FILE_MISSING, isAccountId } from "../harnesses/codex/sign-in/accounts.ts";
 import { canon, forbiddenSet, isUnder } from "../library/forbidden.ts";
 import { workspaceKeysDir, workspaceKeysMount } from "./paths.ts";
 import { WorkspaceError } from "./safe-fs.ts";
 
 /** The CLI bundle's fixed in-container path: the one mount whose target isn't its source (spec §11.6). */
-export const CLI_BUNDLE_TARGET = "/opt/factory/bin/open-factory";
+export const CLI_BUNDLE_TARGET = "/opt/brownie/bin/bwn";
 
 /** Spec §11.4: every mount comes from factory-owned inputs. Nothing in the agent's workdir or
  *  config dir becomes a mount; targets equal sources except the CLI bundle. */
@@ -197,7 +197,7 @@ async function validCredentialFile(
 
 /** B1: a Codex workspace's key folder, one file per process, mounted once. It must be a real folder (`lstat`, so a link
  *  fails) at exactly `realpath(FACTORY_HOME)/state/workspaces/<the workspace owner's ref>/keys`, read-only, at exactly
- *  `<workdir>/.of-keys`. The owner is the one whose `config/` this check is for; `keys/`'s parent never counts. */
+ *  `<workdir>/.bwn-keys`. The owner is the one whose `config/` this check is for; `keys/`'s parent never counts. */
 async function validKeysDir(
   ctx: MountCheckContext,
   factoryHome: string,

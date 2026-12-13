@@ -1,4 +1,4 @@
-import type { HarnessId } from "@open-factory/shared";
+import type { HarnessId } from "@brownie/shared";
 import claudeMark from "./harness-logos/claudecode.svg?url";
 import codexMark from "./harness-logos/codex.svg?url";
 

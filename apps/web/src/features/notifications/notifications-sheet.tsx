@@ -1,4 +1,4 @@
-import { ApiError, apiFetch, type PushDevice, type pushDevicesSchema } from "@open-factory/shared";
+import { ApiError, apiFetch, type PushDevice, type pushDevicesSchema } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { CircleAlert } from "lucide-react";

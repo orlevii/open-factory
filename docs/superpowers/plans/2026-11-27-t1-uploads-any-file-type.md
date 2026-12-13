@@ -6,7 +6,7 @@
 
 **Architecture:** The sniff (`apps/server/src/uploads/sniff.ts`) stops refusing and returns a third `kind: "file"` with mime `application/octet-stream`. The existing GET route already serves every non-image as `attachment` with the sniffed mime, so serving needs no new branch. `"file"` is typed end to end (db `$type`, `UploadInfo`, shared zod). On the web, both chips share one presentational anatomy (a 28px leading slot, then the name over a second line). Message chips split into two explicit variants: an image chip that opens in a tab, and a download chip.
 
-**Tech Stack:** Fastify + Drizzle/Postgres (server), Vitest (server tests against real Postgres via `makeTestApp`), React 19 + Testing Library/jsdom (web), zod (`@open-factory/shared`), lucide-react icons.
+**Tech Stack:** Fastify + Drizzle/Postgres (server), Vitest (server tests against real Postgres via `makeTestApp`), React 19 + Testing Library/jsdom (web), zod (`@brownie/shared`), lucide-react icons.
 
 **Spec:** `docs/superpowers/specs/2026-11-27-t1-uploads-any-file-type-design.md`. Read it with this plan; the section numbers below (§3.1…) refer to it.
 

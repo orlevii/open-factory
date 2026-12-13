@@ -1,4 +1,4 @@
-import { type HarnessId, sendMessageToolSchema } from "@open-factory/shared";
+import { type HarnessId, sendMessageToolSchema } from "@brownie/shared";
 import type { Router } from "../../messaging/router.ts";
 import { UnknownMentionsError } from "../../principals/principal-text.ts";
 import {

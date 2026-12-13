@@ -1,5 +1,5 @@
 import os from "node:os";
-import { hostInfoSchema } from "@open-factory/shared";
+import { hostInfoSchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 
 /** Facts about the factory's machine for path help (I6). Authenticated: hostname and home aren't public. */

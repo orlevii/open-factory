@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { VIEWPORT_MAX_FPS } from "@open-factory/shared";
+import { VIEWPORT_MAX_FPS } from "@brownie/shared";
 import type { FastifyBaseLogger } from "fastify";
 import type { SessionClock } from "../viewports/sessions.ts";
 import type { CdpClient } from "./cdp-client.ts";

@@ -1,5 +1,5 @@
-import { schema, type UploadRow } from "@open-factory/db";
-import type { MessageAttachment } from "@open-factory/shared";
+import { schema, type UploadRow } from "@brownie/db";
+import type { MessageAttachment } from "@brownie/shared";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Exec } from "../agents/event-store.ts";
 

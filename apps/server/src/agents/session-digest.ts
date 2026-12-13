@@ -1,9 +1,4 @@
-import {
-  type AnyEvent,
-  type Envelope,
-  isFactEnvelope,
-  type SessionEvent,
-} from "@open-factory/shared";
+import { type AnyEvent, type Envelope, isFactEnvelope, type SessionEvent } from "@brownie/shared";
 import type { EventStore } from "./event-store.ts";
 
 /** One line of a session's digest: what the agent said, did, received or how a turn ended (spec §4.4). */

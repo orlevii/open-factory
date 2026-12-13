@@ -10,7 +10,7 @@ const items = (dir, slugs) => slugs.map((slug) => ({ slug: `${dir}/${slug}` }));
 
 export default defineConfig({
   site: "https://orlevii.github.io",
-  base: "/open-factory",
+  base: "/brownie",
   integrations: [
     starlight({
       title: "Open Factory",
@@ -19,14 +19,12 @@ export default defineConfig({
         light: "../../brand/horizontal-color.svg",
         dark: "../../brand/horizontal-dark.svg",
         replacesTitle: true,
-        alt: "Open Factory",
+        alt: "Brownie",
       },
       favicon: "/favicon.svg",
       head: analyticsHead(),
-      social: [
-        { icon: "github", label: "GitHub", href: "https://github.com/orlevii/open-factory" },
-      ],
-      editLink: { baseUrl: "https://github.com/orlevii/open-factory/edit/main/apps/docs/" },
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/orlevii/brownie" }],
+      editLink: { baseUrl: "https://github.com/orlevii/brownie/edit/main/apps/docs/" },
       components: {
         PageTitle: "./src/components/PageTitle.astro",
         Footer: "./src/components/Footer.astro",

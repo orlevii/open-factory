@@ -1,4 +1,4 @@
-import type { SearchResult } from "@open-factory/shared";
+import type { SearchResult } from "@brownie/shared";
 
 /** At most this many files are kept from a result, with the true count beside them (spec §9.1). */
 const MAX_FILES = 200;

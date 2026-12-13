@@ -1607,7 +1607,7 @@ test("typing undoes a word at a time, and after a pause", async () => {
 
 test("pasting copied mentions keeps them as mentions", async () => {
   const { box, onSubmit } = setup({ completions: MENTIONS });
-  const html = `<span data-of-mention="${ADA}">@ada</span> and <span data-of-mention="${BOB}">@bob</span>`;
+  const html = `<span data-bwn-mention="${ADA}">@ada</span> and <span data-bwn-mention="${BOB}">@bob</span>`;
   fireEvent.paste(box, {
     clipboardData: {
       files: [],
@@ -1632,14 +1632,14 @@ test("a pasted stored mention in plain text becomes a mention", async () => {
   expect(sentText(onSubmit)).toBe(`<@${BOB}> hi`);
 });
 
-test("copying a mention writes @handle as text and a data-of-mention span as html", async () => {
+test("copying a mention writes @handle as text and a data-bwn-mention span as html", async () => {
   const { box } = setup({ completions: MENTIONS });
   await pickAda(box);
   (box as HTMLTextAreaElement).setSelectionRange(0, 5);
   const set = vi.fn();
   fireEvent.copy(box, { clipboardData: { setData: set } });
   expect(set).toHaveBeenCalledWith("text/plain", "@ada ");
-  expect(set).toHaveBeenCalledWith("text/html", `<span data-of-mention="${ADA}">@ada</span> `);
+  expect(set).toHaveBeenCalledWith("text/html", `<span data-bwn-mention="${ADA}">@ada</span> `);
 });
 
 test("a draft with a mention hydrates back to @handle and sends <@ref>", async () => {
@@ -1699,7 +1699,7 @@ test("cutting a mention removes it, puts it on the clipboard as a mention, and u
   (box as HTMLTextAreaElement).setSelectionRange(2, 7);
   const set = vi.fn();
   fireEvent.cut(box, { clipboardData: { setData: set } });
-  expect(set).toHaveBeenCalledWith("text/html", `<span data-of-mention="${ADA}">@ada</span> `);
+  expect(set).toHaveBeenCalledWith("text/html", `<span data-bwn-mention="${ADA}">@ada</span> `);
   expect(box).toHaveValue("x ");
   fireEvent.keyDown(box, { key: "z", metaKey: true });
   expect(box).toHaveValue("x @ada ");
@@ -1707,7 +1707,7 @@ test("cutting a mention removes it, puts it on the clipboard as a mention, and u
 
 test("a paste never opens a menu, even when it ends in an @query", async () => {
   const { box } = setup({ completions: MENTIONS });
-  const html = `<span data-of-mention="${ADA}">@ada</span> and @bo`;
+  const html = `<span data-bwn-mention="${ADA}">@ada</span> and @bo`;
   fireEvent.paste(box, {
     clipboardData: {
       files: [],

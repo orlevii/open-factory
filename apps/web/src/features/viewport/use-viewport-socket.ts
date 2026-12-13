@@ -2,7 +2,7 @@ import {
   type ViewportInput,
   type ViewportServerMessage,
   viewportServerMessageSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { isMobileNow } from "@/hooks/use-mobile";
 import { viewportDevice } from "./device";

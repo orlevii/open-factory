@@ -1,4 +1,4 @@
-import { type ClientMessage, type ServerMessage, serverMessageSchema } from "@open-factory/shared";
+import { type ClientMessage, type ServerMessage, serverMessageSchema } from "@brownie/shared";
 
 export type WsStatus = "connecting" | "open" | "closed";
 

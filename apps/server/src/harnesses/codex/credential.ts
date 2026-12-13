@@ -56,7 +56,7 @@ function writeInPlace(file: string, content: string): void {
 
 /**
  * Spec §8.1: writes `{"auth_mode":"apikey","OPENAI_API_KEY":<key>}` to this process's key file in the owner's `keys/`
- * folder and names that folder's read-only mount at `<workdir>/.of-keys` (the same for every process of the workspace,
+ * folder and names that folder's read-only mount at `<workdir>/.bwn-keys` (the same for every process of the workspace,
  * so the container spec doesn't change per process), with `<codexHome>/auth.json` linked to this process's file in it.
  * No env: the key reaches Codex only through that file. Never logs or returns the key.
  */

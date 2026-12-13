@@ -14,7 +14,7 @@ import { PUBLIC_ROUTES } from "./scope.ts";
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 beforeAll(async () => {
   // With a web build, so the static files' routes are in the table too.
-  const dir = mkdtempSync(path.join(os.tmpdir(), "of-web-"));
+  const dir = mkdtempSync(path.join(os.tmpdir(), "bwn-web-"));
   writeFileSync(path.join(dir, "index.html"), "<!doctype html><div id=app></div>");
   writeFileSync(path.join(dir, "app.js"), "console.log(1)");
   t = await makeTestApp({ webRoot: dir });

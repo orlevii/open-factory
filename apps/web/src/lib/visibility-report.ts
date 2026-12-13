@@ -1,4 +1,4 @@
-import type { PushView } from "@open-factory/shared";
+import type { PushView } from "@brownie/shared";
 import type { WsConnection } from "./ws";
 
 /** The server counts a visible report for 60 s; refreshing at half that survives one missed beat. */

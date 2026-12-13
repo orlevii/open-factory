@@ -22,9 +22,9 @@ describe("reservedKeysIn", () => {
       reservedKeysIn({
         hooks: {},
         permissions: { defaultMode: "x" },
-        env: { OPEN_FACTORY_URL: "/x", FOO: "1" },
+        env: { BROWNIE_URL: "/x", FOO: "1" },
       }),
-    ).toEqual(["env.OPEN_FACTORY_URL", "hooks", "permissions.defaultMode"]);
+    ).toEqual(["env.BROWNIE_URL", "hooks", "permissions.defaultMode"]);
   });
 
   test("reports an env name from the factory list", () => {

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createFakeClaude } from "@open-factory/harness/testing";
+import { createFakeClaude } from "@brownie/harness/testing";
 import { makeTestApp, signUp, type TestAppOptions } from "./helpers.ts";
 
 export {

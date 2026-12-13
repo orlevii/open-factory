@@ -12,8 +12,8 @@ import {
 import { rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createFakeClaude, type FakeClaude } from "@open-factory/harness/testing";
-import { profileYamlSchema, resolveCapabilities } from "@open-factory/shared";
+import { createFakeClaude, type FakeClaude } from "@brownie/harness/testing";
+import { profileYamlSchema, resolveCapabilities } from "@brownie/shared";
 import { beforeEach, expect, test } from "vitest";
 import type { AgentRunConfig } from "../agents/config-resolver.ts";
 import { ownCapabilities } from "../agents/testing/capabilities.ts";
@@ -39,7 +39,7 @@ let prep: Parameters<Workspace["prepare"]>[0];
 let _fake: FakeClaude;
 
 beforeEach(async () => {
-  home = tmp("of-hard-");
+  home = tmp("bwn-hard-");
   hostDir = tmp("host-");
   secretFile = path.join(tmp("secret-"), "id_ed25519");
   writeFileSync(secretFile, "PRIVATE KEY");
@@ -62,7 +62,7 @@ beforeEach(async () => {
     skills: ["grilling"],
   });
   _fake = createFakeClaude({ scenario: "reply" });
-  const cliBundle = path.join(tmp("cli-"), "open-factory.js");
+  const cliBundle = path.join(tmp("cli-"), "bwn.js");
   writeFileSync(cliBundle, "//");
   ws = new Workspace({
     factoryHome: home,
@@ -214,7 +214,7 @@ test("a Docker start's mounts pass checkMounts: the workdir writable, the CLI bu
   asDocker();
   const { mounts } = await prepareAgent();
   expect(mounts).toContainEqual({ source: workdir, target: workdir, readOnly: false });
-  expect(mounts.find((m) => m.target === "/opt/factory/bin/open-factory")).toMatchObject({
+  expect(mounts.find((m) => m.target === "/opt/brownie/bin/bwn")).toMatchObject({
     readOnly: true,
   });
 });

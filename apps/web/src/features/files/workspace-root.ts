@@ -4,7 +4,7 @@ import {
   MAX_TEXT_BYTES,
   openFileSchema,
   savedFileSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { apiPath } from "@/features/files/paths";
 import type { EditableRoot } from "@/features/files/root";
 

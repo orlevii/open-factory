@@ -15,8 +15,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createFakeClaude } from "@open-factory/harness/testing";
-import { type Layer, profileYamlSchema, resolveCapabilities } from "@open-factory/shared";
+import { createFakeClaude } from "@brownie/harness/testing";
+import { type Layer, profileYamlSchema, resolveCapabilities } from "@brownie/shared";
 import { expect, test } from "vitest";
 import type { AgentRunConfig, Effective } from "../agents/config-resolver.ts";
 import { ownCapabilities } from "../agents/testing/capabilities.ts";
@@ -39,7 +39,7 @@ import {
 import { Workspace } from "./workspace.ts";
 
 function setup(fakeEnv: Record<string, string> = {}) {
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-")));
   const claude = mkdtempSync(path.join(tmpdir(), "claude-"));
   const hs = path.join(claude, "skills");
   writeHostSkill(claude, "grilling");
@@ -78,7 +78,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
     permissions: { deny: ["Bash(curl:*)"] },
   };
   const _fake = createFakeClaude({ scenario: "reply", env: fakeEnv });
-  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "of.js");
+  const cliBundle = path.join(realpathSync(mkdtempSync(path.join(tmpdir(), "cli-"))), "bwn.js");
   writeFileSync(cliBundle, "//");
   const ws = new Workspace({
     factoryHome: home,
@@ -168,7 +168,7 @@ test("seedWorkspace then prepare: the full layout", async () => {
       factory: {
         type: "http",
         url: "http://127.0.0.1:3001/mcp",
-        headers: { Authorization: "Bearer ${OPEN_FACTORY_AGENT_TOKEN}" },
+        headers: { Authorization: "Bearer ${BROWNIE_AGENT_TOKEN}" },
       },
     },
   });
@@ -183,7 +183,7 @@ test("seedWorkspace then prepare: the full layout", async () => {
     repo,
     realpathSync(path.join(hs, "grilling")),
     path.join(configDir, "skills/local"),
-    "/opt/factory/bin/open-factory",
+    "/opt/brownie/bin/bwn",
   ]);
 });
 
@@ -286,7 +286,7 @@ test(".mcp.json gets the factory server with an env-expanded header and no secre
   expect(JSON.parse(raw).mcpServers.factory).toEqual({
     type: "http",
     url: "http://host.docker.internal:3001/mcp",
-    headers: { Authorization: "Bearer ${OPEN_FACTORY_AGENT_TOKEN}" },
+    headers: { Authorization: "Bearer ${BROWNIE_AGENT_TOKEN}" },
   });
 });
 
@@ -513,7 +513,7 @@ test.each([
 
 /** A workspace whose Docker helper is a fake that empties the folders it binds, as the real helper would. */
 function deletionSetup() {
-  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "of-delete-")));
+  const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-delete-")));
   const claude = mkdtempSync(path.join(tmpdir(), "claude-delete-"));
   const docker = new FakeDockerClient();
   docker.helperRun = (opts) => {
@@ -536,7 +536,7 @@ function deletionSetup() {
     factoryHome: home,
     library: hostOnlyLibrary(claude, home),
     harnesses: testHarnesses(new FakeDriver()),
-    cliBundle: path.join(home, "of.js"),
+    cliBundle: path.join(home, "bwn.js"),
     lock: new KeyedMutex(),
     dockerData,
   });

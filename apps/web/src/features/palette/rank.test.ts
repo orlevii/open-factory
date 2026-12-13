@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import type { AgentSummary } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import { refFor } from "@/test/refs";
 import { GO_TO, isTaskKey, rankAgents, rankSkills } from "./rank";

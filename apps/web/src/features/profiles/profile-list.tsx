@@ -1,4 +1,4 @@
-import { HARNESSES, isReservedProfileName, type profileSummarySchema } from "@open-factory/shared";
+import { HARNESSES, isReservedProfileName, type profileSummarySchema } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, MoreHorizontal, TriangleAlert } from "lucide-react";
 import { useRef } from "react";
@@ -162,7 +162,7 @@ export function ProfileList({ profiles }: { profiles: Summary[] }) {
   return (
     <ul className="@container divide-y divide-border border-y border-border">
       {profiles.map((p) => (
-        <li key={p.name} className={isReservedProfileName(p.name) ? undefined : "of-row relative"}>
+        <li key={p.name} className={isReservedProfileName(p.name) ? undefined : "bwn-row relative"}>
           {isReservedProfileName(p.name) ? (
             <ReservedRow name={p.name} />
           ) : (

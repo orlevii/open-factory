@@ -1,4 +1,4 @@
-import type { HarnessEvent } from "@open-factory/shared";
+import type { HarnessEvent } from "@brownie/shared";
 import type { DriverLog } from "../process-support.ts";
 import type { TransportFactory } from "../transport/types.ts";
 import type { HarnessDriver } from "../types.ts";

@@ -4,7 +4,7 @@ import {
   type ProfileConfigResponse,
   type ProfileFile,
   type ProfileIssue,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ClipboardEvent, memo, useCallback, useId, useMemo, useRef, useState } from "react";
 import { ErrorLine } from "@/components/error-line";

@@ -1,4 +1,4 @@
-import { type Actor, type ConfigDoc, HARNESS_FIXED, type HarnessId } from "@open-factory/shared";
+import { type Actor, type ConfigDoc, HARNESS_FIXED, type HarnessId } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import { FIELD_MSG } from "../field-messages.ts";
 import { harnessChangeIssue, validateConfigWrite } from "./config-validate.ts";

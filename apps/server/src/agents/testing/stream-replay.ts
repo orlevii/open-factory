@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createMapperState, flushMapper, mapLine } from "@open-factory/harness";
-import { mentionOf } from "@open-factory/shared/mentions";
+import { createMapperState, flushMapper, mapLine } from "@brownie/harness";
+import { mentionOf } from "@brownie/shared/mentions";
 import { testRef } from "../../test/principals.ts";
 import type { RuntimeHarness } from "./runtime-harness.ts";
 

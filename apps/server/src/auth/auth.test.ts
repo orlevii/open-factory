@@ -1,5 +1,5 @@
-import { schema } from "@open-factory/db";
-import { refOf } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { refOf } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { insertAgent } from "../agents/testing/rows.ts";

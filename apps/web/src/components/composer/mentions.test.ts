@@ -1,4 +1,4 @@
-import type { VisiblePrincipalItem } from "@open-factory/shared";
+import type { VisiblePrincipalItem } from "@brownie/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
 import { mentionSource } from "@/features/mentions/mention-source";

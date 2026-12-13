@@ -1,4 +1,4 @@
-import { agentResponseSchema, apiFetch, type CreateAgentBody } from "@open-factory/shared";
+import { agentResponseSchema, apiFetch, type CreateAgentBody } from "@brownie/shared";
 import { z } from "zod";
 
 // The list query lives with the session API (it feeds the shell and the session screens):

@@ -1,4 +1,4 @@
-import type { ServerMessage } from "@open-factory/shared";
+import type { ServerMessage } from "@brownie/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup as rtlCleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -583,7 +583,7 @@ test("the row's expiry text follows the now prop, not the wall clock (memo contr
 /** A phone on its second day of use, with the browser able to install. */
 async function dueInstall() {
   localStorage.setItem(
-    "of-install-hint",
+    "bwn-install-hint",
     JSON.stringify({ days: ["2026-11-18", "2026-11-19"], dismissals: 0 }),
   );
   fakeMatchMedia.installWidth(390);
@@ -638,7 +638,7 @@ const pushRoutes = {
 };
 function dueNotify() {
   fakeMatchMedia.installWidth(390);
-  localStorage.setItem("of-notify-hint", JSON.stringify({ days: ["2026-11-19"], dismissals: 0 }));
+  localStorage.setItem("bwn-notify-hint", JSON.stringify({ days: ["2026-11-19"], dismissals: 0 }));
   vi.stubGlobal("Notification", { permission: "default", requestPermission: async () => "denied" });
   vi.stubGlobal("PushManager", class {});
   const serviceWorker = {

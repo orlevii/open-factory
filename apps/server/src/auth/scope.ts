@@ -1,4 +1,4 @@
-import type { Actor } from "@open-factory/shared";
+import type { Actor } from "@brownie/shared";
 import type { FastifyInstance, FastifyRequest, onRequestHookHandler } from "fastify";
 import { isApiPath } from "../static.ts";
 import { decorateViewer, type RequestUser, requireUser } from "./require-user.ts";

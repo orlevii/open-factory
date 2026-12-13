@@ -1,4 +1,4 @@
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import { and, eq, inArray, not } from "drizzle-orm";
 import { ownerLabel } from "./owner-label.ts";
 import type { Tx } from "./principal-store.ts";

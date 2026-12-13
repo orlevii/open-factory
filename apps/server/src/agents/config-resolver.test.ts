@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { capabilityChanges, describeChanges } from "@open-factory/shared";
+import { capabilityChanges, describeChanges } from "@brownie/shared";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { skillDirsInUse } from "../library/library-sweep.ts";
@@ -111,7 +111,7 @@ describe("ConfigResolver.effective", () => {
     expect(err.fix).toBe("config");
   });
 
-  test.each(["LD_PRELOAD", "OPEN_FACTORY_URL", "ANTHROPIC_API_KEY", "PATH"])(
+  test.each(["LD_PRELOAD", "BROWNIE_URL", "ANTHROPIC_API_KEY", "PATH"])(
     "a hand-edited yaml env naming %s throws the invalid-config message",
     async (name) => {
       await store.create("ana", {
@@ -161,7 +161,7 @@ describe("ConfigResolver.effective", () => {
     ).rejects.toThrow("@kid has no credential for Codex. Set one on the profile.");
   });
 
-  test.each(["LD_PRELOAD", "OPEN_FACTORY_URL", "ANTHROPIC_API_KEY", "PATH"])(
+  test.each(["LD_PRELOAD", "BROWNIE_URL", "ANTHROPIC_API_KEY", "PATH"])(
     "a hand-edited secrets: entry naming %s throws the invalid-config message",
     async (name) => {
       await store.create("ana", {

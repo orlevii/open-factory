@@ -1,4 +1,4 @@
-import type { ChatEntry, ChatPage } from "@open-factory/shared";
+import type { ChatEntry, ChatPage } from "@brownie/shared";
 import type { InfiniteData } from "@tanstack/react-query";
 
 /** The infinite chat query's data: the newest page first, each older one after it; a page's entries

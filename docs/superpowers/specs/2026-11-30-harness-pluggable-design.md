@@ -79,7 +79,7 @@ The installed release is `codex-cli 0.172.0` (GitHub `rust-v0.172.0`, 2026-11-24
 | Today | After |
 |---|---|
 | One process-wide `createClaudeDriver` (`app.ts:340`); `AgentRuntimeSpec.claudeBin`, `permissionMode`; `docker.claudeBin` | A `HarnessRegistry` of adapters keyed by harness id (§6). The spec carries `harness`, `bin` and a harness-owned `launch` blob |
-| `HarnessProcess.claudeCodeVersion`, `agent_commands.claude_code_version`, image label `io.open-factory.claude-code.version`, `container.claudeCodeVersion` | `harnessVersion`, `agent_commands.harness_version`, one label per adapter binary (`io.open-factory.<harness>.version`) |
+| `HarnessProcess.claudeCodeVersion`, `agent_commands.claude_code_version`, image label `io.brownie.claude-code.version`, `container.claudeCodeVersion` | `harnessVersion`, `agent_commands.harness_version`, one label per adapter binary (`io.brownie.<harness>.version`) |
 | `runtime_journal.claude{pid,start}`; Docker exec wrapper and `comm == "claude"` check | `runtime_journal.proc{pid,start}`; the comm check uses the adapter's binary name |
 | Claude-shaped `harnessEventSchema`; `tool-meta.ts` keyed on Claude tool names with `structuredPatch` | The neutral event model (§10): operations, one hunk format, typed records. `tool-meta.ts` is deleted |
 | Web renderers, activity verbs, work groups, subagent card keyed on Claude tool names; the browser parses Read line numbers, Grep "Found N files" and Bash stderr | Everything keys on `op`; the adapter delivers clean structured fields (§11) |
@@ -417,7 +417,7 @@ The status precedence is unchanged. Codex agents are never Waiting, because they
 
 ### 12.7 Docker plumbing
 
-- `exec-transport.ts`: the wrapper, pid file (`/tmp/open-factory-harness.pid`) and comm check are generic. The comm name comes from `adapter.binary.name`.
+- `exec-transport.ts`: the wrapper, pid file (`/tmp/brownie-harness.pid`) and comm check are generic. The comm name comes from `adapter.binary.name`.
 - `containers.ts` reads every adapter's image label.
 - A Codex agent's container is created exactly as a Claude agent's (same hardening, F2).
 
@@ -457,7 +457,7 @@ Docker or local (`runtimes: ["docker", "local"]`), **Or decided 2026-11-30**, re
 ### 13.3 Driver (`codex app-server`)
 
 - Spawn `codex app-server` with `CODEX_HOME`, `HOME` = the container user's home, and the agent env.
-- `initialize {clientInfo:{name:"open-factory"}, capabilities:{experimentalApi:false}}`, then `initialized`. Nothing in this design needs the experimental API (steer is stable).
+- `initialize {clientInfo:{name:"brownie"}, capabilities:{experimentalApi:false}}`, then `initialized`. Nothing in this design needs the experimental API (steer is stable).
 - `thread/start` / `thread/resume` with `cwd`, `approvalPolicy:"never"`, `sandbox:"danger-full-access"`, and `model` only when set. `effort` goes on `turn/start` only when set.
 - The mapping is §10. The ignore list starts as follows, each entry with its reason, and is reviewed in tests:
   - `thread/readState/changed`, `thread/status/changed`, `thread/settings/updated` (housekeeping);
@@ -479,14 +479,14 @@ Kits and agents keep the `mcp.json` shape (`mcpServers`). The adapter translates
   - Stdio servers otherwise get only Codex's small default env, so the factory always lists the env names the entry references, and nothing more.
 - http `url` with `headers` → `bearer_token_env_var` when the header is exactly `Authorization: Bearer ${VAR}`, and `env_http_headers` when a header's value is exactly `${VAR}`.
 
-An entry Codex can't express (a header mixing text and a variable, an unsupported type) fails the start: "MCP server sentry in kit monitoring uses a header Codex can't express." Configure shows that as an issue on Codex agents only. The factory server is `url` + `bearer_token_env_var = "OPEN_FACTORY_AGENT_TOKEN"`.
+An entry Codex can't express (a header mixing text and a variable, an unsupported type) fails the start: "MCP server sentry in kit monitoring uses a header Codex can't express." Configure shows that as an issue on Codex agents only. The factory server is `url` + `bearer_token_env_var = "BROWNIE_AGENT_TOKEN"`.
 
 ### 13.5 Image
 
 `images/base` gains a Codex step, mirroring Claude's:
 - `ARG CODEX_VERSION` from `images/base/codex-version` (`0.172.0`);
 - the per-arch sha256 digests pinned in `images/base/codex.sha256` (copied from the release metadata, F20, since `SHA256SUMS` doesn't cover the bare tarballs);
-- `sha256sum -c`, then installed at `/usr/local/bin/codex`, with the label `io.open-factory.codex.version`.
+- `sha256sum -c`, then installed at `/usr/local/bin/codex`, with the label `io.brownie.codex.version`.
 
 A build check runs `<bin> --version` for every adapter binary and compares it to its pin. A Codex version bump regenerates the app-server TypeScript types (`codex app-server generate-ts`) into `packages/harness/src/codex/protocol/`, and CI fails if they differ from the pinned version's output.
 

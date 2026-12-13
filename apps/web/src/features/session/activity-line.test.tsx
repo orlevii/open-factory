@@ -85,7 +85,7 @@ test("layout: tooth, duration first, then a truncating label", () => {
   expect(visible(line)).toBe("42s · Running pnpm test");
   const [tooth, duration] = [...line.children] as HTMLElement[];
   expect(tooth).toHaveAttribute("aria-hidden", "true");
-  expect(tooth?.querySelector(".of-tooth")).not.toBeNull();
+  expect(tooth?.querySelector(".bwn-tooth")).not.toBeNull();
   expect(duration).toHaveTextContent("42s");
   const lbl = line.querySelector("[data-activity-label]") as HTMLElement;
   expect(line.lastElementChild).toBe(lbl);

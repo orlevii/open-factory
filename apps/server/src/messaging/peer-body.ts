@@ -1,5 +1,5 @@
-import type { Envelope } from "@open-factory/shared";
-import { mentionOf, scanMentions } from "@open-factory/shared/mentions";
+import type { Envelope } from "@brownie/shared";
+import { mentionOf, scanMentions } from "@brownie/shared/mentions";
 
 type Subject = NonNullable<Envelope["subject"]>;
 export type PeerLeft = NonNullable<Subject["left"]>;

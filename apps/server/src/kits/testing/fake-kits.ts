@@ -1,5 +1,5 @@
-import type { Db } from "@open-factory/db";
-import type { Layer } from "@open-factory/shared";
+import type { Db } from "@brownie/db";
+import type { Layer } from "@brownie/shared";
 import { ConfigReadModel } from "../../agents/config-read-model.ts";
 import type { AgentConfigStore } from "../../agents/config-store.ts";
 import { PolicyInputs } from "../../agents/policy-inputs.ts";

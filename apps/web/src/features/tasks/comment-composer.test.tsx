@@ -98,11 +98,11 @@ test("a pasted file says files go in an agent's session and attaches nothing", (
   expect(screen.queryByRole("button", { name: /attach/i })).toBeNull();
 });
 
-test("the draft lives in localStorage under of-draft:v1:task:<key>", async () => {
+test("the draft lives in localStorage under bwn-draft:v1:task:<key>", async () => {
   const { box } = setup();
   await userEvent.type(box(), "half a thought");
   box().blur();
-  expect(JSON.parse(localStorage.getItem("of-draft:v1:task:T-1") ?? "{}")).toMatchObject({
+  expect(JSON.parse(localStorage.getItem("bwn-draft:v1:task:T-1") ?? "{}")).toMatchObject({
     text: "half a thought",
   });
 });

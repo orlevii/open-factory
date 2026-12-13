@@ -1,4 +1,4 @@
-import { ENV_NAME, isReservedEnvName, type LayerSource } from "@open-factory/shared";
+import { ENV_NAME, isReservedEnvName, type LayerSource } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import {
   type KeyboardEvent,

@@ -1,5 +1,5 @@
 #!/bin/bash
-# open-factory base image entrypoint (spec §5.2):
+# brownie base image entrypoint (spec §5.2):
 # remap `agent` to HOST_UID/HOST_GID, hand an unmounted tools folder to the agent, start dockerd when DOCKER_INSIDE=1, write the ready marker,
 # then run the command as agent.
 set -euo pipefail
@@ -11,12 +11,12 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly AGENT=agent
 readonly AGENT_HOME=/home/agent
-readonly TOOLS_DIR=/opt/factory/tools
-readonly READY_DIR=/run/open-factory
+readonly TOOLS_DIR=/opt/brownie/tools
+readonly READY_DIR=/run/brownie
 readonly READY="$READY_DIR/ready"
 readonly MAX_ID=2147483647
 
-log() { echo "open-factory-entrypoint: $*" >&2; }
+log() { echo "brownie-entrypoint: $*" >&2; }
 die() {
   log "$*"
   exit 64
@@ -82,7 +82,7 @@ fi
 
 # 7a. The tools folder (mise installs, package caches). The factory mounts the agent's own folder here; without a
 # mount, the image's empty mount point becomes the agent's. Only the folder itself is chowned, never its contents, and
-# its parent /opt/factory is root-owned, so the agent can't have put a link in its place.
+# its parent /opt/brownie is root-owned, so the agent can't have put a link in its place.
 if ! /usr/bin/mountpoint -q "$TOOLS_DIR"; then
   chown "$uid:$gid" "$TOOLS_DIR"
 fi

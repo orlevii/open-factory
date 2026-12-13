@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import type { HarnessId } from "@open-factory/shared";
+import type { HarnessId } from "@brownie/shared";
 import type { HarnessAdapter, HarnessOverrides, HarnessRegistry, ImageLabels } from "./types.ts";
 
 const PROBE_TIMEOUT_MS = 5_000;

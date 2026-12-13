@@ -1,7 +1,7 @@
 import { realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { isHostPathShape, MSG } from "@open-factory/shared";
+import { isHostPathShape, MSG } from "@brownie/shared";
 import { FieldError } from "./errors.ts";
 import { FIELD_MSG } from "./field-messages.ts";
 

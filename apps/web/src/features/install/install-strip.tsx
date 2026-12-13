@@ -5,7 +5,7 @@ import { decided, hintDue, notNow, readHint, writeHint } from "./hint-policy";
 import { HintStrip, useFirstPaintHint } from "./hint-strip";
 import { openAddToHome, promptInstall, useInstall } from "./install-state";
 
-const KEY = "of-install-hint";
+const KEY = "bwn-install-hint";
 
 /**
  * The install suggestion at the top of the Inbox (docs/designs/pwa-ux.md §1): mobile only, after a

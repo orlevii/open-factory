@@ -1,4 +1,4 @@
-import type { TaskSummary } from "@open-factory/shared";
+import type { TaskSummary } from "@brownie/shared";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "react";
@@ -118,7 +118,7 @@ const Row = memo(function Row({
         onFocus={skipFocusPreload}
         data-task-key={t.key}
         data-row=""
-        className="of-row grid min-h-14 grid-cols-[3.5rem_minmax(0,1fr)] content-center gap-x-3 gap-y-0.5 px-2 py-2 text-sm md:grid-cols-[3.5rem_minmax(0,1fr)_7rem_10rem]"
+        className="bwn-row grid min-h-14 grid-cols-[3.5rem_minmax(0,1fr)] content-center gap-x-3 gap-y-0.5 px-2 py-2 text-sm md:grid-cols-[3.5rem_minmax(0,1fr)_7rem_10rem]"
       >
         <span className="font-mono text-[0.8125rem] leading-5 text-foreground">{t.key}</span>
         <span className="min-w-0 truncate leading-5 text-foreground">{title}</span>

@@ -1,4 +1,4 @@
-import { mentionOf } from "@open-factory/shared/mentions";
+import { mentionOf } from "@brownie/shared/mentions";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { AgentService } from "../agents/agent-service.ts";
 import type { EventStore } from "../agents/event-store.ts";

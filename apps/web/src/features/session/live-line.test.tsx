@@ -1,5 +1,5 @@
-import type { AgentSummary } from "@open-factory/shared";
-import { agentSummarySchema } from "@open-factory/shared";
+import type { AgentSummary } from "@brownie/shared";
+import { agentSummarySchema } from "@brownie/shared";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { refFor } from "@/test/refs";

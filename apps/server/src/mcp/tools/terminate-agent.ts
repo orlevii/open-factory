@@ -1,4 +1,4 @@
-import { terminateAgentToolSchema } from "@open-factory/shared";
+import { terminateAgentToolSchema } from "@brownie/shared";
 import {
   callerOf,
   type McpServer,

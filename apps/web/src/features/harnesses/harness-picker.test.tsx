@@ -163,7 +163,7 @@ describe("preferred harness", () => {
       expected: "claude",
     },
   ])("$name", async ({ last, codexInstalled, credentials, expected }) => {
-    if (last) localStorage.setItem("of-last-harness", last);
+    if (last) localStorage.setItem("bwn-last-harness", last);
     mockWorld({
       credentials: credentials ?? claudeTwo,
       extra: bothInstalled({ codexInstalled }),

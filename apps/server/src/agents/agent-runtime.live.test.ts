@@ -1,10 +1,5 @@
-import type { LiveEvent, LiveEventBody } from "@open-factory/harness";
-import type {
-  AgentStatusFrame,
-  HarnessEvent,
-  LiveFrame,
-  ServerMessage,
-} from "@open-factory/shared";
+import type { LiveEvent, LiveEventBody } from "@brownie/harness";
+import type { AgentStatusFrame, HarnessEvent, LiveFrame, ServerMessage } from "@brownie/shared";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { testRef } from "../test/principals.ts";
 import type { AgentRuntime } from "./agent-runtime.ts";

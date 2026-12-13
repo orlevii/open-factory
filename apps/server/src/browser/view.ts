@@ -1,8 +1,4 @@
-import {
-  droppedShortcut,
-  type ViewportInput,
-  type ViewportServerMessage,
-} from "@open-factory/shared";
+import { droppedShortcut, type ViewportInput, type ViewportServerMessage } from "@brownie/shared";
 import type { FastifyBaseLogger } from "fastify";
 import type { BrowserCommand, SessionClock } from "../viewports/sessions.ts";
 import { Capture, type ViewerTap } from "./capture.ts";

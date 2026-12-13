@@ -1,4 +1,4 @@
-import { neutraliseEnvelopeTags } from "@open-factory/harness";
+import { neutraliseEnvelopeTags } from "@brownie/harness";
 import {
   classifyInput,
   hasLineBreak,
@@ -7,8 +7,8 @@ import {
   noSlashCommands,
   sendCommandToolSchema,
   typedCommandName,
-} from "@open-factory/shared";
-import { unknownRefError } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { unknownRefError } from "@brownie/shared/mentions";
 import { knownCommandNames } from "../../agents/commands.ts";
 import type { ConfigResolver } from "../../agents/config-resolver.ts";
 import {

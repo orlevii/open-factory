@@ -1,4 +1,4 @@
-import type { AgentConfigResponse, AgentSummary, ReportsTo } from "@open-factory/shared";
+import type { AgentConfigResponse, AgentSummary, ReportsTo } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArchiveRestore, ChevronRight } from "lucide-react";

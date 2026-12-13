@@ -1,8 +1,4 @@
-import {
-  capabilityName,
-  type RequestAccessArgs,
-  requestAccessArgsSchema,
-} from "@open-factory/shared";
+import { capabilityName, type RequestAccessArgs, requestAccessArgsSchema } from "@brownie/shared";
 import { FormRefusedError, type FormService } from "../../forms/form-service.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import {

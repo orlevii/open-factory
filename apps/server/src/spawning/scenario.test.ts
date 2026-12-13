@@ -12,8 +12,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { createFakeCodex } from "@open-factory/harness/testing";
+import { schema } from "@brownie/db";
+import { createFakeCodex } from "@brownie/harness/testing";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import { parse } from "yaml";
@@ -67,7 +67,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   const url = `http://127.0.0.1:${h.app.agentListener.port}`;
 
   // The project is a real git repo with one commit.
-  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "of-scn-")));
+  const repo = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-scn-")));
   git(repo, "init", "-q", "-b", "main");
   writeFileSync(path.join(repo, "README.md"), "# app\n");
   git(repo, "add", "-A");
@@ -106,7 +106,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
     if (!p) throw new Error(`${handle} not started`);
     return p;
   };
-  const tokenOf = (handle: string) => procOf(handle).spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  const tokenOf = (handle: string) => procOf(handle).spec.env.BROWNIE_AGENT_TOKEN as string;
   const settle = async (handle: string) => void (await (await runtimeOf(h.app, handle))?.settled());
   const call = async (handle: string, name: string, args: object) => {
     const r = await callTool(url, tokenOf(handle), name, args);
@@ -354,7 +354,7 @@ test("spawn grants kit and default secrets and lists the profile's kits: the chi
   if (!ctoProc) throw new Error("cto not started");
   const listed = await mcpCall(
     url,
-    ctoProc.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
+    ctoProc.spec.env.BROWNIE_AGENT_TOKEN as string,
     "tools/list",
     {},
   );
@@ -365,17 +365,12 @@ test("spawn grants kit and default secrets and lists the profile's kits: the chi
     "- designer (Claude Code): The designer. Skills: figma. Kits: design",
   );
   expect(spawnTool?.description).not.toContain("KIT_TOKEN");
-  const r = await callTool(
-    url,
-    ctoProc.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
-    "spawn_agent",
-    {
-      profile: "designer",
-      suffix: "d1",
-      description: "Designs",
-      prompt: "Design it",
-    },
-  );
+  const r = await callTool(url, ctoProc.spec.env.BROWNIE_AGENT_TOKEN as string, "spawn_agent", {
+    profile: "designer",
+    suffix: "d1",
+    description: "Designs",
+    prompt: "Design it",
+  });
   const out = JSON.parse(r.content[0]?.text ?? "null");
   expect(r.isError ?? false).toBe(false);
   await (await runtimeOf(h.app, out.handle))?.settled();
@@ -441,7 +436,7 @@ const startCto = async (h: NonNullable<typeof t>, driver: FakeDriver, projects: 
 const spawnDesigner = async (h: NonNullable<typeof t>, driver: FakeDriver, cto: FakeProcess) => {
   const r = await callTool(
     `http://127.0.0.1:${h.app.agentListener.port}`,
-    cto.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
+    cto.spec.env.BROWNIE_AGENT_TOKEN as string,
     "spawn_agent",
     { profile: "designer", suffix: "d1", description: "Designs", prompt: "Design it" },
   );
@@ -494,7 +489,7 @@ test("kit projects stay with the spawner: kit design lists acme-web; the CTO hol
     await h.app.projects.create(
       {
         name,
-        hostPath: realpathSync(mkdtempSync(path.join(tmpdir(), `of-${name}-`))),
+        hostPath: realpathSync(mkdtempSync(path.join(tmpdir(), `bwn-${name}-`))),
       },
       SYSTEM,
       A_HUMAN,
@@ -520,7 +515,7 @@ test("kit projects stay with the spawner: kit design lists acme-web; the CTO hol
 });
 
 const cliBundle = () => {
-  const file = path.join(tmpDir("of-cli-"), "cli.js");
+  const file = path.join(tmpDir("bwn-cli-"), "cli.js");
   writeFileSync(file, "");
   return file;
 };
@@ -552,7 +547,7 @@ async function crossSetup(
   const h = t;
   await seedTestUser(h.db, "or");
   const url = `http://127.0.0.1:${h.app.agentListener.port}`;
-  const repo = realpathSync(tmpDir("of-xh-"));
+  const repo = realpathSync(tmpDir("bwn-xh-"));
   await h.app.projects.create({ name: "app", hostPath: repo }, SYSTEM, A_HUMAN);
   const seedCredential = async (name: string, harness: "claude" | "codex") => {
     const id = randomUUID();
@@ -615,7 +610,7 @@ async function startLead(
   const proc = drivers[leadHarness].startsOf("lead").at(-1);
   if (!proc) throw new Error("lead not started");
   proc.emit(ev.session("sess-lead"), ev.turn());
-  const token = proc.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+  const token = proc.spec.env.BROWNIE_AGENT_TOKEN as string;
   const spawn = async () => {
     const r = await callTool(url, token, "spawn_agent", {
       profile: "cross",
@@ -728,7 +723,7 @@ test("a cross-harness child gets its spawner's projects, not its profile's kit's
   const s = await crossSetup("claude", "kits: [extra]\n");
   const { h } = s;
   await h.app.projects.create(
-    { name: "other", hostPath: realpathSync(tmpDir("of-xh-")) },
+    { name: "other", hostPath: realpathSync(tmpDir("bwn-xh-")) },
     SYSTEM,
     A_HUMAN,
   );

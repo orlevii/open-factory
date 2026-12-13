@@ -1,8 +1,4 @@
-import {
-  normaliseRef,
-  principalsQuerySchema,
-  principalsResponseSchema,
-} from "@open-factory/shared";
+import { normaliseRef, principalsQuerySchema, principalsResponseSchema } from "@brownie/shared";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { loadPrincipalItems } from "../principals/principal-events.ts";
 

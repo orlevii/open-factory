@@ -14,13 +14,13 @@
 
 **Tech Stack:** Node 24, TypeScript 7, Fastify 5, Drizzle + postgres.js (Postgres 18), Zod 4, `@modelcontextprotocol/server` 2.4.0, React 19 + TanStack Router/Query, Tailwind 4 + shadcn/ui, Vitest + Testing Library, Biome. **One new direct dependency:** `croner` (exact pin, `packages/shared` only; Task 2).
 
-**Spec:** `docs/superpowers/specs/2026-11-20-s9-scheduling-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-20-s9-scheduling-ui-design.md`. Decision log: https://github.com/orlevii/open-factory/issues/64. Follow-ups that are NOT S9 work: #65 (schedules to humans), #66 (`TZ` in containers); #47 and #57 touched by notes only; #26, #48, #49 untouched; #31 is consumed (closes with the PR). **Read spec §8 (firing), §10 (lifecycle and crons) and §12 (locking) before any server task from Task 7 on.**
+**Spec:** `docs/superpowers/specs/2026-11-20-s9-scheduling-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-20-s9-scheduling-ui-design.md`. Decision log: https://github.com/orlevii/brownie/issues/64. Follow-ups that are NOT S9 work: #65 (schedules to humans), #66 (`TZ` in containers); #47 and #57 touched by notes only; #26, #48, #49 untouched; #31 is consumed (closes with the PR). **Read spec §8 (firing), §10 (lifecycle and crons) and §12 (locking) before any server task from Task 7 on.**
 
 ## Global Constraints
 
 - **Working mode:** the dev works directly, test-first (red, green, commit), one commit per task, conventional message ending with a `Co-Authored-By:` line naming the model the dev actually runs as (e.g. `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`); the PR body ends with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Postgres must be up (`pnpm compose up -d`) for server and db tests.
 - **Verify commands** (repo root; real script names from `package.json`): one file `pnpm vitest run <path>`; all `pnpm test`; `pnpm typecheck`; `pnpm lint` (`pnpm lint:fix` to format); `pnpm lint:ci` and `pnpm build` at the end; migrations `pnpm db:generate`. Every task's last step runs its file(s), then `pnpm typecheck` and `pnpm lint`.
-- **Dependencies:** only `croner`, added with `pnpm --filter @open-factory/shared add --save-exact croner@<version>` after Task 2 Step 1's concrete release-age check (record `pnpm config get minimumReleaseAge`; if it is unset, pick a croner release at least 14 days old; the PR names the version and its publish date; 11.0.0, published 2026-10-26, at spec time). **Never loosen any pnpm supply-chain setting**, no overrides or exceptions; never `pnpm dlx <tool>@latest`. The web gets croner only through `@open-factory/shared` (one version). No pg-boss. shadcn: none expected.
+- **Dependencies:** only `croner`, added with `pnpm --filter @brownie/shared add --save-exact croner@<version>` after Task 2 Step 1's concrete release-age check (record `pnpm config get minimumReleaseAge`; if it is unset, pick a croner release at least 14 days old; the PR names the version and its publish date; 11.0.0, published 2026-10-26, at spec time). **Never loosen any pnpm supply-chain setting**, no overrides or exceptions; never `pnpm dlx <tool>@latest`. The web gets croner only through `@brownie/shared` (one version). No pg-boss. shadcn: none expected.
 - **Layout rules:** nothing outside `apps/server/src/mcp/` imports the MCP SDK; nothing outside `packages/harness/src/claude/` knows a stream-json field; croner is imported only by `packages/shared/src/cron.ts`.
 - **No DB triggers.** Every rule is app code.
 - **Lock order (spec §12.1), written once in `schedule-store.ts`'s header:** (1) unlocked read of the involved agents; (2) **agent rows in one global order** (persistent before spawned, then id), one row per statement with its own mode (the creating agent `FOR NO KEY UPDATE`, targets `FOR SHARE`, a row that is both `FOR NO KEY UPDATE`), re-check live; (3) schedule rows `FOR NO KEY UPDATE` (the firing: `FOR NO KEY UPDATE SKIP LOCKED`), **never `FOR UPDATE`**; (4) the pending scheduled message row `FOR NO KEY UPDATE`, then insert/update. **Invariant: agents before schedules before messages; no transaction locks a schedule row and then waits on an agent row.** A deadlock (`40P01`) is retried once from step 1. Every store call inside a transaction takes `tx`. **A transaction never awaits a runtime call** (`runtimes.load`, `statusOf`, `deliver`).
@@ -30,7 +30,7 @@
 - **Security:** `/api/schedules*` and `POST /api/agents/:slug/stop-crons` use `requireUser` (a valid agent token gets 401); identity from token/session only; agent limits (20 / 15 minutes over the next 10 runs / one year) enforced in `ScheduleService`; spawned agents never get the schedule tools.
 - **Names and copy:** "spawned agent" in UI and agent-facing text; "cron" only for in-session crons, "pattern" / "Repeats" for a schedule's expression; keys `S-<n>`; the spec's and UI doc's exact sentences (copy them, don't paraphrase).
 - **Timing in tests:** fake timers plus the injected clock; await real events; drain job queues (`rt.settled()`, `scheduler.idle()`, which awaits the tick **and** its hand-off promises); race tests wait on `pg_stat_activity.wait_event_type = 'Lock'`; **never raise a timeout to make a test pass**; no sleeps; never call `settled()` right after a fire-and-forget hand-off without awaiting the hand-off first.
-- **No automated test calls a live model.** Live checks (Tasks 1, 17, 30) read `~/.open-factory-spike/oauth-token` into the environment at run time only, use haiku, never print or commit it; Docker image `open-factory-base:dev`; agents get only the env vars they need.
+- **No automated test calls a live model.** Live checks (Tasks 1, 17, 30) read `~/.brownie-spike/oauth-token` into the environment at run time only, use haiku, never print or commit it; Docker image `brownie-base:dev`; agents get only the env vars they need.
 - **UI rules (DESIGN.md + UI doc):** orange only for live/focused/selected; state = icon + label; no list animations on live updates; never `transition-all`; type in rem; no toasts; undo over confirmation (Stop crons is the one confirmation); longer forms validate on blur and submit.
 - `docs/product/` is gitignored and read-only: never edit it, never link it from the PR. Product-doc results (V1, V2) are reported to the lead, who edits it.
 
@@ -111,9 +111,9 @@ Spec §18 V1 (cron mapping still matches S0) and V2 (does a `durable: true` cron
 
 ```bash
 G=$(mktemp -d)/s9-gate && mkdir -p "$G/work" && cd "$G"
-git -C /Users/orlevi/projects/open-factory-wt/s9 show origin/spec/s0-spikes:spikes/drive.mjs > drive.mjs
-git -C /Users/orlevi/projects/open-factory-wt/s9 show origin/spec/s0-spikes:spikes/scenarios/cron-create-fire-delete.json > recurring.json
-git -C /Users/orlevi/projects/open-factory-wt/s9 show origin/spec/s0-spikes:spikes/scenarios/cron-oneshot.json > oneshot.json
+git -C /Users/orlevi/projects/brownie-wt/s9 show origin/spec/s0-spikes:spikes/drive.mjs > drive.mjs
+git -C /Users/orlevi/projects/brownie-wt/s9 show origin/spec/s0-spikes:spikes/scenarios/cron-create-fire-delete.json > recurring.json
+git -C /Users/orlevi/projects/brownie-wt/s9 show origin/spec/s0-spikes:spikes/scenarios/cron-oneshot.json > oneshot.json
 claude --version   # record it
 ```
 
@@ -121,16 +121,16 @@ claude --version   # record it
 
 ```bash
 export CLAUDE_CONFIG_DIR="$G/cfg" && mkdir -p "$CLAUDE_CONFIG_DIR"
-CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" \
+CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)" \
   node drive.mjs recurring.json "$G/recurring" -- --model haiku --permission-mode auto
-CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" \
+CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)" \
   node drive.mjs oneshot.json "$G/oneshot" -- --model haiku --permission-mode auto
 ```
 
 Then map each trace with the real mapper and compare with the S0 fixtures:
 
 ```bash
-cd /Users/orlevi/projects/open-factory-wt/s9
+cd /Users/orlevi/projects/brownie-wt/s9
 node --import tsx -e '
 import { readFileSync } from "node:fs";
 import { createMapperState, flushMapper, mapLine } from "./packages/harness/src/claude/mapper.ts";
@@ -155,7 +155,7 @@ cat > durable.json <<'EOF'
   { "waitExit": 30000 }
 ]
 EOF
-cd "$G/work" && CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" \
+cd "$G/work" && CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)" \
   node ../drive.mjs ../durable.json "$G/durable-1" -- --model haiku --permission-mode auto
 SID=$(grep -o '"session_id":"[^"]*"' "$G/durable-1.jsonl" | head -1 | cut -d'"' -f4)
 sleep 180   # past the job's time, process stopped (a plain shell wait outside any test)
@@ -170,7 +170,7 @@ cat > resume.json <<'EOF'
   { "waitExit": 30000 }
 ]
 EOF
-CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.open-factory-spike/oauth-token)" \
+CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.brownie-spike/oauth-token)" \
   node ../drive.mjs ../resume.json "$G/durable-2" -- --model haiku --permission-mode auto --resume "$SID"
 grep -c 'schedule_wakeup' "$G/durable-2.jsonl"; grep -c 'DURABLEFIRED' "$G/durable-2.jsonl"
 ```
@@ -212,7 +212,7 @@ export function parseAt(at: string, zone: string): Date | null;  // ISO; no offs
 export function formatOffsetIso(at: Date, zone: string): string; // "2026-11-23T09:00:00+01:00"
 ```
 
-- [ ] **Step 1: Add croner.** Record the effective policy: `pnpm config get minimumReleaseAge` (this worktree's `pnpm-workspace.yaml` sets none explicitly). If it is set, pick the newest croner release older than it; **if it is unset, pick the newest release at least 14 days old**. `npm view croner time --json | tail -8` gives the dates. `pnpm --filter @open-factory/shared add --save-exact croner@<v>`. Note the version, its publish date and the recorded policy value for the PR body. If pnpm refuses because of release age, pick an older one; never add, loosen or override any supply-chain setting. Confirm `packages/shared/package.json` shows the exact version (no caret) and `pnpm-workspace.yaml` is unchanged.
+- [ ] **Step 1: Add croner.** Record the effective policy: `pnpm config get minimumReleaseAge` (this worktree's `pnpm-workspace.yaml` sets none explicitly). If it is set, pick the newest croner release older than it; **if it is unset, pick the newest release at least 14 days old**. `npm view croner time --json | tail -8` gives the dates. `pnpm --filter @brownie/shared add --save-exact croner@<v>`. Note the version, its publish date and the recorded policy value for the PR body. If pnpm refuses because of release age, pick an older one; never add, loosen or override any supply-chain setting. Confirm `packages/shared/package.json` shows the exact version (no caret) and `pnpm-workspace.yaml` is unchanged.
 - [ ] **Step 2: Write the failing tests** `cron.test.ts`, `keys.test.ts`:
 
 ```ts
@@ -663,7 +663,7 @@ Run as soon as the tools exist. The script grows to the full run in Task 30.
 - Create: `apps/server/scripts/smoke-scheduling.ts`
 - Modify: `package.json` (`"smoke:scheduling": "node --env-file-if-exists=.env --import tsx apps/server/scripts/smoke-scheduling.ts"`)
 
-- [ ] **Step 1: Write the script**, copying `smoke-tasks.ts`'s scaffolding verbatim (token read from `~/.open-factory-spike/oauth-token` into a factory credential, `redact`/`say`/`ok`/`fail`, throwaway database, temp `FACTORY_HOME`, Docker on `open-factory-base:dev`, `--local`, cleanup). A template with `warm_window_minutes: 1`. Org: `ceo` (persistent, top-level, can spawn), user `or`. It talks to the app **only** through real REST routes (`app.inject` with a signed-in cookie) and the agents through the real MCP. `--early` steps:
+- [ ] **Step 1: Write the script**, copying `smoke-tasks.ts`'s scaffolding verbatim (token read from `~/.brownie-spike/oauth-token` into a factory credential, `redact`/`say`/`ok`/`fail`, throwaway database, temp `FACTORY_HOME`, Docker on `brownie-base:dev`, `--local`, cleanup). A template with `warm_window_minutes: 1`. Org: `ceo` (persistent, top-level, can spawn), user `or`. It talks to the app **only** through real REST routes (`app.inject` with a signed-in cookie) and the agents through the real MCP. `--early` steps:
   1. `POST /api/schedules {target:"ceo", at:<now+90 s ISO>, timezone:"UTC", body:"Call list_schedules, then use schedule_message to schedule a message to yourself with cron \"0 9 * * 1-5\" and another with at in 2 minutes. Then say DONE."}` as `or`.
   2. Wait (poll `GET /api/agents/ceo/events`, at most 240 s) for `system/init`: assert the three `mcp__factory__*schedule*` tools are listed.
   3. Assert the first `message_in` holds a `scheduled` envelope with `scheduleKey: "S-1"` and `by: "@or"`.
@@ -820,7 +820,7 @@ UI doc §3 (fields 1–6, validation).
 
 - [ ] **Step 1: Failing tests:** the When fieldset (two native radios, only the chosen field rendered, the other's value kept); help text and examples verbatim; the zone select grouped by region with UTC and the browser's zone always present; preview updates on blur of the pattern/date and on radio/zone change only (not per keystroke, not from Message), with "(08:00 your time)" when zones differ; validation on blur with each sentence; submit focuses the first invalid field; the "Choose an agent…" placeholder and the spawned-agent helper; the unsaved-changes guard on Cancel/navigation; create → `/schedules` with "Created S-8.".
 - [ ] **Step 2: Run** `pnpm vitest run apps/web/src/features/schedules` → FAIL.
-- [ ] **Step 3: Implement** (reuse S4's `MarkdownEditor`, form layout and unsaved-changes guard; `cron.ts` from `@open-factory/shared` for the preview and the pattern check).
+- [ ] **Step 3: Implement** (reuse S4's `MarkdownEditor`, form layout and unsaved-changes guard; `cron.ts` from `@brownie/shared` for the preview and the pattern check).
 - [ ] **Step 4: Run** → PASS; `pnpm typecheck`; `pnpm lint`.
 - [ ] **Step 5: Commit** `feat(web): create schedules`.
 

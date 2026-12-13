@@ -1,4 +1,4 @@
-import { isStrictEnvDisplayName, type TaskKind } from "@open-factory/shared";
+import { isStrictEnvDisplayName, type TaskKind } from "@brownie/shared";
 import { ApiError } from "../errors.ts";
 
 export type StartFix = "credentials" | "secrets" | "projects" | "credential" | "runtime" | "config";

@@ -4,14 +4,14 @@ Thanks for looking. Open Factory is beta (0.0.x) and changes quickly, so a short
 
 ## Where things go
 
-- **Questions and setup help:** [Discussions → Q&A](https://github.com/orlevii/open-factory/discussions/categories/q-a).
-- **Ideas and feature requests:** [Discussions → Ideas](https://github.com/orlevii/open-factory/discussions/categories/ideas).
-- **Your factory** (profiles, kits, a session worth sharing): [Discussions → Show and tell](https://github.com/orlevii/open-factory/discussions/categories/show-and-tell).
-- **Bugs:** [issues](https://github.com/orlevii/open-factory/issues), with steps to reproduce, what you expected and what happened, and your runtime (Docker or local) and harness (Claude Code or Codex).
+- **Questions and setup help:** [Discussions → Q&A](https://github.com/orlevii/brownie/discussions/categories/q-a).
+- **Ideas and feature requests:** [Discussions → Ideas](https://github.com/orlevii/brownie/discussions/categories/ideas).
+- **Your factory** (profiles, kits, a session worth sharing): [Discussions → Show and tell](https://github.com/orlevii/brownie/discussions/categories/show-and-tell).
+- **Bugs:** [issues](https://github.com/orlevii/brownie/issues), with steps to reproduce, what you expected and what happened, and your runtime (Docker or local) and harness (Claude Code or Codex).
 
 ## First contributions
 
-Issues labelled [`good first issue`](https://github.com/orlevii/open-factory/labels/good%20first%20issue) are small and self-contained. Comment on one before you start, so two people don't pick the same thing.
+Issues labelled [`good first issue`](https://github.com/orlevii/brownie/labels/good%20first%20issue) are small and self-contained. Comment on one before you start, so two people don't pick the same thing.
 
 For anything larger than a bug fix, open a discussion or an issue first and describe the change. The project keeps its surface small on purpose, so some good ideas will still be a "not now".
 

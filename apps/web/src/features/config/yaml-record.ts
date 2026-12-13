@@ -1,4 +1,4 @@
-import { canonicalJson } from "@open-factory/shared";
+import { canonicalJson } from "@brownie/shared";
 import { type Document, isMap, parseDocument } from "yaml";
 import { isRec } from "./tolerant";
 

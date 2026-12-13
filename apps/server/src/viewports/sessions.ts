@@ -3,8 +3,8 @@ import type {
   ViewportClientMessage,
   ViewportInput,
   ViewportServerMessage,
-} from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import type { FastifyBaseLogger } from "fastify";
 import { type TakeoverBackgroundTask, TakeoverRefusedError } from "../agents/errors.ts";
 import type { TakeoverEnded, TakeoverState } from "../agents/takeover.ts";

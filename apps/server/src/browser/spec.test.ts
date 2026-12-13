@@ -5,9 +5,9 @@ const base = {
   ref: "abc123",
   agentId: "agent-1",
   imageId: "sha256:aaa",
-  workdir: "/home/u/open-factory/agents/abc123/workspace",
-  profileDir: "/home/u/open-factory/state/agents/abc123/browser-profile",
-  runDir: "/home/u/open-factory/state/agents/abc123/browser-run",
+  workdir: "/home/u/brownie/agents/abc123/workspace",
+  profileDir: "/home/u/brownie/state/agents/abc123/browser-profile",
+  runDir: "/home/u/brownie/state/agents/abc123/browser-run",
   uid: 1000,
   gid: 1001,
   tz: "Europe/Berlin",
@@ -81,7 +81,7 @@ describe("browserCreateOptions", () => {
       browserCreateOptions(withOther as never).specHash,
     );
     const a = browserCreateOptions(base);
-    expect(a.options.Labels?.["io.open-factory.spec-hash"]).toBe(a.specHash);
+    expect(a.options.Labels?.["io.brownie.spec-hash"]).toBe(a.specHash);
   });
 
   test("the seccomp profile feeds the spec hash", async () => {
@@ -103,10 +103,10 @@ describe("browserCreateOptions", () => {
     expect(withP).toContain("BROWSER_PROXY=1");
   });
 
-  test("no label is io.open-factory.agent-id", () => {
+  test("no label is io.brownie.agent-id", () => {
     const labels = browserCreateOptions(base).options.Labels ?? {};
-    expect(labels).not.toHaveProperty("io.open-factory.agent-id");
-    expect(labels["io.open-factory.browser-of"]).toBe("agent-1");
-    expect(labels["io.open-factory.image-id"]).toBe("sha256:aaa");
+    expect(labels).not.toHaveProperty("io.brownie.agent-id");
+    expect(labels["io.brownie.browser-of"]).toBe("agent-1");
+    expect(labels["io.brownie.image-id"]).toBe("sha256:aaa");
   });
 });

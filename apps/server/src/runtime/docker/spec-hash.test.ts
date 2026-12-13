@@ -1,4 +1,4 @@
-import type { Mount } from "@open-factory/harness";
+import type { Mount } from "@brownie/harness";
 import { expect, test } from "vitest";
 import { CLI_BUNDLE_TARGET } from "../../workspace/mounts.ts";
 import { containerSpec, specHash } from "./spec-hash.ts";
@@ -15,18 +15,18 @@ test("off: the create options equal today's (hash unchanged for an agent without
   expect(specHash({ ...base, dockerInside: "off" })).toBe(specHash(base));
   // The pin from containers.test.ts: an agent without Docker inside keeps its hash.
   expect(specHash({ ...base, dockerInside: "off" })).toBe(
-    "0d4d4d68db2c92f7f3d6790fa76401d168804507ec3f1d79f0fe5db4a6c9415d",
+    "825655433078cf69f92c7ef77acb8ab70b94e854deeb144acfa0c36e1bfcb9ad",
   );
 });
 
 test.each(["off", "on", "unavailable:no_sysbox", "unavailable:unknown"] as const)(
-  "%s: the tools folder is bound read-write on /opt/factory/tools and is part of the hash",
+  "%s: the tools folder is bound read-write on /opt/brownie/tools and is part of the hash",
   (dockerInside) => {
     const inputs = { ...base, dockerInside, dockerDataDir: DATA };
     expect(containerSpec(inputs).HostConfig?.Mounts).toContainEqual({
       Type: "bind",
       Source: "/t",
-      Target: "/opt/factory/tools",
+      Target: "/opt/brownie/tools",
       ReadOnly: false,
     });
     expect(specHash({ ...inputs, toolsDir: "/t2" })).not.toBe(specHash(inputs));

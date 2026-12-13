@@ -54,7 +54,7 @@ export function makeSeed(
 ): Omit<Seed, "cookie"> & { setCookie(c: string): void; cookie: string; close(): Promise<void> } {
   let dbHandle: Promise<{ sql: any; close(): Promise<void> }> | undefined;
   const db = () => {
-    dbHandle ??= import("@open-factory/db").then((m) => m.createDb(databaseUrl));
+    dbHandle ??= import("@brownie/db").then((m) => m.createDb(databaseUrl));
     return dbHandle;
   };
   const self = {

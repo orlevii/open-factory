@@ -1,4 +1,4 @@
-import type { AnyEvent } from "@open-factory/shared";
+import type { AnyEvent } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { BackgroundTasks } from "./background-tasks.ts";
 

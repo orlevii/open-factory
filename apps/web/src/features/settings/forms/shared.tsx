@@ -1,4 +1,4 @@
-import { ApiError, type CredentialKind } from "@open-factory/shared";
+import { ApiError, type CredentialKind } from "@brownie/shared";
 import type { FocusEvent } from "react";
 import { FieldShell } from "@/components/field-shell";
 import { PasswordInput } from "@/components/password-input";

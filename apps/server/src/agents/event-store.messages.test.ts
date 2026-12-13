@@ -1,4 +1,4 @@
-import { messageLookupSchema } from "@open-factory/shared";
+import { messageLookupSchema } from "@brownie/shared";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import type { InboxStore } from "../inbox/inbox-store.ts";
 import { testInbox } from "../inbox/testing.ts";

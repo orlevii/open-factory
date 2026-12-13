@@ -10,9 +10,9 @@ export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 630;
 
 // Copy lives here, in one place.
-export const DEFAULT_TITLE = "Open Factory";
+export const DEFAULT_TITLE = "Brownie";
 export const DEFAULT_META = "A team of AI agents that talk to each other, and to you.";
-export const DEFAULT_ALT = "Open Factory: a team of AI agents that talk to each other, and to you.";
+export const DEFAULT_ALT = "Brownie: a team of AI agents that talk to each other, and to you.";
 
 const GROUND = "#F1F6FF";
 const INK = "#061431";
@@ -31,7 +31,7 @@ export function sectionName(id: string): string | undefined {
   return SECTIONS[id.split("/")[0] ?? ""];
 }
 
-/** "Or Levi, Open Factory CMO"; unknown keys are shown as written. */
+/** "Or Levi, Brownie CMO"; unknown keys are shown as written. */
 export function authorNames(keys: readonly string[]): string {
   return keys.map((k) => (authors as Record<string, { name: string }>)[k]?.name ?? k).join(", ");
 }

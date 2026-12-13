@@ -1,4 +1,4 @@
-import { MAX_TEXT_BYTES, type MessageAttachment } from "@open-factory/shared";
+import { MAX_TEXT_BYTES, type MessageAttachment } from "@brownie/shared";
 import { useState } from "react";
 import {
   FileChipLead,

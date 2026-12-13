@@ -44,7 +44,7 @@ export class FakeDockerClient implements DockerClient {
   stopError: Error | undefined;
   /** When set, `execStream` throws it (after recording the call). */
   execError: Error | undefined;
-  /** What `test -f /run/open-factory/ready` answers. */
+  /** What `test -f /run/brownie/ready` answers. */
   ready: (c: FakeContainer) => boolean = () => true;
   /** Whether the entrypoint's failed-dockerd marker exists in a container (`test -f`, T-11 proxy C1). */
   dockerFailed: (c: FakeContainer) => boolean = () => false;
@@ -190,7 +190,7 @@ export class FakeDockerClient implements DockerClient {
     const [bin, arg, arg2] = o.cmd;
     if (bin === "/usr/bin/test" && arg === "-f" && arg2 === DOCKER_FAILED_MARKER)
       return { code: this.dockerFailed(c) ? 0 : 1, stdout: "" };
-    if (bin === "/bin/cat" && arg && /^\/tmp\/open-factory-harness-[^/]+\.pid$/.test(arg)) {
+    if (bin === "/bin/cat" && arg && /^\/tmp\/brownie-harness-[^/]+\.pid$/.test(arg)) {
       const claude = this.pidFiles.get(`${id}\0${arg}`);
       const live = claude && this.live(id).includes(claude) ? claude : undefined;
       return { code: 0, stdout: this.pidFile ?? `${live?.pid ?? ""}\n` };
@@ -297,6 +297,6 @@ export class FakeDockerClient implements DockerClient {
 
 /** The adapters' image labels a `ContainerManager` under test reads (as in the real registry). */
 export const testImageLabels = () => ({
-  claude: "io.open-factory.claude.version",
-  codex: "io.open-factory.codex.version",
+  claude: "io.brownie.claude.version",
+  codex: "io.brownie.codex.version",
 });

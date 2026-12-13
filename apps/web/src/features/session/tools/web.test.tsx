@@ -42,7 +42,7 @@ test("expanded: the prompt, then the result as tool-output markdown", () => {
   );
   expect(screen.getByText("Summarize the retry policy")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Retries" })).toBeInTheDocument();
-  expect(container.querySelector(".prose-of-work")).toBeInTheDocument();
+  expect(container.querySelector(".prose-bwn-work")).toBeInTheDocument();
   expect(container.querySelector("strong")).toHaveTextContent("attempts");
 });
 

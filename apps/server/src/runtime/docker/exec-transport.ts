@@ -6,8 +6,8 @@ import {
   type Transport,
   type TransportExit,
   type TransportFactory,
-} from "@open-factory/harness";
-import type { HarnessId } from "@open-factory/shared";
+} from "@brownie/harness";
+import type { HarnessId } from "@brownie/shared";
 import type { WorkspaceHosts } from "../workspace-host.ts";
 import type { DockerClient, ExecStream } from "./client.ts";
 import { type ContainerManager, ROOT_EXEC_ENV } from "./containers.ts";
@@ -16,11 +16,11 @@ import { type ContainerManager, ROOT_EXEC_ENV } from "./containers.ts";
 const PLAIN_REF = /^[A-Za-z0-9_-]+$/;
 /**
  * Each process's own pid file (B1: a workspace's container runs several processes). Lives in the container's own
- * `/tmp`: `/run/open-factory` is root-owned and not writable by `agent` (V4). Throws on a ref that isn't plain.
+ * `/tmp`: `/run/brownie` is root-owned and not writable by `agent` (V4). Throws on a ref that isn't plain.
  */
 export const harnessPidFile = (ref: string): string => {
   if (!PLAIN_REF.test(ref)) throw new Error("Not a plain ref for a pid file.");
-  return `/tmp/open-factory-harness-${ref}.pid`;
+  return `/tmp/brownie-harness-${ref}.pid`;
 };
 /**
  * A fixed script (spec §11.3): the harness path and its arguments are argv entries (`$0`, `$@`), never interpolated;

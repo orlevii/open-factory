@@ -1,4 +1,4 @@
-import { MSG } from "@open-factory/shared";
+import { MSG } from "@brownie/shared";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 
 export type AuthField = "name" | "handle" | "email" | "password";

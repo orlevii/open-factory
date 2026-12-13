@@ -1,5 +1,5 @@
-import { type AgentStatus, listPeersToolSchema } from "@open-factory/shared";
-import { agentMentionOf, renderMentions } from "@open-factory/shared/mentions";
+import { type AgentStatus, listPeersToolSchema } from "@brownie/shared";
+import { agentMentionOf, renderMentions } from "@brownie/shared/mentions";
 import { briefLine } from "../../branching/brief-line.ts";
 import { inline } from "../../messaging/inline.ts";
 import type { Neighborhood } from "../../messaging/neighborhood.ts";

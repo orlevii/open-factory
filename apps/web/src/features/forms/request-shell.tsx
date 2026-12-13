@@ -4,7 +4,7 @@ import {
   FORM_TTL_HOURS,
   type FormRequestView,
   formStateWord,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import {

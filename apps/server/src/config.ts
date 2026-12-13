@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { factoryZoneDefault, type HarnessId, zoneSchema } from "@open-factory/shared";
+import { factoryZoneDefault, type HarnessId, zoneSchema } from "@brownie/shared";
 import { z } from "zod";
 import { expandHome } from "./host-path.ts";
 import { FACTORY_IMAGE_TAG } from "./version.ts";
@@ -48,9 +48,7 @@ export const LOCAL_RUNTIME_DISABLED = "The local runtime is disabled on this fac
 /** The start failure: the same gate, with the fix. */
 export const LOCAL_RUNTIME_START_MESSAGE = `${LOCAL_RUNTIME_DISABLED} Set FACTORY_ALLOW_LOCAL_RUNTIME=true to run agents unsandboxed.`;
 
-const DEFAULT_CLI_BUNDLE = fileURLToPath(
-  new URL("../../../apps/cli/dist/open-factory.js", import.meta.url),
-);
+const DEFAULT_CLI_BUNDLE = fileURLToPath(new URL("../../../apps/cli/dist/bwn.js", import.meta.url));
 
 export class ConfigError extends Error {
   constructor(public readonly issues: string[]) {
@@ -70,7 +68,7 @@ const envSchema = z.object({
       (v) => v !== PLACEHOLDER_SECRET,
       "is still the .env.example placeholder; generate one with `openssl rand -base64 32`",
     ),
-  FACTORY_HOME: z.string().min(1).default("~/open-factory"),
+  FACTORY_HOME: z.string().min(1).default("~/brownie"),
   PUBLIC_URL: httpUrl.optional(),
   DEV_WEB_ORIGIN: httpUrl.default("http://localhost:5173"),
   PORT: z.coerce.number({ message: "must be a port number" }).int().min(1).max(65535).default(3000),
@@ -163,8 +161,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     githubUrl: e.FACTORY_GITHUB_URL.replace(/\/$/, ""),
     allowLocalRuntime: e.FACTORY_ALLOW_LOCAL_RUNTIME === "true",
     imageTag,
-    defaultImage: e.FACTORY_DEFAULT_IMAGE ?? `ghcr.io/orlevii/open-factory/base:${imageTag}`,
-    browserImage: e.FACTORY_BROWSER_IMAGE ?? `ghcr.io/orlevii/open-factory/browser:${imageTag}`,
+    defaultImage: e.FACTORY_DEFAULT_IMAGE ?? `ghcr.io/orlevii/brownie/base:${imageTag}`,
+    browserImage: e.FACTORY_BROWSER_IMAGE ?? `ghcr.io/orlevii/brownie/browser:${imageTag}`,
     harnessBins: {
       claude: { host: e.FACTORY_CLAUDE_BIN, docker: e.FACTORY_DOCKER_CLAUDE_BIN },
       codex: { host: e.FACTORY_CODEX_BIN, docker: e.FACTORY_DOCKER_CODEX_BIN },

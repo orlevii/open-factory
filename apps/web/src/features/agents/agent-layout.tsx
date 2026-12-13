@@ -1,4 +1,4 @@
-import type { AgentDetail, AgentSummary } from "@open-factory/shared";
+import type { AgentDetail, AgentSummary } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Outlet, useRouterState } from "@tanstack/react-router";
 import {

@@ -1,4 +1,4 @@
-import type { ScheduleState as State } from "@open-factory/shared";
+import type { ScheduleState as State } from "@brownie/shared";
 import { CalendarClock, CircleAlert, CircleCheck, CirclePause, CircleSlash } from "lucide-react";
 
 /** State is icon plus label, never colour alone, and never orange (a schedule isn't "live"). UI design §1. */

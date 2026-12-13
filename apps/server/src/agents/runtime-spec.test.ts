@@ -1,4 +1,4 @@
-import { isFactoryEnvName } from "@open-factory/shared";
+import { isFactoryEnvName } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { deliverClaudeCredential } from "../harnesses/claude/credentials.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
@@ -50,9 +50,9 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
     GH_TOKEN: "gh",
     GIT_AUTHOR_NAME: "lead",
     GIT_COMMITTER_NAME: "lead",
-    GIT_AUTHOR_EMAIL: "p3dh8vcn@open-factory.local",
-    GIT_COMMITTER_EMAIL: "p3dh8vcn@open-factory.local",
-    OPEN_FACTORY_AGENT_TOKEN: "t",
+    GIT_AUTHOR_EMAIL: "p3dh8vcn@brownie.local",
+    GIT_COMMITTER_EMAIL: "p3dh8vcn@brownie.local",
+    BROWNIE_AGENT_TOKEN: "t",
   });
 });
 
@@ -61,7 +61,7 @@ test.each([
   ["CLAUDE_CODE_OAUTH_TOKEN", "factory-token"],
   ["CLAUDE_CONFIG_DIR", "/c"],
   ["GIT_AUTHOR_NAME", "a1"],
-  ["OPEN_FACTORY_AGENT_TOKEN", "t"],
+  ["BROWNIE_AGENT_TOKEN", "t"],
   ["DISABLE_AUTOUPDATER", "1"],
   // a secret named like the other credential var is not a way to set two credentials
   ["ANTHROPIC_API_KEY", undefined],
@@ -200,7 +200,7 @@ test.each(["local", "docker"] as const)("%s: server-only vars never leak", (rt) 
     expect(env).not.toHaveProperty(k);
 });
 
-test("docker: no host PATH/HOME/USER/SHELL; OPEN_FACTORY_URL set", () => {
+test("docker: no host PATH/HOME/USER/SHELL; BROWNIE_URL set", () => {
   const env = buildAgentEnv(
     serverEnv,
     { ...extra, agentUrl: "http://host.docker.internal:3000" },
@@ -208,7 +208,7 @@ test("docker: no host PATH/HOME/USER/SHELL; OPEN_FACTORY_URL set", () => {
   );
   for (const k of ["PATH", "HOME", "USER", "SHELL", "TMPDIR", "LANG", "TERM"])
     expect(env).not.toHaveProperty(k);
-  expect(env.OPEN_FACTORY_URL).toBe("http://host.docker.internal:3000");
+  expect(env.BROWNIE_URL).toBe("http://host.docker.internal:3000");
   expect(env.CLAUDE_CONFIG_DIR).toBe(extra.harnessEnv.CLAUDE_CONFIG_DIR);
   expect(Object.keys(env).sort()).toEqual(
     [
@@ -220,8 +220,8 @@ test("docker: no host PATH/HOME/USER/SHELL; OPEN_FACTORY_URL set", () => {
       "GIT_AUTHOR_NAME",
       "GIT_COMMITTER_EMAIL",
       "GIT_COMMITTER_NAME",
-      "OPEN_FACTORY_AGENT_TOKEN",
-      "OPEN_FACTORY_URL",
+      "BROWNIE_AGENT_TOKEN",
+      "BROWNIE_URL",
     ].sort(),
   );
 });
@@ -234,7 +234,7 @@ test.each(["local", "docker"] as const)(
       {
         ...extra,
         env: {
-          OPEN_FACTORY_URL: "http://evil",
+          BROWNIE_URL: "http://evil",
           ANTHROPIC_API_KEY: "evil-key",
           LD_PRELOAD: "/evil.so",
           DYLD_INSERT_LIBRARIES: "/evil.dylib",
@@ -243,12 +243,7 @@ test.each(["local", "docker"] as const)(
       },
       rt,
     );
-    for (const k of [
-      "OPEN_FACTORY_URL",
-      "ANTHROPIC_API_KEY",
-      "LD_PRELOAD",
-      "DYLD_INSERT_LIBRARIES",
-    ])
+    for (const k of ["BROWNIE_URL", "ANTHROPIC_API_KEY", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"])
       expect(env, k).not.toHaveProperty(k);
     expect(Object.values(env)).not.toContain("http://evil");
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("agent-token");
@@ -265,7 +260,7 @@ test.each(["local", "docker"] as const)(
         ...extra,
         env: {},
         secrets: {
-          OPEN_FACTORY_URL: "http://evil",
+          BROWNIE_URL: "http://evil",
           LD_PRELOAD: "/evil.so",
           DYLD_INSERT_LIBRARIES: "/evil.dylib",
           GH_TOKEN: "gh",
@@ -273,16 +268,16 @@ test.each(["local", "docker"] as const)(
       },
       rt,
     );
-    for (const k of ["OPEN_FACTORY_URL", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"])
+    for (const k of ["BROWNIE_URL", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"])
       expect(env, k).not.toHaveProperty(k);
     expect(Object.values(env)).not.toContain("http://evil");
     expect(env.GH_TOKEN).toBe("gh");
   },
 );
 
-test("local: no OPEN_FACTORY_URL", () => {
+test("local: no BROWNIE_URL", () => {
   const env = buildAgentEnv(serverEnv, { ...extra, agentUrl: "http://x" }, "local");
-  expect(env).not.toHaveProperty("OPEN_FACTORY_URL");
+  expect(env).not.toHaveProperty("BROWNIE_URL");
 });
 
 test("runtime spec from the snapshot", () => {
@@ -351,7 +346,7 @@ test.each([
     },
     runtime,
   );
-  for (const k of ["CLAUDE_CONFIG_DIR", "GIT_AUTHOR_NAME", "OPEN_FACTORY_AGENT_TOKEN"])
+  for (const k of ["CLAUDE_CONFIG_DIR", "GIT_AUTHOR_NAME", "BROWNIE_AGENT_TOKEN"])
     expect(isFactoryEnvName(k), k).toBe(true);
   for (const k of Object.keys(env).filter((k) => k !== "GH_TOKEN" && !(k in serverEnv)))
     expect(isFactoryEnvName(k), k).toBe(true);

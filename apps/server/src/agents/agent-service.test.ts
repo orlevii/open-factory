@@ -9,8 +9,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { type Actor, HARNESSES, identityChangesSchema, refOf } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { type Actor, HARNESSES, identityChangesSchema, refOf } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";

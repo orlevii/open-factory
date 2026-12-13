@@ -1,4 +1,4 @@
-import type { ChatEntry } from "@open-factory/shared";
+import type { ChatEntry } from "@brownie/shared";
 import { afterEach, expect, test } from "vitest";
 import { dayBreaks, dayLabel } from "./chat-days";
 

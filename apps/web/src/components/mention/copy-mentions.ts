@@ -1,6 +1,6 @@
 import type { ClipboardEvent } from "react";
 
-const CHIP = "[data-of-mention]";
+const CHIP = "[data-bwn-mention]";
 export const BLOCKS = new Set([
   "P",
   "LI",
@@ -27,7 +27,7 @@ function textOf(node: Node): string {
 
 /**
  * An `onCopy` for a container that may hold chips: the selection goes to `text/plain` with `@handle` and to
- * `text/html` with `<span data-of-mention="ref">@handle</span>` (a composer paste reads these back into mentions).
+ * `text/html` with `<span data-bwn-mention="ref">@handle</span>` (a composer paste reads these back into mentions).
  * A selection with no chip in it is left to the browser.
  */
 export function onCopyMentions(e: ClipboardEvent<HTMLElement>): void {
@@ -46,7 +46,7 @@ export function onCopyMentions(e: ClipboardEvent<HTMLElement>): void {
   }
   for (const chip of chips) {
     const span = document.createElement("span");
-    span.dataset.ofMention = chip.dataset.ofMention ?? "";
+    span.dataset.bwnMention = chip.dataset.bwnMention ?? "";
     span.textContent = `@${chip.dataset.handle ?? ""}`;
     chip.replaceWith(span);
   }

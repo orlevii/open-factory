@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { ApiError, apiFetch, meSchema } from "@open-factory/shared";
+import { ApiError, apiFetch, meSchema } from "@brownie/shared";
 import { guardedFetch } from "../client.ts";
 import type { Io } from "../commands.ts";
 import { readConfig, resolveTarget, writeConfig } from "../config-store.ts";

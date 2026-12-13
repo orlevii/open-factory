@@ -14,7 +14,7 @@ import { callTool, mcpCall } from "./mcp/testing/mcp-client.ts";
 import { agentRowOf, makeTestApp, runtimeOf, signUp } from "./test/helpers.ts";
 
 test("buildApp canonicalizes FACTORY_HOME with realpath", async () => {
-  const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "of-link-")));
+  const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-link-")));
   mkdirSync(path.join(tmp, "real"));
   symlinkSync(path.join(tmp, "real"), path.join(tmp, "link"));
   const t = await makeTestApp({ env: { FACTORY_HOME: path.join(tmp, "link") } });
@@ -60,7 +60,7 @@ async function startIdle(
   if (!p) throw new Error(`${handle} not started`);
   p.emit(...ev.fullTurn());
   await (await runtimeOf(t.app, handle))?.settled();
-  return { proc: p, token: p.spec.env.OPEN_FACTORY_AGENT_TOKEN as string };
+  return { proc: p, token: p.spec.env.BROWNIE_AGENT_TOKEN as string };
 }
 
 /** Every agent's tools: messaging (S6) and tasks (S8 §9). */
@@ -147,7 +147,7 @@ test("tools per caller: spawner sees two more with the enum, others the messagin
     const p = driver.startsOf(child).at(-1);
     p?.emit(...ev.fullTurn());
     await (await runtimeOf(t.app, child))?.settled();
-    const r = await mcpCall(url, p?.spec.env.OPEN_FACTORY_AGENT_TOKEN as string, "tools/list", {});
+    const r = await mcpCall(url, p?.spec.env.BROWNIE_AGENT_TOKEN as string, "tools/list", {});
     expect((r.json.result.tools as { name: string }[]).map((x) => x.name).sort()).toEqual(
       BASE_TOOLS,
     );

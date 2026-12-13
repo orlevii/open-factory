@@ -2,8 +2,8 @@ import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "n
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import type { ServerMessage } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { ServerMessage } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { makeFixtureRepo } from "../library/testing/fixture-repo.ts";
@@ -20,7 +20,7 @@ const md = (name: string, extra = "") =>
   `---\nname: ${name}\ndescription: about ${name}\n${extra}---\n# ${name}\n`;
 
 beforeEach(async () => {
-  tmp = mkdtempSync(path.join(tmpdir(), "of-libroutes-"));
+  tmp = mkdtempSync(path.join(tmpdir(), "bwn-libroutes-"));
   h = await makeTestApp({ env: { FACTORY_GITHUB_URL: `file://${tmp}/gh` } });
   or = await signUp(h.app, { handle: "or" });
   frames = [];

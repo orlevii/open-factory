@@ -1,6 +1,6 @@
 import { chmod, mkdir } from "node:fs/promises";
-import type { Mount } from "@open-factory/harness";
-import type { HarnessId } from "@open-factory/shared";
+import type { Mount } from "@brownie/harness";
+import type { HarnessId } from "@brownie/shared";
 import type { RuntimeLog } from "../../agents/agent-runtime.ts";
 import { AgentStartError } from "../../agents/errors.ts";
 import { withTimeout } from "../../with-timeout.ts";
@@ -10,11 +10,11 @@ import { containerSpec, type DockerInsideMode, specHash } from "./spec-hash.ts";
 
 export { specHash };
 
-export const LABEL_AGENT_ID = "io.open-factory.agent-id";
-export const LABEL_SPEC_HASH = "io.open-factory.spec-hash";
-export const LABEL_IMAGE_ID = "io.open-factory.image-id";
+export const LABEL_AGENT_ID = "io.brownie.agent-id";
+export const LABEL_SPEC_HASH = "io.brownie.spec-hash";
+export const LABEL_IMAGE_ID = "io.brownie.image-id";
 /** The image reference the agent asked for; the container runs the image by id. */
-export const LABEL_IMAGE = "io.open-factory.image";
+export const LABEL_IMAGE = "io.brownie.image";
 
 /** Spec §5/§11 timings. */
 export const STOP_T_SECONDS = 5;
@@ -24,11 +24,11 @@ export const READY_POLL_MS = 200;
 export const READY_TIMEOUT_MS = 30_000;
 /** An `on` container's ready wait (T-11 spec §6.3): dockerd's own wait is 45 s, and a failed dockerd still becomes ready. */
 export const DOCKER_INSIDE_READY_TIMEOUT_MS = 60_000;
-export const READY_MARKER = "/run/open-factory/ready";
+export const READY_MARKER = "/run/brownie/ready";
 /** The image label of an image that carries Docker Engine (T-11 spec §6.7; PR 2 writes it). */
-export const DOCKER_ENGINE_LABEL = "io.open-factory.docker-engine";
+export const DOCKER_ENGINE_LABEL = "io.brownie.docker-engine";
 /** Written by the entrypoint when dockerd doesn't come up; the container is ready all the same (T-11 proxy C1). */
-export const DOCKER_FAILED_MARKER = "/run/open-factory/docker-failed";
+export const DOCKER_FAILED_MARKER = "/run/brownie/docker-failed";
 /**
  * Every exec the factory runs as root names its binary by absolute path and brings its own PATH. The image's PATH
  * starts with tool folders the agent can write, so a name looked up there could be the agent's file.
@@ -57,7 +57,7 @@ export class ImageMissingError extends AgentStartError {
 }
 
 export function containerName(ref: string): string {
-  return `open-factory-${ref}`;
+  return `brownie-${ref}`;
 }
 
 /**

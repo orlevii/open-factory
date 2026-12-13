@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { createFakeClaude } from "@open-factory/harness/testing";
+import { schema } from "@brownie/db";
+import { createFakeClaude } from "@brownie/harness/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { makeFixtureRepo } from "../../library/testing/fixture-repo.ts";
@@ -39,7 +39,7 @@ const C_HANDLE = "or-chief-of-staff";
 const LABEL = "Or's Chief of Staff";
 const CRED_VALUE = "sk-ant-oat01-PARITY-VALUE";
 
-const folder = () => realpathSync(mkdtempSync(path.join(tmpdir(), "of-parity-")));
+const folder = () => realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-parity-")));
 const as = (who: keyof typeof cookies, method: string, u: string, payload?: unknown) =>
   t.app.inject({
     method: method as "GET",
@@ -60,7 +60,7 @@ const projects = async () =>
   ).projects;
 
 beforeAll(async () => {
-  ghTmp = realpathSync(mkdtempSync(path.join(tmpdir(), "of-parity-gh-")));
+  ghTmp = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-parity-gh-")));
   t = await makeTestApp({
     env: {
       FACTORY_CLAUDE_BIN: createFakeClaude({ scenario: "reply" }).bin,

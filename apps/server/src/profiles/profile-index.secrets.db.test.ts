@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { schema } from "@open-factory/db";
-import type { Actor } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import type { Actor } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {

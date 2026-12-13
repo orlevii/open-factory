@@ -1,4 +1,4 @@
-import { ApiError, type OpenFile } from "@open-factory/shared";
+import { ApiError, type OpenFile } from "@brownie/shared";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useId } from "react";
 import { ErrorLine } from "@/components/error-line";

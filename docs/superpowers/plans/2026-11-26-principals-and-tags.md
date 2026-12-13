@@ -19,7 +19,7 @@
 ## Task 0 (done): spec corrections
 
 Commit `6de36d61` applied what mapping the code found:
-- the container name `open-factory-<ref>`
+- the container name `brownie-<ref>`
 - other stored references: `recipient_ids`, tags in `re[].from`, `skill_sources.added_by_id`, tags in session-event `by`
 - factory-written prose stores tags
 - exact tag shapes for `inline()` / `attr()`
@@ -776,8 +776,8 @@ export async function tagLookupFor(tx: Tx, texts: readonly string[]): Promise<(r
 - `workspace/workspace.ts`: the lock key, `workdir`, `materialize`, `discard`, `deleteWorkspace`, `resetPersona`, `applyPersona` and `prepare` take a ref; `PrepareInput` gets `ref` + `handle`.
 - `agents/agent-service.ts`, `spawning/spawn-service.ts`. **Order:** open the transaction → `createPrincipal` → `materialize(ref)` under `lock.run(ref)` → insert → commit. On failure, `discard(ref)`; the transaction rollback removes the principal.
 - `spawning/reaper.ts`, `agents/start.ts`, `uploads/service.ts`, `routes/agents.ts` (pin).
-- `runtime/docker/containers.ts`: `containerName(ref) = \`open-factory-${ref}\``; drop `LABEL_SLUG`; methods take `(agentId, ref)`; `ours()` checks the agent-id label. Also `exec-transport.ts`, `agents/runtimes.ts`, `agents/agent-runtime.ts` (1876, 2905, 2938, 2961), and both calls in `agents/start.ts` (`stopIfRunning` and, since #209, `remove` for a local start).
-- `agents/runtime-spec.ts`: `GIT_*_NAME` = handle; email `${ref}@open-factory.local`; `AgentRuntimeSpec.slug` → `ref` (`packages/harness/src/types.ts:12` and the log ctx).
+- `runtime/docker/containers.ts`: `containerName(ref) = \`brownie-${ref}\``; drop `LABEL_SLUG`; methods take `(agentId, ref)`; `ours()` checks the agent-id label. Also `exec-transport.ts`, `agents/runtimes.ts`, `agents/agent-runtime.ts` (1876, 2905, 2938, 2961), and both calls in `agents/start.ts` (`stopIfRunning` and, since #209, `remove` for a local start).
+- `agents/runtime-spec.ts`: `GIT_*_NAME` = handle; email `${ref}@brownie.local`; `AgentRuntimeSpec.slug` → `ref` (`packages/harness/src/types.ts:12` and the log ctx).
 - `workspace/settings.ts`: the system prompt names the handle.
 - `agents/event-bus.ts`: per-agent channels keyed by agent id (the WS protocol is unchanged here; Task 5.2 moves it to refs).
 - `test/helpers.ts`.
@@ -785,7 +785,7 @@ export async function tagLookupFor(tx: Tx, texts: readonly string[]): Promise<(r
 - [ ] **Step 1: Write failing tests:**
   - "an agent's workdir is named by its ref".
   - Fake Claude: "an agent renamed between two starts keeps its workdir and resumes its session" (same `cwd`, `--resume <sessionId>`).
-  - "a container is named open-factory-<ref>".
+  - "a container is named brownie-<ref>".
 - [ ] **Step 2–4:** Run (FAIL), implement, run + related (PASS).
 - [ ] **Step 5: Commit** `refactor(server): workdirs, containers and channels are keyed by ref and id`.
 

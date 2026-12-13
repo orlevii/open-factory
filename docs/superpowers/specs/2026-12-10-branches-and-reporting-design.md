@@ -335,7 +335,7 @@ Input (`listPeersToolSchema`, `packages/shared/src/agents.ts:319`):
 
 **Framing (proxy R7).** Text entries and input lines can relay injected text as much as results can, so the whole page is reported data:
 - every page starts with the `framing` line;
-- every text entry, input line and result is wrapped with `quoteReported` (from `@open-factory/harness`, as `messaging/forwarder.ts` uses it), which neutralises envelope tags.
+- every text entry, input line and result is wrapped with `quoteReported` (from `@brownie/harness`, as `messaging/forwarder.ts` uses it), which neutralises envelope tags.
 
 **Quoting.** Text, tool lines, input lines and results all go through `quoteReported`, which gains an optional max length (the default 2000 is unchanged). `read_session` passes its caps.
 
@@ -461,11 +461,11 @@ B1 changes no behaviour for an agent without branches. It makes the per-workspac
 | `KeyedMutex` keyed by the agent's ref (`start.ts:249-250`) | Keyed by the **workspace owner's** ref. Every other user of the key (Workspace delete, uploads, pin, AgentConfigStore) resolves the ref through `workspaceOwner()` first, so an upload to a branch takes the same lock as its parent's start. |
 | `stopIfRunning` / `remove` before every start (`start.ts:437–442`) | A `WorkspaceHost` per owner counts live processes. The container is stopped or removed only when the count is 0. A spec-hash change while another process runs doesn't recreate the container: the start uses it as it is, and the first start with no other process recreates it (Q66). The counts start empty at boot, because reconcile stops every leftover container first. |
 | `HOME_SCRUB` before each Docker harness start (`exec-transport.ts:27`, Codex `.agents/skills`) | Runs when the container is created or first started, never while another process of the workspace runs. |
-| `/tmp/open-factory-harness.pid` (`exec-transport.ts:15`) | `/tmp/open-factory-harness-<ref>.pid`, written by `HARNESS_WRAPPER`. `signalHarness` reads its own process's file and keeps the `/proc/<pid>/comm` check. |
+| `/tmp/brownie-harness.pid` (`exec-transport.ts:15`) | `/tmp/brownie-harness-<ref>.pid`, written by `HARNESS_WRAPPER`. `signalHarness` reads its own process's file and keeps the `/proc/<pid>/comm` check. |
 | `forceKill` stops the container (`exec-transport.ts:199-204`) | Kills by the in-container pid (`kill -KILL`, then a `comm` check). It stops the container only when no other process of the workspace runs. |
 | The container stop kills a process's background shells | Each harness runs in its own process group (`setsid` in `HARNESS_WRAPPER`). Stop and force-kill signal the whole group (`kill -TERM -<pgid>`, then `-KILL`), so a process's background shells end with it, not with the container. |
-| The container is named and labelled by agent ref (`open-factory-<ref>`, `containers.ts:59`) | The container, its name and its labels belong to the **workspace owner**. A branch's `docker exec` targets the owner's container. |
-| `.claude-config/` rewritten at every start (`harnesses/claude/workspace.ts:21`) | The process's own config dir (§5) is rewritten. The shared files (`.mcp.json`, `.claude/skills` links) are written only when the content changes. They are identical for every process: identity comes from `OPEN_FACTORY_AGENT_TOKEN` in the env, so `.mcp.json` never differs (spike §3). |
+| The container is named and labelled by agent ref (`brownie-<ref>`, `containers.ts:59`) | The container, its name and its labels belong to the **workspace owner**. A branch's `docker exec` targets the owner's container. |
+| `.claude-config/` rewritten at every start (`harnesses/claude/workspace.ts:21`) | The process's own config dir (§5) is rewritten. The shared files (`.mcp.json`, `.claude/skills` links) are written only when the content changes. They are identical for every process: identity comes from `BROWNIE_AGENT_TOKEN` in the env, so `.mcp.json` never differs (spike §3). |
 | `.codex-home/` rewritten, `skills/` and `rules/` emptied (`codex/workspace.ts:64`) | The process's own `CODEX_HOME`. `.agents/skills` links are shared and written only on change. |
 | `releaseCodexKey` empties `state/agents/<ref>/codex-auth.json` (`codex/credential.ts:137`) | Moves to `state/workspaces/<owner ref>/keys/<ref>.json`, one file per process, and `releaseCodexKey` empties only the stopping process's file. Docker mounts the `keys/` folder read-only at a fixed path when the container is created. Each `CODEX_HOME/auth.json` (local and Docker) is a symlink to its own file, so a branch start never changes the container spec. The ChatGPT account `auth.json` stays shared per account (ADR 0046), and it is never emptied on stop. It is mounted at the owner's `.codex-home/auth.json`, and a branch reaches it through a symlink from its own `CODEX_HOME`. A token refresh through that symlink is unverified (§9.2). |
 
@@ -801,7 +801,7 @@ The full decision log, with alternatives, the proxy's answers and certainties, a
 - **Branches hold no more than the parent.** A branch has the parent's credential, projects, permissions and `may_spawn`, resolved from the parent at each start. It can't be configured separately, so it can't widen anything.
 - **Who can branch.** The Chief of Staff (full powers) and spawned agents can't.
 - **Spawn caps.** No per-spawner cap exists at `badab6b8`. If one is ever reintroduced, it counts per workspace owner (the parent plus its branches), so branches don't multiply it.
-- **Identity.** Each process has its own agent token in its env, minted per agent row. The shared `.mcp.json` holds only `${OPEN_FACTORY_AGENT_TOKEN}`. A branch's factory actions are its own: permission checks see the branch, not the parent.
+- **Identity.** Each process has its own agent token in its env, minted per agent row. The shared `.mcp.json` holds only `${BROWNIE_AGENT_TOKEN}`. A branch's factory actions are its own: permission checks see the branch, not the parent.
 - **Shared credential.**
   - The Claude token is env-only, per process.
   - Each Codex key file belongs to its own process and is emptied only when that process stops.

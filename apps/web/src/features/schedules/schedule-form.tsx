@@ -7,7 +7,7 @@ import {
   SCHEDULE_BODY_MAX,
   type ScheduleItem,
   validateCron,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import {
   type FormEvent,

@@ -1,4 +1,4 @@
-import type { ChatEntry } from "@open-factory/shared";
+import type { ChatEntry } from "@brownie/shared";
 import { formatDay } from "@/features/session/format";
 import { startOfLocalDay } from "@/features/viewport/clock";
 

@@ -27,7 +27,7 @@ A plain list inside the page body, not cards (DESIGN.md: dense, structure from r
 [▲] Working   Dev agent   dev                                  Unsandboxed
 ```
 
-- **Status:** a fixed 12×12px slot holding either the 6px dot in `--status-<name>` or, for `working`, the `.of-tooth` (DESIGN.md → The pitch), so labels line up. Always followed by the label (Status Is Never Colour Alone). S3 labels: Hibernated, Working, Idle, Errored. After a server boot every agent is Hibernated until it is messaged.
+- **Status:** a fixed 12×12px slot holding either the 6px dot in `--status-<name>` or, for `working`, the `.bwn-tooth` (DESIGN.md → The pitch), so labels line up. Always followed by the label (Status Is Never Colour Alone). S3 labels: Hibernated, Working, Idle, Errored. After a server boot every agent is Hibernated until it is messaged.
 - **Display name** in 14px ink; **slug** in Geist Mono 13px muted (it is an identifier).
 - **Unsandboxed** badge at the right: 13px muted text in a 1px `rule` outline, radius `sm`, no fill, no colour. No tooltip here (it would be an interactive element inside a link); the session view's agent strip explains it.
 - Empty: "No agents yet. Run `pnpm seed:dev-agent` to create the dev agent." (one muted line, the command in mono).
@@ -50,7 +50,7 @@ A plain list inside the page body, not cards (DESIGN.md: dense, structure from r
 ```
 
 - The page is a column filling the content area: header, agent strip, timeline, composer pinned to the bottom. No outer page scroll.
-- **Header (48px):** the `PageHeader` with the display name as the h1, then the status (slot + label) through a new optional `meta` slot on `PageHeader` (spec §15), then the actions on the right. `document.title` = "Working · Dev agent · Open Factory" (status first, so a background tab shows when the agent finishes).
+- **Header (48px):** the `PageHeader` with the display name as the h1, then the status (slot + label) through a new optional `meta` slot on `PageHeader` (spec §15), then the actions on the right. `document.title` = "Working · Dev agent · Brownie" (status first, so a background tab shows when the agent finishes).
 - **Agent strip (32px):** muted 13px text on the ground with a bottom `rule`: the slug in mono, then "Unsandboxed: runs directly on this machine". This strip is where later specs add "waiting on: pnpm test (background, 3m)", "pinned by 2 crons", usage and linked tasks, so the header never has to hold them. On narrow screens it wraps; it never moves into the timeline.
 - Timeline content is capped at 52rem and left-aligned with the page gutter, so long lines stay readable and the left edge lines up with the header.
 - Header actions are ghost buttons with icon + label: **Compact** (`Minimize2`) and **Interrupt** (`Square`). S5 adds Restart in the same slot. Below `md` they become icon buttons with `aria-label`s and tooltips.
@@ -82,7 +82,7 @@ One continuous column in seq order. No bubbles, no avatars, no left/right alignm
 
 ### 4.2 Working indicator
 
-While the status is `working`, the last row of the timeline is a 24px line with the `.of-tooth` and "Working". It is static (the loading mark is the only authored animation) and disappears instantly when the status changes.
+While the status is `working`, the last row of the timeline is a 24px line with the `.bwn-tooth` and "Working". It is static (the loading mark is the only authored animation) and disappears instantly when the status changes.
 
 ### 4.3 Scrolling and deep links
 

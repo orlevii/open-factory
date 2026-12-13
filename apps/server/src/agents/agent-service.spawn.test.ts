@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
@@ -51,7 +51,7 @@ async function setup() {
     await app.db.insert(schema.projects).values({
       id: randomUUID(),
       name,
-      hostPath: mkdtempSync(path.join(tmpdir(), `of-${name}-`)),
+      hostPath: mkdtempSync(path.join(tmpdir(), `bwn-${name}-`)),
     });
   for (const name of ["work", "spare"]) {
     const id = randomUUID();
@@ -118,7 +118,7 @@ async function toolsOf(app: T, driver: FakeDriver, handle: string, cookie: strin
   await rt?.settled();
   const r = await mcpCall(
     `http://127.0.0.1:${app.app.agentListener.port}`,
-    p.spec.env.OPEN_FACTORY_AGENT_TOKEN as string,
+    p.spec.env.BROWNIE_AGENT_TOKEN as string,
     "tools/list",
     {},
   );

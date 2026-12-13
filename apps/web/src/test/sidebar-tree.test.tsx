@@ -1,4 +1,4 @@
-import type { AgentSummary, ServerMessage } from "@open-factory/shared";
+import type { AgentSummary, ServerMessage } from "@brownie/shared";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -23,7 +23,7 @@ import { longPress } from "@/test/long-press";
 import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
 
-// Render probes: the tree reads `of-tree-expanded` once per render, a row reads its unread count
+// Render probes: the tree reads `bwn-tree-expanded` once per render, a row reads its unread count
 // once per render. Both wrap the real hooks.
 const probe = vi.hoisted(() => ({ tree: 0, rows: {} as Record<string, number> }));
 vi.mock("@/lib/prefs", async (orig) => {
@@ -31,7 +31,7 @@ vi.mock("@/lib/prefs", async (orig) => {
   return {
     ...real,
     usePref: ((...args: Parameters<typeof real.usePref>) => {
-      if (args[0] === "of-tree-expanded") probe.tree++;
+      if (args[0] === "bwn-tree-expanded") probe.tree++;
       return real.usePref(...args);
     }) as typeof real.usePref,
   };
@@ -141,7 +141,7 @@ async function push(qc: QueryClient, f: Frame) {
 
 const row = (name: string) => screen.getByRole("treeitem", { name: new RegExp(`^${name}`) });
 const rowEl = (handle: string) => document.querySelector(`[data-agent-row="${refFor(handle)}"]`);
-const stored = () => localStorage.getItem("of-tree-expanded");
+const stored = () => localStorage.getItem("bwn-tree-expanded");
 const resetProbe = () => {
   probe.tree = 0;
   probe.rows = {};
@@ -210,7 +210,7 @@ test("a new navigation reveals the active agent again, even back to one whose an
 });
 
 test("a user toggle writes only that handle, pruned to live agents", async () => {
-  localStorage.setItem("of-tree-expanded", JSON.stringify({ gone: true }));
+  localStorage.setItem("bwn-tree-expanded", JSON.stringify({ gone: true }));
   setup();
   await screen.findByRole("tree");
   await userEvent.click(row("Bravo").querySelector("[data-chevron]") as HTMLElement);
@@ -257,7 +257,7 @@ test("APG keys: one tab stop, ↓/↑, →/← open/close and move, Home/End, En
 });
 
 test("with B expanded, an agent_status frame re-renders C's row only", async () => {
-  localStorage.setItem("of-tree-expanded", JSON.stringify({ [refFor("b")]: true }));
+  localStorage.setItem("bwn-tree-expanded", JSON.stringify({ [refFor("b")]: true }));
   const { qc } = setup();
   await screen.findByRole("tree");
   resetProbe();
@@ -342,13 +342,13 @@ test("the selected tree row has no tooth, a selected fill and medium weight", as
   await screen.findByRole("tree");
   const alpha = row("Alpha");
   expect(alpha).toHaveAttribute("aria-current", "page");
-  expect(alpha.querySelector(".of-tooth")).toBeNull();
+  expect(alpha.querySelector(".bwn-tooth")).toBeNull();
 });
 
 test("a manager's working count keeps its tooth", async () => {
   setup({ list: agents({ c: { status: "working" } }) });
   await screen.findByRole("tree");
-  expect(rowEl("b")?.querySelector(".of-row-count .of-tooth")).not.toBeNull();
+  expect(rowEl("b")?.querySelector(".bwn-row-count .bwn-tooth")).not.toBeNull();
 });
 
 test("the selected rail row has no tooth and the selected fill", async () => {
@@ -361,7 +361,7 @@ test("the selected rail row has no tooth and the selected fill", async () => {
   const charlie = within(rail).getByRole("link", { name: /Charlie/ });
   expect(charlie).toHaveAttribute("aria-current", "page");
   // Charlie is not working, so any tooth here would be the selection's; Alpha's is a status mark.
-  expect(charlie.querySelector(".of-tooth")).toBeNull();
+  expect(charlie.querySelector(".bwn-tooth")).toBeNull();
 });
 
 test("every agent row's name carries a tooltip with its facts, truncated or not", async () => {

@@ -4,7 +4,7 @@ import {
   createProfileBodySchema,
   profileDescriptionSchema,
   RESERVED_PROFILE_NAMES,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useSuspenseQueries } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";

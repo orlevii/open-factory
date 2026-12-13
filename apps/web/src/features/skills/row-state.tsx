@@ -1,4 +1,4 @@
-import type { RowState as RowStateName } from "@open-factory/shared";
+import type { RowState as RowStateName } from "@brownie/shared";
 import { ArrowUpCircle, CircleAlert, CircleDashed, TriangleAlert } from "lucide-react";
 import { memo } from "react";
 import { Elapsed } from "@/components/elapsed";

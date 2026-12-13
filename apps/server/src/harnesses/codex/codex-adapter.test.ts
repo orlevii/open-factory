@@ -1,8 +1,8 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { localTransport } from "@open-factory/harness";
-import { createFakeCodex } from "@open-factory/harness/testing";
+import { localTransport } from "@brownie/harness";
+import { createFakeCodex } from "@brownie/harness/testing";
 import { expect, onTestFinished, test } from "vitest";
 import { FakeDriver } from "../../agents/testing/fake-driver.ts";
 import { buildInstructions } from "../../workspace/instructions.ts";
@@ -52,7 +52,7 @@ const registry = (codexHost: string, label: string | undefined) =>
     image: {
       docker: {
         imageId: async () => "sha256:x",
-        imageLabel: async (_ref, l) => (l === "io.open-factory.codex.version" ? label : "2.1.0"),
+        imageLabel: async (_ref, l) => (l === "io.brownie.codex.version" ? label : "2.1.0"),
       },
       ref: "img",
     },

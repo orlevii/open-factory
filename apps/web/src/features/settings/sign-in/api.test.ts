@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { expect, it } from "vitest";
 import { isRetryableWaitError } from "./api";
 

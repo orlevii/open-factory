@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - **Pre-release, ADR 0028.** No backward compatibility, no shims, no data migration. Schema changes ship only as the generated Drizzle migration (`pnpm db:generate`). **Reset step**, stated in every PR body: drop the database and recreate agents. Agents created before I2 fail the overlay schema, and their copied template skills collide with the new links.
-- **No real Claude.** Never run real Claude. Never read `~/.open-factory-spike`. Tests and evidence use fake Claude only.
+- **No real Claude.** Never run real Claude. Never read `~/.brownie-spike`. Tests and evidence use fake Claude only.
 - **Database tests run only in CI.** Server tests that need Postgres (`createTestDb` in `apps/server/src/test/helpers.ts`) run in CI only, because the local Postgres role is unavailable. Locally, run the pure tests and the web tests. Push and read CI for the DB suites.
 - **React.** Every task that touches `apps/web`: the implementer and the reviewer invoke `vercel-react-best-practices` and follow it. Next-only rules don't apply (this is React + Vite + TanStack).
 - **I4 form rules.** Use the reserved `FieldNote` line, `useFieldErrors`, `FormOutcome` and `field-stack`. Client field and form messages are at most 40 characters, held in the exported constants (`MSG` / `FIELD_MSG` / `FORM_MSG`), and the length tests cover them.
@@ -26,7 +26,7 @@
   - value ≤ 32 KB;
   - ≤ 200 items per list;
   - ≤ 50 MCP servers.
-- **`FACTORY_ENV_NAMES`:** `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, plus the prefix `OPEN_FACTORY_`.
+- **`FACTORY_ENV_NAMES`:** `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL`, plus the prefix `BROWNIE_`.
 - **I5 owns the `enabledPlugins` rule (S1).** I2 keeps it a warning: it is ignored and derived from `plugins`. Only `permissions.defaultMode` becomes an error.
 - **I7 inputs (spec §19).** These are recorded, not built:
   - the `agent` caller policy for `validateEffective`: deny rules add-only, and a default-deny key list (`hooks`, `apiKeyHelper`, `additionalDirectories`, `statusLine`-style commands; unknown keys refused until allowed);
@@ -36,7 +36,7 @@
 
 ## Branches
 
-All work happens in the worktree `/Users/orlevi/projects/open-factory/.worktrees/spec-i2`.
+All work happens in the worktree `/Users/orlevi/projects/brownie/.worktrees/spec-i2`.
 
 - **Part A**, `i2/1-overlay`: cut from `spec/i2-agent-config`. Before cutting, merge the latest I1 branch on origin into the spec branch (`i1/4-send-command` if it exists, else `spec/i1-chat-and-session`).
 - **Part B**, `i2/2-colour`: cut from `i2/1-overlay`.
@@ -45,7 +45,7 @@ All work happens in the worktree `/Users/orlevi/projects/open-factory/.worktrees
 Before pushing each part, merge in the branch below it (and I1's latest).
 
 ```bash
-cd /Users/orlevi/projects/open-factory/.worktrees/spec-i2
+cd /Users/orlevi/projects/brownie/.worktrees/spec-i2
 git fetch origin
 git merge --no-edit origin/i1/4-send-command 2>/dev/null || git merge --no-edit origin/spec/i1-chat-and-session
 git checkout -b i2/1-overlay
@@ -137,7 +137,7 @@ Implements spec §5.1 and §10 (schemas only).
   - `type ConfigDoc = { template: Record<string, unknown>; settings: Record<string, unknown>; mcp: { mcpServers: Record<string, unknown> } }`;
   - `OVERLAY_LIMITS = { bytes: 256*1024, item: 1000, value: 32*1024, listItems: 200, mcpServers: 50 }`;
   - `ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/`;
-  - `FACTORY_ENV_NAMES: readonly string[]` and `isFactoryEnvName(name): boolean` (true for the listed names and any `OPEN_FACTORY_*`);
+  - `FACTORY_ENV_NAMES: readonly string[]` and `isFactoryEnvName(name): boolean` (true for the listed names and any `BROWNIE_*`);
   - `MODEL_ALIASES`, `MODEL_IDS`, `modelSchema`.
 
 - [ ] **Step 1: Write failing tests** in `config.test.ts`:
@@ -172,7 +172,7 @@ describe("agentOverlaySchema", () => {
   });
   it("refuses factory env names in settings.env and secrets", () => {
     expect(agentOverlaySchema.safeParse({ settings: { env: { ANTHROPIC_API_KEY: "x" } } }).success).toBe(false);
-    expect(agentOverlaySchema.safeParse({ template: { secrets: ["OPEN_FACTORY_X"] } }).success).toBe(false);
+    expect(agentOverlaySchema.safeParse({ template: { secrets: ["BROWNIE_X"] } }).success).toBe(false);
   });
   it("refuses an MCP server named factory and more than 50 servers", () => {
     expect(agentOverlaySchema.safeParse({ mcp: { mcpServers: { factory: {} } } }).success).toBe(false);
@@ -181,7 +181,7 @@ describe("agentOverlaySchema", () => {
   });
   it("isFactoryEnvName", () => {
     expect(isFactoryEnvName("CLAUDE_CONFIG_DIR")).toBe(true);
-    expect(isFactoryEnvName("OPEN_FACTORY_URL")).toBe(true);
+    expect(isFactoryEnvName("BROWNIE_URL")).toBe(true);
     expect(isFactoryEnvName("GH_TOKEN")).toBe(false);
   });
 });
@@ -369,7 +369,7 @@ Implements spec §5.3.
   - `permissions.defaultMode` in a template's settings.json is now an **error**;
   - `enabledPlugins` stays a warning;
   - `settings.env.ANTHROPIC_API_KEY` is an error ("ANTHROPIC_API_KEY is set by the factory.", ≤ 40 characters with a short name; the constant lives in `FIELD_MSG`);
-  - a `secrets` entry `OPEN_FACTORY_X` is an error;
+  - a `secrets` entry `BROWNIE_X` is an error;
   - a symlinked `skills/x` is an error ("skills/x must be a folder, not a link.");
   - a symlinked `skills/` folder is an error;
   - `${X}` in an MCP env with X not in secrets or env gives a warning;
@@ -472,7 +472,7 @@ Implements spec §6.4.
   - a symlinked entry is refused;
   - a symlinked `skills/` pointing into `state/agents/bob` is refused, both by `resolveTemplateSkills` and by `checkMounts`;
   - a real skill folder under `FACTORY_HOME/templates/t/skills/x` is allowed as a ro mount;
-  - all of these run with the **default layout** (`FACTORY_HOME` = `<HOME>/open-factory`):
+  - all of these run with the **default layout** (`FACTORY_HOME` = `<HOME>/brownie`):
     - a real template skill mounts;
     - a skill entry symlinked to `~/.ssh` is refused, by `resolveTemplateSkills` (validation) and by `checkMounts` (start);
     - a skill entry symlinked to `state/agents/bob` is refused at both stages;
@@ -627,7 +627,7 @@ Implements spec §7.3 UI and §12.1 (agent GET/PUT). **Web:** the implementer an
 
 ### Task A15: Product docs (main checkout) and PR 1
 
-- [ ] **Step 1:** Update the gitignored product docs in `/Users/orlevi/projects/open-factory/docs/product/`, per spec §15:
+- [ ] **Step 1:** Update the gitignored product docs in `/Users/orlevi/projects/brownie/docs/product/`, per spec §15:
   - `concepts/agent-template.md`, `concepts/agent.md`;
   - `architecture/workspace.md` (including the rewritten plugins paragraph), `context-assembly.md`, `data-model.md`, `agent-runtime.md`;
   - `behavior/administration.md`;
@@ -645,7 +645,7 @@ Implements spec §7.3 UI and §12.1 (agent GET/PUT). **Web:** the implementer an
   - the restart line;
   - acceptance criteria 2 and 4, end to end: overlay set through the API; template skill added on disk; the agent restarts; a message wakes it; the new `system/init` shows the skill.
   
-  Command: `cd /Users/orlevi/projects/open-factory/docs/product/ui-review/u4-evidence/harness && ./run.sh <check.py>` (write the check scripts under `docs/product/ui-review/i2-evidence/`, beside the harness's style). Hold `/tmp/of-v002-heavy.lock` for the run.
+  Command: `cd /Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness && ./run.sh <check.py>` (write the check scripts under `docs/product/ui-review/i2-evidence/`, beside the harness's style). Hold `/tmp/of-v002-heavy.lock` for the run.
 - [ ] **Step 5:** Merge in the latest I1 branch. Push `i2/1-overlay`. Open a **draft** PR with base = I1's last branch (`i1/4-send-command`, else `spec/i1-chat-and-session`) and title `feat: agent config overlay on live templates`.
   - The body follows `.github/pull_request_template.md` (What, Why, Approach bullets "X, rather than Y, because Z", Changes by area), with the HTML comments removed.
   - It links the spec, this plan and #142, states the **reset step**, and lists the product docs updated.
@@ -982,7 +982,7 @@ Implements spec §12.5 and DESIGN.md amendment 6. **Web:** the implementer and r
   - `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`;
   - the dev loop from a clean clone (temp dir, frozen install, `pnpm dev` with the harness env and fake Claude, open the Configuration page, save an overlay);
   - release the lock.
-- [ ] **Step 4: Real-browser check of the UI acceptance criteria.** Chromium and WebKit headless, through `/Users/orlevi/projects/open-factory/docs/product/ui-review/u4-evidence/harness/run.sh` (its lock) **and** `/tmp/of-v002-heavy.lock`, fake Claude only, never real agents. Write the check scripts under `docs/product/ui-review/i2-evidence/`.
+- [ ] **Step 4: Real-browser check of the UI acceptance criteria.** Chromium and WebKit headless, through `/Users/orlevi/projects/brownie/docs/product/ui-review/u4-evidence/harness/run.sh` (its lock) **and** `/tmp/of-v002-heavy.lock`, fake Claude only, never real agents. Write the check scripts under `docs/product/ui-review/i2-evidence/`.
   - **Full matrix** (1440, 1024, 390, and 200% text) **only** on the agent Configuration page and the template Configuration tab, with worst-case data:
     - 40 template allow rules plus 3 on the agent;
     - 10 MCP servers with long names, URLs and commands;

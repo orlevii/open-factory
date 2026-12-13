@@ -1,4 +1,4 @@
-import type { PushView } from "@open-factory/shared";
+import type { PushView } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { reportVisibility, VISIBLE_REFRESH_MS, viewOfPath } from "./visibility-report";
 

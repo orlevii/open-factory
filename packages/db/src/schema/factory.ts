@@ -4,7 +4,7 @@ import type {
   KitYaml,
   ProfileIndexed,
   ProfileIssue,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { sql } from "drizzle-orm";
 import {
   boolean,

@@ -1,4 +1,4 @@
-import type { FolderListing, OpenFile, SavedFile } from "@open-factory/shared";
+import type { FolderListing, OpenFile, SavedFile } from "@brownie/shared";
 import type { LinkOptions } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext } from "react";
 

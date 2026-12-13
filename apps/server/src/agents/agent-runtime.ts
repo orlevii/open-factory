@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { MessageRow, RuntimeJournal } from "@open-factory/db";
+import type { MessageRow, RuntimeJournal } from "@brownie/db";
 import {
   type AgentRuntimeSpec,
   type BatchRow,
@@ -13,7 +13,7 @@ import {
   type LiveEvent,
   neutraliseEnvelopeTags,
   ProcessNotRunningError,
-} from "@open-factory/harness";
+} from "@brownie/harness";
 import {
   type AgentStatus,
   type AgentStatusFrame,
@@ -46,8 +46,8 @@ import {
   statusOf,
   type TakeoverLive,
   taskKey,
-} from "@open-factory/shared";
-import { type MentionPrincipal, mentionOf, renderMentions } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { type MentionPrincipal, mentionOf, renderMentions } from "@brownie/shared/mentions";
 import {
   type BrowserPort,
   type BrowserStartProblem,

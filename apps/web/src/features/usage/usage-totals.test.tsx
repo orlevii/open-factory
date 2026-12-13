@@ -1,4 +1,4 @@
-import type { Totals } from "@open-factory/shared";
+import type { Totals } from "@brownie/shared";
 import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { UsageTotals } from "./usage-totals";

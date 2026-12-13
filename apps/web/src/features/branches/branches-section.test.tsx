@@ -1,4 +1,4 @@
-import type { AgentSummary, BranchList, BranchRow } from "@open-factory/shared";
+import type { AgentSummary, BranchList, BranchRow } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -282,7 +282,7 @@ test("Archived branches · 12 starts collapsed and remembers being opened for th
   expect(screen.queryByRole("link")).toBeNull();
   await userEvent.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "true");
-  expect(localStorage.getItem(`of.branches.archived.v1:${a.ref}`)).toBe("1");
+  expect(localStorage.getItem(`bwn.branches.archived.v1:${a.ref}`)).toBe("1");
   first.unmount();
   setup(a, list([], archivedList(12)));
   expect(await screen.findByRole("button", { name: "Archived branches · 12" })).toHaveAttribute(

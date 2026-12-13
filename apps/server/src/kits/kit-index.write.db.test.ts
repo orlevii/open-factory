@@ -230,7 +230,7 @@ test("env tier 1 for everyone (constant message for a name that isn't plain), ti
     h.idx.writeFile(
       "envs",
       "kit.yaml",
-      "env:\n  CLAUDE_CONFIG_DIR: /x\n  OPEN_FACTORY_lower: y\n",
+      "env:\n  CLAUDE_CONFIG_DIR: /x\n  BROWNIE_lower: y\n",
       h.hashOf("envs", "kit.yaml"),
       human,
     ),
@@ -239,7 +239,7 @@ test("env tier 1 for everyone (constant message for a name that isn't plain), ti
     "CLAUDE_CONFIG_DIR is set by the factory.",
     "Reserved by the factory.",
   ]);
-  expect(JSON.stringify(t1)).not.toContain("OPEN_FACTORY_lower");
+  expect(JSON.stringify(t1)).not.toContain("BROWNIE_lower");
   const mcp = await issuesOf(
     h.idx.writeFile(
       "envs",

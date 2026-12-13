@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { MSG } from "@open-factory/shared";
+import { MSG } from "@brownie/shared";
 import { beforeEach, describe, expect, test } from "vitest";
 import { FieldError } from "../errors.ts";
 import { checkSkillFolder, forbiddenSet } from "./forbidden.ts";
@@ -14,11 +14,11 @@ let sock: string;
 let ctx: { home: string; factoryHome: string; dockerSockets: string[] };
 
 beforeEach(() => {
-  home = tmp("of-forbidden-home-");
-  factoryHome = path.join(home, "open-factory");
+  home = tmp("bwn-forbidden-home-");
+  factoryHome = path.join(home, "brownie");
   mkdirSync(path.join(factoryHome, "state"), { recursive: true });
   mkdirSync(path.join(home, "code/skills"), { recursive: true });
-  sock = path.join(tmp("of-sock-"), "docker.sock");
+  sock = path.join(tmp("bwn-sock-"), "docker.sock");
   writeFileSync(sock, "");
   ctx = { home, factoryHome, dockerSockets: [sock] };
 });
@@ -43,7 +43,7 @@ describe("forbiddenSet", () => {
   });
 
   test("a linked spelling of a path is forbidden under its real path too", async () => {
-    const alias = path.join(tmp("of-alias-"), "fh");
+    const alias = path.join(tmp("bwn-alias-"), "fh");
     symlinkSync(factoryHome, alias);
     const set = await forbiddenSet({ ...ctx, factoryHome: alias });
     const paths = set.filter((f) => f.name === "FACTORY_HOME").map((f) => f.path);
@@ -62,7 +62,7 @@ describe("checkSkillFolder", () => {
   });
 
   test("refuses FACTORY_HOME, anything under it and its ancestors with the factory message", async () => {
-    const elsewhere = tmp("of-fh-");
+    const elsewhere = tmp("bwn-fh-");
     const c = { ...ctx, factoryHome: path.join(elsewhere, "deep/fh") };
     mkdirSync(path.join(c.factoryHome, "x"), { recursive: true });
     expect(await refusal(c.factoryHome, c)).toBe(MSG.folderFactory);

@@ -1,7 +1,7 @@
 import type { AddressInfo } from "node:net";
-import { schema } from "@open-factory/db";
-import { createFakeClaude } from "@open-factory/harness/testing";
-import type { ServerMessage, UserAdminItem } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { createFakeClaude } from "@brownie/harness/testing";
+import type { ServerMessage, UserAdminItem } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";

@@ -1,4 +1,4 @@
-import { ApiError, type SecretSummary } from "@open-factory/shared";
+import { ApiError, type SecretSummary } from "@brownie/shared";
 import { useRef, useState } from "react";
 import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";

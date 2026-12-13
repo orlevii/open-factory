@@ -1,5 +1,5 @@
+import type { HarnessId } from "@brownie/shared";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
-import type { HarnessId } from "@open-factory/shared";
 import type { AgentRecord } from "../principals/principal-store.ts";
 
 export type { McpServer };

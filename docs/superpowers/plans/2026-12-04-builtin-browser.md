@@ -25,17 +25,17 @@
 
 ## How to run
 
-- **Worktree:** `/home/ubuntu/projects/open-factory/.worktrees/browser`. PR branches are `feat/browser`, `feat/browser-2` … `feat/browser-5`, each branched off the previous one.
+- **Worktree:** `/home/ubuntu/projects/brownie/.worktrees/browser`. PR branches are `feat/browser`, `feat/browser-2` … `feat/browser-5`, each branched off the previous one.
 - **Test Postgres** (once): `docker run -d --name browser-pg -e POSTGRES_PASSWORD=password -p 5471:5432 postgres:18`.
 - **Every server test command** pins it:
   `DATABASE_URL=postgres://postgres:password@localhost:5471/factory pnpm vitest run <files>`
   (`createMigratedTestDatabase` copies per-test databases on that server). Never port 5432: it's live.
 - **Never the full suite** (2 vCPUs). Name the changed test files and their callers' test files.
-- **Typecheck, scoped:** `pnpm --filter @open-factory/server exec tsc --noEmit --checkers 1`, the same for `@open-factory/shared`, `@open-factory/web` and `@open-factory/db`.
+- **Typecheck, scoped:** `pnpm --filter @brownie/server exec tsc --noEmit --checkers 1`, the same for `@brownie/shared`, `@brownie/web` and `@brownie/db`.
 - **Lint, scoped:** `pnpm exec biome check <changed paths>`.
 - **Migrations:** `pnpm db:generate` after a schema change; commit the generated SQL and `meta/`.
 - **Smoke runs:** `PORT=3171` (the agent listener defaults to 3172) with `FACTORY_HOME=$(mktemp -d)` and the pinned `DATABASE_URL`. Never 3000 or 3001.
-- **Real-browser tests:** `FACTORY_BROWSER_TESTS=1 FACTORY_BROWSER_IMAGE=open-factory-browser:test DATABASE_URL=… pnpm vitest run apps/server/src/browser/browser.int.test.ts`, after `docker build -t open-factory-browser:test images/browser`.
+- **Real-browser tests:** `FACTORY_BROWSER_TESTS=1 FACTORY_BROWSER_IMAGE=brownie-browser:test DATABASE_URL=… pnpm vitest run apps/server/src/browser/browser.int.test.ts`, after `docker build -t brownie-browser:test images/browser`.
 - **Commits:** `env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL git commit -m "…"`. The author is Or Levi, with no Co-Authored-By trailer.
 - Never force-push.
 
@@ -48,8 +48,8 @@
 - The proxy password never appears in Chromium's flags, `ps`, the environment, an event or a log line. It lives only in `browser-run/proxy.conf` (0600).
 - Typed and pasted text is never logged or stored.
 - The relay never logs message bodies or tokens.
-- Labels use the code's prefix: `io.open-factory.browser-of`, `io.open-factory.spec-hash`, `io.open-factory.image-id`.
-- The container name is `open-factory-browser-<ref>` and the network `open-factory-browser` (`com.docker.network.bridge.enable_icc=false`).
+- Labels use the code's prefix: `io.brownie.browser-of`, `io.brownie.spec-hash`, `io.brownie.image-id`.
+- The container name is `brownie-browser-<ref>` and the network `brownie-browser` (`com.docker.network.bridge.enable_icc=false`).
 - The forwarder listens on `0.0.0.0:9410` in the container and is published to host `127.0.0.1:0`. Chromium's CDP is on container `127.0.0.1:9222`.
 - Agent env: `AGENT_BROWSER_CDP=ws://<host>:<agentPort>/browser` and `AGENT_BROWSER_CDP_HEADERS={"Authorization":"Bearer <process MCP token>"}`.
 - The profile is `<FACTORY_HOME>/state/agents/<ref>/browser-profile`; run files are `<FACTORY_HOME>/state/agents/<ref>/browser-run/` (0700, files 0600). Downloads go to `<workdir>/downloads`.
@@ -70,7 +70,7 @@
 
 # PR 1: `feat/browser`, the spec, the plan, the browser image and CI
 
-Ships `ghcr.io/orlevii/open-factory/browser:*`, smoke-tested in CI, and agent-browser in the base image. No server change. Old viewports untouched (the base `browser` target stays until PR 4).
+Ships `ghcr.io/orlevii/brownie/browser:*`, smoke-tested in CI, and agent-browser in the base image. No server change. Old viewports untouched (the base `browser` target stays until PR 4).
 
 ### Task 1.1: The browser image and its launcher
 
@@ -93,7 +93,7 @@ Ships `ghcr.io/orlevii/open-factory/browser:*`, smoke-tested in CI, and agent-br
   - `node images/browser/test/cdp.mjs <port> <token> load about:blank` → prints `loaded`.
   - `node … close` (`Browser.close`), then `docker wait` returns `0` within 5 s.
   - Repeat the run with `501:20` (Mac-style).
-- [ ] **Step 2: Run** `images/browser/test/smoke.sh open-factory-browser:test`. Expected: it fails (no image).
+- [ ] **Step 2: Run** `images/browser/test/smoke.sh brownie-browser:test`. Expected: it fails (no image).
 - [ ] **Step 3: Write the Dockerfile** per §3.
   - `FROM debian:bookworm-slim`.
   - One apt layer for `ca-certificates tini xvfb xauth fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-dejavu fonts-freefont-ttf nginx-light tinyproxy`, then a separate layer for `chromium` (the ~500 MB layer, last, so font bumps don't re-download it).
@@ -113,7 +113,7 @@ Ships `ghcr.io/orlevii/open-factory/browser:*`, smoke-tested in CI, and agent-br
   - `proxy_pass http://127.0.0.1:9222`, `proxy_http_version 1.1`, `Host 127.0.0.1:9222`, `Upgrade`/`Connection` passed, `Authorization ""`;
   - read and send timeouts `1d`.
 - [ ] **Step 6: Build and run the smoke test.**
-  Run: `docker build -t open-factory-browser:test images/browser && images/browser/test/smoke.sh open-factory-browser:test`
+  Run: `docker build -t brownie-browser:test images/browser && images/browser/test/smoke.sh brownie-browser:test`
   Expected: every `ok …` line, exit 0. **Verify item (T23):** record in spec §3 "User" that uid 4242 (no passwd) and 501 started. If Chromium refuses with no passwd entry, set `--user-data-dir` plus `HOME` (already set) and retry. If it still fails, add a writable `/etc/passwd` entry from the launcher (`echo "browser:x:$(id -u):$(id -g)::/tmp/home:/bin/sh" >> /etc/passwd` with `/etc/passwd` made group-writable in the image), and record that.
 - [ ] **Step 7: Write `README.md`:** contents, licences (§13), the mounts and env contract above, how to run it by hand, and the seccomp diff pointer.
 - [ ] **Step 8: Commit** `feat(browser): the browser image and its launcher`.
@@ -138,19 +138,19 @@ Ships `ghcr.io/orlevii/open-factory/browser:*`, smoke-tested in CI, and agent-br
 
 **Files:**
 - Create: `.github/workflows/browser-image.yml`, `.github/workflows/browser-image-build.yml`
-- Modify: `.github/workflows/base-image-merge.yml` (add input `image`, default `ghcr.io/orlevii/open-factory/base`, replacing the hard-coded `IMAGE` env)
+- Modify: `.github/workflows/base-image-merge.yml` (add input `image`, default `ghcr.io/orlevii/brownie/base`, replacing the hard-coded `IMAGE` env)
 - Modify: `images/base/Dockerfile` (move the `npm i -g --ignore-scripts "agent-browser@${AGENT_BROWSER_VERSION}"` block from the `browser` stage into `base`; the `browser` stage keeps only Chromium, until PR 4)
 - Modify: `images/base/test/smoke.sh` (assert `agent-browser --version` equals `images/base/agent-browser-version`), `images/base/README.md`
 
 **Interfaces:**
-- Produces: tags `ghcr.io/orlevii/open-factory/browser:latest`, `:sha-<short>`, and `:X.Y.Z` on a `browser-vX.Y.Z` git tag; `FACTORY_BROWSER_IMAGE`'s default in PR 2 is `ghcr.io/orlevii/open-factory/browser:latest`.
+- Produces: tags `ghcr.io/orlevii/brownie/browser:latest`, `:sha-<short>`, and `:X.Y.Z` on a `browser-vX.Y.Z` git tag; `FACTORY_BROWSER_IMAGE`'s default in PR 2 is `ghcr.io/orlevii/brownie/browser:latest`.
 
 - [ ] **Step 1: Write `browser-image-build.yml`** (reusable, a matrix over amd64 and arm64 runners, as `base-image-build.yml`):
   - build with load, run `images/browser/test/smoke.sh`, `shellcheck images/browser/launch.sh images/browser/test/smoke.sh images/browser/seccomp/generate.sh`, and `generate.sh && git diff --exit-code`;
   - push by digest only when publishing.
 - [ ] **Step 2: Write `browser-image.yml`:**
   - triggers: a push to main on `images/browser/**` or the workflow files, tags `browser-v[0-9]+.[0-9]+.[0-9]+`, PRs on the same paths, the weekly schedule, and dispatch;
-  - then `browser-image-build.yml`, then `base-image-merge.yml` with `image: ghcr.io/orlevii/open-factory/browser`, `prefix: ""`, `latest: latest`.
+  - then `browser-image-build.yml`, then `base-image-merge.yml` with `image: ghcr.io/orlevii/brownie/browser`, `prefix: ""`, `latest: latest`.
 - [ ] **Step 3: Base changes.**
   - Move agent-browser into `base` and extend `images/base/test/smoke.sh`.
   - Pass `agent_browser_version` to the base build (it's already resolved in `base-image.yml`).
@@ -239,7 +239,7 @@ wait(containerId: string, timeoutMs: number): Promise<"exited" | "timeout">;
 
 **Files:**
 - Create: `apps/server/src/browser/support.ts`, `apps/server/src/browser/spec.ts`, `apps/server/src/browser/seccomp.ts`
-- Modify: `apps/server/src/config.ts` (`FACTORY_BROWSER_IMAGE`, default `ghcr.io/orlevii/open-factory/browser:latest`), `apps/server/src/workspace/paths.ts` (`browserProfileDir(home, ref)`, `browserRunDir(home, ref)`)
+- Modify: `apps/server/src/config.ts` (`FACTORY_BROWSER_IMAGE`, default `ghcr.io/orlevii/brownie/browser:latest`), `apps/server/src/workspace/paths.ts` (`browserProfileDir(home, ref)`, `browserRunDir(home, ref)`)
 - Test: `apps/server/src/browser/support.test.ts`, `apps/server/src/browser/spec.test.ts`
 
 **Interfaces:**
@@ -250,9 +250,9 @@ export type Unsupported = "rootless" | "remote" | "root";
 export async function browserSupport(d: { docker: Pick<DockerClient,"info">; env: NodeJS.ProcessEnv; uid: number }): Promise<{ ok: true } | { ok: false; reason: Unsupported }>;
 export const UNSUPPORTED_NOTICE = "The built-in browser needs Docker on this computer, not rootless or remote, and a factory not running as root.";
 // spec.ts
-export const BROWSER_NETWORK = "open-factory-browser";
-export const browserContainerName = (ref: string) => `open-factory-browser-${ref}`;
-export const LABEL_BROWSER_OF = "io.open-factory.browser-of";
+export const BROWSER_NETWORK = "brownie-browser";
+export const browserContainerName = (ref: string) => `brownie-browser-${ref}`;
+export const LABEL_BROWSER_OF = "io.brownie.browser-of";
 export function browserCreateOptions(i: { ref: string; agentId: string; imageId: string; workdir: string; profileDir: string; runDir: string; uid: number; gid: number; tz: string; lang: string; proxy?: { type: "http" | "socks5" } }): { options: ContainerCreateOptions; specHash: string };
 ```
 
@@ -268,7 +268,7 @@ export function browserCreateOptions(i: { ref: string; agentId: string; imageId:
     - "it publishes 9410 on 127.0.0.1 only";
     - "the spec hash changes with the image id, the proxy type and the seccomp profile, and not with the token or the proxy password";
     - "`BROWSER_PROXY=1` only with a proxy";
-    - "no label is io.open-factory.agent-id" (so agent-container reconcile never touches it).
+    - "no label is io.brownie.agent-id" (so agent-container reconcile never touches it).
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.** `seccomp.ts` exports the profile JSON string (copied into the server bundle by `apps/server/build.mjs`). `browserCreateOptions` follows §4.4: `HostConfig.NetworkMode = BROWSER_NETWORK`, `ShmSize = 1 GiB`, `PortBindings {"9410/tcp": [{HostIp: "127.0.0.1", HostPort: "0"}]}`, env `TZ`, `LANG`, `HOME=/tmp/home` (+ `BROWSER_PROXY=1`); the hash is sha256 over the JSON of the hashed fields.
 - [ ] **Step 4: Run** both test files. Expected: PASS.
@@ -465,7 +465,7 @@ export const agentBrowserNotice = (r: { found?: string }, pin: string) =>
 **Files:**
 - Create: `apps/server/src/browser/browser.int.test.ts` (gated `FACTORY_BROWSER_TESTS=1`)
 - Create: `apps/server/src/browser/testing/test-pages.ts` (a tiny HTTP server on the host serving a cookie page, a file input page, a download, and `/headers` echoing `sec-ch-ua`; the container reaches it via the browser network's gateway, plan call)
-- Modify: `.github/workflows/ci.yml` (job `browser-int`: Postgres service, `docker build -t open-factory-browser:test images/browser`, `npm i -g agent-browser@$(cat images/base/agent-browser-version)`, then run the file with the env flags)
+- Modify: `.github/workflows/ci.yml` (job `browser-int`: Postgres service, `docker build -t brownie-browser:test images/browser`, `npm i -g agent-browser@$(cat images/base/agent-browser-version)`, then run the file with the env flags)
 
 - [ ] **Step 1: Write the tests** (§16 items 2, 3 and 5 now; 1, 4 and 6 in PRs 3–4):
   - "stock agent-browser connects through the relay and opens the test page";
@@ -769,7 +769,7 @@ export class PageRead {               // isolated world per frame, cached by fra
   - ⌘L in the frame focuses the address field and sends no key;
   - "a title with RLO renders inside a bidi isolate and the host is shown as xn--" (Review Focus 4);
   - phone: "3 tabs" opens the "Tabs" drawer; a row press activates and closes it; × keeps it open.
-- [ ] **Step 2: Run, implement, run.** Expected: FAIL, then PASS. Use the shared `normalizeBrowserUrl` from `@open-factory/shared/browser-config` (a direct import, not the barrel).
+- [ ] **Step 2: Run, implement, run.** Expected: FAIL, then PASS. Use the shared `normalizeBrowserUrl` from `@brownie/shared/browser-config` (a direct import, not the barrel).
 - [ ] **Step 3: Commit** `feat(web): tab row and address row`.
 
 ### Task 4.8: Web: the Browser setting form, Agent details, help line, DESIGN.md and docs

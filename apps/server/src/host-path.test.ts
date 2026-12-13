@@ -1,12 +1,12 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { MSG } from "@open-factory/shared";
+import { MSG } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { FIELD_MSG } from "./field-messages.ts";
 import { expandHome, resolveHostFolder } from "./host-path.ts";
 
-const home = mkdtempSync(path.join(tmpdir(), "of-home-"));
+const home = mkdtempSync(path.join(tmpdir(), "bwn-home-"));
 mkdirSync(path.join(home, "code", "web"), { recursive: true });
 writeFileSync(path.join(home, "file.txt"), "x");
 

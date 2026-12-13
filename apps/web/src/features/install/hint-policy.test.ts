@@ -60,9 +60,9 @@ describe("hint policy", () => {
 
   test("a record round-trips through storage", () => {
     const r = notNow(recordDay(fresh, day1), day1.getTime());
-    writeHint("of-install-hint", r);
-    expect(readHint("of-install-hint")).toEqual(r);
-    expect(readHint("of-notify-hint")).toEqual(fresh);
+    writeHint("bwn-install-hint", r);
+    expect(readHint("bwn-install-hint")).toEqual(r);
+    expect(readHint("bwn-notify-hint")).toEqual(fresh);
   });
 
   test.each([
@@ -71,7 +71,7 @@ describe("hint policy", () => {
     ["wrong shape", JSON.stringify({ days: "x", dismissals: "y" })],
     ["a non-object", "7"],
   ])("a corrupt or missing record reads as fresh (%s)", (_n, raw) => {
-    if (raw !== null) localStorage.setItem("of-install-hint", raw);
-    expect(readHint("of-install-hint")).toEqual(fresh);
+    if (raw !== null) localStorage.setItem("bwn-install-hint", raw);
+    expect(readHint("bwn-install-hint")).toEqual(fresh);
   });
 });

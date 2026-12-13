@@ -1,4 +1,4 @@
-import { handleSchema, RESERVED_HANDLES } from "@open-factory/shared";
+import { handleSchema, RESERVED_HANDLES } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { agentsListQueryOptions } from "@/features/agents/api";

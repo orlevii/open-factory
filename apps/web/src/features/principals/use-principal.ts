@@ -1,4 +1,4 @@
-import { normaliseRef, type VisiblePrincipalItem } from "@open-factory/shared";
+import { normaliseRef, type VisiblePrincipalItem } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import { handleText, principalsQueryOptions, requestPrincipal } from "./api";

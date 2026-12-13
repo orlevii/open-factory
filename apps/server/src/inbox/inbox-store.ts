@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Db, onCommit, schema } from "@open-factory/db";
+import { type Db, onCommit, schema } from "@brownie/db";
 import {
   accessOutcomeSchema,
   HANDOFF_TTL_MS,
@@ -7,7 +7,7 @@ import {
   MESSAGE_KINDS,
   plainPreview,
   taskKey,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import {
   type AnyColumn,
   and,

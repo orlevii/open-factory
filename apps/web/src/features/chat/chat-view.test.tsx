@@ -1,4 +1,4 @@
-import type { ChatEntry, ServerMessage } from "@open-factory/shared";
+import type { ChatEntry, ServerMessage } from "@brownie/shared";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -165,7 +165,7 @@ test("a principal_updated frame relabels a mention chip in a message body with n
   });
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await screen.findByText(/about it/);
-  const chip = () => document.querySelector<HTMLElement>(`[data-of-mention="${QA_REF}"]`);
+  const chip = () => document.querySelector<HTMLElement>(`[data-bwn-mention="${QA_REF}"]`);
   await waitFor(() => expect(chip()).toHaveTextContent("@qa"));
   const principalFetches = () =>
     vi.mocked(fetch).mock.calls.filter((c) => String(c[0]).startsWith("/api/principals")).length;
@@ -594,7 +594,7 @@ test("stick to the bottom; a reader who looked up gets Jump to latest with the c
 });
 
 // Spec §6.2–§6.3: a Chief of Staff's action rows, one muted line per org write, placed by the server.
-type ActionEntry = Extract<import("@open-factory/shared").ChatEntry, { kind: "action" }>;
+type ActionEntry = Extract<import("@brownie/shared").ChatEntry, { kind: "action" }>;
 const AT = (s: number) => new Date(Date.UTC(2026, 10, 23, 9, 0, s)).toISOString();
 const action = (id: string, over: Partial<ActionEntry> = {}): ActionEntry => ({
   kind: "action",
@@ -626,8 +626,8 @@ const lineOf = (el: Element) => {
 };
 const actionLines = () => [...document.querySelectorAll("[data-action-row]")].map(lineOf);
 const renderActions = async (
-  entries: import("@open-factory/shared").ChatEntry[],
-  principals: import("@open-factory/shared").VisiblePrincipalItem[] = [principal(QA_REF, "qa")],
+  entries: import("@brownie/shared").ChatEntry[],
+  principals: import("@brownie/shared").VisiblePrincipalItem[] = [principal(QA_REF, "qa")],
 ) => {
   stubChatApi({
     principals: [...principals, principal(refFor("ops"), "ops")],
@@ -663,7 +663,7 @@ test("a group past five of mixed kinds shows the rest in place from 'and N more'
 /** A sensitive row as the server stores it: its sentence, its Review section and its parts. */
 const sensitive = (
   id: string,
-  change: import("@open-factory/shared").SensitiveVerb,
+  change: import("@brownie/shared").SensitiveVerb,
   effect: string,
   over: Partial<ActionEntry> = {},
 ) =>
@@ -836,7 +836,9 @@ test.each([
   );
   await waitFor(() => expect(actionLines()).toEqual([line]));
   const row = document.querySelector("[data-action-row]") as HTMLElement;
-  expect(row.querySelector(`[data-of-mention="${QA_REF}"]`)).toHaveTextContent(`@qa, qa, ${state}`);
+  expect(row.querySelector(`[data-bwn-mention="${QA_REF}"]`)).toHaveTextContent(
+    `@qa, qa, ${state}`,
+  );
 });
 
 /** The agent row's name part, which must be plain medium text: no link, no chip, no underline. */
@@ -844,7 +846,7 @@ const goneName = (row: Element, text: string) => {
   const el = [...row.querySelectorAll("span.font-medium")].find((e) => e.textContent === text);
   expect(el, `"${text}" as plain medium text`).toBeDefined();
   expect(el?.closest("a")).toBeNull();
-  expect(el?.closest("[data-of-mention]")).toBeNull();
+  expect(el?.closest("[data-bwn-mention]")).toBeNull();
   return el as HTMLElement;
 };
 
@@ -937,7 +939,7 @@ test("another human's Chief of Staff reads as its owner label, never its handle"
         ref: hidden,
         kind: "agent",
         private: { ownerLabel: "Bea's Chief of Staff" },
-      } as unknown as import("@open-factory/shared").VisiblePrincipalItem,
+      } as unknown as import("@brownie/shared").VisiblePrincipalItem,
     ],
   );
   await waitFor(() => expect(actionLines()).toEqual(["Updated Bea's Chief of Staff"]));
@@ -1047,7 +1049,7 @@ test.each([
     await waitFor(() => expect(actionLines()).toEqual([`${effect} · Review`]));
     const row = document.querySelector("[data-action-row]") as HTMLElement;
     // The agent is its Mention chip, a link to its Chat, not text inside a stored sentence.
-    expect(row.querySelector(`[data-of-mention="${QA_REF}"]`)).toHaveAttribute(
+    expect(row.querySelector(`[data-bwn-mention="${QA_REF}"]`)).toHaveAttribute(
       "href",
       `/agents/${QA_REF}/chat`,
     );
@@ -1149,7 +1151,7 @@ test("a kit's grant names its one carrier's chip, or the kit and its count, and 
     ]),
   );
   const [one, several] = [...document.querySelectorAll<HTMLElement>("[data-action-row]")];
-  expect(one?.querySelector(`[data-of-mention="${refFor("ops")}"]`)).not.toBeNull();
+  expect(one?.querySelector(`[data-bwn-mention="${refFor("ops")}"]`)).not.toBeNull();
   // The kit is a link to its page, not "to 12 agents".
   expect(within(several as HTMLElement).getByRole("link", { name: "github" })).toHaveAttribute(
     "href",
@@ -1225,10 +1227,7 @@ test("a live message arriving after two rows renders above them, and the rows ke
     action("a", { placedAt: null, rank: 2, createdAt: AT(2) }),
     action("b", { placedAt: null, rank: 2, createdAt: AT(3), verb: "agent_restarted" }),
   ];
-  let thread: import("@open-factory/shared").ChatEntry[] = [
-    mine(1, { body: "Set it up" }),
-    ...waiting,
-  ];
+  let thread: import("@brownie/shared").ChatEntry[] = [mine(1, { body: "Set it up" }), ...waiting];
   stubChatApi({
     principals: [principal(QA_REF, "qa")],
     chat: () => page(thread, { working: { key: "m1", since } }),
@@ -1259,10 +1258,7 @@ test("a live message arriving after two rows renders above them, and the rows ke
 });
 
 test("an action row that arrives live fades in; one loaded with the chat does not", async () => {
-  let thread: import("@open-factory/shared").ChatEntry[] = [
-    chatMsg(2, { body: "Done" }),
-    action("a"),
-  ];
+  let thread: import("@brownie/shared").ChatEntry[] = [chatMsg(2, { body: "Done" }), action("a")];
   stubChatApi({ principals: [principal(QA_REF, "qa")], chat: () => page(thread) });
   const { queryClient } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await waitFor(() => expect(actionLines()).toHaveLength(1));
@@ -1749,10 +1745,10 @@ test.each([
 test("a row's mention chip never wraps inside itself (its background would split across lines)", async () => {
   await renderBranchRow(branchRow("branch_started", { kind: "agent" }));
   await waitFor(() => expect(actionLines()).toHaveLength(1));
-  const chip = document.querySelector("[data-action-row] [data-of-mention]") as HTMLElement;
+  const chip = document.querySelector("[data-action-row] [data-bwn-mention]") as HTMLElement;
   expect(chip).not.toBeNull();
   // jsdom computes no Tailwind: the row sets it on every chip inside it.
-  expect(chip.closest("[data-action-row]")).toHaveClass("[&_[data-of-mention]]:whitespace-nowrap");
+  expect(chip.closest("[data-action-row]")).toHaveClass("[&_[data-bwn-mention]]:whitespace-nowrap");
 });
 
 test("the idle end reads Branch pricing ended after 24 hours idle, naming the branch first", async () => {

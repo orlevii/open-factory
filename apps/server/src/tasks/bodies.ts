@@ -1,4 +1,4 @@
-import type { TaskStatus } from "@open-factory/shared";
+import type { TaskStatus } from "@brownie/shared";
 import { inline, quoted } from "../messaging/inline.ts";
 
 /** The rendered envelope body of a task message is capped at 64 KB of UTF-8 (quoting adds two bytes per line). */

@@ -30,7 +30,7 @@ Status: APPROVED by Or Levi on 2026-12-02 (frozen copy). Author: Designer. Basis
   - the install is actually possible: Android got `beforeinstallprompt`, or iOS Safari 16.4+ outside standalone;
   - the user has opened the app on **2 or more different days** (never on first sign-in; they haven't earned the question yet);
   - no earlier decision blocks it (below).
-- **Dismissal, per browser** (`localStorage` key `of-install-hint`, same convention as `of-theme`):
+- **Dismissal, per browser** (`localStorage` key `bwn-install-hint`, same convention as `bwn-theme`):
   - "Not now" hides it for **14 days**.
   - The **second** "Not now" hides it for good. The menu row remains.
   - Installing (`appinstalled`) hides it for good.
@@ -40,15 +40,15 @@ Status: APPROVED by Or Levi on 2026-12-02 (frozen copy). Author: Designer. Basis
 ```
  Inbox                                         (page header, 48px)
  ──────────────────────────────────────────────
- Add Open Factory to your Home Screen for one-tap
+ Add Brownie to your Home Screen for one-tap
  access and notifications.        [Not now] [Show me]
  ──────────────────────────────────────────────  hairline (rule)
  <inbox rows>
 ```
 - Page background (steel / night-ground), 1px `rule` under it, no plate, no shadow, no icon, no close "×". Text 13px Geist, `ink-muted`. Two buttons, right-aligned: ghost **Not now**, primary-small **Install** (Android) or **Show me** (iPhone). Where width is short the text wraps to two lines and buttons go under, full 40px touch targets.
 - Copy:
-  - Android: "Install Open Factory for one-tap access and notifications." [Not now] [Install]
-  - iPhone: "Add Open Factory to your Home Screen for notifications and one-tap access." [Not now] [Show me]
+  - Android: "Install Brownie for one-tap access and notifications." [Not now] [Install]
+  - iPhone: "Add Brownie to your Home Screen for notifications and one-tap access." [Not now] [Show me]
 - Shows on an empty Inbox too (above the empty line).
 - It is a plain row at the top of the Inbox list, present on first paint or not at all in that visit, so it never pushes rows the user is already reading. No animation; dismissing removes it instantly (the pointer was on the strip's own button, not on a row).
 - Android Install: calls the stashed prompt. Accepted: the strip goes. Dismissed in the native dialog: counts as "Not now".
@@ -57,7 +57,7 @@ Status: APPROVED by Or Levi on 2026-12-02 (frozen copy). Author: Designer. Basis
 Title **Add to Home Screen**. Three numbered rows (numbers in tabular Geist; two-line rows, not cards):
 1. **Tap Share** — "In Safari, the square with an arrow, at the bottom of the screen." (Share icon drawn inline.)
 2. **Choose Add to Home Screen** — "Scroll down in the list if you don't see it."
-3. **Open Open Factory from your Home Screen** — "It starts signed out: sign in again, then turn on Notifications." *(Why: iOS gives the Home Screen app its own storage. Telling people up front avoids "it logged me out" support questions.)*
+3. **Open Brownie from your Home Screen** — "It starts signed out: sign in again, then turn on Notifications." *(Why: iOS gives the Home Screen app its own storage. Telling people up front avoids "it logged me out" support questions.)*
 
 One button: **Done**. No illustration, no screenshots (they go stale with each iOS release).
 
@@ -66,7 +66,7 @@ The moment that matters on iPhone is the first launch from the Home Screen: that
 
 "Get notified when an agent writes to you, even when the app is closed." [Not now] [Turn on]
 
-Same snooze rules (key `of-notify-hint`). **Turn on** runs the switch flow (section 2) from that click. Install and notify nudges never show together: install first; once installed, the notify one.
+Same snooze rules (key `bwn-notify-hint`). **Turn on** runs the switch flow (section 2) from that click. Install and notify nudges never show together: install first; once installed, the notify one.
 (In a normal browser tab we do not nudge for notifications: the Notifications row is in the menu, and the people who want them found it before.)
 
 ---
@@ -91,7 +91,7 @@ This device
 iPhone · Home Screen app
 Notify me on this device                    [ ● ]
 Get a notification when an agent writes to you or
-something needs you, even when Open Factory is closed.
+something needs you, even when Brownie is closed.
 [Send a test]                       (only when on)
 
 What you get
@@ -116,10 +116,10 @@ MacBook · Chrome            Last notified Nov 28
 ### States of the switch
 | # | State | Switch | Help text under it | Extra |
 |---|---|---|---|---|
-| 1 | **Off** | off | "Get a notification when an agent writes to you or something needs you, even when Open Factory is closed." | |
+| 1 | **Off** | off | "Get a notification when an agent writes to you or something needs you, even when Brownie is closed." | |
 | 2 | **Turning on** | pending | "Turning on…" (+ "Waiting for your browser" while the permission prompt is open) | |
-| 3 | **On** | on | "On for this device." | **Send a test** (ghost): sends "Open Factory / Test notification". Result inline: "Sent. Nothing arrived? Check your device's notification settings." |
-| 4 | **Blocked** | disabled, off | "Blocked in your browser. Allow notifications for Open Factory, then come back: this updates by itself." | One line per platform, shown only for the current one: iPhone "Settings › Notifications › Open Factory"; Android "Site settings › Notifications"; desktop "the lock icon in the address bar". Re-checked on focus and via the Permissions API `change` event. |
+| 3 | **On** | on | "On for this device." | **Send a test** (ghost): sends "Brownie / Test notification". Result inline: "Sent. Nothing arrived? Check your device's notification settings." |
+| 4 | **Blocked** | disabled, off | "Blocked in your browser. Allow notifications for Brownie, then come back: this updates by itself." | One line per platform, shown only for the current one: iPhone "Settings › Notifications › Brownie"; Android "Site settings › Notifications"; desktop "the lock icon in the address bar". Re-checked on focus and via the Permissions API `change` event. |
 | 5 | **Install first** (iPhone Safari, not installed) | disabled, off | "iPhone only allows notifications for apps on the Home Screen." | **Show me how** opens the Add to Home Screen sheet from section 1 |
 | 6 | **Unsupported** | hidden | Reason, specific: "Notifications need a secure (https) connection." / "Update to iOS 16.4 or later to get notifications." / "This browser can't send notifications." | Android Chrome is **no longer** here: the service worker makes it supported |
 | 7 | **Couldn't subscribe** (server/network failure) | reverts to off | "Couldn't turn on notifications. Try again." (inline, `crimson` icon plus text, never colour alone) | No toast: the control is on screen |
@@ -148,7 +148,7 @@ Shown by the service worker when a **navigation** fails (no network or factory u
                                       no orange, no animation)
 
                   Can't reach your factory
-        Check your connection. Open Factory needs to be
+        Check your connection. Brownie needs to be
         online to show your agents and messages.
 
                         [ Retry ]
@@ -157,7 +157,7 @@ Shown by the service worker when a **navigation** fails (no network or factory u
 - Heading: Archivo 22px/700 (the auth heading style). Body: Geist 14px, `ink-muted`. One primary button (graphite; steel in dark), 40px on touch.
 - **Copy:** "Can't reach your factory" covers both "my phone has no signal" and "the server is down", which the page can't tell apart. Nothing says "offline", nothing apologises.
 - **Retry:** reloads. While waiting: "Retrying…" with a spinner. On failure: inline line "Still can't reach it." (role `status`), the button returns. Also retries once automatically on the browser's `online` event. No polling (it would drain a battery in a pocket).
-- **Theme:** the page carries its own copy of the inline theme script from `index.html` (reads `of-theme`, falls back to the OS) and inline CSS with the token values. The page cannot import the app's CSS or fonts (no cache), so Archivo falls back to the system UI stack at weight 700. That's acceptable on a page that exists for a few seconds.
+- **Theme:** the page carries its own copy of the inline theme script from `index.html` (reads `bwn-theme`, falls back to the OS) and inline CSS with the token values. The page cannot import the app's CSS or fonts (no cache), so Archivo falls back to the system UI stack at weight 700. That's acceptable on a page that exists for a few seconds.
 - Mark and text colour follow the tokens: ground `steel` / `night-ground`, text `graphite-ink` / `night-text`.
 - Focus lands on Retry on load; Enter/Space works. Respects `prefers-contrast` through the same tokens (copy them with the increased-contrast values).
 
@@ -186,8 +186,8 @@ These PNGs are not in the repo: `apps/web/vite/pwa-icons.ts` renders them from `
 ```json
 {
   "id": "/",
-  "name": "Open Factory",
-  "short_name": "Open Factory",
+  "name": "Brownie",
+  "short_name": "Brownie",
   "description": "Your agents, their messages and your inbox.",
   "start_url": "/",
   "scope": "/",
@@ -202,7 +202,7 @@ These PNGs are not in the repo: `apps/web/vite/pwa-icons.ts` renders them from `
   ]
 }
 ```
-- **Name:** "Open Factory" (two words) matches the page `<title>` and the product everywhere in the UI; the logo's one-word "OpenFactory" is for the wordmark only. `short_name` is the same: 12 characters, which fits under a Home Screen icon. If it truncates on a real iPhone, the fallback is "Factory"; test on hardware before deciding.
+- **Name:** "Brownie" (two words) matches the page `<title>` and the product everywhere in the UI; the logo's one-word "Brownie" is for the wordmark only. `short_name` is the same: 12 characters, which fits under a Home Screen icon. If it truncates on a real iPhone, the fallback is "Factory"; test on hardware before deciding.
 - `start_url: "/"` redirects to the Inbox today; keep it that way so the manifest never goes stale.
 - No `shortcuts`, `share_target`, `screenshots`: nothing in the brief needs them, and each is surface to keep right.
 
@@ -222,7 +222,7 @@ iPhone does not use the manifest for its launch screen; we skip `apple-touch-sta
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Open Factory" />
+<meta name="apple-mobile-web-app-title" content="Brownie" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 ```
@@ -309,7 +309,7 @@ Also, **clearing a notification on another device** (WhatsApp-style: read it on 
 ## 7. DESIGN.md amendments (exact text)
 
 **a) Components → Favicon** — replace the whole bullet with:
-> - **Favicon and app icons:** `favicon.svg` and `favicon.ico` in `apps/web/public/`, from the small cut. The installed app uses the logo's own colours: the orange mark on the Ink tile, from the standard cut (`any`, `maskable` and `monochrome` icons, plus a 180px full-bleed touch icon and a 96px white badge for notifications), listed in the web manifest as "Open Factory". `theme-color` is steel (`#F2F4F5`) in light mode and graphite (`#15171A`) in dark mode. The manifest `background_color` (the Android splash) is graphite in both themes, because a bright splash at night costs more than a dark one by day.
+> - **Favicon and app icons:** `favicon.svg` and `favicon.ico` in `apps/web/public/`, from the small cut. The installed app uses the logo's own colours: the orange mark on the Ink tile, from the standard cut (`any`, `maskable` and `monochrome` icons, plus a 180px full-bleed touch icon and a 96px white badge for notifications), listed in the web manifest as "Brownie". `theme-color` is steel (`#F2F4F5`) in light mode and graphite (`#15171A`) in dark mode. The manifest `background_color` (the Android splash) is graphite in both themes, because a bright splash at night costs more than a dark one by day.
 
 **b) Components → User menu** — replace "Browser notifications (where the browser supports them)" with:
 > the Theme group, **Notifications** (always; shows On, Off, Blocked or Install first, and opens a right sheet), **Install app** (only where the browser can install and the app isn't installed), **Your account** and Sign out.

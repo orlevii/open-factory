@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { LiveFrame, ServerMessage } from "@open-factory/shared";
+import type { LiveFrame, ServerMessage } from "@brownie/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { testRef } from "../test/principals.ts";
 import { LIVE_INTERVAL_MS } from "./live-state.ts";

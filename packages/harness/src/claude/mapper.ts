@@ -1,4 +1,4 @@
-import { type HarnessEvent, redactWsUrl } from "@open-factory/shared";
+import { type HarnessEvent, redactWsUrl } from "@brownie/shared";
 import type { LiveEvent, LiveEventBody } from "../live.ts";
 import { bashStdout, claudeArgs, claudeDetail, taskKind, taskOutcome } from "./ops.ts";
 import {

@@ -21,25 +21,25 @@
 
 **Tech Stack:** Node 24, TypeScript 7, Fastify 5, Drizzle + postgres.js, Zod 4, React 19 + TanStack Router/Query, Tailwind 4 + shadcn/ui, Vitest + Testing Library, Biome. New runtime dependency: `dockerode` (server) with `@types/dockerode` (dev).
 
-**Spec:** `docs/superpowers/specs/2026-11-19-s5-supervisor-docker-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-19-s5-supervisor-ui-design.md`. Decision log: https://github.com/orlevii/open-factory/issues/38. Follow-ups that are NOT S5 work: #39–#45, #23, #26. Evidence: the spec's §19 and `packages/harness/fixtures/README.md`. Read the spec's §5, §6, §9 and §11 before any runtime or Docker task.
+**Spec:** `docs/superpowers/specs/2026-11-19-s5-supervisor-docker-design.md` (it wins over this plan on any conflict) and the UI design `docs/superpowers/designs/2026-11-19-s5-supervisor-ui-design.md`. Decision log: https://github.com/orlevii/brownie/issues/38. Follow-ups that are NOT S5 work: #39–#45, #23, #26. Evidence: the spec's §19 and `packages/harness/fixtures/README.md`. Read the spec's §5, §6, §9 and §11 before any runtime or Docker task.
 
 ## Global Constraints
 
 - **Dependencies:**
   - Add a dependency with `pnpm --filter <pkg> add <name>@latest`, then check `npm view <name> version`. Never hand-pin.
   - **Never loosen the pnpm supply-chain policy** (`minimumReleaseAge` and friends). If an install is blocked by it, pick an older release that passes, or stop and report.
-  - Never `pnpm dlx <tool>@latest`. shadcn components: `pnpm --filter @open-factory/web exec shadcn add <component>`.
+  - Never `pnpm dlx <tool>@latest`. shadcn components: `pnpm --filter @brownie/web exec shadcn add <component>`.
   - dockerode's optional native deps (`ssh2`, `cpu-features`) must **not** be added to `allowBuilds` in `pnpm-workspace.yaml`. A blocked build of them is expected and fine.
-- **Package layout:** ESM, Node >= 24, `@open-factory/*`; `packages/*` export `.ts` source; Biome only (`pnpm lint`, `pnpm lint:fix`, `pnpm lint:ci`).
+- **Package layout:** ESM, Node >= 24, `@brownie/*`; `packages/*` export `.ts` source; Biome only (`pnpm lint`, `pnpm lint:fix`, `pnpm lint:ci`).
 - **Error shape:** `{ error: { code, message, fields? } }`. Codes added in S5: `409 not_errored`, `409 attempt_in_progress`, `409 resume_unrecoverable`, `409 runtime_disabled`, `409 reset_not_allowed`. S3's `503 agent_start_failed` is reused for immediate start failures.
-- **Config (env, one module `apps/server/src/config.ts`):** `FACTORY_MAX_RUNNING_AGENTS` (default 8, min 1), `FACTORY_ALLOW_LOCAL_RUNTIME` (default false), `FACTORY_DEFAULT_IMAGE` (default `ghcr.io/orlevii/open-factory/base:latest`), `FACTORY_DOCKER_CLAUDE_BIN` (default `claude`), `FACTORY_CLI_BUNDLE` (default `apps/cli/dist/open-factory.js` resolved from the repo root), `FACTORY_AGENT_URL` (default `http://host.docker.internal:<PORT>`). `FACTORY_HOME` is canonicalized with `realpath` after it is created.
-- **Child env:** local = S4's allowlist plus the factory vars (unchanged). Docker = only `CLAUDE_CONFIG_DIR`, the one credential var, the secrets, the git identity and `OPEN_FACTORY_URL`. Plugin CLI env = exactly `PATH`, the host `HOME`, `CLAUDE_CONFIG_DIR=<factory-owned plugins-config>`, cwd an empty factory temp dir. Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`, the server's `ANTHROPIC_*`/`CLAUDE_*`.
+- **Config (env, one module `apps/server/src/config.ts`):** `FACTORY_MAX_RUNNING_AGENTS` (default 8, min 1), `FACTORY_ALLOW_LOCAL_RUNTIME` (default false), `FACTORY_DEFAULT_IMAGE` (default `ghcr.io/orlevii/brownie/base:latest`), `FACTORY_DOCKER_CLAUDE_BIN` (default `claude`), `FACTORY_CLI_BUNDLE` (default `apps/cli/dist/bwn.js` resolved from the repo root), `FACTORY_AGENT_URL` (default `http://host.docker.internal:<PORT>`). `FACTORY_HOME` is canonicalized with `realpath` after it is created.
+- **Child env:** local = S4's allowlist plus the factory vars (unchanged). Docker = only `CLAUDE_CONFIG_DIR`, the one credential var, the secrets, the git identity and `BROWNIE_URL`. Plugin CLI env = exactly `PATH`, the host `HOME`, `CLAUDE_CONFIG_DIR=<factory-owned plugins-config>`, cwd an empty factory temp dir. Never `SSH_AUTH_SOCK`, `DATABASE_URL`, `FACTORY_SECRET_KEY`, the server's `ANTHROPIC_*`/`CLAUDE_*`.
 - **Timings:** stop = close stdin, `graceMs` 3000, SIGTERM, `termWaitMs` 10000; owed-notification bound 30 s; journal snapshot 10 s; reap SIGTERM → 3 s → SIGKILL; container stop `t: 5`; ready-marker poll 200 ms, timeout 30 s; rate-limit fallback 30 min; warm window from the snapshot (default 70 min). S3's 20 s shutdown force-exit is unchanged.
-- **Docker create options (asserted by a test):** `HostConfig.SecurityOpt: ["no-new-privileges:true"]`, `Tmpfs {"/run/open-factory": ""}`, `ExtraHosts ["host.docker.internal:host-gateway"]`, never `Privileged`, no `CapAdd`, never host network or host pid, `Env` only `HOST_UID`/`HOST_GID`, mounts only from `checkMounts`.
-- **Claude in a container:** `exec -u agent -w <workdir>`, `Cmd = ["sh","-c","echo $$ > /tmp/open-factory-claude.pid && exec \"$0\" \"$@\"", <claude path>, ...args]`. terminate: `cat` the pid file, parse `/^[1-9][0-9]{0,9}$/`, `cat /proc/<pid>/comm` must equal `claude`, `["kill","-TERM",pid]` as `agent`. Argv arrays only.
+- **Docker create options (asserted by a test):** `HostConfig.SecurityOpt: ["no-new-privileges:true"]`, `Tmpfs {"/run/brownie": ""}`, `ExtraHosts ["host.docker.internal:host-gateway"]`, never `Privileged`, no `CapAdd`, never host network or host pid, `Env` only `HOST_UID`/`HOST_GID`, mounts only from `checkMounts`.
+- **Claude in a container:** `exec -u agent -w <workdir>`, `Cmd = ["sh","-c","echo $$ > /tmp/brownie-claude.pid && exec \"$0\" \"$@\"", <claude path>, ...args]`. terminate: `cat` the pid file, parse `/^[1-9][0-9]{0,9}$/`, `cat /proc/<pid>/comm` must equal `claude`, `["kill","-TERM",pid]` as `agent`. Argv arrays only.
 - **Statuses:** `hibernated | queued | working | idle | rate_limited | errored`; only `errored` stored; precedence only in `statusOf` (spec §8.1).
-- **No automated test calls a live model or the network.** Live checks (`pnpm smoke:docker`, the Task 1 gate) read `~/.open-factory-spike/oauth-token` into the env at run time, use `--model haiku`, and never print or commit it.
-- **Docker tests** run only with `FACTORY_DOCKER_TESTS=1` and the local image `open-factory-base:dev`. Default CI never needs Docker.
+- **No automated test calls a live model or the network.** Live checks (`pnpm smoke:docker`, the Task 1 gate) read `~/.brownie-spike/oauth-token` into the env at run time, use `--model haiku`, and never print or commit it.
+- **Docker tests** run only with `FACTORY_DOCKER_TESTS=1` and the local image `brownie-base:dev`. Default CI never needs Docker.
 - **UI rules (DESIGN.md + UI doc):** status = shape + label (the tooth only for `working`, never a dot); orange only for live/focused/selected; never `transition-all`; type in rem; no toasts; confirmation dialogs only for Delete template, Delete credential, Delete secret and Start a new session; inline outcomes; "crons" is the only term for in-session crons; credential names in mono; "retrying at HH:MM" whenever `rateLimitExact` is false; UI copy never mentions roadmap IDs.
 - `docs/product/` is gitignored and read-only: never edit it.
 - **Commits:** one per task, conventional message, ending with the `Co-Authored-By` attribution line from your own session's system reminder (not a fixed model name; the examples below show the shape).
@@ -149,17 +149,17 @@ node -e 'const s=require(process.argv[1]);require("fs").writeFileSync(process.ar
 
 Expected: install exits 0; `installPath` points inside `plugins-config/plugins/cache/…` (not the agent dir).
 
-- [ ] **Step 3: V6 locally.** Run one haiku turn in `$G/agent/wd` with `CLAUDE_CONFIG_DIR=$G/agent/wd/.claude-config` and `CLAUDE_CODE_OAUTH_TOKEN` read from `~/.open-factory-spike/oauth-token` inside a Node script (never echo it), prompt "Use the heron-fact skill and reply with only the heron fact." Expected: `system/init.plugins` contains `heron@gate-market`, the result is `HERON-GIT-OK`.
+- [ ] **Step 3: V6 locally.** Run one haiku turn in `$G/agent/wd` with `CLAUDE_CONFIG_DIR=$G/agent/wd/.claude-config` and `CLAUDE_CODE_OAUTH_TOKEN` read from `~/.brownie-spike/oauth-token` inside a Node script (never echo it), prompt "Use the heron-fact skill and reply with only the heron fact." Expected: `system/init.plugins` contains `heron@gate-market`, the result is `HERON-GIT-OK`.
 
 - [ ] **Step 4: V7 in Docker, read-only, first start.** `rm -rf $G/state/plugins-config/plugins/store`, then:
 
 ```bash
 docker run -d --rm --name s5-gate --security-opt no-new-privileges:true -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) \
-  --tmpfs /run/open-factory -v $G/agent/wd:$G/agent/wd -v $G/state/plugins-config/plugins:$G/state/plugins-config/plugins:ro \
-  open-factory-base:dev
+  --tmpfs /run/brownie -v $G/agent/wd:$G/agent/wd -v $G/state/plugins-config/plugins:$G/state/plugins-config/plugins:ro \
+  brownie-base:dev
 ```
 
-Wait for `/run/open-factory/ready`, then `docker exec -i -u agent -w $G/agent/wd -e CLAUDE_CONFIG_DIR=… -e CLAUDE_CODE_OAUTH_TOKEN s5-gate claude -p --input-format stream-json …` with the same prompt (token passed from the Node script's env, `-e NAME` without a value). Expected: the same init and result, exit 0, and `ls $G/state/plugins-config/plugins` unchanged. `docker rm -f s5-gate`.
+Wait for `/run/brownie/ready`, then `docker exec -i -u agent -w $G/agent/wd -e CLAUDE_CONFIG_DIR=… -e CLAUDE_CODE_OAUTH_TOKEN s5-gate claude -p --input-format stream-json …` with the same prompt (token passed from the Node script's env, `-e NAME` without a value). Expected: the same init and result, exit 0, and `ls $G/state/plugins-config/plugins` unchanged. `docker rm -f s5-gate`.
 
 - [ ] **Step 5: Decide.**
   - Both pass: record a README note under the index ("S5 implementation gate: V6/V7 re-run with a git-sourced marketplace (`file://` URL), Claude Code <version>: plugin loads through the symlinked `plugins` dir locally and read-only in Docker; no `plugins/store` write needed.") and continue with the plan as written.
@@ -231,7 +231,7 @@ test("message_in accepts system notices and the new factory events parse", () =>
   expect(() => anyEventSchema.parse({ type: "message_in", messages: [{ id: "n1", from: "@factory", kind: "system", urgent: false, body: "x" }] })).not.toThrow();
   for (const e of [
     { type: "hibernated", reason: "warm_window", idleMinutes: 70 },
-    { type: "container", action: "created", image: "open-factory-base:dev", imageId: "sha256:x" },
+    { type: "container", action: "created", image: "brownie-base:dev", imageId: "sha256:x" },
     { type: "cleanup", killedProcesses: 2 },
     { type: "stop_escalated", how: "sigkill" },
     { type: "background_work_lost", reason: "crash", tasks: [{ taskId: "t", description: "pnpm test" }], crons: [] },
@@ -337,7 +337,7 @@ test("S5 defaults", () => {
   const c = loadConfig(baseEnv);
   expect(c.maxRunningAgents).toBe(8);
   expect(c.allowLocalRuntime).toBe(false);
-  expect(c.defaultImage).toBe("ghcr.io/orlevii/open-factory/base:latest");
+  expect(c.defaultImage).toBe("ghcr.io/orlevii/brownie/base:latest");
   expect(c.dockerClaudeBin).toBe("claude");
   expect(c.agentUrl).toBe("http://host.docker.internal:3000");
 });
@@ -351,7 +351,7 @@ test("FACTORY_ALLOW_LOCAL_RUNTIME only accepts true/false", () => {
 Plus an app test: with `FACTORY_HOME` under a symlinked temp prefix (create `tmp/real` and `tmp/link -> real`), `app.config.factoryHome` equals `realpath(tmp/link)`.
 
 - [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement** with Zod: `FACTORY_MAX_RUNNING_AGENTS: z.coerce.number().int().min(1).default(8)`, `FACTORY_ALLOW_LOCAL_RUNTIME: z.enum(["true","false"]).default("false")`, `FACTORY_DEFAULT_IMAGE`, `FACTORY_DOCKER_CLAUDE_BIN`, `FACTORY_CLI_BUNDLE` (default `fileURLToPath(new URL("../../../apps/cli/dist/open-factory.js", import.meta.url))` resolved from `config.ts`), `FACTORY_AGENT_URL` (default from `PORT`). `.env.example` documents each, with `FACTORY_ALLOW_LOCAL_RUNTIME=true` and `FACTORY_DEFAULT_IMAGE=open-factory-base:dev` shown as the development settings.
+- [ ] **Step 3: Implement** with Zod: `FACTORY_MAX_RUNNING_AGENTS: z.coerce.number().int().min(1).default(8)`, `FACTORY_ALLOW_LOCAL_RUNTIME: z.enum(["true","false"]).default("false")`, `FACTORY_DEFAULT_IMAGE`, `FACTORY_DOCKER_CLAUDE_BIN`, `FACTORY_CLI_BUNDLE` (default `fileURLToPath(new URL("../../../apps/cli/dist/bwn.js", import.meta.url))` resolved from `config.ts`), `FACTORY_AGENT_URL` (default from `PORT`). `.env.example` documents each, with `FACTORY_ALLOW_LOCAL_RUNTIME=true` and `FACTORY_DEFAULT_IMAGE=brownie-base:dev` shown as the development settings.
 - [ ] **Step 4: Run** → PASS. Add `FACTORY_ALLOW_LOCAL_RUNTIME=true` to `makeTestApp`'s env so existing local-agent tests keep running.
 - [ ] **Step 5: Commit** `feat(server): S5 configuration and canonical FACTORY_HOME`.
 
@@ -683,7 +683,7 @@ test.each([
 });
 test("allows exactly the declared kinds with the right read-only flags", async () => {
   await expect(checkMounts(buildMounts(inputs), ctx)).resolves.toBeUndefined();
-  expect(buildMounts(inputs).find((m) => m.target === "/opt/factory/bin/open-factory")).toMatchObject({ readOnly: true });
+  expect(buildMounts(inputs).find((m) => m.target === "/opt/brownie/bin/bwn")).toMatchObject({ readOnly: true });
   expect(buildMounts(inputs).find((m) => m.source === inputs.workdir)).toMatchObject({ readOnly: false });
 });
 test("a marketplace path planted in the agent's config-dir settings never becomes a mount", async () => {
@@ -752,15 +752,15 @@ test.each(["local", "docker"] as const)("%s: server-only vars never leak", (rt) 
   const env = buildAgentEnv({ ...serverEnv, DATABASE_URL: "x", FACTORY_SECRET_KEY: "y", ANTHROPIC_API_KEY: "z", CLAUDE_FOO: "w", RANDOM_VAR: "v" }, extra, rt);
   for (const k of ["DATABASE_URL", "FACTORY_SECRET_KEY", "CLAUDE_FOO", "RANDOM_VAR", "SSH_AUTH_SOCK"]) expect(env).not.toHaveProperty(k);
 });
-test("docker: no host PATH/HOME/USER/SHELL; OPEN_FACTORY_URL set", () => {
+test("docker: no host PATH/HOME/USER/SHELL; BROWNIE_URL set", () => {
   const env = buildAgentEnv(serverEnv, { ...extra, agentUrl: "http://host.docker.internal:3000" }, "docker");
   for (const k of ["PATH", "HOME", "USER", "SHELL", "TMPDIR", "LANG", "TERM"]) expect(env).not.toHaveProperty(k);
-  expect(env.OPEN_FACTORY_URL).toBe("http://host.docker.internal:3000");
+  expect(env.BROWNIE_URL).toBe("http://host.docker.internal:3000");
   expect(env.CLAUDE_CONFIG_DIR).toBe(extra.configDir);
 });
 ```
 
-- [ ] **Step 2: Run** → FAIL. **Step 3: Implement** (skip the allowlist copy for `docker`; add `OPEN_FACTORY_URL` for `docker`). **Step 4: Run** → PASS.
+- [ ] **Step 2: Run** → FAIL. **Step 3: Implement** (skip the allowlist copy for `docker`; add `BROWNIE_URL` for `docker`). **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(server): runtime-aware agent env`.
 
 ---
@@ -1242,7 +1242,7 @@ test("gate on: local starts as before", async () => {});
 ### Task 23: Docker client and `ContainerManager`
 
 **Files:**
-- Modify: `apps/server/package.json` (`pnpm --filter @open-factory/server add dockerode@latest` and `pnpm --filter @open-factory/server add -D @types/dockerode@latest`; do not touch `allowBuilds`)
+- Modify: `apps/server/package.json` (`pnpm --filter @brownie/server add dockerode@latest` and `pnpm --filter @brownie/server add -D @types/dockerode@latest`; do not touch `allowBuilds`)
 - Create: `apps/server/src/runtime/docker/client.ts`, `containers.ts`, `containers.test.ts`, `spec-hash.ts`
 
 **Interfaces:**
@@ -1265,7 +1265,7 @@ export interface DockerClient {
 export function dockerodeClient(): DockerClient;   // honours DOCKER_HOST via dockerode defaults
 
 // containers.ts
-export function containerName(slug: string, agentId: string): string; // open-factory-<slug>-<agentId.slice(0,8)>
+export function containerName(slug: string, agentId: string): string; // brownie-<slug>-<agentId.slice(0,8)>
 export function createOptions(i: { name: string; image: string; imageId: string; mounts: Mount[]; uid: number; gid: number; agentId: string; slug: string; specHash: string }): ContainerCreateOptions;
 export function specHash(i: { imageId: string; mounts: Mount[]; uid: number; gid: number }): string; // + extra hosts, security opts, tmpfs, LAUNCHER_VERSION
 export class ContainerManager {
@@ -1279,7 +1279,7 @@ export class ContainerManager {
 }
 ```
 
-- `ensure`: refuse uid/gid 0 ("The factory runs as root; Docker agents need a non-root host user."); compute the hash; if a container exists with another hash → stop + remove + create (`recreated`); else create if missing; start; poll `test -f /run/open-factory/ready` as root every 200 ms for 30 s; on timeout or exit → throw `AgentStartError` with `logsTail(id, 50)`.
+- `ensure`: refuse uid/gid 0 ("The factory runs as root; Docker agents need a non-root host user."); compute the hash; if a container exists with another hash → stop + remove + create (`recreated`); else create if missing; start; poll `test -f /run/brownie/ready` as root every 200 ms for 30 s; on timeout or exit → throw `AgentStartError` with `logsTail(id, 50)`.
 - No test seam: every mount comes from the caller after `checkMounts` (owner's required change: no parameter may bypass `checkMounts` or `buildAgentEnv`).
 
 - [ ] **Step 1: Failing tests** (a `FakeDockerClient` recording calls)
@@ -1292,10 +1292,10 @@ test("hardened create options", () => {
   expect(o.HostConfig?.CapAdd).toBeUndefined();
   expect(o.HostConfig?.NetworkMode ?? "default").not.toBe("host");
   expect(o.HostConfig?.PidMode).toBeUndefined();
-  expect(o.HostConfig?.Tmpfs).toEqual({ "/run/open-factory": "" });
+  expect(o.HostConfig?.Tmpfs).toEqual({ "/run/brownie": "" });
   expect(o.HostConfig?.ExtraHosts).toEqual(["host.docker.internal:host-gateway"]);
   expect(o.Env).toEqual([`HOST_UID=${inputs.uid}`, `HOST_GID=${inputs.gid}`]);
-  expect(o.Labels).toMatchObject({ "io.open-factory.agent-id": inputs.agentId, "io.open-factory.spec-hash": inputs.specHash });
+  expect(o.Labels).toMatchObject({ "io.brownie.agent-id": inputs.agentId, "io.brownie.spec-hash": inputs.specHash });
 });
 test("spec hash changes on image id, mounts and uid; not on anything else passed", () => {});
 test("pull only when missing", async () => {});
@@ -1320,10 +1320,10 @@ test("root host user is refused", async () => {});
 - Produces: `dockerTransport(d: { docker: DockerClient; containers: ContainerManager }): TransportFactory` using `spec.docker.containerId`, `spec.docker.claudeBin`, `spec.cwd`, `spec.env`; `parsePid(s: string): number | undefined`.
 
 ```ts
-export const CLAUDE_WRAPPER = 'echo $$ > /tmp/open-factory-claude.pid && exec "$0" "$@"';
+export const CLAUDE_WRAPPER = 'echo $$ > /tmp/brownie-claude.pid && exec "$0" "$@"';
 export function parsePid(s: string) { const t = s.trim(); return /^[1-9][0-9]{0,9}$/.test(t) ? Number(t) : undefined; }
 // terminate():
-const pid = parsePid((await docker.execRun(id, { cmd: ["cat", "/tmp/open-factory-claude.pid"], user: "agent" })).stdout);
+const pid = parsePid((await docker.execRun(id, { cmd: ["cat", "/tmp/brownie-claude.pid"], user: "agent" })).stdout);
 if (!pid) return false;
 const comm = (await docker.execRun(id, { cmd: ["cat", `/proc/${pid}/comm`], user: "agent" })).stdout.trim();
 if (comm !== "claude") return false;
@@ -1434,7 +1434,7 @@ test("assembled: graceful shutdown mid-turn → next boot delivers the factory_r
 ```tsx
 test("working renders the tooth, never a dot; others render a dot + label", () => {
   const { container } = render(<StatusBadge status="working" size="long" />);
-  expect(container.querySelector(".of-tooth")).not.toBeNull();
+  expect(container.querySelector(".bwn-tooth")).not.toBeNull();
   expect(container.querySelector("[data-status-dot]")).toBeNull();
 });
 test.each([
@@ -1481,7 +1481,7 @@ test("dialog copy names the agent and the loss; Cancel focused; confirm moves fo
 });
 test("strip: Waiting on with truncated aria-hidden text and full visually hidden text; outside the role=status region", () => {});
 test("strip: paused detail uses 'retrying at' when inexact; queued detail; Pulling the image…", () => {});
-test("strip: Docker (open-factory-base:dev) / Docker / local disabled with its Why? (distinct aria-label)", () => {});
+test("strip: Docker (brownie-base:dev) / Docker / local disabled with its Why? (distinct aria-label)", () => {});
 test("timeline: rate_limited renders nothing; rate_limit_paused follows the fallback rule", () => {});
 test("timeline: hibernated, process_started reasons (nothing after session_reset), cleanup, stop_escalated, background_work_lost, reconciled, unexpected exited as 'Stopped unexpectedly'", () => {});
 test("Factory notice: sender 'Factory', icon aria-hidden, never announced", () => {});
@@ -1510,7 +1510,7 @@ test("re-sync outcome says the changes apply on restart when applied=on_restart"
 
 ```ts
 const docker = process.env.FACTORY_DOCKER_TESTS === "1" ? describe : describe.skip;
-docker("Docker runtime (open-factory-base:dev, fake claude)", () => {
+docker("Docker runtime (brownie-base:dev, fake claude)", () => {
   test("hardened container: ready marker, -u agent, sudo fails", async () => {});
   test("exec round trip: envelope in, events out, half-close exits", async () => {});
   test("terminate via the pid file stops claude (143)", async () => {});
@@ -1523,7 +1523,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", () => {
 });
 ```
 
-- [ ] **Step 2: Run** `FACTORY_DOCKER_TESTS=1 pnpm vitest run apps/server/src/runtime/docker/docker.int.test.ts` → PASS (Docker Desktop or a Linux engine; image `open-factory-base:dev` built from `images/base`). Default `pnpm test` → the suite is skipped.
+- [ ] **Step 2: Run** `FACTORY_DOCKER_TESTS=1 pnpm vitest run apps/server/src/runtime/docker/docker.int.test.ts` → PASS (Docker Desktop or a Linux engine; image `brownie-base:dev` built from `images/base`). Default `pnpm test` → the suite is skipped.
 - [ ] **Step 3: Commit** `test(server): gated Docker integration tests`.
 
 ---
@@ -1534,7 +1534,7 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", () => {
 - Create: `apps/server/scripts/smoke-docker.ts`
 - Modify: root `package.json` (`"smoke:docker": "node --env-file-if-exists=.env --import tsx apps/server/scripts/smoke-docker.ts"`)
 
-- [ ] **Step 1: Write the script** following `smoke-workspace.ts`: a throwaway DB and `FACTORY_HOME`, the token read from `~/.open-factory-spike/oauth-token` into a credential at run time (never printed), a `runtime: docker` template with `model: haiku`, `warm_window_minutes: 1`, one directory-marketplace plugin, one granted temp git repo (created under a canonical path). Steps, each asserted and printed (spec §18.5): remember a word and list the plugin skill → hibernate, container stopped → wake, recall the word (AC1) → write a file and create a worktree; host `stat` owner = `id -u`; `git worktree list` equal on both sides (AC5) → background `sleep 600` keeps it awake past the window (AC2) → `curl -s $OPEN_FACTORY_URL/api/status` from the container answers (on Linux, set `HOST` per the README) → `sudo -n true` fails in the container → `docker exec … pkill -KILL -x claude` → container stopped, the sleep gone, one notice-led resume (AC4).
+- [ ] **Step 1: Write the script** following `smoke-workspace.ts`: a throwaway DB and `FACTORY_HOME`, the token read from `~/.brownie-spike/oauth-token` into a credential at run time (never printed), a `runtime: docker` template with `model: haiku`, `warm_window_minutes: 1`, one directory-marketplace plugin, one granted temp git repo (created under a canonical path). Steps, each asserted and printed (spec §18.5): remember a word and list the plugin skill → hibernate, container stopped → wake, recall the word (AC1) → write a file and create a worktree; host `stat` owner = `id -u`; `git worktree list` equal on both sides (AC5) → background `sleep 600` keeps it awake past the window (AC2) → `curl -s $BROWNIE_URL/api/status` from the container answers (on Linux, set `HOST` per the README) → `sudo -n true` fails in the container → `docker exec … pkill -KILL -x claude` → container stopped, the sleep gone, one notice-led resume (AC4).
 - [ ] **Step 2: Run** `pnpm smoke:docker` → all steps PASS; keep the output for the PR.
 - [ ] **Step 3: Commit** `chore(server): live Docker smoke check`.
 
@@ -1561,6 +1561,6 @@ docker("Docker runtime (open-factory-base:dev, fake claude)", () => {
 4. **Error codes `409 reset_not_allowed` and `409 attempt_in_progress`** (Task 20): the spec names the conditions; these names keep the S1 error shape.
 5. **A real `.claude-config/plugins/` dir found during the migration re-sync is moved to `state/agents/<slug>/plugins-legacy-<ts>/`, not deleted** (Task 9): nothing is lost if the reinstall misbehaves. (Owner's required change: no install at start; S4 agents with plugins fail closed with a "Re-sync" fix until a human re-syncs.)
 6. **The rejected rate-limit fixture's `resetsAt` is a fixed epoch (1795000000)** and tests use fake timers relative to it (Task 6): deterministic.
-7. **`FACTORY_CLI_BUNDLE` defaults to `apps/cli/dist/open-factory.js` resolved from `config.ts`'s location** (Task 4): works from source and from the built server without extra config.
+7. **`FACTORY_CLI_BUNDLE` defaults to `apps/cli/dist/bwn.js` resolved from `config.ts`'s location** (Task 4): works from source and from the built server without extra config.
 8. **The owed-notification bound and journal snapshots use the runtime's existing timer style (setTimeout + a job), not a new scheduler** (Tasks 15, 21): one pattern, testable with fake timers.
 9. **Task 1 is a manual gate with a README note, not a committed fixture**: it guards a design assumption; a trace would add nothing the note doesn't.

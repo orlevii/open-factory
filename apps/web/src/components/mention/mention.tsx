@@ -1,4 +1,4 @@
-import type { VisiblePrincipalItem } from "@open-factory/shared";
+import type { VisiblePrincipalItem } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { createContext, type ReactNode, use } from "react";
 import { AgentAvatar } from "@/components/agent-avatar";
@@ -61,7 +61,7 @@ function FoundMention({ p, interactive }: { p: VisiblePrincipalItem; interactive
       </Sr>
     </>
   );
-  const marks = { "data-of-mention": p.ref, "data-handle": p.handle };
+  const marks = { "data-bwn-mention": p.ref, "data-handle": p.handle };
   if (!interactive)
     return (
       <span className={cls} {...marks}>
@@ -156,7 +156,7 @@ export function HandleMention({
   );
 }
 
-/** What `Markdown` renders for an `of-mention` element. */
+/** What `Markdown` renders for an `bwn-mention` element. */
 export function MarkdownMention({ principalRef }: { principalRef?: string }) {
   const inside = use(InsideLinkContext);
   return principalRef ? <Mention principalRef={principalRef} interactive={!inside} /> : null;

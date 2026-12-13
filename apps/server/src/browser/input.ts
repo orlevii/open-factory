@@ -1,4 +1,4 @@
-import type { ViewportInput } from "@open-factory/shared";
+import type { ViewportInput } from "@brownie/shared";
 
 /**
  * The driver's mouse and keys as CDP input (spec §7.3): `Input.dispatchMouseEvent` and `Input.dispatchKeyEvent`, with

@@ -1,4 +1,4 @@
-import { MSG, parseTaskKey, type TaskSummary } from "@open-factory/shared";
+import { MSG, parseTaskKey, type TaskSummary } from "@brownie/shared";
 import type { FocusEvent } from "react";
 import { FieldShell } from "@/components/field-shell";
 import { Input } from "@/components/ui/input";

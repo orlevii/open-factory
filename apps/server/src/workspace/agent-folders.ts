@@ -6,7 +6,7 @@
 import { constants } from "node:fs";
 import { open, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { reservedKeysIn } from "@open-factory/shared";
+import { reservedKeysIn } from "@brownie/shared";
 import { parseFrontmatter } from "../library/skill-md.ts";
 import { SafeFs, UnsafePathError, WorkspaceError } from "./safe-fs.ts";
 

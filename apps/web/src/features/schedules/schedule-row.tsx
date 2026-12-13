@@ -1,4 +1,4 @@
-import type { ScheduleAuthor, ScheduleItem } from "@open-factory/shared";
+import type { ScheduleAuthor, ScheduleItem } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { MoreHorizontal } from "lucide-react";
 import { AttributedSender } from "@/components/attributed-sender";

@@ -1,4 +1,4 @@
-import type { BackgroundTask } from "@open-factory/shared";
+import type { BackgroundTask } from "@brownie/shared";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";

@@ -1,4 +1,4 @@
-import type { SkillGroupsResponse } from "@open-factory/shared";
+import type { SkillGroupsResponse } from "@brownie/shared";
 
 type Group = SkillGroupsResponse["groups"][number];
 type Skill = Group["skills"][number];

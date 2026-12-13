@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { boundVersion, type Command, type HarnessEvent } from "@open-factory/shared";
+import { boundVersion, type Command, type HarnessEvent } from "@brownie/shared";
 import { AsyncQueue } from "../async-queue.ts";
 import { renderEnvelopes } from "../envelope.ts";
 import type { LiveEvent } from "../live.ts";
@@ -291,7 +291,7 @@ export class CodexProcess implements HarnessProcess {
       init = await this.rpc.request(
         "initialize",
         {
-          clientInfo: { name: "open-factory", title: "Open Factory", version: "1" },
+          clientInfo: { name: "brownie", title: "Brownie", version: "1" },
           capabilities: { experimentalApi: false },
         },
         REQUEST_TIMEOUT_MS,

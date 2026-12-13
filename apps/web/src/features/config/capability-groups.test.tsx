@@ -1,4 +1,4 @@
-import type { CapabilityView, SecretSummary } from "@open-factory/shared";
+import type { CapabilityView, SecretSummary } from "@brownie/shared";
 import { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";

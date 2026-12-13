@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@open-factory/db";
-import { MSG } from "@open-factory/shared";
+import { schema } from "@brownie/db";
+import { MSG } from "@brownie/shared";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { ConfigReadModel } from "../agents/config-read-model.ts";
 import { AgentConfigStore } from "../agents/config-store.ts";
@@ -27,13 +27,13 @@ let home: string;
 beforeAll(async () => {
   t = await createTestDb();
   await seedTestUser(t.db, "or");
-  home = mkdtempSync(path.join(tmpdir(), "of-proj-home-"));
+  home = mkdtempSync(path.join(tmpdir(), "bwn-proj-home-"));
   const configs = new AgentConfigStore({ factoryHome: home, lock: new KeyedMutex() });
   readModel = new ConfigReadModel({ db: t.db, configs });
   kits = testKitIndex({ db: t.db, factoryHome: home, library: null as never, configs });
   const runtimes = { requestRestart: async (id: string) => void restarts.push(id) };
   svc = new ProjectService({ db: t.db, runtimes: runtimes as never, readModel, kits });
-  root = mkdtempSync(path.join(tmpdir(), "of-proj-"));
+  root = mkdtempSync(path.join(tmpdir(), "bwn-proj-"));
 });
 afterAll(() => t.close());
 

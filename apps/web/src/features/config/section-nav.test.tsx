@@ -1,4 +1,4 @@
-import type { AgentConfigResponse } from "@open-factory/shared";
+import type { AgentConfigResponse } from "@brownie/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -22,7 +22,7 @@ let config: AgentConfigResponse;
 
 beforeEach(() => {
   config = {
-    host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/open-factory/base:main" },
+    host: { sysbox: "present", defaultImage: "ghcr.io/orlevii/brownie/base:main" },
     files: {
       "agent.yaml": file("runtime: docker\nmodel: sonnet\n", "h-yaml"),
       "AGENTS.md": file("You review.\n", "h-md"),

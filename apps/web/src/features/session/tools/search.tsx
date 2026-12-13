@@ -1,4 +1,4 @@
-import type { SearchResult } from "@open-factory/shared";
+import type { SearchResult } from "@brownie/shared";
 import { useState } from "react";
 import type { ToolRow } from "../rows";
 import { ExpandButton, OutputTail } from "./parts";

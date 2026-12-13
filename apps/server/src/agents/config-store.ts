@@ -21,7 +21,7 @@ import {
   settingsEnvRefused,
   toBrowserConfig,
   toDockerConfig,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { avatarStat, readAvatar } from "../profiles/avatar.ts";

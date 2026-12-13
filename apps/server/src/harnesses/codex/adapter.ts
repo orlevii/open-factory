@@ -5,8 +5,8 @@ import {
   isCodexResumeUnrecoverable,
   localTransport,
   type TransportFactory,
-} from "@open-factory/harness";
-import { CODEX } from "@open-factory/shared";
+} from "@brownie/harness";
+import { CODEX } from "@brownie/shared";
 import { codexHomeOf } from "../../workspace/paths.ts";
 import type { HarnessAdapter } from "../types.ts";
 import { deliverCodexAccount, deliverCodexKey, releaseCodexKey } from "./credential.ts";
@@ -130,7 +130,7 @@ export function createCodexAdapter(o: {
       name: "codex",
       host: o.bins.host,
       docker: o.bins.docker,
-      imageLabel: "io.open-factory.codex.version",
+      imageLabel: "io.brownie.codex.version",
     },
     harnessCapabilities: CODEX.capabilities,
     preStartCommands: CODEX_COMMANDS,

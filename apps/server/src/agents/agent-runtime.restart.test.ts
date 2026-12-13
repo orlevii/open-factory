@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { CREDENTIAL_CHANGED } from "@open-factory/shared";
+import { CREDENTIAL_CHANGED } from "@brownie/shared";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { MountCheckContext } from "../workspace/mounts.ts";
 import type { AgentRuntime, DockerDeps } from "./agent-runtime.ts";

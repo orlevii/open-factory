@@ -1,4 +1,4 @@
-import type { RateLimitState } from "@open-factory/shared";
+import type { RateLimitState } from "@brownie/shared";
 
 /** A credential's rate-limit columns (S10 §5): the latest observed status and the pause. */
 export type RateLimitColumns = {

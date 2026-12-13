@@ -1,4 +1,4 @@
-import type { AgentSummary, LiveCron } from "@open-factory/shared";
+import type { AgentSummary, LiveCron } from "@brownie/shared";
 import { CircleStop } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";

@@ -1,6 +1,6 @@
-import { schema } from "@open-factory/db";
-import { normaliseRef, RESERVED_HANDLES } from "@open-factory/shared";
-import { plainMentionWarning } from "@open-factory/shared/mentions";
+import { schema } from "@brownie/db";
+import { normaliseRef, RESERVED_HANDLES } from "@brownie/shared";
+import { plainMentionWarning } from "@brownie/shared/mentions";
 import { eq } from "drizzle-orm";
 import {
   type AgentRecord,

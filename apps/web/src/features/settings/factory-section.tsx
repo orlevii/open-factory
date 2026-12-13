@@ -3,7 +3,7 @@ import {
   type FactorySettingsDto,
   type PatchFactorySettings,
   patchFactorySettingsSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { CodeText } from "@/components/code-text";

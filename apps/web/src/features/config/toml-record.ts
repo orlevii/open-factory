@@ -1,4 +1,4 @@
-import { canonicalJson } from "@open-factory/shared";
+import { canonicalJson } from "@brownie/shared";
 import { parse, stringify } from "smol-toml";
 import { isRec } from "./tolerant";
 

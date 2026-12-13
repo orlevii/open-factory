@@ -6,7 +6,7 @@
 
 **Architecture:** `packages/shared/src/background.ts` owns the classification and the wording: `taskKind`, `backgroundCounts`, `monitorEnd` and `redactWsUrl`. A new server class `BackgroundTasks` (apps/server/src/agents/background-tasks.ts) replaces the runtime's `liveTasks` map and `taskToolUse` join. It joins tool calls to `background_task_started` (the Monitor join), keeps the live set, and produces the `background` view and the one-shot `ended` list. `AgentRuntime` delegates to it, feeds `statusOf`, and re-publishes `agent_status` (throttled to 500 ms) when a background subagent's progress changes. `waitingOn` is deleted everywhere.
 
-**Tech Stack:** TypeScript, Zod (`@open-factory/shared`), Fastify server, Vitest with real Postgres (server tests), React 19 + Testing Library (web), Biome.
+**Tech Stack:** TypeScript, Zod (`@brownie/shared`), Fastify server, Vitest with real Postgres (server tests), React 19 + Testing Library (web), Biome.
 
 **Spec:** `docs/superpowers/specs/2026-11-30-agent-status-design.md`, §2, §3, §2.3 (send_command, Task 15b), §5.1 wording, §5.5, §4.3 (the Waiting mark) and §9. PR 2 (`2026-11-30-status-2-ui.md`) does the tooth, the popover, the row component, Agent details and DESIGN.md.
 
@@ -80,7 +80,7 @@
   - `taskOutcome("killed")` → `"stopped"`; `taskOutcome("weird")` → `"completed"`.
 - [ ] **Step 2: Run** `pnpm vitest run packages/shared/src/background.test.ts`. Expected: FAIL (module missing).
 - [ ] **Step 3: Implement `background.ts`.** Replace `waitingOnSchema` in `agents.ts` with `backgroundSchema` (field `background`), update `ws.ts`, export from `index.ts`. `redactWsUrl` uses `new URL()`; `redacted` is true when username, password, search or hash was non-empty.
-- [ ] **Step 4: Run** the same test, plus `pnpm --filter @open-factory/shared exec tsc --noEmit`. Expected: the tests PASS. Type errors in other packages are expected until Tasks 4-8; shared itself compiles.
+- [ ] **Step 4: Run** the same test, plus `pnpm --filter @brownie/shared exec tsc --noEmit`. Expected: the tests PASS. Type errors in other packages are expected until Tasks 4-8; shared itself compiles.
 - [ ] **Step 5: Commit** `feat(shared): background task kinds, counts and the background field`.
 
 ### Task 2: `waiting` in statusOf

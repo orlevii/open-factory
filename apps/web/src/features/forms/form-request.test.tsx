@@ -5,7 +5,7 @@ import {
   type FormPickerFeed,
   type FormRequestView,
   type VisiblePrincipalItem,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { type QueryClient, QueryClientProvider, useInfiniteQuery } from "@tanstack/react-query";
 import {
   createMemoryHistory,

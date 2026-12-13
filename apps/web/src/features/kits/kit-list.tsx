@@ -1,4 +1,4 @@
-import type { KitSummary } from "@open-factory/shared";
+import type { KitSummary } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -108,7 +108,7 @@ export function KitList({ kits }: { kits: KitSummary[] }) {
       {rows.length > 0 && (
         <ul className="@container divide-y divide-border border-y border-border">
           {rows.map((k) => (
-            <li key={k.name} className="of-row relative">
+            <li key={k.name} className="bwn-row relative">
               <KitRow kit={k} />
             </li>
           ))}

@@ -11,7 +11,7 @@
 
 ## 1. Goal
 
-Make Open Factory navigable the way its first principle asks ("talk directly"): every live agent is one click away in the sidebar, any agent, task or page one keystroke away in ⌘K, and the screens that today put "everything in one place" (the session strip, Settings, Templates + Images, the Inbox hop) are split along decision 1's overlay ladder.
+Make Brownie navigable the way its first principle asks ("talk directly"): every live agent is one click away in the sidebar, any agent, task or page one keystroke away in ⌘K, and the screens that today put "everything in one place" (the session strip, Settings, Templates + Images, the Inbox hop) are split along decision 1's overlay ladder.
 
 1. Agents in the sidebar as the reporting tree (decision 2), with generated avatars (decision 9).
 2. A session "Agent details" panel and a one-line header (decisions 4, 5).
@@ -127,11 +127,11 @@ AgentChip(props: { agent: AgentChipAgent } | { slug: string; name?: string },
 
 | Key | Value | Used by |
 |---|---|---|
-| `of-tree-expanded` | JSON `{ [slug]: boolean }`, explicit user toggles only (default: roots open, the rest closed); pruned to live slugs on write | §6 |
-| `of-tree-collapsed` | `"1"` when the whole Agents tree is collapsed under its row | §6 |
-| `of-agent-details` | `"open"` \| `"closed"` (absent = open) | §8, ≥1280 only |
-| `of-recent-agents` | JSON array of the last 8 opened slugs | §10.2 |
-| `of-single-keys` | `"off"` when single-key shortcuts are disabled | §10.3 |
+| `bwn-tree-expanded` | JSON `{ [slug]: boolean }`, explicit user toggles only (default: roots open, the rest closed); pruned to live slugs on write | §6 |
+| `bwn-tree-collapsed` | `"1"` when the whole Agents tree is collapsed under its row | §6 |
+| `bwn-agent-details` | `"open"` \| `"closed"` (absent = open) | §8, ≥1280 only |
+| `bwn-recent-agents` | JSON array of the last 8 opened slugs | §10.2 |
+| `bwn-single-keys` | `"off"` when single-key shortcuts are disabled | §10.3 |
 
 ### 5.5 Breakpoints and constants (D3)
 
@@ -149,7 +149,7 @@ AgentChip(props: { agent: AgentChipAgent } | { slug: string; name?: string },
 
 ### 6.1 Placement (Q39)
 
-`AppSidebar`: header (wordmark); in PR4 a "Search" button row (§10.2); the main nav **Inbox, Tasks, Templates, Schedules, Usage (PR3), Settings**; then the **Agents** row, which is both the nav row for `/agents` and the head of the tree: its label links to `/agents` (active there and on `/agents/new`, `/agents/$slug/edit`, `/agents/$slug/usage`, and on an ended agent's session), a chevron at its end collapses the whole tree (`of-tree-collapsed`), and a `+` (tooltip "New agent") links to `/agents/new`. The tree follows, taking the remaining height and scrolling on its own (`min-h-0 flex-1 overflow-y-auto`), then the footer (user menu; name and handle get a truncation-only tooltip, break L4).
+`AppSidebar`: header (wordmark); in PR4 a "Search" button row (§10.2); the main nav **Inbox, Tasks, Templates, Schedules, Usage (PR3), Settings**; then the **Agents** row, which is both the nav row for `/agents` and the head of the tree: its label links to `/agents` (active there and on `/agents/new`, `/agents/$slug/edit`, `/agents/$slug/usage`, and on an ended agent's session), a chevron at its end collapses the whole tree (`bwn-tree-collapsed`), and a `+` (tooltip "New agent") links to `/agents/new`. The tree follows, taking the remaining height and scrolling on its own (`min-h-0 flex-1 overflow-y-auto`), then the footer (user menu; name and handle get a truncation-only tooltip, break L4).
 
 The Agents row moves from second to last place so a long tree doesn't push Tasks…Settings down (Q40): only the tree region scrolls, and the Agents row is sticky at the top of that region so its chevron and `+` stay reachable. The collapsed rail keeps the same order: nav icons, a rule, then the rail's agents (§6.6). Fallback if the merged row proves awkward (Q39): a plain "Agents" nav row stays last in the nav and the tree follows under a rule with no label, the `+` on the first tree line.
 
@@ -157,7 +157,7 @@ The Agents row moves from second to last place so a long tree doesn't push Tasks
 
 - Live agents only (`agentsListQueryOptions("exclude")`); a spawned agent nests under its spawner (its `reportsTo`).
 - Order: `treeOrder` (siblings by display name, then slug), never by status.
-- Expansion: roots open, the rest closed, overridden by the user's own toggles (`of-tree-expanded`). Viewing `/agents/$slug` reveals its ancestors **in memory** for the session (not persisted), and scrolls the row into view once per navigation (`scrollIntoView({ block: "nearest" })`, instant).
+- Expansion: roots open, the rest closed, overridden by the user's own toggles (`bwn-tree-expanded`). Viewing `/agents/$slug` reveals its ancestors **in memory** for the session (not persisted), and scrolls the row into view once per navigation (`scrollIntoView({ block: "nearest" })`, instant).
 - No row cap. Indent 8px per level, stopping at depth 4 (deeper rows keep `aria-level` but no further indent; their tooltip names the manager: "Name · reports to Manager").
 - Virtualization is not built; PR1 records the 214-agent measurement (§2.13); the follow-up issue is opened only if it lags.
 
@@ -206,7 +206,7 @@ No live agents: one muted line "No agents yet." and a "New agent" link. Loading:
 
 | Width | Agent details |
 |---|---|
-| ≥1280 | In-flow `<aside aria-label="Agent details">`, 20rem, `bg-card border-l`; open unless `of-agent-details` is `"closed"` |
+| ≥1280 | In-flow `<aside aria-label="Agent details">`, 20rem, `bg-card border-l`; open unless `bwn-agent-details` is `"closed"` |
 | 1024–1279 | The same in-flow column, closed on every visit (decision 5: closed below 1280); not remembered |
 | 768–1023 | `Sheet modal={false} width="panel" inset="below-header"`, closed on every visit |
 | <768 | The adaptive Sheet's bottom drawer (modal) |
@@ -282,7 +282,7 @@ No live agents: one muted line "No agents yet." and a "New agent" link. Loading:
 
 ### 10.1 Dependency
 
-`cmdk@1.1.1`, `pnpm --filter @open-factory/web add --save-exact cmdk@1.1.1` (decision 8; published 2025-03-14; Vaul is already exact-pinned by U1). Its Radix deps dedupe with `radix-ui@1.8.1`. No supply-chain setting changes.
+`cmdk@1.1.1`, `pnpm --filter @brownie/web add --save-exact cmdk@1.1.1` (decision 8; published 2025-03-14; Vaul is already exact-pinned by U1). Its Radix deps dedupe with `radix-ui@1.8.1`. No supply-chain setting changes.
 
 ### 10.2 Palette (`features/palette/command-palette.tsx`)
 
@@ -290,7 +290,7 @@ No live agents: one muted line "No agents yet." and a "New agent" link. Loading:
 - Loaded eagerly (cmdk is small): no first-open delay, no misrouted keys.
 - Open: ⌘K / Ctrl+K from anywhere (handled before the editable-target check), and a **Search** button row above the main nav (Search icon, "Search", a right-aligned `Kbd`; a button, never active, a rule under it).
 - Groups in this order (async last, so nothing above the highlight moves when results land; Q-adopted):
-  1. **Agents**: client-side over the live list, plus the ended list (`agentsListQueryOptions("only")`, prefetched when the palette opens); ranking (`features/palette/rank.ts`, pure): exact slug or name, prefix, recent (`of-recent-agents`), substring in tree order; live before ended ("Ended"; with `more`, a muted "Showing the 200 most recently ended" line). Lists are snapshotted per query change, so a status frame never moves rows. Row: `AgentChip` 16 with `@slug`. Enter opens the session; ⇧Enter also focuses the composer.
+  1. **Agents**: client-side over the live list, plus the ended list (`agentsListQueryOptions("only")`, prefetched when the palette opens); ranking (`features/palette/rank.ts`, pure): exact slug or name, prefix, recent (`bwn-recent-agents`), substring in tree order; live before ended ("Ended"; with `more`, a muted "Showing the 200 most recently ended" line). Lists are snapshotted per query change, so a status frame never moves rows. Row: `AgentChip` 16 with `@slug`. Enter opens the session; ⇧Enter also focuses the composer.
   2. **Open T-42**: when the input matches `/^t-\d+$/i`, a synthetic row appears at once (Enter navigates; the task page handles not-found) and fills in its title through the existing `lookupTasks` (`keys=` with `status=all`, so done tasks resolve) with the same cmdk `value`, so the highlight stays.
   3. **Go to**: Inbox, Agents, Tasks, Templates, Images (PR4: `/templates#images`; PR6 switches it to `/templates/images`), Schedules, Usage, each Settings page.
   4. **Actions** (Q28): New agent, New task, New schedule, Agent details (session pages only), Theme: System / Light / Dark, Keyboard shortcuts. No "Mark all read".
@@ -300,10 +300,10 @@ No live agents: one muted line "No agents yet." and a "New agent" link. Loading:
 ### 10.3 Shortcut layer (`lib/shortcuts.ts`)
 
 - One `keydown` listener on `window` in `AppLayout`; handlers register with `useShortcut(key, handler, { enabled })` (latest registration wins, so a page scopes `j`/`k`).
-- Single keys are ignored when: `of-single-keys` is `"off"`; `event.defaultPrevented`; the target is editable (`input`, `textarea`, `select`, `[contenteditable]`) or inside `[role=menu]`, `[role=listbox]`, `[role=tree]` (its typeahead), `[role=grid]`, `[role=radiogroup]`; a modal layer is open (`[aria-modal=true]`, `[role=alertdialog]`); during IME composition; with Ctrl or ⌘. Matching is on `event.key`; Alt/Option is allowed when it produced the bound character (`]` is Option+5/6 or AltGr on some layouts).
+- Single keys are ignored when: `bwn-single-keys` is `"off"`; `event.defaultPrevented`; the target is editable (`input`, `textarea`, `select`, `[contenteditable]`) or inside `[role=menu]`, `[role=listbox]`, `[role=tree]` (its typeahead), `[role=grid]`, `[role=radiogroup]`; a modal layer is open (`[aria-modal=true]`, `[role=alertdialog]`); during IME composition; with Ctrl or ⌘. Matching is on `event.key`; Alt/Option is allowed when it produced the bound character (`]` is Option+5/6 or AltGr on some layouts).
 - Bindings (Q11): `g` then `i`/`t`/`s`/`u`/`a` within 1s → Inbox/Tasks/Schedules/Usage/Agents; `c` → New task (the palette's action, today `/tasks/new`); `]` → Agent details (session pages); `?` → the shortcuts sheet; `j`/`k` → inbox and task lists.
 - Shortcut-opened UI is keyboard-initiated and instant.
-- **Shortcuts sheet** (`?`): `Sheet modal={false}` "Keyboard shortcuts", grouped Global / Lists / Session with `Kbd`, and a "Single-key shortcuts" switch (`of-single-keys`, WCAG 2.1.4). Also the palette's "Keyboard shortcuts" action.
+- **Shortcuts sheet** (`?`): `Sheet modal={false}` "Keyboard shortcuts", grouped Global / Lists / Session with `Kbd`, and a "Single-key shortcuts" switch (`bwn-single-keys`, WCAG 2.1.4). Also the palette's "Keyboard shortcuts" action.
 
 ### 10.4 Combobox and pickers (#83, Q22)
 

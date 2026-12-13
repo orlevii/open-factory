@@ -1,4 +1,4 @@
-import { type AgentSummary, normaliseRef } from "@open-factory/shared";
+import { type AgentSummary, normaliseRef } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";

@@ -1,4 +1,4 @@
-import type { HarnessId } from "@open-factory/shared";
+import type { HarnessId } from "@brownie/shared";
 import type { ReactNode } from "react";
 import { HarnessLogo } from "@/components/harness-logo";
 import type { ComboOption } from "@/components/ui/combobox";

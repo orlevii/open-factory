@@ -5,7 +5,7 @@ import {
   formNotOpenSchema,
   formPickerFeedSchema,
   formRequestResponseSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { refreshOpenChat } from "@/features/chat/use-chat";

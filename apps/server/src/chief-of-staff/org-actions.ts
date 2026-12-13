@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import {
   type ActionParts,
   type ActionSubjectKind,
@@ -18,7 +18,7 @@ import {
   stripUnsafeText,
   TASK_STATUSES,
   taskKey,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { EventBus } from "../agents/event-bus.ts";

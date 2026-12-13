@@ -60,7 +60,7 @@ tech-lead     Tech Lead     Owns delivery for the app; plans, delegates…     D
 
 - The name in mono 13px ink, then the display name (14px ink), then the description (muted, truncated with an ellipsis), then the runtime as a plain label ("Docker", or "Local"), the agent count ("No agents", "1 agent", "2 agents") and the validation state at the right edge.
 - **Validation state:** nothing when clean; otherwise a 14px icon plus plain words: "2 errors" (crimson `CircleAlert`, ink text) or "1 warning" (warning-coloured `TriangleAlert`, ink text). Errors win when both exist ("1 error, 2 warnings"). Never colour alone.
-- Empty: "No templates yet. Create one, or add a folder under `~/open-factory/templates/`." (the path in mono, taken from the `dir` field of `GET /api/templates`).
+- Empty: "No templates yet. Create one, or add a folder under `~/brownie/templates/`." (the path in mono, taken from the `dir` field of `GET /api/templates`).
 - The list rescans on every visit (the server does it on `GET`), so on-disk edits show on the next view. There's no live push and no refresh button.
 
 ### 3.2 New template (`/templates/new`)
@@ -73,7 +73,7 @@ A short form: **Name** (mono, help: "Lowercase letters, numbers and hyphens. Als
 ┌ PageHeader ─────────────────────────────────────────────────────────────────┐
 │ ☰  Tech Lead  tech-lead                       [Create agent] [Delete…]    │
 ├ Summary strip (32px, muted 13px) ─────────────────────────────────────────┤
-│ Docker · ~/open-factory/templates/tech-lead · 2 agents: @lead, @lead-2     │
+│ Docker · ~/brownie/templates/tech-lead · 2 agents: @lead, @lead-2     │
 ├────────────────────────────────────────────────────────────────────────────┤
 │ Issues panel (only when there are issues)                                  │
 │ [template.yaml] [AGENTS.md] [settings.json] [mcp.json]   ← tabs            │
@@ -84,7 +84,7 @@ A short form: **Name** (mono, help: "Lowercase letters, numbers and hyphens. Als
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Header:** the display name as h1, the name in mono through the `meta` slot. Actions: **Create agent** (ghost, links to `/agents/new?template=<name>`; while the template has errors it is a button with `aria-disabled`, and the issues panel heading already says why) and **Delete…** (ghost with a crimson icon; opens the confirmation: "Delete template tech-lead?", "This deletes the folder ~/open-factory/templates/tech-lead. Agents created from it keep their own copies, but they can't be re-synced.", "Delete tech-lead"). After deleting, the user lands on `/templates` with the line "Deleted tech-lead."
+- **Header:** the display name as h1, the name in mono through the `meta` slot. Actions: **Create agent** (ghost, links to `/agents/new?template=<name>`; while the template has errors it is a button with `aria-disabled`, and the issues panel heading already says why) and **Delete…** (ghost with a crimson icon; opens the confirmation: "Delete template tech-lead?", "This deletes the folder ~/brownie/templates/tech-lead. Agents created from it keep their own copies, but they can't be re-synced.", "Delete tech-lead"). After deleting, the user lands on `/templates` with the line "Deleted tech-lead."
 - **Summary strip:** the runtime, the folder path (mono, from `TemplateDetail.path`), and the agents created from it as links (`@slug`, mono).
 - **Issues panel:** shown above the tabs only when the template has issues. A plate with a 1px `rule` edge (no coloured side border, which DESIGN.md forbids); the icons carry the colour. One line per issue: an icon, the file in mono, `line:col` when known, and the message. Errors are listed first. The heading reads "This template can't be used until the errors are fixed." when there are errors, otherwise "Warnings".
   - An issue in one of the four editable files **with** a line is a button: it switches to that tab (for `AGENTS.md` also to Write), focuses the textarea, sets the selection to that line's start (offset computed from the content), and scrolls it into view explicitly.

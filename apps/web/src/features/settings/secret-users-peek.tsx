@@ -1,4 +1,4 @@
-import type { SecretSummary } from "@open-factory/shared";
+import type { SecretSummary } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";

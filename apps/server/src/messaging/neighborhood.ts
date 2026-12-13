@@ -1,4 +1,4 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Exec } from "../agents/event-store.ts";
 import {

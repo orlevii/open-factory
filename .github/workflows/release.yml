@@ -33,8 +33,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  BASE_IMAGE: ghcr.io/orlevii/open-factory/base
-  BROWSER_IMAGE: ghcr.io/orlevii/open-factory/browser
+  BASE_IMAGE: ghcr.io/orlevii/brownie/base
+  BROWSER_IMAGE: ghcr.io/orlevii/brownie/browser
 
 jobs:
   # Read-only, for releases and dry runs alike: computes the version and what changed on a local release commit.
@@ -241,7 +241,7 @@ jobs:
     uses: ./.github/workflows/base-image-merge.yml
     with:
       target: browser
-      image: ghcr.io/orlevii/open-factory/browser
+      image: ghcr.io/orlevii/brownie/browser
       tags: ${{ needs.plan.outputs.version }}
 
   # Unchanged images: the new version is a second name for the previous release's manifest list.
@@ -270,7 +270,7 @@ jobs:
       - name: Retag the previous release
         if: ${{ needs.check.outputs[matrix.image] == 'retag' }}
         env:
-          IMAGE: ghcr.io/orlevii/open-factory/${{ matrix.image }}
+          IMAGE: ghcr.io/orlevii/brownie/${{ matrix.image }}
           PREV: ${{ needs.plan.outputs.prev }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |

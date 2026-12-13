@@ -240,7 +240,7 @@ touchesLocalRuntime(i: { templateRuntime?: Runtime; templateHasLocalAgents?: boo
    - each MCP server's `env` keys.
    
    It compares names case-insensitively. The refused names live in one constant, `AGENT_REFUSED_ENV`, as groups, each with its reason in a comment:
-   - **Factory-owned:** `isFactoryEnvName` (as I2 refuses for humans): `FACTORY_ENV_NAMES`, which includes I5's plugin env (`CLAUDE_CODE_PLUGIN_CACHE_DIR`, `DISABLE_AUTOUPDATER`, `FORCE_AUTOUPDATE_PLUGINS`, …), and the `OPEN_FACTORY_` prefix.
+   - **Factory-owned:** `isFactoryEnvName` (as I2 refuses for humans): `FACTORY_ENV_NAMES`, which includes I5's plugin env (`CLAUDE_CODE_PLUGIN_CACHE_DIR`, `DISABLE_AUTOUPDATER`, `FORCE_AUTOUPDATE_PLUGINS`, …), and the `BROWNIE_` prefix.
    - **Claude Code and the credential path:** the prefixes `ANTHROPIC_` and `CLAUDE_CODE_`, and the suffix `_HELPER`. `ANTHROPIC_BASE_URL` would send the credential to any host.
    - **Traffic routing and TLS:** `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `SSL_CERT_FILE`, `SSL_CERT_DIR`. These would man-in-the-middle the API traffic and its credential.
    - **Loaders:** `NODE_OPTIONS`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `BASH_ENV`, `PATH`. These would run code or swap binaries before the agent's harness.

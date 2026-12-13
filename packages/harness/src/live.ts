@@ -1,4 +1,4 @@
-import type { Op } from "@open-factory/shared";
+import type { Op } from "@brownie/shared";
 
 /**
  * Token streaming (U3 spec §11.1): what a harness's partial-output stream adds, never persisted

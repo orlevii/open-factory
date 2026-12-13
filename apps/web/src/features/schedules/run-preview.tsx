@@ -1,4 +1,4 @@
-import { nextRuns, parseAt, validateCron } from "@open-factory/shared";
+import { nextRuns, parseAt, validateCron } from "@brownie/shared";
 import { Fragment } from "react";
 import { browserZone, formatScheduleTime, viewerTime } from "./format";
 

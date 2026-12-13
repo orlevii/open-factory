@@ -1,15 +1,15 @@
 {
-  "name": "@open-factory/cli",
+  "name": "@brownie/cli",
   "private": true,
   "type": "module",
   "bin": {
-    "open-factory": "./dist/open-factory.js"
+    "bwn": "./dist/bwn.js"
   },
   "scripts": {
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@open-factory/shared": "workspace:*",
+    "@brownie/shared": "workspace:*",
     "zod": "^4.6.7"
   }
 }

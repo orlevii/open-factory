@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { type FactoryMessage, renderEnvelopes } from "@open-factory/harness";
-import type { Actor, ChatPage } from "@open-factory/shared";
+import { type FactoryMessage, renderEnvelopes } from "@brownie/harness";
+import type { Actor, ChatPage } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
 import { notices } from "../agents/notices.ts";
@@ -51,7 +51,7 @@ beforeEach(async () => {
 afterEach(() => t.close());
 
 const human = (): Actor => ({ kind: "human", ref: or.ref, handle: "or" });
-const tokenOf = (p: FakeProcess) => p.spec.env.OPEN_FACTORY_AGENT_TOKEN as string;
+const tokenOf = (p: FakeProcess) => p.spec.env.BROWNIE_AGENT_TOKEN as string;
 const procOf = async (handle: string) => {
   await vi.waitFor(() => {
     if (!driver.startsOf(handle).length) throw new Error(`${handle} not started`);

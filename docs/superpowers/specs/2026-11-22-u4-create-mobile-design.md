@@ -297,7 +297,7 @@ Time zone moves directly under When. The next-runs preview (`RunPreview`) sits r
 
 ### 10.1 Library and component
 
-`sonner`, exact-pinned: `pnpm --filter @open-factory/web add --save-exact sonner@2.0.8`. The repo sets no release-age option, so the effective policy is pnpm 12.21.0's default `minimumReleaseAge` of 1440 minutes (verified: a plain `pnpm add` picks a 29-hour-old release over a 23-hour-old one); 2.0.8 was published 2026-08-09. It has no dependencies and peers on React ≥18. Never loosen the policy; record its value and the publish date in the PR.
+`sonner`, exact-pinned: `pnpm --filter @brownie/web add --save-exact sonner@2.0.8`. The repo sets no release-age option, so the effective policy is pnpm 12.21.0's default `minimumReleaseAge` of 1440 minutes (verified: a plain `pnpm add` picks a 29-hour-old release over a 23-hour-old one); 2.0.8 was published 2026-08-09. It has no dependencies and peers on React ≥18. Never loosen the policy; record its value and the publish date in the PR.
 
 `components/ui/toaster.tsx`: one `<Toaster />` in the `_app` layout and a `notify()` helper; nothing else imports `sonner`.
 
@@ -354,7 +354,7 @@ Consumers: `RowMenu` (timeline), `AgentMenu` (sidebar, Agents page, session head
 
 `hooks/use-long-press.ts`: `useLongPress(onLongPress)` returns pointer and `contextmenu` handlers active only for `pointerType === "touch"`. It fires at 500ms and is cancelled by more than 8px of movement, `pointercancel` (a scroll starting), `pointerup` before 500ms, or a second pointer. On fire: `navigator.vibrate?.(10)` (absent on iOS; nothing relies on it), `onLongPress()`, the click that follows the release is swallowed, and so is the first `pointerup` inside the opened menu (on a tablet, where the menu is a dropdown, lifting the finger over an item must not select it). A dropdown opened by long-press anchors to a virtual element at the press point. `contextmenu` from a touch press on a long-press region is `preventDefault`ed (Android Chrome otherwise shows its link menu over ours); never on prose.
 
-**Feedback** starts on pointer-down: after 80ms the row's own box takes DESIGN.md's pressed fill (6% deeper; on the timeline, the row's card or block, never the gutter), cleared on cancel; no scale (D3: DESIGN.md forbids scaling full-width rows). Timeline rows aren't `.of-row`, so they get the fill through a `data-pressed` attribute the hook sets.
+**Feedback** starts on pointer-down: after 80ms the row's own box takes DESIGN.md's pressed fill (6% deeper; on the timeline, the row's card or block, never the gutter), cleared on cancel; no scale (D3: DESIGN.md forbids scaling full-width rows). Timeline rows aren't `.bwn-row`, so they get the fill through a `data-pressed` attribute the hook sets.
 
 Long-press opens the row's menu through that menu's handle (`openAt`), without lifting menu state into memoized rows.
 

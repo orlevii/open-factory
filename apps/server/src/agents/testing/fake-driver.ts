@@ -8,8 +8,8 @@ import {
   type HarnessStartOptions,
   type LiveEvent,
   ProcessNotRunningError,
-} from "@open-factory/harness";
-import type { Command, HarnessEvent, TaskKind, ToolArgs } from "@open-factory/shared";
+} from "@brownie/harness";
+import type { Command, HarnessEvent, TaskKind, ToolArgs } from "@brownie/shared";
 
 const REMINDER_PREFIX = "Before you go idle:";
 

@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
-import type { AgentRuntimeSpec } from "@open-factory/harness";
-import type { HarnessId } from "@open-factory/shared";
+import type { AgentRuntimeSpec } from "@brownie/harness";
+import type { HarnessId } from "@brownie/shared";
 import { expect, test, vi } from "vitest";
 import { buildHarnessRegistry } from "../../harnesses/index.ts";
 import { WorkspaceHosts } from "../workspace-host.ts";
@@ -96,7 +96,7 @@ const spec: AgentRuntimeSpec = {
   agentId: "a1",
   ref: "dev",
   cwd: "/home/agent/workspace",
-  env: { CLAUDE_CONFIG_DIR: "/home/agent/workspace/.claude-config", OPEN_FACTORY_URL: "http://x" },
+  env: { CLAUDE_CONFIG_DIR: "/home/agent/workspace/.claude-config", BROWNIE_URL: "http://x" },
   bin: "/usr/local/bin/claude",
   runtime: "docker",
   harness: { id: "claude", permissionMode: "auto" },
@@ -110,7 +110,7 @@ const IDENTITY_ENV = ["HOME=/home/agent", "USER=agent", "LOGNAME=agent", "SHELL=
 const RUN_ENV = [...ROOT_EXEC_ENV, ...IDENTITY_ENV];
 const ALL_AGENT_ENV = [
   "CLAUDE_CONFIG_DIR=/home/agent/workspace/.claude-config",
-  "OPEN_FACTORY_URL=http://x",
+  "BROWNIE_URL=http://x",
   ...IDENTITY_ENV,
 ];
 
@@ -344,7 +344,7 @@ test("good pid: kill -TERM as agent, argv only", async () => {
   const d = fakeDocker({ pidFile: "42\n", comm: "claude\n" });
   expect(await transport(d).terminate()).toBe(true);
   expect(d.execs).toEqual([
-    { cmd: ["/bin/cat", "/tmp/open-factory-harness-dev.pid"], user: "501:20", env: RUN_ENV },
+    { cmd: ["/bin/cat", "/tmp/brownie-harness-dev.pid"], user: "501:20", env: RUN_ENV },
     { cmd: ["/bin/cat", "/proc/42/comm"], user: "501:20", env: RUN_ENV },
     { cmd: ["/bin/kill", "-TERM", "--", "-42"], user: "501:20", env: RUN_ENV },
   ]);
@@ -357,8 +357,8 @@ test("terminate signals the process group named in its own pid file, with absolu
     pidFiles: { [harnessPidFile("branch01")]: "77\n" },
     comm: "claude\n",
   });
-  expect(harnessPidFile("dev")).toBe("/tmp/open-factory-harness-dev.pid");
-  expect(harnessPidFile("branch01")).toBe("/tmp/open-factory-harness-branch01.pid");
+  expect(harnessPidFile("dev")).toBe("/tmp/brownie-harness-dev.pid");
+  expect(harnessPidFile("branch01")).toBe("/tmp/brownie-harness-branch01.pid");
   expect(await transport(d).terminate()).toBe(true);
   const branch = dockerTransport({
     docker: d.client,
@@ -367,10 +367,10 @@ test("terminate signals the process group named in its own pid file, with absolu
   })({ ...spec, agentId: "a2", ref: "branch01" }, ["-p"]);
   expect(await branch.terminate()).toBe(true);
   expect(d.execs.map((e) => e.cmd)).toEqual([
-    ["/bin/cat", "/tmp/open-factory-harness-dev.pid"],
+    ["/bin/cat", "/tmp/brownie-harness-dev.pid"],
     ["/bin/cat", "/proc/42/comm"],
     ["/bin/kill", "-TERM", "--", "-42"],
-    ["/bin/cat", "/tmp/open-factory-harness-branch01.pid"],
+    ["/bin/cat", "/tmp/brownie-harness-branch01.pid"],
     ["/bin/cat", "/proc/77/comm"],
     ["/bin/kill", "-TERM", "--", "-77"],
   ]);
@@ -414,7 +414,7 @@ test("forceKill doesn't stop the container while another process of the workspac
   await t.forceKill();
   // Its own process group is killed; the container (and the other process in it) is left running.
   expect(d.execs.slice(before).map((e) => e.cmd)).toEqual([
-    ["/bin/cat", "/tmp/open-factory-harness-dev.pid"],
+    ["/bin/cat", "/tmp/brownie-harness-dev.pid"],
     ["/bin/cat", "/proc/42/comm"],
     ["/bin/kill", "-KILL", "--", "-42"],
   ]);
@@ -508,7 +508,7 @@ test("exec Cmd uses the fixed wrapper and argv args; Env is the spec env", async
   d.s.finish(0);
   await t.exit;
   expect(HARNESS_WRAPPER(harnessPidFile("dev"))).toBe(
-    `/usr/bin/setsid /bin/sh -c 'echo $$ > /tmp/open-factory-harness-dev.pid; exec "$0" "$@"' "$0" "$@"`,
+    `/usr/bin/setsid /bin/sh -c 'echo $$ > /tmp/brownie-harness-dev.pid; exec "$0" "$@"' "$0" "$@"`,
   );
   expect(d.streams).toEqual([
     {
@@ -526,7 +526,7 @@ test("exec Cmd uses the fixed wrapper and argv args; Env is the spec env", async
       workdir: "/home/agent/workspace",
       env: [
         "CLAUDE_CONFIG_DIR=/home/agent/workspace/.claude-config",
-        "OPEN_FACTORY_URL=http://x",
+        "BROWNIE_URL=http://x",
         ...IDENTITY_ENV,
       ],
     },
@@ -658,7 +658,7 @@ test("a clean exit while a sibling is live kills the exited process's group; the
   };
   await verified(d);
   // The stale pid file was removed before the exec, so the pid read after it is this process's own.
-  expect(d.execs[0]?.cmd).toEqual(["/bin/rm", "-f", "--", "/tmp/open-factory-harness-dev.pid"]);
+  expect(d.execs[0]?.cmd).toEqual(["/bin/rm", "-f", "--", "/tmp/brownie-harness-dev.pid"]);
   const before = d.execs.length;
   d.s.finish(0); // stdin closed on hibernate: the harness exits by itself
   expect(await t.exit).toEqual({ code: 0, signal: null });

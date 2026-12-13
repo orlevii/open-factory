@@ -5,8 +5,8 @@ import {
   listTasksToolSchema,
   type TaskStatus,
   updateTaskToolSchema,
-} from "@open-factory/shared";
-import { agentMentionOf } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { agentMentionOf } from "@brownie/shared/mentions";
 import type { OrgActionsPort } from "../../chief-of-staff/org-actions.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import { type AgentFacing, UnknownMentionsError } from "../../principals/principal-text.ts";

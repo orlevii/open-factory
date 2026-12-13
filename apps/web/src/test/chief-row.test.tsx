@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@open-factory/shared";
+import type { AgentSummary } from "@brownie/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -153,7 +153,7 @@ test.each([
 ] as const)(
   "a collapsed Agents tree hides it like every agent (%s)",
   async (_, session, agents) => {
-    localStorage.setItem("of-tree-collapsed", "true");
+    localStorage.setItem("bwn-tree-collapsed", "true");
     api([...agents]);
     renderApp("/inbox", session);
     expect(await screen.findByRole("button", { name: "Expand agents" })).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import type { TaskLink } from "@open-factory/shared";
+import type { TaskLink } from "@brownie/shared";
 import { ArrowUpRight } from "lucide-react";
 import { AttributedSender } from "@/components/attributed-sender";
 import { DeletedName } from "@/features/branches/deleted-name";

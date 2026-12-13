@@ -1,4 +1,4 @@
-import type { ProfileIssue } from "@open-factory/shared";
+import type { ProfileIssue } from "@brownie/shared";
 import {
   browserProxySchema,
   canonicalJson,
@@ -6,7 +6,7 @@ import {
   modelSchema,
   parseProxyServer,
   profileDescriptionSchema,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import { createContext, type ReactNode, use, useCallback, useMemo, useRef } from "react";
 import { type FieldErrors, useFieldErrors } from "@/components/forms/use-field-errors";
 import type { RowNote } from "./config-list";

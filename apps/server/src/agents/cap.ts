@@ -1,4 +1,4 @@
-import type { AnyEvent } from "@open-factory/shared";
+import type { AnyEvent } from "@brownie/shared";
 
 export const CAP_BYTES = 64 * 1024;
 const enc = new TextEncoder();

@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { agentMentionOf, mentionOf } from "@open-factory/shared/mentions";
+import { agentMentionOf, mentionOf } from "@brownie/shared/mentions";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TURN_CUT_OFF } from "../../agents/notices.ts";
 import { ev, FakeDriver } from "../../agents/testing/fake-driver.ts";

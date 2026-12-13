@@ -1,4 +1,4 @@
-import type { SysboxSupport } from "@open-factory/shared";
+import type { SysboxSupport } from "@brownie/shared";
 import { DOCKER_SETTING_COPY as COPY } from "./messages";
 import { isRec } from "./tolerant";
 import { readYamlRecord } from "./yaml-record";

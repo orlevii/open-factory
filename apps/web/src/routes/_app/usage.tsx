@@ -1,4 +1,4 @@
-import { type UsageDays, usageDaysSchema } from "@open-factory/shared";
+import { type UsageDays, usageDaysSchema } from "@brownie/shared";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
 import { PageBody, PageHeader } from "@/components/page-header";

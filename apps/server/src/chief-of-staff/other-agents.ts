@@ -1,4 +1,4 @@
-import { type Db, schema } from "@open-factory/db";
+import { type Db, schema } from "@brownie/db";
 import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
 
 /**

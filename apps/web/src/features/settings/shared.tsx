@@ -1,4 +1,4 @@
-import type { CredentialKind } from "@open-factory/shared";
+import type { CredentialKind } from "@brownie/shared";
 import { Link, useRouter } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
 import {

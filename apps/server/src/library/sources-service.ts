@@ -6,7 +6,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, rename } from "node:fs/promises";
 import path from "node:path";
-import { type Db, type SkillSourceRow, schema } from "@open-factory/db";
+import { type Db, type SkillSourceRow, schema } from "@brownie/db";
 import {
   type Actor,
   cutGraphemes,
@@ -17,8 +17,8 @@ import {
   type skillSourceAddBodySchema,
   type skillSourcePreviewBodySchema,
   type sourceDetailSchema,
-} from "@open-factory/shared";
-import { mentionOf } from "@open-factory/shared/mentions";
+} from "@brownie/shared";
+import { mentionOf } from "@brownie/shared/mentions";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
 import { type OrgAction, type OrgActionsPort, sourceName } from "../chief-of-staff/org-actions.ts";

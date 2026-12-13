@@ -1,4 +1,4 @@
-import { ApiError, type ScheduleItem } from "@open-factory/shared";
+import { ApiError, type ScheduleItem } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { EmptyState } from "@/components/empty-state";

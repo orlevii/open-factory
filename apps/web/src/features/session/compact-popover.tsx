@@ -1,4 +1,4 @@
-import { ApiError } from "@open-factory/shared";
+import { ApiError } from "@brownie/shared";
 import { Minimize2 } from "lucide-react";
 import { type RefObject, useState } from "react";
 import { FormField } from "@/components/form-field";

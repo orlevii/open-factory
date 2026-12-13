@@ -1,6 +1,6 @@
 import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { schema } from "@open-factory/db";
+import { schema } from "@brownie/db";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { CONFIG_STALE } from "../agents/config-store.ts";
@@ -76,7 +76,7 @@ describe("GET", () => {
   test("carries the host's Sysbox support, read from the daemon", async () => {
     expect((await get()).json().host).toEqual({
       sysbox: "present",
-      defaultImage: expect.stringMatching(/^ghcr\.io\/orlevii\/open-factory\/base:/),
+      defaultImage: expect.stringMatching(/^ghcr\.io\/orlevii\/brownie\/base:/),
     });
   });
 

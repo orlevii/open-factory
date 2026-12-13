@@ -96,9 +96,9 @@ function imagesAsLinks(links?: MarkdownLinks) {
   return (tree: HastNode) => walk(tree, false);
 }
 
-/** `of-mention` is the element the remark plugin emits; it is not an HTML element, so `Components` lacks it. */
+/** `bwn-mention` is the element the remark plugin emits; it is not an HTML element, so `Components` lacks it. */
 type MentionComponents = Components & {
-  "of-mention": (props: { principalRef?: string }) => ReactNode;
+  "bwn-mention": (props: { principalRef?: string }) => ReactNode;
 };
 
 function makeComponents(
@@ -147,7 +147,7 @@ function makeComponents(
         </a>
       );
     },
-    "of-mention": ({ principalRef }: { principalRef?: string }) => (
+    "bwn-mention": ({ principalRef }: { principalRef?: string }) => (
       <MarkdownMention principalRef={principalRef} />
     ),
     // Wide tables scroll inside their own box instead of widening the page.
@@ -206,11 +206,11 @@ function noSetextHeadings(this: unknown) {
 const REMARK_PLUGINS = [remarkGfm, remarkBreaks, noSetextHeadings];
 const REMARK_PLUGINS_WITH_MENTIONS = [remarkGfm, remarkBreaks, noSetextHeadings, remarkMentions];
 const REHYPE_PLUGINS = [imagesAsLinks];
-export const PROSE_CLASS = "prose prose-sm prose-of max-w-none";
+export const PROSE_CLASS = "prose prose-sm prose-bwn max-w-none";
 export const VARIANT_CLASS = {
   default: "",
-  detail: " prose-of-detail",
-  work: " prose-of-work",
+  detail: " prose-bwn-detail",
+  work: " prose-bwn-work",
 } as const;
 
 /** The parsed markdown alone: no wrapper, the new-tab note's id given by the caller. */

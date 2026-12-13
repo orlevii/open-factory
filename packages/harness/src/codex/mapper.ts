@@ -4,7 +4,7 @@ import {
   type Op,
   type ToolArgs,
   type ToolDetail,
-} from "@open-factory/shared";
+} from "@brownie/shared";
 import type { z } from "zod";
 import { boundedHunk, boundedHunks } from "../detail-bounds.ts";
 import type { LiveEvent, LiveEventBody } from "../live.ts";

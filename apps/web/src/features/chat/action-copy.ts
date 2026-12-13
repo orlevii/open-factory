@@ -1,4 +1,4 @@
-import type { ActionSubjectKind, ActionVerb, SensitiveVerb } from "@open-factory/shared";
+import type { ActionSubjectKind, ActionVerb, SensitiveVerb } from "@brownie/shared";
 import {
   Archive,
   ArchiveRestore,

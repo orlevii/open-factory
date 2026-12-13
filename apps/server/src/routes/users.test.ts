@@ -1,4 +1,4 @@
-import type { InviteItem, ServerMessage } from "@open-factory/shared";
+import type { InviteItem, ServerMessage } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { makeTestApp, signUp } from "../test/helpers.ts";
 

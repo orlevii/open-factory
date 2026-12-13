@@ -202,6 +202,13 @@
 
 ### Task 8: Rehearse and write the cutover guide (the final task)
 
+> **Items from PR 2 (of-cto, 2026-12-13), to put in the guide:**
+> - Step 1 (read-only, on the live DB, before anything stops): `select type, count(*), pg_size_pretty(sum(pg_column_size(payload))) from session_events group by type order by 3 desc;` (sizes migration 0072's first-boot run; note the totals in the guide's output) and `select handle from principals where handle = 'brownie';` (must return no row: the handle is now reserved; if it returns one, rename that agent before cutover). **Check:** both outputs are recorded.
+> - Step 9: the uploads code now accepts only `.brownie/uploads/…`, so the folder `mv`, the `uploads.stored_path` SQL and the `info/exclude` swap are all required before the first boot (already in step 9; keep them).
+> - Step 11: list **all 37** `FACTORY_*` names plus the 3 `OPEN_FACTORY_*` names with their `BROWNIE_*` names, generated from `packages/shared/src/env-names.ts` and `config.ts` at the head. Say plainly that a leftover old name is **silently ignored** (only `BROWNIE_SECRET_KEY` is required), so a missed rename quietly falls back to a default. **Check:** `grep -E '^(OPEN_)?FACTORY_' .env` returns nothing.
+> - Step 13: old tool-call rows will show `mcp__brownie__update_factory_settings` and similar (the migration rewrites the server prefix but keeps `args.tool`, the bare name at the time). That's expected, not a failure.
+> - Step 14: `/settings/factory` bookmarks now 404 (no redirect); use `/settings/team`.
+
 > **Owner swap (of-cto, 2026-12-12):** the guide ends with spec §8 step 15, "Owner swap": the exact grep for every `orlevii` owner reference and the build-images-in-the-new-org-before-deploy note. Write it from the final code; don't run it.
 
 > **Owner-proxy review (must-fix), already in spec §8; the guide and the rehearsal follow it:** (1) step 1's dump is a safety backup only; the authoritative `pg_dump` is taken in step 5, after the server is stopped and the containers are removed, and step 6 restores that one and checks counts against it (the rehearsal uses the same order); (2) step 12's grep excludes `.claude-config*`, `.codex-home*`, `node_modules`, `.git` and `state/agents/*/tools`, and session transcripts are never edited; (3) step 7 adds `find … -xtype l` (re-run after step 13), and `git worktree repair` if the checkout moves. Also: `pg_dump`/`pg_restore` run inside the containers; the step 12 sed order is `OPEN_FACTORY_` before `FACTORY_`; step 13 checks one `mcp__brownie__send_message` call; step 14 covers the old GHCR packages.

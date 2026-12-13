@@ -4,7 +4,6 @@ import {
   createInviteResponseSchema,
   credentialResponseSchema,
   credentialsListSchema,
-  teamSettingsSchema,
   type HarnessId,
   harnessListSchema,
   harnessModelsSchema,
@@ -14,6 +13,7 @@ import {
   projectsListSchema,
   secretSummarySchema,
   secretsListSchema,
+  teamSettingsSchema,
   usersAdminListSchema,
 } from "@brownie/shared";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";

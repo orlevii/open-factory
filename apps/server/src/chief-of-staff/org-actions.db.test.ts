@@ -660,13 +660,7 @@ test.each([
   ["unarchive_agent", { target: "orphan" }, "agent_unarchived", "<ref:orphan>", null],
   ["update_agent", { target: "@ghost-agent", display_name: "G" }, "agent_updated", "", null],
   ["rename_secret", { key: "no-such-key", display_name: "X" }, "secret_renamed", "", null],
-  [
-    "update_team_settings",
-    { patch: { warmWindowMinutes: -5 } },
-    "settings_changed",
-    "team",
-    null,
-  ],
+  ["update_team_settings", { patch: { warmWindowMinutes: -5 } }, "settings_changed", "team", null],
   // The task and schedule tools' own refusals, and restart_agent's.
   ["update_task", { id: "T-999", status: "done" }, "task_status", "T-999", "done"],
   [

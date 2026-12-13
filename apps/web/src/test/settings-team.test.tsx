@@ -1,4 +1,4 @@
-import type { TeamSettingsDto, ServerMessage } from "@brownie/shared";
+import type { ServerMessage, TeamSettingsDto } from "@brownie/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -337,8 +337,6 @@ test("a failing load shows Couldn't load team settings. with Retry", async () =>
     "GET /api/settings/team": () => json({ error: { code: "boom", message: "x" } }, 500),
   });
   renderApp("/settings/team", alice);
-  expect(
-    await within(await team()).findByText("Couldn't load team settings."),
-  ).toBeInTheDocument();
+  expect(await within(await team()).findByText("Couldn't load team settings.")).toBeInTheDocument();
   expect(within(await team()).getByRole("button", { name: "Retry" })).toBeInTheDocument();
 });

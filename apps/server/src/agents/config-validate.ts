@@ -218,11 +218,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
     );
   const permissions = i.after.settings.permissions;
   if (i.target === "agent" && isRec(permissions) && permissions.defaultMode !== undefined)
-    issue(
-      "settings.json",
-      "permissions.defaultMode is set by Brownie.",
-      "permissions.defaultMode",
-    );
+    issue("settings.json", "permissions.defaultMode is set by Brownie.", "permissions.defaultMode");
 
   // 2b. An effort the model doesn't support (spec §13.6).
   if (parsed.data.effort !== undefined && i.efforts) {

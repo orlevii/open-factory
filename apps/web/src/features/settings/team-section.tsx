@@ -1,8 +1,8 @@
 import {
   ApiError,
-  type TeamSettingsDto,
   type PatchTeamSettings,
   patchTeamSettingsSchema,
+  type TeamSettingsDto,
 } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -15,7 +15,7 @@ import { SaveBar } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FORM_MSG } from "@/lib/form-messages.ts";
-import { teamSettingsQueryOptions, patchTeamSettings } from "./api";
+import { patchTeamSettings, teamSettingsQueryOptions } from "./api";
 import { SettingsSection, smallClass } from "./shared";
 
 const FIELDS = ["warmWindowMinutes", "loopGuardMessages", "loopGuardWindowMinutes"] as const;

@@ -1,9 +1,5 @@
 import { type Db, schema } from "@brownie/db";
-import {
-  type TeamSettingsDto,
-  type TeamSettingsValues,
-  teamSettingsSchema,
-} from "@brownie/shared";
+import { type TeamSettingsDto, type TeamSettingsValues, teamSettingsSchema } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";

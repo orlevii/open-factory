@@ -116,8 +116,7 @@ export type NeighborhoodSnapshot = { managerId: string | null; peerIds: string[]
 export const CHIEF_TO_HUMAN_REFUSAL =
   "You can message your owner and agents; reach other people through a task or their agents.";
 
-const SHUTTING_DOWN =
-  "Brownie is shutting down; the message will be delivered after it restarts.";
+const SHUTTING_DOWN = "Brownie is shutting down; the message will be delivered after it restarts.";
 
 const refusal = (to: string, code: RefusalCode, reason: string): RecipientResult => ({
   to,

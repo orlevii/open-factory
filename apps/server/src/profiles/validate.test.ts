@@ -251,10 +251,22 @@ test("reserved files entries match case-insensitively", async () => {
 });
 
 test("a profile file named .brownie is reserved; .factory is an ordinary file", async () => {
-  const reserved = await validateProfile(dirWith({ ...base, "files/.brownie": "x" }), "tech-lead", ctx);
-  expect(reserved.issues.map((i) => i.message)).toContainEqual(expect.stringMatching(/files\/\.brownie/));
-  const ordinary = await validateProfile(dirWith({ ...base, "files/.factory": "x" }), "tech-lead", ctx);
-  expect(ordinary.issues.map((i) => i.message)).not.toContainEqual(expect.stringMatching(/files\/\.factory/));
+  const reserved = await validateProfile(
+    dirWith({ ...base, "files/.brownie": "x" }),
+    "tech-lead",
+    ctx,
+  );
+  expect(reserved.issues.map((i) => i.message)).toContainEqual(
+    expect.stringMatching(/files\/\.brownie/),
+  );
+  const ordinary = await validateProfile(
+    dirWith({ ...base, "files/.factory": "x" }),
+    "tech-lead",
+    ctx,
+  );
+  expect(ordinary.issues.map((i) => i.message)).not.toContainEqual(
+    expect.stringMatching(/files\/\.factory/),
+  );
 });
 
 test("gate off: validator warns on runtime: local", async () => {

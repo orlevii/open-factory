@@ -1,9 +1,9 @@
 import type {
-  TeamSettingsValues,
   HarnessId,
   KitYaml,
   ProfileIndexed,
   ProfileIssue,
+  TeamSettingsValues,
 } from "@brownie/shared";
 import { sql } from "drizzle-orm";
 import {

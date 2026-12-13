@@ -1,9 +1,9 @@
 import { type Db, schema } from "@brownie/db";
 import {
   type Actor,
-  type TeamSettingsValues,
   patchTeamSettingsSchema,
   readTeamSettingsValues,
+  type TeamSettingsValues,
 } from "@brownie/shared";
 import { eq, sql } from "drizzle-orm";
 import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";

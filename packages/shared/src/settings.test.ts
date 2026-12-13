@@ -3,13 +3,13 @@ import { HARNESSES } from "./harnesses/index.ts";
 import {
   createCredentialBodySchema,
   createSecretBodySchema,
-  teamSettingsValuesSchema,
-  patchTeamSettingsSchema,
   patchSecretBodySchema,
+  patchTeamSettingsSchema,
   readTeamSettingsValues,
   replaceSecretValueBodySchema,
   secretKeyParamsSchema,
   secretSummarySchema,
+  teamSettingsValuesSchema,
 } from "./settings.ts";
 
 test("a patch outside a bound or of the wrong type is refused with the range sentence", () => {
@@ -78,9 +78,11 @@ test("an unknown stored key is ignored", () => {
 });
 
 test("a stored memberUpdateDebounceSeconds is ignored on read", () => {
-  expect(
-    readTeamSettingsValues({ memberUpdateDebounceSeconds: 5, warmWindowMinutes: 9 }),
-  ).toEqual({ warmWindowMinutes: 9, loopGuardMessages: 10, loopGuardWindowMinutes: 10 });
+  expect(readTeamSettingsValues({ memberUpdateDebounceSeconds: 5, warmWindowMinutes: 9 })).toEqual({
+    warmWindowMinutes: 9,
+    loopGuardMessages: 10,
+    loopGuardWindowMinutes: 10,
+  });
 });
 
 test("a secret patch takes only a display name; a key in the body is an unknown field", () => {

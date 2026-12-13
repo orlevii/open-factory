@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#F2F4F5" />
+    <meta name="theme-color" content="#FBF6F0" />
     <title>Brownie</title>
     <script>
       // Same theme script as index.html: "bwn-theme" holds "light" or "dark"; absent follows the system.
@@ -21,39 +21,39 @@
         document.documentElement.style.colorScheme = theme;
         document
           .querySelector('meta[name="theme-color"]')
-          .setAttribute("content", dark ? "#15171A" : "#F2F4F5");
+          .setAttribute("content", dark ? "#1A100C" : "#FBF6F0");
       })();
     </script>
     <style>
       /* Token values copied from src/styles.css: this page cannot load the app's CSS or fonts. */
       :root {
-        --ground: oklch(0.965 0.003 250); /* steel */
-        --ink: oklch(0.2 0.008 255); /* graphite-ink */
-        --ink-muted: oklch(0.5 0.01 255);
-        --primary: oklch(0.2 0.008 255);
-        --primary-foreground: oklch(0.965 0.003 250);
-        --float-edge: oklch(0.8 0.006 255);
-        --ring: oklch(0.6 0.2 37);
+        --ground: #FBF6F0; /* Paper */
+        --ink: #3A241A; /* Fudge */
+        --ink-muted: oklch(0.475 0.04 50);
+        --primary: #3A241A;
+        --primary-foreground: #FBF6F0;
+        --float-edge: oklch(0.81 0.018 70);
+        --ring: oklch(0.6 0.135 60);
       }
       :root[data-theme="dark"] {
-        --ground: oklch(0.205 0.006 255); /* night-ground */
-        --ink: oklch(0.94 0.004 250); /* night-text */
-        --ink-muted: oklch(0.72 0.008 250);
-        --primary: oklch(0.94 0.004 250);
-        --primary-foreground: oklch(0.205 0.006 255);
-        --float-edge: oklch(0.38 0.008 255);
-        --ring: oklch(0.682 0.211 37.7);
+        --ground: #1A100C; /* Night */
+        --ink: oklch(0.945 0.012 72); /* night text */
+        --ink-muted: oklch(0.73 0.03 60);
+        --primary: oklch(0.945 0.012 72);
+        --primary-foreground: #1A100C;
+        --float-edge: oklch(0.37 0.022 48);
+        --ring: #E8973F;
       }
       @media (prefers-contrast: more) {
         :root {
-          --ink-muted: oklch(0.36 0.01 255);
-          --float-edge: oklch(0.42 0.01 255);
-          --ring: oklch(0.55 0.2 37);
+          --ink-muted: oklch(0.37 0.035 48);
+          --float-edge: oklch(0.45 0.035 50);
+          --ring: oklch(0.54 0.125 58);
         }
         :root[data-theme="dark"] {
-          --ink-muted: oklch(0.86 0.005 250);
-          --float-edge: oklch(0.72 0.008 255);
-          --ring: oklch(0.682 0.211 37.7);
+          --ink-muted: oklch(0.87 0.015 68);
+          --float-edge: oklch(0.72 0.025 60);
+          --ring: #E8973F;
         }
         :focus-visible {
           outline-width: 3px;

@@ -134,4 +134,14 @@ describe("offline page", () => {
       expect(document.documentElement.dataset.theme).toBe(expected);
     },
   );
+
+  test.each([
+    ["dark", "#1A100C"],
+    ["light", "#FBF6F0"],
+  ])("theme %s sets theme-color %s before any app script", (theme, colour) => {
+    const { document } = openPage({ theme });
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      colour,
+    );
+  });
 });

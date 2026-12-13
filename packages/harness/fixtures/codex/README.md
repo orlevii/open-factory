@@ -56,15 +56,15 @@ summary of agent messages; the deltas and `item/*` events carry the live text. C
 
 ## End-to-end files (`e2e-*`)
 
-Recorded through the factory itself (T-8 Task 15): a Docker Codex agent on `brownie-base:codex`, model `gpt-6-luna`, effort
+Recorded through Brownie itself (T-8 Task 15): a Docker Codex agent on `brownie-base:codex`, model `gpt-6-luna`, effort
 `low`, driven from the web UI, with a throwaway tee wrapper as the container's codex binary. `>>` lines are exactly what
-the factory's driver wrote. Scrubbed: the workspace became `/workspace` (and `/workspace/.codex-home`), the container
+Brownie's driver wrote. Scrubbed: the workspace became `/workspace` (and `/workspace/.codex-home`), the container
 id in `remoteControl/status/changed` became `<host>`, the installation id became zeros, the OS in `userAgent` became
-`<os>; <arch>`. Agent and human refs, message ids and thread ids are the throwaway factory's own.
+`<os>; <arch>`. Agent and human refs, message ids and thread ids are the throwaway Brownie's own.
 
 | File | Lines | What it holds |
 |---|---|---|
-| `e2e-1-no-code-host` | 1-8 | handshake and `thread/start` (the factory's thread settings) |
+| `e2e-1-no-code-host` | 1-8 | handshake and `thread/start` (Brownie's thread settings) |
 | | 9-28 | hello turn: `warning` "Code Mode is unavailable because failed to spawn code-mode host…" (the image then lacked `codex-code-mode-host`), `userMessage` with `clientId` echoing `clientUserMessageId`, reply |
 | | 29-192 | three turns (shell, file edit, `send_message`) whose tools all failed closed without the code-mode host: no tool items, only `agentMessage`s saying so |
 | `e2e-2-resume-tools-interrupt` | 1-11 | a new process (after a restart, on the fixed image) resuming the same thread: `thread/resume`, `deprecationNotice`, response at 10 |
@@ -72,7 +72,7 @@ id in `remoteControl/status/changed` became `<host>`, the installation id became
 | | 90-164 | file edit: `fileChange` `add` at 118-119, `turn/diff/updated` |
 | | 165-205 | `mcpToolCall` server `brownie` tool `send_message` at 190-191 (result `status: inbox`) |
 | | 206-232 | `sleep 20` interrupted: `turn/interrupt` at 227, `turn/completed interrupted` at 231; the command was not killed: its `item/completed` (`completed`, exit 0, ~20 s) arrives at 232, after the turn ended |
-| `e2e-3-mcp-call-id` | 1-36 | a resumed process whose `send_message` (20-21) the factory linked to the row through `_meta.callId` (Codex sends the `mcpToolCall` item id there) |
+| `e2e-3-mcp-call-id` | 1-36 | a resumed process whose `send_message` (20-21) Brownie linked to the row through `_meta.callId` (Codex sends the `mcpToolCall` item id there) |
 
 ## Synthetic (`synthetic/`)
 

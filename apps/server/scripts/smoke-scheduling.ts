@@ -8,7 +8,7 @@
 // Needs Postgres (pnpm compose up -d), a real `claude` on the host PATH (credential verification runs there), the OAuth
 // token in ~/.brownie-spike/oauth-token and, for Docker agents (the default), Docker with the local image
 // brownie-base:dev and the CLI bundle (pnpm build). `--local` runs the agents on the host instead
-// (BROWNIE_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a factory
+// (BROWNIE_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a Brownie
 // credential and is never printed: everything this script prints goes through `redact`.
 // It drives only real REST routes (signed in as @or) and the real MCP endpoint (through the agents): no service calls,
 // no test hooks, no bypass of limits. A throwaway database and a temp BROWNIE_HOME; the profile sets
@@ -90,7 +90,7 @@ async function step<T>(name: string, fn: () => Promise<T>): Promise<T> {
 }
 
 // ---------- temp dirs ----------
-// realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths.
+// realpath: macOS tmpdir is a /var symlink; Brownie works with canonical paths.
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-sched-")));
 const brownieHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
@@ -555,7 +555,7 @@ try {
           target: "ceo",
           at,
           timezone: "UTC",
-          body: `Do these two things with the factory tools, in order. 1) Call mcp__brownie__list_schedules. 2) Call mcp__brownie__schedule_message twice, to yourself: once with cron "0 9 * * 1-5" and body "weekly ${WORD}", once with at ${new Date(Date.now() + 40 * 60_000).toISOString().slice(0, 16)} (UTC; timezone "UTC") and body "once ${WORD}". Then say DONE.`,
+          body: `Do these two things with the Brownie tools, in order. 1) Call mcp__brownie__list_schedules. 2) Call mcp__brownie__schedule_message twice, to yourself: once with cron "0 9 * * 1-5" and body "weekly ${WORD}", once with at ${new Date(Date.now() + 40 * 60_000).toISOString().slice(0, 16)} (UTC; timezone "UTC") and body "once ${WORD}". Then say DONE.`,
         });
         if (r.statusCode !== 201) throw new Error(`${r.statusCode} ${brief(r.body)}`);
         return (r.json() as { schedule: { key: string; nextRunAt: string } }).schedule;
@@ -665,7 +665,7 @@ try {
       "2. the spawned kid lists none of the three schedule tools",
       SCHEDULE_TOOLS.every((t) => !kid.tools.includes(t)) &&
         kid.tools.some((t) => t.includes("mcp__brownie__")),
-      `kid ${kid.handle} tools with the factory prefix: ${kid.tools.filter((t) => t.includes("mcp__brownie__")).join(", ")}`,
+      `kid ${kid.handle} tools with the Brownie prefix: ${kid.tools.filter((t) => t.includes("mcp__brownie__")).join(", ")}`,
     );
     await step("2. ceo and the kid go quiet", async () => {
       await quiet(["ceo"]);

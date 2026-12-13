@@ -685,7 +685,7 @@ test("a missing binary is a spawn error naming BROWNIE_CODEX_BIN, then exited", 
   await expect(p.send([human("m1", "hi")])).rejects.toBeInstanceOf(ProcessNotRunningError);
 });
 
-test("commands() lists the factory's compact only", async () => {
+test("commands() lists Brownie's compact only", async () => {
   const server = new Server();
   const { p } = start(server);
   const commands = await p.commands();

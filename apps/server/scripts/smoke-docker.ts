@@ -1,7 +1,7 @@
 // Live Docker check for S5 (spec §18.5). Not part of `pnpm test`.
 // Needs Postgres (pnpm compose up -d), Docker with the local image brownie-base:dev, a real `claude` on the
 // host PATH (credential verification runs there), the CLI bundle (pnpm build) and the
-// OAuth token in ~/.brownie-spike/oauth-token. The token is read from that file at run time into a factory
+// OAuth token in ~/.brownie-spike/oauth-token. The token is read from that file at run time into a Brownie
 // credential and is never printed: everything this script prints goes through `redact`.
 // Uses a throwaway database, a temp BROWNIE_HOME, a temp git repo and a host skill; the server
 // listens on 127.0.0.1 (Docker Desktop reaches it at host.docker.internal; on plain Linux set HOST per the README).
@@ -83,7 +83,7 @@ const must = (name: string, cond: boolean, detail?: string) => {
 };
 
 // ---------- temp dirs ----------
-// realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths (spec §10).
+// realpath: macOS tmpdir is a /var symlink; Brownie works with canonical paths (spec §10).
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-docker-")));
 const brownieHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");
@@ -547,7 +547,7 @@ try {
   );
 
   // 4. AC5: a file in the granted repo and a worktree; owner and `git worktree list` parity.
-  // In the agent's own worktree: the factory's CLAUDE.md tells agents not to change the main checkout.
+  // In the agent's own worktree: Brownie's CLAUDE.md tells agents not to change the main checkout.
   const wt = path.join(repoDir, ".worktrees", "smoke-wt");
   const ownedFile = path.join(wt, "smoke-owned.txt");
   const t4 = await step(
@@ -630,7 +630,7 @@ try {
     brief(JSON.stringify(sleepProc)),
   );
 
-  // 6. The factory is reachable from the container (spec §11.6). Since the messaging work BROWNIE_URL names the
+  // 6. Brownie is reachable from the container (spec §11.6). Since the messaging work BROWNIE_URL names the
   // agent listener, whose /api/status answers the version only (no database check).
   const curl = await exec(["curl", "-s", "--max-time", "10", `${config.agentUrl}/api/status`]);
   let statusBody: { version?: unknown; db?: unknown } = {};

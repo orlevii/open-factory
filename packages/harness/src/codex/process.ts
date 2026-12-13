@@ -31,7 +31,7 @@ const QUESTION_NOTICE =
 const APPROVAL_NOTICE = "Codex asked for approval and it was declined.";
 const UNSHOWN = (type: string) => `Codex sent an event this view doesn't show · ${type}`;
 
-/** The factory's own command (the composer's `/compact`): Codex has no slash commands. */
+/** Brownie's own command (the composer's `/compact`): Codex has no slash commands. */
 export const CODEX_COMMANDS: Command[] = [
   {
     name: "compact",
@@ -348,7 +348,7 @@ export class CodexProcess implements HarnessProcess {
   private startSession(line: number) {
     if (this.sessionStarted || !this.threadId) return;
     this.sessionStarted = true;
-    // The server reads "connected"/"pending" for the factory server, so Codex's startup statuses are translated.
+    // The server reads "connected"/"pending" for the Brownie server, so Codex's startup statuses are translated.
     // None seen yet (a resume answers before any arrive): omit the field rather than claim a state.
     const mcp = this.mapper.mcpServers().map((m) => ({
       name: m.name,

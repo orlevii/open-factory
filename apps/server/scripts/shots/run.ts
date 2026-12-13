@@ -79,7 +79,7 @@ if (!adminUrl) {
 }
 if (new URL(adminUrl).port === "5432" || new URL(adminUrl).port === "") {
   console.error(
-    "SHOTS_DATABASE_URL points at port 5432 (the live factory's); use a throwaway Postgres.",
+    "SHOTS_DATABASE_URL points at port 5432 (the live Brownie's); use a throwaway Postgres.",
   );
   process.exit(2);
 }

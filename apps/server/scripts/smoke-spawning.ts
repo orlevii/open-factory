@@ -2,7 +2,7 @@
 // Needs Postgres (pnpm compose up -d), a real `claude` on the host PATH (credential verification runs there), the OAuth
 // token in ~/.brownie-spike/oauth-token and, for Docker agents (the default), Docker with the local image
 // brownie-base:dev and the CLI bundle (pnpm build). `--local` runs the agents on the host instead
-// (BROWNIE_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a factory
+// (BROWNIE_ALLOW_LOCAL_RUNTIME=true for this run only). The token is read from that file at run time into a Brownie
 // credential and is never printed: everything this script prints goes through `redact`.
 // Uses a throwaway database and a temp BROWNIE_HOME; the human server and the agent listener listen on loopback.
 // Model: haiku.
@@ -92,7 +92,7 @@ async function step<T>(name: string, fn: () => Promise<T>): Promise<T> {
 }
 
 // ---------- temp dirs ----------
-// realpath: macOS tmpdir is a /var symlink; the factory works with canonical paths.
+// realpath: macOS tmpdir is a /var symlink; Brownie works with canonical paths.
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-smoke-spawn-")));
 const brownieHome = path.join(root, "home");
 const hostClaudeDir = path.join(root, "host-claude");

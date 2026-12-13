@@ -7,7 +7,7 @@ export interface ApiResult<T = unknown> {
 }
 
 export interface Seed {
-  /** The factory's origin, e.g. http://127.0.0.1:3153. */
+  /** Brownie's origin, e.g. http://127.0.0.1:3153. */
   base: string;
   /** The signed-in session cookie (`name=value; ...`). */
   cookie: string;

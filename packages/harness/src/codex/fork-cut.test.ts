@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { lastCompletedTurn } from "./fork-cut.ts";
 
-// Real rollouts recorded from codex-cli 0.172.0 (gpt-6-luna) under the factory (B2 Task 6), scrubbed: long instruction and
-// tool texts elided, reasoning content dropped. rollout-inflight is the parent's rollout as the factory read it for a
+// Real rollouts recorded from codex-cli 0.172.0 (gpt-6-luna) under Brownie (B2 Task 6), scrubbed: long instruction and
+// tool texts elided, reasoning content dropped. rollout-inflight is the parent's rollout as Brownie read it for a
 // fork: turn 1 completed (its last token_count has last_token_usage.total_tokens 14190), turn 2 still running in a
 // gated shell call with a second message (MANGO) steered into it. rollout-no-complete was copied while turn 1 ran.
 const fixture = (name: string) =>

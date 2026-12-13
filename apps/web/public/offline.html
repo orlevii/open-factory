@@ -21,7 +21,7 @@
         document.documentElement.style.colorScheme = theme;
         document
           .querySelector('meta[name="theme-color"]')
-          .setAttribute("content", dark ? "#1A100C" : "#FBF6F0");
+          .setAttribute("content", dark ? "#15171A" : "#FBF6F0");
       })();
     </script>
     <style>
@@ -36,12 +36,12 @@
         --ring: oklch(0.6 0.135 60);
       }
       :root[data-theme="dark"] {
-        --ground: #1A100C; /* Night */
-        --ink: oklch(0.945 0.012 72); /* night text */
-        --ink-muted: oklch(0.73 0.03 60);
-        --primary: oklch(0.945 0.012 72);
-        --primary-foreground: #1A100C;
-        --float-edge: oklch(0.37 0.022 48);
+        --ground: #15171A; /* the neutral dark ground */
+        --ink: oklch(0.94 0.004 250); /* dark text */
+        --ink-muted: oklch(0.72 0.008 250);
+        --primary: oklch(0.94 0.004 250);
+        --primary-foreground: #15171A;
+        --float-edge: oklch(0.38 0.008 255);
         --ring: #E8973F;
       }
       @media (prefers-contrast: more) {
@@ -51,8 +51,8 @@
           --ring: oklch(0.54 0.125 58);
         }
         :root[data-theme="dark"] {
-          --ink-muted: oklch(0.87 0.015 68);
-          --float-edge: oklch(0.72 0.025 60);
+          --ink-muted: oklch(0.86 0.005 250);
+          --float-edge: oklch(0.72 0.008 255);
           --ring: #E8973F;
         }
         :focus-visible {

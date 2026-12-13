@@ -148,9 +148,10 @@ test("avatar ink reaches 3:1 on every fill in both themes (computed from styles.
   }
 });
 
-test("avatar-ink is declared in both themes", () => {
+test("avatar-ink is declared per theme: Night in light, the neutral dark ink in dark", () => {
   const css = readFileSync(join(SRC, "styles.css"), "utf8");
-  expect(css.match(/--avatar-ink:\s*#1a100c/g)?.length).toBe(2);
+  expect(css.match(/--avatar-ink:\s*#1a100c/g)?.length).toBe(1);
+  expect(css.match(/--avatar-ink:\s*oklch\(0\.2 0\.008 255\)/g)?.length).toBe(1);
   expect(css).toContain("--color-avatar-ink: var(--avatar-ink)");
 });
 

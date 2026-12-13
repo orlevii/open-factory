@@ -140,7 +140,7 @@
   --avatar-10: oklch(0.68 0.07 315);
   --avatar-11: oklch(0.56 0.07 330);
   --avatar-12: oklch(0.68 0.07 345);
-  --avatar-ink: #1a100c; /* Night ink drawn on every avatar fill, both themes */
+  --avatar-ink: #1a100c; /* Night ink drawn on every light avatar fill; dark sets its own */
 
   /* The caramel signal. Light mode deepens it: Caramel #E8973F is never text or a ring on a light ground. */
   --signal: oklch(
@@ -214,28 +214,28 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --background: #1a100c; /* Night */
-  --foreground: oklch(0.945 0.012 72); /* 15.9:1 */
-  --card: oklch(0.215 0.019 48);
-  --card-foreground: oklch(0.945 0.012 72);
-  --popover: oklch(0.24 0.02 48);
-  --popover-foreground: oklch(0.945 0.012 72);
-  --primary: oklch(0.945 0.012 72); /* light button */
-  --primary-foreground: #1a100c;
-  --secondary: oklch(0.27 0.021 48);
-  --secondary-foreground: oklch(0.945 0.012 72);
-  --muted: oklch(0.25 0.02 48);
-  --muted-foreground: oklch(0.73 0.03 60); /* ≥5.4:1 */
-  --accent: oklch(0.27 0.021 48);
-  --selected: oklch(0.315 0.022 48);
-  --accent-foreground: oklch(0.945 0.012 72);
+  --background: #15171a; /* the neutral dark ground (Q80): main's greys, Caramel as the signal */
+  --foreground: oklch(0.94 0.004 250); /* 15.9:1 */
+  --card: oklch(0.228 0.007 255);
+  --card-foreground: oklch(0.94 0.004 250);
+  --popover: oklch(0.25 0.008 255);
+  --popover-foreground: oklch(0.94 0.004 250);
+  --primary: oklch(0.94 0.004 250); /* light button */
+  --primary-foreground: #15171a;
+  --secondary: oklch(0.285 0.008 255);
+  --secondary-foreground: oklch(0.94 0.004 250);
+  --muted: oklch(0.26 0.008 255);
+  --muted-foreground: oklch(0.72 0.008 250); /* ≥5.4:1 */
+  --accent: oklch(0.285 0.008 255);
+  --selected: oklch(0.33 0.009 255);
+  --accent-foreground: oklch(0.94 0.004 250);
   --destructive: oklch(0.7 0.16 15);
   --destructive-solid: #c11435; /* the same fixed crimson as light */
   --destructive-solid-hover: oklch(0.47 0.19 20);
-  --border: oklch(0.295 0.02 48);
-  --input: oklch(0.53 0.025 55); /* ≥3.2:1 on ground and card */
+  --border: oklch(0.305 0.008 255);
+  --input: oklch(0.53 0.008 255); /* ≥3.2:1 on ground and card */
   --ring: var(--signal);
-  --float-edge: oklch(0.37 0.022 48);
+  --float-edge: oklch(0.38 0.008 255);
 
   --avatar-1: oklch(0.64 0.07 115);
   --avatar-2: oklch(0.76 0.07 130);
@@ -249,51 +249,51 @@
   --avatar-10: oklch(0.76 0.07 315);
   --avatar-11: oklch(0.64 0.07 330);
   --avatar-12: oklch(0.76 0.07 345);
-  --avatar-ink: #1a100c;
+  --avatar-ink: oklch(0.2 0.008 255);
 
   --signal: #e8973f; /* exactly Caramel: ≥5.5:1 on every dark surface */
   --signal-text: oklch(0.78 0.13 66);
-  --signal-foreground: #1a100c;
+  --signal-foreground: #15171a;
 
   --success: oklch(0.7 0.14 150);
   --warning: oklch(0.86 0.15 102);
   --info: oklch(0.7 0.12 250);
 
-  --code-bg: oklch(0.215 0.019 48);
-  --code-border: oklch(0.295 0.02 48);
-  --diff-add: oklch(0.29 0.045 150);
-  --diff-remove: oklch(0.29 0.05 20);
-  --diagram-bg: oklch(0.945 0.012 72); /* a light plate inside the dark UI */
+  --code-bg: oklch(0.228 0.007 255);
+  --code-border: oklch(0.305 0.008 255);
+  --diff-add: oklch(0.3 0.045 150);
+  --diff-remove: oklch(0.3 0.05 20);
+  --diagram-bg: oklch(0.94 0.004 250); /* a light plate inside the dark UI */
 
   --mark-track: color-mix(in oklch, var(--foreground) 14%, transparent);
 
   --status-waiting: var(--success);
-  --status-hibernated: oklch(0.57 0.02 55);
-  --status-terminated: oklch(0.4 0.018 50);
+  --status-hibernated: oklch(0.57 0.008 255);
+  --status-terminated: oklch(0.4 0.008 255);
 
   --chart-1: #e8973f;
-  --chart-2: oklch(0.75 0.015 60);
+  --chart-2: oklch(0.75 0.006 250);
   --chart-3: oklch(0.7 0.12 250);
   --chart-4: oklch(0.72 0.09 195);
-  --chart-5: oklch(0.42 0.015 48);
+  --chart-5: oklch(0.45 0.008 255);
 
-  --sidebar: oklch(0.155 0.016 48); /* recessed rail, darker than the ground */
-  --sidebar-foreground: oklch(0.84 0.015 65);
-  --sidebar-primary: oklch(0.945 0.012 72);
-  --sidebar-primary-foreground: #1a100c;
-  --sidebar-accent: oklch(0.24 0.02 48);
-  --sidebar-selected: oklch(0.315 0.022 48); /* the selected row's fill; kept under hover */
+  --sidebar: oklch(0.17 0.006 255); /* recessed rail, darker than the ground */
+  --sidebar-foreground: oklch(0.82 0.005 250);
+  --sidebar-primary: oklch(0.94 0.004 250);
+  --sidebar-primary-foreground: #15171a;
+  --sidebar-accent: oklch(0.25 0.008 255);
+  --sidebar-selected: oklch(0.33 0.009 255); /* the selected row's fill; kept under hover */
   /* The dark --muted-foreground, so the utility works in both themes. */
-  --sidebar-muted-selected: oklch(0.73 0.03 60);
-  --sidebar-accent-foreground: oklch(0.96 0.008 72);
-  --sidebar-border: oklch(0.255 0.02 48);
+  --sidebar-muted-selected: oklch(0.72 0.008 250);
+  --sidebar-accent-foreground: oklch(0.96 0.003 250);
+  --sidebar-border: oklch(0.27 0.008 255);
   --sidebar-ring: var(--signal);
   --syntax-keyword: oklch(0.721 0.162 15.5);
   --syntax-string: oklch(0.829 0.088 252.5);
   --syntax-number: oklch(0.769 0.121 252.3);
-  --syntax-comment: oklch(0.64 0.025 60);
+  --syntax-comment: oklch(0.63 0.019 251);
   --syntax-property: oklch(0.769 0.121 252.3);
-  --syntax-punctuation: oklch(0.87 0.012 70);
+  --syntax-punctuation: oklch(0.871 0.008 253.9);
   --syntax-heading: oklch(0.769 0.121 252.3);
   --syntax-link: oklch(0.938 0.031 248.2);
 }
@@ -329,13 +329,13 @@
 }
 @media (prefers-contrast: more) {
   :root[data-theme="dark"] {
-    --border: oklch(0.52 0.025 55);
-    --input: oklch(0.72 0.025 60);
-    --muted-foreground: oklch(0.87 0.015 68);
-    --code-border: oklch(0.52 0.025 55);
-    --sidebar-border: oklch(0.52 0.025 55);
-    --sidebar-foreground: oklch(0.96 0.008 72);
-    --sidebar-muted-selected: oklch(0.87 0.015 68);
+    --border: oklch(0.55 0.008 255);
+    --input: oklch(0.72 0.008 255);
+    --muted-foreground: oklch(0.86 0.005 250);
+    --code-border: oklch(0.55 0.008 255);
+    --sidebar-border: oklch(0.55 0.008 255);
+    --sidebar-foreground: oklch(0.96 0.003 250);
+    --sidebar-muted-selected: oklch(0.86 0.005 250);
     --signal: #e8973f;
     --ring: #e8973f;
     --float-edge: var(--input);
@@ -344,9 +344,9 @@
     --syntax-keyword: oklch(0.82 0.15 15.5);
     --syntax-string: oklch(0.9 0.08 252.5);
     --syntax-number: oklch(0.85 0.11 252.3);
-    --syntax-comment: oklch(0.77 0.025 60);
+    --syntax-comment: oklch(0.76 0.019 251);
     --syntax-property: oklch(0.85 0.11 252.3);
-    --syntax-punctuation: oklch(0.93 0.01 70);
+    --syntax-punctuation: oklch(0.93 0.008 253.9);
     --syntax-heading: oklch(0.85 0.11 252.3);
     --syntax-link: oklch(0.96 0.03 248.2);
   }

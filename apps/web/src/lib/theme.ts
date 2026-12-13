@@ -7,8 +7,8 @@ export type ResolvedTheme = "light" | "dark";
 /** Per-browser storage key. index.html reads the same key before first paint; keep them in sync. */
 export const THEME_STORAGE_KEY = "bwn-theme";
 
-/** Browser chrome colour per theme: the Paper and Night grounds in styles.css. */
-const THEME_COLOR: Record<ResolvedTheme, string> = { light: "#FBF6F0", dark: "#1A100C" };
+/** Browser chrome colour per theme: the Paper and dark grounds in styles.css. */
+const THEME_COLOR: Record<ResolvedTheme, string> = { light: "#FBF6F0", dark: "#15171A" };
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 const listeners = new Set<() => void>();

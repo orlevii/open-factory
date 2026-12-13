@@ -1,6 +1,6 @@
 # Brownie: rename Open Factory, drop the factory concept, new brand and palette
 
-> **Amended 2026-12-13 (§14):** Or's decisions Q73–Q79 replace the data migration (§5.6), the cutover guide (§8) and the kept HKDF salt (§4.2) with a fresh start on an empty database. The repo moves to `usebrownie/brownie`, the migrations are rebuilt as domain baselines, and the license changes to Apache 2.0. Where this spec and §14 disagree, §14 wins.
+> **Amended 2026-12-13 (§14):** Or's decisions Q73–Q80 replace the data migration (§5.6), the cutover guide (§8) and the kept HKDF salt (§4.2) with a fresh start on an empty database. The repo moves to `usebrownie/brownie`, the migrations are rebuilt as domain baselines, the license changes to Apache 2.0, and dark mode becomes neutral (main's greys plus Caramel). Where this spec and §14 disagree, §14 wins.
 
 Task T-16. The product is renamed from Open Factory to **Brownie**. Every "open factory" goes, the "factory" concept goes with it, and the app and docs take the Cocoa & caramel brand. This ships as four stacked PRs and one manual cutover by Or.
 
@@ -366,7 +366,7 @@ Screenshots for the designer (light and dark, 1440 and 390, to `/tmp`): the shel
 
 ## 14. Amendment (2026-12-13): a fresh start
 
-Or decided these on 2026-12-13, all at certainty 5, after PRs 1–4 were up. They are logged on the decision issue as Q73–Q79. They change PR 4 only; PRs 1–3 are not rewritten.
+Or decided these on 2026-12-13, all at certainty 5, after PRs 1–4 were up. They are logged on the decision issue as Q73–Q80. They change PR 4 only; PRs 1–3 are not rewritten.
 
 1. **Q73: Fresh database at the cutover, no data migrations.** Nothing is carried over. Or starts on an empty database and re-creates the agents from their own handoffs. Migration 0072 (§5.6) and its test are deleted, along with any code that existed only for old database rows (there was none outside 0072). Older cleanups of on-disk leftovers that predate T-16, such as the Codex `codex-auth.json` removal, are unchanged. Done-means 4 no longer applies.
 2. **Q74: Migrations rebuilt by domain.** The 73 migrations, their journal and their snapshots are replaced by five baselines, generated with drizzle-kit in foreign-key order:
@@ -389,4 +389,5 @@ Or decided these on 2026-12-13, all at certainty 5, after PRs 1–4 were up. The
    Done-means 6 no longer applies.
 6. **Q78: The envelope tag stays `<brownie-message`.** No change.
 7. **Q79: The license changes from MIT to Apache 2.0.** `LICENSE` is the unmodified Apache License 2.0 text, with a `NOTICE` file. README, CONTRIBUTING, the base image label and the docs copy name Apache 2.0, and the two comparison pages are changed only in their license facts.
+8. **Q80: Dark mode is neutral.** Dark mode goes back to main's greys (hue 250–255, chroma ≤0.009, ground `#15171A`), with Caramel as the thread between the modes: the signal, the signal text, the ring, the eyes, `--chart-1` and the logo hood. Warning, `--chart-4` and `--destructive-solid` keep their PR 4 values, and so does increased contrast in dark. The offline page's dark block, theme-color and the manifest use `#15171A`. The docs dark uses the same neutral greys with Caramel, plus a neutral band with a 1px gray-5 bottom rule. The designer regenerated the token table and DESIGN.md ("Night" becomes "Dark ground"). This replaces §7.1's Night ground for dark; light is unchanged.
 

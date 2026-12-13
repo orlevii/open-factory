@@ -159,7 +159,7 @@ describe("offline page", () => {
   });
 
   test.each([
-    ["dark", "#1A100C"],
+    ["dark", "#15171A"],
     ["light", "#FBF6F0"],
   ])("theme %s sets theme-color %s before any app script", (theme, colour) => {
     const { document } = openPage({ theme });
@@ -167,10 +167,10 @@ describe("offline page", () => {
       colour,
     );
   });
-  test("no stored theme and the OS prefers dark: theme-color #1A100C", () => {
+  test("no stored theme and the OS prefers dark: theme-color #15171A", () => {
     const { document } = openPage({ theme: null, prefersDark: true });
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
-      "#1A100C",
+      "#15171A",
     );
   });
 });

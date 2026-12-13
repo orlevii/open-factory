@@ -1,4 +1,4 @@
-/* Brownie docs palette: Cocoa & caramel. Warm Night and Paper grounds and one Fudge band on the landing page.
+/* Brownie docs palette: Cocoa & caramel in light (Paper ground, one Fudge band on the landing page), neutral greys in dark.
    Caramel #E8973F marks interaction (the primary button, the active sidebar item, the Blog nav item, card icons). It is
    never a ground and never a title. On Paper, link text and focus rings use the deeper accent-high instead. The logo files keep their own colours. */
 :root {
@@ -6,27 +6,27 @@
   --sl-font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --bwn-heading-font: "Archivo Variable", "Geist Variable", system-ui, sans-serif;
 
-  /* Dark is the default theme block in Starlight: Night ground. */
-  --sl-color-white: oklch(0.945 0.012 72);
-  --sl-color-gray-1: oklch(0.9 0.014 70);
-  --sl-color-gray-2: oklch(0.82 0.02 65);
-  --sl-color-gray-3: oklch(0.73 0.03 60);
-  --sl-color-gray-4: oklch(0.55 0.025 55);
-  --sl-color-gray-5: oklch(0.33 0.022 48);
-  --sl-color-gray-6: oklch(0.24 0.02 48);
-  --sl-color-gray-7: oklch(0.215 0.019 48);
-  --sl-color-black: #1a100c;
+  /* Dark is the default theme block in Starlight: the neutral dark ground (Q80), Caramel as the accent. */
+  --sl-color-white: oklch(0.94 0.004 250);
+  --sl-color-gray-1: oklch(0.88 0.005 250);
+  --sl-color-gray-2: oklch(0.8 0.006 250);
+  --sl-color-gray-3: oklch(0.72 0.008 250);
+  --sl-color-gray-4: oklch(0.55 0.008 255);
+  --sl-color-gray-5: oklch(0.33 0.009 255);
+  --sl-color-gray-6: oklch(0.25 0.008 255);
+  --sl-color-gray-7: oklch(0.228 0.007 255);
+  --sl-color-black: #15171a;
 
   --sl-color-accent-low: oklch(0.3 0.05 55);
   --sl-color-accent: #e8973f;
   --sl-color-accent-high: oklch(0.78 0.13 66);
   /* Fudge on Caramel for buttons and active items. */
-  --sl-color-text-invert: #3a241a;
+  --sl-color-text-invert: #15171a;
 
-  --bwn-band: #3a241a;
-  --bwn-band-text: #fbf6f0;
-  --bwn-edge: oklch(0.45 0.03 50);
-  --bwn-plate: oklch(0.215 0.019 48);
+  --bwn-band: oklch(0.17 0.006 255);
+  --bwn-band-text: oklch(0.94 0.004 250);
+  --bwn-edge: oklch(0.45 0.008 255);
+  --bwn-plate: oklch(0.228 0.007 255);
 }
 
 :root[data-theme="light"] {
@@ -196,6 +196,14 @@ h6,
   background: var(--bwn-band);
   box-shadow: 0 0 0 100vmax var(--bwn-band);
   clip-path: inset(0 -100vmax);
+}
+/* Dark: the band is a neutral step darker than the ground, so a 1px gray-5 rule marks its bottom edge, full-bleed like
+   the band (a second shadow, with the clip opened 1px below). */
+:root:not([data-theme="light"]) .bwn-band {
+  box-shadow:
+    0 0 0 100vmax var(--bwn-band),
+    0 1px 0 100vmax var(--sl-color-gray-5);
+  clip-path: inset(0 -100vmax -1px);
 }
 :root .sl-markdown-content .bwn-band + * {
   margin-top: 2rem;

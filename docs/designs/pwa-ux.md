@@ -45,7 +45,7 @@ Status: APPROVED by Or Levi on 2026-12-02 (frozen copy). Author: Designer. Basis
  ──────────────────────────────────────────────  hairline (rule)
  <inbox rows>
 ```
-- Page background (steel / night-ground), 1px `rule` under it, no plate, no shadow, no icon, no close "×". Text 13px Geist, `ink-muted`. Two buttons, right-aligned: ghost **Not now**, primary-small **Install** (Android) or **Show me** (iPhone). Where width is short the text wraps to two lines and buttons go under, full 40px touch targets.
+- Page background (steel / dark-ground), 1px `rule` under it, no plate, no shadow, no icon, no close "×". Text 13px Geist, `ink-muted`. Two buttons, right-aligned: ghost **Not now**, primary-small **Install** (Android) or **Show me** (iPhone). Where width is short the text wraps to two lines and buttons go under, full 40px touch targets.
 - Copy:
   - Android: "Install Brownie for one-tap access and notifications." [Not now] [Install]
   - iPhone: "Add Brownie to your Home Screen for notifications and one-tap access." [Not now] [Show me]
@@ -153,12 +153,12 @@ Shown by the service worker when a **navigation** fails (no network or factory u
 
                         [ Retry ]
 ```
-- **Why unlit:** orange means live; nothing is live here. The loading mark already has a faint-track state; this is that state, held still. It stays in the family without adding orange or a new use of the pitch (see section 7). Track colour: `float-edge` (light) / `night-float-edge` (dark): the `rule` tone is too faint at this size.
+- **Why unlit:** orange means live; nothing is live here. The loading mark already has a faint-track state; this is that state, held still. It stays in the family without adding orange or a new use of the pitch (see section 7). Track colour: `float-edge` (light) / `dark-float-edge` (dark): the `rule` tone is too faint at this size.
 - Heading: Archivo 22px/700 (the auth heading style). Body: Geist 14px, `ink-muted`. One primary button (graphite; steel in dark), 40px on touch.
 - **Copy:** "Can't reach your factory" covers both "my phone has no signal" and "the server is down", which the page can't tell apart. Nothing says "offline", nothing apologises.
 - **Retry:** reloads. While waiting: "Retrying…" with a spinner. On failure: inline line "Still can't reach it." (role `status`), the button returns. Also retries once automatically on the browser's `online` event. No polling (it would drain a battery in a pocket).
 - **Theme:** the page carries its own copy of the inline theme script from `index.html` (reads `bwn-theme`, falls back to the OS) and inline CSS with the token values. The page cannot import the app's CSS or fonts (no cache), so Archivo falls back to the system UI stack at weight 700. That's acceptable on a page that exists for a few seconds.
-- Mark and text colour follow the tokens: ground `steel` / `night-ground`, text `graphite-ink` / `night-text`.
+- Mark and text colour follow the tokens: ground `steel` / `dark-ground`, text `graphite-ink` / `dark-text`.
 - Focus lands on Retry on load; Enter/Space works. Respects `prefers-contrast` through the same tokens (copy them with the increased-contrast values).
 
 ---

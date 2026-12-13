@@ -10,9 +10,9 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 const todayAt = (h: number, m: number) => new Date(2026, 10, 19, h, m).toISOString();
 
-test("working renders the tooth, never a dot; others render a dot + label", () => {
+test("working renders the eyes, never a dot; others render a dot + label", () => {
   const { container } = render(<StatusBadge status="working" size="long" />);
-  expect(container.querySelector(".bwn-tooth")).not.toBeNull();
+  expect(container.querySelector("[data-working-eyes]")).not.toBeNull();
   expect(container.querySelector("[data-status-dot]")).toBeNull();
 });
 
@@ -31,18 +31,18 @@ test("errored renders the alert mark and still its label", () => {
 test.each([
   ["hibernated", "Hibernated"],
   ["idle", "Idle"],
-] as const)("%s renders a dot and its label, no tooth", (status, label) => {
+] as const)("%s renders a dot and its label, no eyes", (status, label) => {
   const { container } = render(<StatusBadge status={status} size="long" />);
   expect(screen.getByText(label)).toBeInTheDocument();
   expect(container.querySelector("[data-status-dot]")).not.toBeNull();
-  expect(container.querySelector(".bwn-tooth")).toBeNull();
+  expect(container.querySelector("[data-working-eyes]")).toBeNull();
 });
 
-test("terminated renders its label: no dot, no tooth (an end state)", () => {
+test("terminated renders its label: no dot, no eyes (an end state)", () => {
   const { container } = render(<StatusBadge status="terminated" size="long" />);
   expect(screen.getByText("Terminated")).toBeInTheDocument();
   expect(container.querySelector("[data-status-dot]")).toBeNull();
-  expect(container.querySelector(".bwn-tooth")).toBeNull();
+  expect(container.querySelector("[data-working-eyes]")).toBeNull();
 });
 
 test.each([
@@ -94,12 +94,12 @@ describe("announcements", () => {
 });
 
 describe("paused", () => {
-  test("two bars, never a dot or a tooth, and the label Paused", () => {
+  test("two bars, never a dot or the eyes, and the label Paused", () => {
     const { container } = render(<StatusBadge status="paused" size="short" />);
     expect(screen.getByText("Paused")).toBeInTheDocument();
     expect(container.querySelector('[data-status-mark="paused"]')).not.toBeNull();
     expect(container.querySelectorAll('[data-status-mark="paused"] > span')).toHaveLength(2);
-    expect(container.querySelector(".bwn-tooth")).toBeNull();
+    expect(container.querySelector("[data-working-eyes]")).toBeNull();
     expect(container.querySelector("[data-status-dot]")).toBeNull();
   });
 

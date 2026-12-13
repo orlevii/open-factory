@@ -85,20 +85,20 @@ test("the active section link is marked aria-current=page", async () => {
   expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute("data-active", "true");
 });
 
-test("the active nav row has no tooth, a selected fill and medium weight", async () => {
+test("the active nav row has no eyes, a selected fill and medium weight", async () => {
   renderApp("/inbox", alice);
   await screen.findByRole("heading", { level: 1, name: "Inbox" });
   const nav = screen.getByRole("navigation", { name: "Main" });
   const inbox = within(nav).getByRole("link", { name: "Inbox" });
   expect(inbox).toHaveAttribute("aria-current", "page");
-  expect(nav.querySelector(".bwn-tooth")).toBeNull();
+  expect(nav.querySelector("[data-working-eyes]")).toBeNull();
 });
 
-test("the Agents nav row, active on /agents, has no tooth either", async () => {
+test("the Agents nav row, active on /agents, has no eyes either", async () => {
   renderApp("/agents", alice);
   const agents = await screen.findByRole("link", { name: "Agents" });
   expect(agents).toHaveAttribute("aria-current", "page");
-  expect(agents.querySelector(".bwn-tooth")).toBeNull();
+  expect(agents.querySelector("[data-working-eyes]")).toBeNull();
 });
 
 test("an unknown path shows the not-found state with a way back to the Inbox", async () => {

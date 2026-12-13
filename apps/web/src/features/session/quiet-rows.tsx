@@ -6,9 +6,9 @@ import { QuietLine } from "./quiet-line";
 import type { Row } from "./rows";
 import { PlanSteps } from "./tools/todo";
 
-// Quiet rows (spec §17.5): muted lines for what a harness does that is not a tool call. None has a
-// tooth or a spinner, and none animates: plain components with no effects, so a long timeline of
-// them costs nothing between changes.
+// Quiet rows (spec §17.5): muted lines for what a harness does that is not a tool call. None has the
+// working eyes or a spinner, and none animates: plain components with no effects, so a long timeline
+// of them costs nothing between changes.
 
 type RetryingRow = Extract<Row, { kind: "retrying" }>;
 type WaitingRow = Extract<Row, { kind: "waiting" }>;

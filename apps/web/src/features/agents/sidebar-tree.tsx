@@ -19,6 +19,7 @@ import { TruncTooltip } from "@/components/agent-chip";
 import { useSidebar } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { WorkingEyes } from "@/components/working-eyes";
 import { AgentMenu } from "@/features/agents/agent-menu";
 import { AgentName } from "@/features/agents/agent-tree";
 import {
@@ -309,7 +310,7 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
               text={`${working} working`}
               className={cn("bwn-row-count inline-flex shrink-0 items-center gap-0.5", COUNT)}
             >
-              <span aria-hidden="true" className="bwn-tooth scale-75" />
+              <WorkingEyes />
               <span aria-hidden="true">{countText(working)}</span>
               <span className="sr-only">{working} working</span>
             </HoverTip>

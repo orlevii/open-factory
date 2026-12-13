@@ -332,7 +332,7 @@ const reviewLabel = (entry: ActionEntry) => `Review ${visibleControls(entry.effe
  * " · Review": the dot is bound to the end of the sentence (a no-break space before it), then a normal space, then
  * Review, so a wrap leaves the dot trailing its line and starts the next with Review; a line never starts with the
  * dot. Review is pulled back by its own padding, so the dot has an equal space on each side and a wrapped Review's
- * text sits at the text's edge. On touch its hit area is 40px wide, as tall as the row's pitch.
+ * text sits at the text's edge. On touch its hit area is 40px wide, as tall as the row.
  */
 function ReviewButton({ children }: { children: ReactNode }) {
   return (
@@ -416,7 +416,7 @@ export const ActionRow = memo(function ActionRow({
 
 /** "and N more" at the end of a turn's group, for its plain rows past the first five (a sensitive or failed row is
  *  the trust surface: it always shows and never counts): a link to the list when they are one kind of thing (Agents,
- *  Profiles, Kits …), else it shows them in place. On touch its hit area is 40px wide, as tall as the row's pitch. */
+ *  Profiles, Kits …), else it shows them in place. On touch its hit area is 40px wide, as tall as the row. */
 export function MoreActions({
   rest,
   onExpand,

@@ -18,9 +18,9 @@ function blockAt(text: string, open: number): string {
   throw new Error("unbalanced braces");
 }
 
-test("the tooth breathes only under no-preference", () => {
+test("the eyes breathe only under no-preference", () => {
   // Keyframes animate opacity and nothing else.
-  const keyframesStart = css.indexOf("@keyframes bwn-tooth-breathe");
+  const keyframesStart = css.indexOf("@keyframes bwn-eyes-breathe");
   expect(keyframesStart).toBeGreaterThanOrEqual(0);
   const keyframes = blockAt(css, css.indexOf("{", keyframesStart));
   const props = [...keyframes.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
@@ -36,23 +36,23 @@ test("the tooth breathes only under no-preference", () => {
   const queryBody = blockAt(css, css.indexOf("{", queryStart));
   const queryEnd = css.indexOf("{", queryStart) + queryBody.length + 1;
 
-  const decls = [...css.matchAll(/animation:\s*bwn-tooth-breathe\b/g)].map((m) => m.index ?? -1);
+  const decls = [...css.matchAll(/animation:\s*bwn-eyes-breathe\b/g)].map((m) => m.index ?? -1);
   expect(decls.length).toBe(1);
   expect(decls[0]).toBeGreaterThan(queryStart);
   expect(decls[0]).toBeLessThan(queryEnd);
   expect(queryBody).toMatch(
-    /\.bwn-tooth\s*\{\s*animation:\s*bwn-tooth-breathe\s+2s\s+var\(--ease-in-out\)\s+infinite;?\s*\}/,
+    /\.bwn-eyes\s*\{\s*animation:\s*bwn-eyes-breathe\s+2s\s+var\(--ease-in-out\)\s+infinite;?\s*\}/,
   );
 });
 
-test("data-instant doesn't stop the tooth", () => {
-  // The rule that kills animations under data-instant: its selector must exempt the tooth.
+test("data-instant doesn't stop the eyes", () => {
+  // The rule that kills animations under data-instant: its selector must exempt the eyes.
   const killRules = [...css.matchAll(/([^{}]+)\{[^{}]*?animation:\s*none !important;/g)].map((m) =>
     (m[1] ?? "").replace(/\/\*[\s\S]*?\*\//g, "").trim(),
   );
   const killRule = killRules.find((s) => s.includes("[data-instant]"));
   expect(killRule).toBeDefined();
-  expect(killRule).toContain(":root[data-instant] *:not(.bwn-tooth)");
+  expect(killRule).toContain(":root[data-instant] *:not(.bwn-eyes)");
 });
 
 test("the selected sidebar row: scoped fill, a muted text token that holds 4.5:1, ink focus ring, derived press", () => {

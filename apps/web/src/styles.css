@@ -342,27 +342,45 @@
   }
 }
 
-/* The working tooth, the only meaning of the tooth: the 30° pitch (DESIGN.md "The pitch"). One roof
-   bay: a vertical wall on the right, a 30° roof rising to it (rise = run × tan 30° ≈ 0.577). Four
-   points, so it stays crisp at 6px. It breathes (opacity 1 → 0.7 → 1, 2s, the same at every size) while the agent works,
-   and only under no-preference: reduced motion holds it still. */
-@keyframes bwn-tooth-breathe {
+/* The working eyes (DESIGN.md "The eyes"): the logo's two eyes in the signal, meaning only `working`.
+   Two dots drawn from one element: 4px with a 2px gap (a 10 × 4 box) by default, in a fixed 10px
+   slot so text never shifts as the indicator comes and goes; 3px with a 1px gap (7 × 3) in the
+   avatar badge. They breathe (opacity 1 → 0.7 → 1, 2s, the same at every size) while the agent
+   works, and only under no-preference: reduced motion holds them still. */
+@keyframes bwn-eyes-breathe {
   50% {
     opacity: 0.7;
   }
 }
 
-.bwn-tooth {
-  width: 6px;
-  height: 12px;
+.bwn-eyes {
+  --eye: 4px;
+  --eye-gap: 2px;
+  display: inline-flex;
+  flex-shrink: 0;
+  justify-content: center;
+  gap: var(--eye-gap);
+  width: 10px;
+  height: var(--eye);
+}
+.bwn-eyes[data-size="badge"] {
+  --eye: 3px;
+  --eye-gap: 1px;
+  width: calc(var(--eye) * 2 + var(--eye-gap));
+}
+.bwn-eyes::before,
+.bwn-eyes::after {
+  content: "";
+  flex-shrink: 0;
+  width: var(--eye);
+  height: var(--eye);
+  border-radius: 9999px;
   background: var(--signal);
-  /* 3.46px of 12px: the same slope at any size. */
-  clip-path: polygon(0 28.83%, 100% 0, 100% 100%, 0 100%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .bwn-tooth {
-    animation: bwn-tooth-breathe 2s var(--ease-in-out) infinite;
+  .bwn-eyes {
+    animation: bwn-eyes-breathe 2s var(--ease-in-out) infinite;
   }
 }
 
@@ -847,7 +865,7 @@
     transition-duration: 0s !important;
   }
   [data-instant]:not(:root),
-  :root[data-instant] *:not(.bwn-tooth) {
+  :root[data-instant] *:not(.bwn-eyes) {
     /* biome-ignore lint/complexity/noImportantStyles: must beat every component animation. */
     animation: none !important;
   }
@@ -952,7 +970,7 @@
       inset-inline: min(0px, calc((100% - 2.5rem) / 2));
     }
     /* A control inside a dense row of text (an action row's Review, its "and N more"): 40px wide, but only as tall as
-       the row's 30px pitch, so it never overlaps the next row's (the gutter ⋯'s rule). */
+       its 30px row, so it never overlaps the next row's (the gutter ⋯'s rule). */
     .hit-row.hit-row::after {
       content: "";
       position: absolute;

@@ -2,6 +2,7 @@ import type { SubagentProgress } from "@brownie/shared";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Markdown } from "@/components/markdown/markdown";
+import { WorkingEyes } from "@/components/working-eyes";
 import { runInstant } from "@/lib/run-instant";
 import { childrenOf } from "./display-passes";
 import { formatDuration, formatTokens } from "./format";
@@ -114,7 +115,7 @@ export function SubagentCard({
         >
           {row.state === "running" && !row.denial && (
             <span aria-hidden="true" className="inline-flex size-3 items-center justify-center">
-              <span className="bwn-tooth" />
+              <WorkingEyes />
             </span>
           )}
           {chip}

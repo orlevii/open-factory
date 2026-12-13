@@ -2,6 +2,7 @@ import type { Op } from "@brownie/shared";
 import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Elapsed } from "@/components/elapsed";
 import { MiddleTruncate } from "@/components/middle-truncate";
+import { WorkingEyes } from "@/components/working-eyes";
 import {
   type Activity,
   type ActivityLive,
@@ -77,7 +78,7 @@ function labelParts(a: Activity): {
   return { target: a.target ?? tool, code: true };
 }
 
-/** "[tooth] 42s · Running `pnpm test`" (U3 §5.2): the duration first so it never moves sideways; the
+/** "[eyes] 42s · Running `pnpm test`" (U3 §5.2): the duration first so it never moves sideways; the
  *  label takes the rest, truncating, with the whole label on hover. Fades in once on mount. */
 export const ActivityLine = memo(function ActivityLine({
   activity,
@@ -105,7 +106,7 @@ export const ActivityLine = memo(function ActivityLine({
         aria-hidden="true"
         className="mr-2 inline-flex size-3 shrink-0 items-center justify-center"
       >
-        <span className="bwn-tooth" />
+        <WorkingEyes />
       </span>
       {startedAt !== undefined && (
         <>

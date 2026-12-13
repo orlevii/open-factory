@@ -3,6 +3,7 @@ import { CircleAlert } from "lucide-react";
 import { type CSSProperties, memo, useState } from "react";
 import { useAvatarSeed } from "@/features/agents/use-agent-index";
 import { type BotParts, botParts } from "../lib/brownie-bot";
+import { WorkingEyes } from "./working-eyes";
 
 /** Parts are a pure function of the agent's ref (stable across renames), so one result serves every avatar of that agent. */
 const PARTS = new Map<string, BotParts>();
@@ -98,34 +99,25 @@ const BotSvg = memo(function BotSvg({
   );
 });
 
-const TOOTH_SM = [4, 8] as const;
-const TOOTH_LG = [6, 12] as const;
-
 /** The status shape that doubles as the avatar badge: shape, never colour alone. Null at rest. */
 export function StatusMark({
   status,
   size,
-  tooth = TOOTH_LG,
+  eyes = "md",
   glyph = size * 2,
 }: {
   status: AgentStatus;
   /** Diameter of the dot and the ring. */
   size: number;
-  /** Width and height of the working tooth. */
-  tooth?: readonly [number, number];
+  /** The working eyes' size: `badge` on an avatar, `md` beside a label. */
+  eyes?: "badge" | "md";
   /** Box of the errored glyph (StatusBadge draws it at twice the dot). */
   glyph?: number;
 }) {
   const box = { width: size, height: size } satisfies CSSProperties;
   switch (status) {
     case "working":
-      return (
-        <span
-          data-status-mark={status}
-          style={{ width: tooth[0], height: tooth[1] }}
-          className="bwn-tooth"
-        />
-      );
+      return <WorkingEyes size={eyes} data-status-mark={status} />;
     case "errored":
       return (
         <CircleAlert
@@ -209,16 +201,16 @@ const MARKED: ReadonlySet<AgentStatus> = new Set([
 ]);
 
 /** Badge geometry per avatar size (spec §5.1): the badge's box (its longest side) and the shape's sizes. */
-function badgeFor(status: AgentStatus, avatar: 16 | 20 | 24 | 48) {
+export function badgeFor(status: AgentStatus, avatar: 16 | 20 | 24 | 48) {
   // Waiting, queued and paused are always 6px: their shape is too fine to read at 4px (paused is 2x6 bars).
   const dot =
     status === "waiting" || status === "queued" || status === "paused" || avatar !== 16 ? 6 : 4;
-  const tooth = avatar < 24 ? TOOTH_SM : TOOTH_LG;
-  const box = status === "working" ? tooth[1] : status === "paused" ? 6 : dot;
+  // The badge eyes are 2 × 3px dots with a 1px gap at every avatar size: a 7 × 3 box, wider than tall.
+  const box = status === "working" ? 7 : status === "paused" ? 6 : dot;
   // Paused's mark is a square: its corners sit ~4.2px from the centre, past the round hole's 4px radius, so it
   // needs a 10px hole (box + 4) to keep a plate-coloured gap all round. Round marks need box + 2.
   const hole = box + (status === "paused" ? 4 : 2);
-  return { dot, tooth, box, hole };
+  return { dot, eyes: "badge" as const, box, hole };
 }
 
 export const AgentAvatar = memo(function AgentAvatar({
@@ -269,7 +261,7 @@ export const AgentAvatar = memo(function AgentAvatar({
           className="absolute flex items-center justify-center"
           style={{ right: 0, bottom: 0, width: badge.box, height: badge.box }}
         >
-          <StatusMark status={status} size={badge.dot} tooth={badge.tooth} glyph={badge.dot} />
+          <StatusMark status={status} size={badge.dot} eyes={badge.eyes} glyph={badge.dot} />
         </span>
       ) : null}
     </span>

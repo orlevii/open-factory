@@ -4,7 +4,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
-import { AgentAvatar } from "./agent-avatar";
+import { AgentAvatar, badgeFor } from "./agent-avatar";
 
 test("draws the generated face, aria-hidden", () => {
   const { container } = render(<AgentAvatar color={null} agentRef={refFor("lead")} size={20} />);
@@ -85,9 +85,6 @@ test.each([
   [16, "errored", 4, 4],
   [20, "errored", 6, 6],
   [24, "errored", 6, 6],
-  [16, "working", 4, 8],
-  [20, "working", 4, 8],
-  [24, "working", 6, 12],
 ] as const)(
   "size %i %s badge is %ix%i, its hole 2px larger (4px for paused's square)",
   (size, status, w, h) => {
@@ -98,6 +95,23 @@ test.each([
     expect([g.w, g.h]).toEqual([w, h]);
     expect(g.box).toBe(Math.max(w, h));
     expect(g.hole).toBe(g.box + (status === "paused" ? 4 : 2));
+  },
+);
+
+test.each([16, 20, 24, 48] as const)(
+  "size %i: a working badge uses the badge eyes and its cut-out fits them",
+  (size) => {
+    // The badge eyes are 2 × 3px dots with a 1px gap: a 7 × 3 box, in a hole 2px wider.
+    expect(badgeFor("working", size)).toMatchObject({ eyes: "badge", box: 7, hole: 9 });
+    const { container } = render(
+      <AgentAvatar color={null} agentRef={refFor("a")} size={size} status="working" />,
+    );
+    const mark = container.querySelector('[data-status-mark="working"]');
+    expect(mark).toHaveAttribute("data-working-eyes");
+    expect(mark).toHaveAttribute("data-size", "badge");
+    const cut = container.querySelector<HTMLElement>(".bwn-avatar-cut");
+    expect(px(cut?.style.getPropertyValue("--mark"))).toBe(7);
+    expect(px(cut?.style.getPropertyValue("--hole"))).toBe(9);
   },
 );
 

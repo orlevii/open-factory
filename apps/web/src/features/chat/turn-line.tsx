@@ -4,6 +4,7 @@ import { Check, CircleAlert, Square } from "lucide-react";
 import { memo, useState } from "react";
 import { Elapsed } from "@/components/elapsed";
 import { MiddleTruncate } from "@/components/middle-truncate";
+import { WorkingEyes } from "@/components/working-eyes";
 import { formatTime } from "@/features/session/format";
 import { ROW_GUTTER } from "@/features/session/timeline-item";
 
@@ -19,7 +20,7 @@ export const outcomeSentence = (name: string, outcome: Outcome) =>
   `${name}${OUTCOME_TEXT[outcome].suffix}`;
 
 /**
- * The thread's status line (I1 §6.4): "[tooth] 42s · Ada is working · Open session" while a turn that
+ * The thread's status line (I1 §6.4): "[eyes] 42s · Ada is working · Open session" while a turn that
  * read your message runs, and in the same box, "[icon] Ada finished without replying · Open session"
  * once it ended. One node under one key (`turn:<key>`), so the outcome replacing the working line
  * keeps its element. The elapsed time is its own component: a tick renders nothing else.
@@ -57,7 +58,7 @@ export const TurnLine = memo(function TurnLine({
         aria-hidden="true"
         className="mr-2 inline-flex size-3 shrink-0 items-center justify-center"
       >
-        {text ? <text.Icon className="size-3" /> : <span className="bwn-tooth" />}
+        {text ? <text.Icon className="size-3" /> : <WorkingEyes />}
       </span>
       {!outcome && (
         <>

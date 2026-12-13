@@ -12,7 +12,7 @@ import { browserContainerName, LABEL_BROWSER_OF } from "./spec.ts";
 import { createFakeCdpBrowser, type FakeCdpBrowser } from "./testing/fake-cdp.ts";
 
 /** Spec §4.6: boot reconcile and the clean shutdown, over the real manager, a fake Docker and fake browsers. */
-const IMAGE = "ghcr.io/orlevii/brownie/browser:latest";
+const IMAGE = "ghcr.io/usebrownie/brownie/browser:latest";
 
 type Agent = {
   id: string;

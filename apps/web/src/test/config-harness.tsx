@@ -124,7 +124,7 @@ function useLocalDraft({
       changes: [],
       bundledSkills,
       capabilities,
-      ...(noHost ? {} : { host: { sysbox, defaultImage: "ghcr.io/orlevii/brownie/base:main" } }),
+      ...(noHost ? {} : { host: { sysbox, defaultImage: "ghcr.io/usebrownie/brownie/base:main" } }),
     },
     actions: {
       setFile,

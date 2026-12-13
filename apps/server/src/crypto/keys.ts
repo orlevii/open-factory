@@ -1,8 +1,9 @@
 import { hkdfSync } from "node:crypto";
 
 export type KeyPurpose = "better-auth" | "secret-encryption" | "web-push" | `web-push/${number}`;
-// A cryptographic constant, not a name: changing it orphans every stored secret (Brownie rename, T-16).
-const SALT = "open-factory/v1";
+// A cryptographic constant, deliberately brand-free so a rename never touches it. Changing it changes every subkey:
+// stored secrets and credentials no longer decrypt, sessions end and push subscriptions need renewing.
+const SALT = "keys/v1";
 
 /** The one place subkeys are derived from BROWNIE_SECRET_KEY (HKDF-SHA256, 32 bytes). */
 export function deriveKey(root: string, purpose: KeyPurpose): Buffer {

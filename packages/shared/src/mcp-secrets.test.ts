@@ -76,6 +76,104 @@ describe("planMcpSecrets", () => {
     );
     expect(plan.kind).toBe("refused");
   });
+  it("url plus command: a secret in args is refused, not skipped", () => {
+    expect(planMcpSecrets({ url: "https://h", command: "x", args: ["${GH_TOKEN}"] }, S)).toEqual({
+      kind: "refused",
+      reason: "remote",
+      path: ["args", 0],
+    });
+  });
+  it("url plus a whole-value env secret is refused, never wrapped", () => {
+    expect(planMcpSecrets({ url: "https://h", command: "x", env: { K: "${API_KEY}" } }, S)).toEqual(
+      { kind: "refused", reason: "remote", path: ["env", "K"] },
+    );
+  });
+  it("url header refusal still wins over other fields", () => {
+    expect(
+      planMcpSecrets({ url: "https://h", args: ["${GH_TOKEN}"], headers: { A: "${GH_TOKEN}" } }, S),
+    ).toEqual({ kind: "refused", reason: "remote", path: ["headers", "A"] });
+  });
+  it("neither url nor command with a secret reference is refused", () => {
+    expect(planMcpSecrets({ args: ["${GH_TOKEN}"] }, S)).toEqual({
+      kind: "refused",
+      reason: "placement",
+      path: ["args", 0],
+    });
+    expect(planMcpSecrets({ env: { K: "${API_KEY}" } }, S)).toEqual({
+      kind: "refused",
+      reason: "placement",
+      path: ["env", "K"],
+    });
+  });
+  it("non-conforming containers that reference a secret are refused", () => {
+    const placement = (path: (string | number)[]) => ({
+      kind: "refused",
+      reason: "placement",
+      path,
+    });
+    expect(planMcpSecrets({ command: "x", args: "${GH_TOKEN}" }, S)).toEqual(placement(["args"]));
+    expect(planMcpSecrets({ command: "x", env: ["${GH_TOKEN}"] }, S)).toEqual(
+      placement(["env", 0]),
+    );
+    expect(planMcpSecrets({ command: "x", env: "${GH_TOKEN}" }, S)).toEqual(placement(["env"]));
+    expect(planMcpSecrets({ command: "x", env: { A: ["${GH_TOKEN}"] } }, S)).toEqual(
+      placement(["env", "A", 0]),
+    );
+    expect(planMcpSecrets({ command: "x", env: { A: { b: "${GH_TOKEN}" } } }, S)).toEqual(
+      placement(["env", "A", "b"]),
+    );
+    expect(planMcpSecrets({ command: "x", args: [["${GH_TOKEN}"]] }, S)).toEqual(
+      placement(["args", 0, 0]),
+    );
+    expect(planMcpSecrets({ command: "x", env: { "${GH_TOKEN}": "1" } }, S)).toEqual(
+      placement(["env", "${GH_TOKEN}"]),
+    );
+    expect(planMcpSecrets({ url: "https://h", headers: "${GH_TOKEN}" }, S)).toEqual({
+      kind: "refused",
+      reason: "remote",
+      path: ["headers"],
+    });
+  });
+  it("a whole value with a default is refused as placement", () => {
+    expect(planMcpSecrets({ command: "x", env: { K: "${GH_TOKEN:-d}" } }, S)).toEqual({
+      kind: "refused",
+      reason: "placement",
+      path: ["env", "K"],
+    });
+  });
+  it("several whole-value envs keep their order", () => {
+    expect(
+      planMcpSecrets(
+        { command: "x", env: { A: "${API_KEY}", B: "${GH_TOKEN}", GH_TOKEN: "${GH_TOKEN}" } },
+        S,
+      ),
+    ).toEqual({
+      kind: "wrap",
+      aliases: [
+        ["A", "API_KEY"],
+        ["B", "GH_TOKEN"],
+      ],
+      dropEnv: ["A", "B", "GH_TOKEN"],
+    });
+  });
+  it("a wrap with a secret hiding in an unexpected field is refused", () => {
+    expect(
+      planMcpSecrets({ command: "x", env: { K: "${API_KEY}" }, foo: "${GH_TOKEN}" }, S),
+    ).toEqual({ kind: "refused", reason: "placement", path: ["foo"] });
+    expect(
+      planMcpSecrets({ command: "x", env: { K: "${API_KEY}" }, foo: { a: ["${API_KEY}"] } }, S),
+    ).toEqual({ kind: "refused", reason: "placement", path: ["foo", "a", 0] });
+  });
+  it("non-secret references elsewhere stay plain", () => {
+    expect(planMcpSecrets({ foo: "${LOG}", command: "x", bar: ["${LOG:-d}"] }, S)).toEqual({
+      kind: "plain",
+    });
+    expect(planMcpSecrets({ command: "x", env: { K: "${API_KEY}" }, foo: "${LOG}" }, S)).toEqual({
+      kind: "wrap",
+      aliases: [["K", "API_KEY"]],
+      dropEnv: ["K"],
+    });
+  });
   it("tolerates non-objects", () => {
     expect(planMcpSecrets(null, S)).toEqual({ kind: "plain" });
     expect(planMcpSecrets("x", S)).toEqual({ kind: "plain" });

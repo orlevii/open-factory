@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { SYSTEM } from "../principals/viewer.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
+import { mirrorCodexPrefixes } from "../workspace/bwn-rules.ts";
 
 /**
  * Local Codex agents (plan Task 10b, spec §13.1): the registered adapter, the real driver and mapper and the local
@@ -153,8 +154,14 @@ describe("a local Codex agent", () => {
     writeFileSync(toml, 'forbidden_commands = [["git", "push", "--force"]]\n');
     await send(a.ref, "hello");
     await until(async () => (await sessionId(a.id)) !== null);
+    // The rule first, then its `bwn run` twins (spec §5.5a), as bare `bwn` and as the absolute path.
+    const bwn = path.join(t.brownieHome, "bin", "bwn");
+    const pat = (p: string[]) =>
+      `prefix_rule(pattern=${JSON.stringify(p).replace(/,/g, ", ")}, decision="forbidden")\n`;
     expect(readFileSync(path.join(workdir, ".codex-home", "rules", "brownie.rules"), "utf8")).toBe(
-      'prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")\n',
+      mirrorCodexPrefixes([["git", "push", "--force"]], bwn)
+        .map(pat)
+        .join(""),
     );
   });
 });

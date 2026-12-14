@@ -27,16 +27,22 @@ import { ContainerManager } from "../runtime/docker/containers.ts";
 import { DockerData } from "../runtime/docker/docker-data.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
+import { mirrorClaudeRules } from "./bwn-rules.ts";
 import { KeyedMutex } from "./lock.ts";
 import {
   agentStateDir,
   agentWorkdir,
   claudeConfigDir,
   dockerDataDir,
+  hostBinDir,
   toolsDir,
   workspaceKeysDir,
 } from "./paths.ts";
 import { Workspace } from "./workspace.ts";
+
+/** The deny list Brownie writes for a local agent: the rules, then their `bwn run` twins (spec §5.5a). */
+const mirrored = (home: string, rules: string[]) =>
+  mirrorClaudeRules(rules, path.join(hostBinDir(home), "bwn"));
 
 function setup(fakeEnv: Record<string, string> = {}) {
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-")));
@@ -144,7 +150,7 @@ const asDocker = (prep: ReturnType<typeof setup>["prep"]) => ({
 });
 
 test("seedWorkspace then prepare: the full layout", async () => {
-  const { ws, tpl, seed, prep, repo, hs, configDir } = setup();
+  const { ws, tpl, seed, prep, repo, hs, configDir, home } = setup();
   await ws.seedWorkspace("lead", tpl, seed);
   const wd = ws.workdir("lead");
   expect(wd).toBe(path.join(path.dirname(configDir), "workspace"));
@@ -161,7 +167,7 @@ test("seedWorkspace then prepare: the full layout", async () => {
   expect(lstatSync(path.join(wd, ".claude/skills/grilling")).isSymbolicLink()).toBe(true);
   const s = JSON.parse(readFileSync(path.join(wd, ".claude-config/settings.json"), "utf8"));
   expect(s.permissions.additionalDirectories).toEqual([repo]);
-  expect(s.permissions.deny).toEqual(["Bash(curl:*)", "SendMessage", "ListAgents"]);
+  expect(s.permissions.deny).toEqual(mirrored(home, ["Bash(curl:*)", "SendMessage", "ListAgents"]));
   expect(JSON.parse(readFileSync(path.join(wd, ".mcp.json"), "utf8"))).toEqual({
     mcpServers: {
       x: { command: "x" },
@@ -216,7 +222,7 @@ test("a Docker prepare mounts agents/<ref>/workspace writable and never agents/<
 });
 
 test("prepare drops agent-added settings keys and re-asserts the agent's rules", async () => {
-  const { ws, tpl, seed, prep } = setup();
+  const { ws, tpl, seed, prep, home } = setup();
   await ws.seedWorkspace("lead", tpl, seed);
   await ws.prepare(prep);
   const f = path.join(ws.workdir("lead"), ".claude-config/settings.json");
@@ -226,7 +232,9 @@ test("prepare drops agent-added settings keys and re-asserts the agent's rules",
   writeFileSync(f, JSON.stringify(s));
   await ws.prepare(prep);
   const again = JSON.parse(readFileSync(f, "utf8"));
-  expect(again.permissions.deny).toEqual(["Bash(curl:*)", "SendMessage", "ListAgents"]);
+  expect(again.permissions.deny).toEqual(
+    mirrored(home, ["Bash(curl:*)", "SendMessage", "ListAgents"]),
+  );
   expect(again).not.toHaveProperty("mine");
 });
 
@@ -244,18 +252,20 @@ test("seedWorkspace: an existing workspace is folder_exists and left alone; the 
 
 test("prepare treats a non-object previous settings.json like a parse failure", async () => {
   for (const bad of ["null", "[1,2]", "7", "{nope"]) {
-    const { ws, tpl, seed, prep } = setup();
+    const { ws, tpl, seed, prep, home } = setup();
     await ws.seedWorkspace("lead", tpl, seed);
     const sp = path.join(ws.workdir("lead"), ".claude-config/settings.json");
     writeFileSync(sp, bad);
     await ws.prepare(prep);
     const s = JSON.parse(readFileSync(sp, "utf8"));
-    expect(s.permissions.deny).toEqual(["Bash(curl:*)", "SendMessage", "ListAgents"]);
+    expect(s.permissions.deny).toEqual(
+      mirrored(home, ["Bash(curl:*)", "SendMessage", "ListAgents"]),
+    );
   }
 });
 
 test("prepare writes the effective settings and mcp (the capabilities' MCP servers)", async () => {
-  const { ws, tpl, seed, prep } = setup();
+  const { ws, tpl, seed, prep, home } = setup();
   await ws.seedWorkspace("lead", tpl, seed);
   const effective = {
     ...prep.effective,
@@ -273,7 +283,9 @@ test("prepare writes the effective settings and mcp (the capabilities' MCP serve
   await ws.prepare({ ...prep, effective });
   const wd = ws.workdir("lead");
   const s = JSON.parse(readFileSync(path.join(wd, ".claude-config/settings.json"), "utf8"));
-  expect(s.permissions.deny).toEqual(["Bash(curl:*)", "Bash(rm:*)", "SendMessage", "ListAgents"]);
+  expect(s.permissions.deny).toEqual(
+    mirrored(home, ["Bash(curl:*)", "Bash(rm:*)", "SendMessage", "ListAgents"]),
+  );
   const mcp = JSON.parse(readFileSync(path.join(wd, ".mcp.json"), "utf8"));
   expect(Object.keys(mcp.mcpServers)).toEqual(["extra", "x", "brownie"]);
 });

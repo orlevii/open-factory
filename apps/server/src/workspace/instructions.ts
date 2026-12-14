@@ -97,7 +97,7 @@ export interface InstructionsInput {
   reports: OrgEntry[];
   /** The enabled users, by name then handle. */
   humans: OrgHuman[];
-  kind: "persistent" | "ephemeral" | "branch";
+  kind: "persistent" | "ephemeral" | "session";
   /** A spawned agent's spawner (S7 §11.2); null for a persistent agent. */
   spawner: Mentioned | null;
   /** Set only for an agent that holds the spawn tools (S7 §11.3). */
@@ -165,30 +165,30 @@ function lifecycleSection(spawnerP: Mentioned): string[] {
   ];
 }
 
-/** Spec §7.6 (exact copy): a branch's topic; its parent is its manager. */
+/** Spec §7.6 (exact copy): a session's topic; its parent is its manager. */
 function topicSection(parentP: Mentioned): string[] {
   const parent = mention(parentP);
   return [
     "## Your topic",
     "- You own this topic: talk to the people, create the tasks and get the replies yourself. Nothing is routed to you; people write to the agent that owns the topic.",
-    `- Files are the truth. Re-read them before you decide: ${parent} and other branches work in the same files.`,
+    `- Files are the truth. Re-read them before you decide: ${parent} and other sessions work in the same files.`,
     `- You have ${parent}'s authority on this topic. Tell ${parent} only about a block, a decision above ${parent}'s own authority, a decision that changes another topic, and the result.`,
     "- A decision made with a human in the conversation is yours; don't send it up.",
     `- When the topic is done, write the result to files, tell ${parent} the result with \`send_message\` (and the human who asked, if one did), then archive yourself with \`mcp__brownie__archive_agent\`.`,
-    `- You can start a branch for a sub-topic with \`start_branch\`; it will report to ${parent}, like you.`,
-    '- Use "agent branch" wherever git branches are also in play.',
+    `- You can start a session for a sub-topic with \`start_session\`; it will report to ${parent}, like you.`,
+    '- Use "agent session" wherever git branches are also in play.',
     "",
   ];
 }
 
-/** Spec §7.6 (exact copy): for a parent that may branch. */
-function branchesSection(): string[] {
+/** Spec §7.6 (exact copy): for a parent that may have sessions. */
+function sessionsSection(): string[] {
   return [
-    "## Branches",
-    "- Start an agent branch for a topic that will take its own conversation: `mcp__brownie__start_branch(name, brief)`. It starts knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back.",
-    "- A branch tells you only blocks, decisions above your authority and its result. Message it or read its session to check on it.",
-    '- When someone raises a topic a branch owns, point them to it ("I\'m on X. Talk to <@branch>").',
-    "- End a branch with `mcp__brownie__archive_agent`, restore one with `mcp__brownie__unarchive_agent`.",
+    "## Sessions",
+    "- Start an agent session for a topic that will take its own conversation: `mcp__brownie__start_session(name, brief)`. It starts knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back.",
+    "- A session tells you only blocks, decisions above your authority and its result. Message it or read its session to check on it.",
+    '- When someone raises a topic a session owns, point them to it ("I\'m on X. Talk to <@session>").',
+    "- End a session with `mcp__brownie__archive_agent`, restore one with `mcp__brownie__unarchive_agent`.",
     "",
   ];
 }
@@ -319,15 +319,15 @@ export function buildInstructions(
   const secretNames = i.secretNames.filter(isStrictEnvDisplayName);
   const spawner = i.kind === "ephemeral" ? i.spawner : null;
   const persona = i.persona?.trim() ? i.persona.trimEnd() : null;
-  const branch = i.kind === "branch";
+  const session = i.kind === "session";
   const role = persona ? ' Your role and working style are under "Your role" below.' : "";
   const lines = [
     "# Brownie",
     "",
     spawner
       ? `You are a spawned agent: ${mention(spawner)} spawned you for one piece of work.${role}`
-      : branch
-        ? `You are ${mention(i.self)}, an agent branch of ${mention(i.manager)} that owns one topic. Your brief is your first message.${role}`
+      : session
+        ? `You are ${mention(i.self)}, an agent session of ${mention(i.manager)} that owns one topic. Your brief is your first message.${role}`
         : `You are ${mention(i.self)} (${inline(i.displayName)}), a persistent agent on a Brownie team: AI agents and the humans who run them.${role}`,
     "",
     "## Who you are",
@@ -336,7 +336,7 @@ export function buildInstructions(
           `- You are ${mention(i.self)} (${inline(i.displayName)}), on a Brownie team: AI agents and the humans who run them.`,
           `- Your description, written by ${mention(spawner)}: ${quoteDescription(i.description)}`,
         ]
-      : branch
+      : session
         ? [
             `- You are ${mention(i.self)} (${inline(i.displayName)}), on a Brownie team: AI agents and the humans who run them.`,
           ]
@@ -351,7 +351,7 @@ export function buildInstructions(
     "",
     ...roleSection(persona),
     ...(spawner ? lifecycleSection(spawner) : []),
-    ...(branch ? topicSection(i.manager) : []),
+    ...(session ? topicSection(i.manager) : []),
     "## How messages reach you",
     "Every message arrives in an envelope, for example:",
     "```",
@@ -375,7 +375,7 @@ export function buildInstructions(
     ...tasksSection(),
     ...schedulingSection(i.scheduling, h.caps),
     ...(i.spawning && !spawner ? spawningSection() : []),
-    ...(i.kind === "persistent" && !i.chiefOfStaff && h.caps.branches ? branchesSection() : []),
+    ...(i.kind === "persistent" && !i.chiefOfStaff && h.caps.sessions ? sessionsSection() : []),
     ...(i.kind !== "ephemeral" && i.reports.length ? restartingReportsSection(h.caps) : []),
     ...(i.chiefOfStaff ? chiefOfStaffSection(i.chiefOfStaff.ownerName, h.caps) : []),
     "## Your workspace",

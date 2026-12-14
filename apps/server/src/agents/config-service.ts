@@ -439,13 +439,13 @@ export class ConfigService {
     return none;
   }
 
-  /** A branch has no config of its own: it runs on its parent's (spec §5), so there is nothing to read or write. */
+  /** A session has no config of its own: it runs on its parent's (spec §5), so there is nothing to read or write. */
   private assertHasConfig(row: AgentRecord) {
-    if (row.kind === "branch")
+    if (row.kind === "session")
       throw new ApiError(
         409,
-        "branch_config",
-        "A branch has no configuration of its own; it uses its parent's.",
+        "session_config",
+        "A session has no configuration of its own; it uses its parent's.",
       );
   }
 

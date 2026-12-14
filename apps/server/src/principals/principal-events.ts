@@ -30,7 +30,7 @@ export async function loadPrincipalItems(
       id: schema.principals.id,
       ref: schema.principals.ref,
       kind: schema.principals.kind,
-      // B3 §8.5, B4 Q117: a deleted branch's stored name, flagged `deleted`, never its `~<ref>` handle.
+      // B3 §8.5, B4 Q117: a deleted session's stored name, flagged `deleted`, never its `~<ref>` handle.
       handle: plainHandle(schema.principals),
       deleted: isDeleted(schema.principals),
       userName: schema.users.name,
@@ -48,20 +48,22 @@ export async function loadPrincipalItems(
     .leftJoin(schema.agents, eq(schema.agents.id, schema.principals.id))
     .where(and(visiblePrincipals(viewer), where));
 
-  // A branch looks like its parent (read time, like the agent summaries): its parent's avatar and colour.
-  const branchParentIds = [
-    ...new Set(rows.filter((r) => r.agentKind === "branch" && r.reportsTo).map((r) => r.reportsTo)),
+  // A session looks like its parent (read time, like the agent summaries): its parent's avatar and colour.
+  const sessionParentIds = [
+    ...new Set(
+      rows.filter((r) => r.agentKind === "session" && r.reportsTo).map((r) => r.reportsTo),
+    ),
   ].filter((id): id is string => !!id);
   const parentOf = new Map<string, { ref: string; color: number | null }>();
-  if (branchParentIds.length > 0)
+  if (sessionParentIds.length > 0)
     for (const p of await db
       .select({ id: schema.agents.id, ref: schema.principals.ref, color: schema.agents.color })
       .from(schema.agents)
       .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      .where(inArray(schema.agents.id, branchParentIds)))
+      .where(inArray(schema.agents.id, sessionParentIds)))
       parentOf.set(p.id, p);
   const parentOfRow = (r: (typeof rows)[number]) =>
-    r.agentKind === "branch" && r.reportsTo ? parentOf.get(r.reportsTo) : undefined;
+    r.agentKind === "session" && r.reportsTo ? parentOf.get(r.reportsTo) : undefined;
   const lookOf = (r: (typeof rows)[number]) => parentOfRow(r) ?? r;
 
   // Each agent's own config/avatar.svg, live from disk like the agent summaries.
@@ -96,7 +98,7 @@ export async function loadPrincipalItems(
     return {
       ...base,
       ...deletedFlag(r.deleted),
-      // B5 Q134: the generated face's seed on the web, so a chip of a branch no cache holds still wears its parent's.
+      // B5 Q134: the generated face's seed on the web, so a chip of a session no cache holds still wears its parent's.
       ...(parent ? { parentRef: parent.ref } : {}),
       name: r.deletedAt ? r.handle : (r.displayName ?? r.handle),
       state: r.terminatedAt ? "terminated" : r.archivedAt ? "archived" : "live",

@@ -94,7 +94,7 @@ export type PreparedWorkspace = {
   mcpLeftOut: { server: string; message: string }[];
 };
 
-/** The harness's own lines in the generated instructions: no builder branch names a harness. */
+/** The harness's own lines in the generated instructions: no builder session names a harness. */
 export type InstructionLines = {
   /** Appended to the working-directory line (Claude Code: a workdir CLAUDE.md isn't loaded). */
   workdirNote?: string;
@@ -157,7 +157,7 @@ export interface HarnessAdapter {
     mcpServers: Capabilities["mcpServers"];
     env: Capabilities["env"];
   }): ProfileIssue[];
-  /** This process's own folder in the owner's workdir: `owner` keeps the bare name, a branch's is suffixed with its ref. */
+  /** This process's own folder in the owner's workdir: `owner` keeps the bare name, a session's is suffixed with its ref. */
   processDir(workdir: string, ref: string, owner: boolean): string;
   /** Where the generated instructions go: in the process's own folder. */
   contextFile(processDir: string): string;

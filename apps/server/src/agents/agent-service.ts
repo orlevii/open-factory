@@ -8,9 +8,6 @@ import {
   actorMention,
   actsAsHuman,
   agentPolicyIssues,
-  type BranchEndedHow,
-  type BranchList,
-  type BranchRow,
   CHIEF_LOCKS,
   type ConfigSnapshot,
   type CreateAgentBody,
@@ -24,13 +21,14 @@ import {
   LOCAL_RUNTIME_REFUSAL,
   type ProfileIssue,
   type ReportsTo,
+  type SessionEndedHow,
+  type SessionList,
+  type SessionRow,
   touchesLocalRuntime,
   treeOrder,
 } from "@brownie/shared";
 import { agentMentionOf, unknownRefError } from "@brownie/shared/mentions";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
-import { briefLine } from "../branching/brief-line.ts";
-import { branchDisplayName } from "../branching/handle.ts";
 import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { withDeadlockRetry } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
@@ -40,7 +38,7 @@ import { effortLookupFor } from "../harnesses/efforts.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import { liveAgent } from "../messaging/neighborhood.ts";
-import type { BranchRestorer } from "../messaging/peer-body.ts";
+import type { SessionRestorer } from "../messaging/peer-body.ts";
 import type { PeerChange, Router } from "../messaging/router.ts";
 import { ownerLabel } from "../principals/owner-label.ts";
 import { resolveAgentArg, resolveArg } from "../principals/principal-args.ts";
@@ -59,6 +57,8 @@ import {
 import { resolveField } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfActor, visibleAgents } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
+import { firstLine } from "../sessions/first-line.ts";
+import { sessionDisplayName } from "../sessions/handle.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
@@ -170,23 +170,23 @@ function materializeFailure(err: unknown, actor: Actor): unknown {
 /** Who archives (B3 §8.1): an actor with its principal id, or null for Brownie (Q113: `archived_by` null). */
 type Archiver = { actor: Actor; principalId: string | null } | null;
 
-/** Who ended a branch, as its `branch_ended` row's audience and wording need it (spec §10, Q79). */
-export type BranchEnder = { kind: "human" | "agent"; id: string };
+/** Who ended a session, as its `session_ended` row's audience and wording need it (spec §10, Q79). */
+export type SessionEnder = { kind: "human" | "agent"; id: string };
 
-const endedActor = (by: NonNullable<Archiver>): BranchEnder | null =>
+const endedActor = (by: NonNullable<Archiver>): SessionEnder | null =>
   by.principalId ? { kind: by.actor.kind, id: by.principalId } : null;
 
 /**
- * B3 §8.1: what a branch's archive does beyond its own row, from services built after this one: its spawned agents
- * terminated (Brownie as the actor, §8.4), its open tasks handed to the parent (Q69, Q114) and the `branch_ended`
+ * B3 §8.1: what a session's archive does beyond its own row, from services built after this one: its spawned agents
+ * terminated (Brownie as the actor, §8.4), its open tasks handed to the parent (Q69, Q114) and the `session_ended`
  * row in the parent's Chat (Q79). `by` null is Brownie.
  */
-export type BranchEnding = {
+export type SessionEnding = {
   terminate(agentId: string): Promise<void>;
-  reassignTasks(branchId: string, parentId: string): Promise<void>;
-  recordEnded(branchId: string, parentId: string, by: BranchEnder | null): Promise<void>;
-  /** B3 §8.2: the `branch_restored` row in the parent's Chat, to the same audience as `recordEnded` (Q79). */
-  recordRestored(branchId: string, parentId: string, by: BranchEnder): Promise<void>;
+  reassignTasks(sessionAgentId: string, parentId: string): Promise<void>;
+  recordEnded(sessionAgentId: string, parentId: string, by: SessionEnder | null): Promise<void>;
+  /** B3 §8.2: the `session_restored` row in the parent's Chat, to the same audience as `recordEnded` (Q79). */
+  recordRestored(sessionAgentId: string, parentId: string, by: SessionEnder): Promise<void>;
 };
 
 /** S7 §9.3: a spawner's live spawned agents block its archive; terminate them, don't move them. */
@@ -207,7 +207,7 @@ function reportsMessage(handles: string[]): string {
 export const ENDED_LIST_LIMIT = 200;
 
 /**
- * The ended agents (archived or terminated), newest end first; never a branch (B3 §8.5: `endedBranchesQuery`). Its
+ * The ended agents (archived or terminated), newest end first; never a session (B3 §8.5: `endedSessionsQuery`). Its
  * WHERE and ORDER BY are `agents_ended_idx`'s predicate and expression, so it is served by that index whatever the
  * spawn history.
  */
@@ -218,7 +218,7 @@ export function endedAgentsQuery(db: Exec, viewer: Viewer) {
     .from(schema.agents)
     .where(
       and(
-        sql`${schema.agents.kind} <> 'branch'`,
+        sql`${schema.agents.kind} <> 'session'`,
         or(isNotNull(schema.agents.terminatedAt), isNotNull(schema.agents.archivedAt)),
         visibleAgents(viewer),
       ),
@@ -227,14 +227,14 @@ export function endedAgentsQuery(db: Exec, viewer: Viewer) {
     .limit(ENDED_LIST_LIMIT + 1);
 }
 
-/** B3 §8.5: the archived branches `viewer` can see (the palette), deleted ones left out; newest archive first. */
-function endedBranchesQuery(db: Exec, viewer: Viewer) {
+/** B3 §8.5: the archived sessions `viewer` can see (the palette), deleted ones left out; newest archive first. */
+function endedSessionsQuery(db: Exec, viewer: Viewer) {
   return db
     .select()
     .from(schema.agents)
     .where(
       and(
-        eq(schema.agents.kind, "branch"),
+        eq(schema.agents.kind, "session"),
         isNotNull(schema.agents.archivedAt),
         isNull(schema.agents.deletedAt),
         visibleAgents(viewer),
@@ -265,13 +265,13 @@ function terminationFields(r: AgentRow, m: Managers) {
 }
 
 const notArchived = () =>
-  new ApiError(409, "not_archived", "Only an archived branch can be deleted. Archive it first.");
+  new ApiError(409, "not_archived", "Only an archived session can be deleted. Archive it first.");
 
 /**
- * B3 §8.5: a deleted branch's own rows, in the caller's transaction. The rows others hold (messages it sent, its tasks,
+ * B3 §8.5: a deleted session's own rows, in the caller's transaction. The rows others hold (messages it sent, its tasks,
  * comments, schedules, its ended spawned agents) stay; a kept message's link to a deleted hold or request is cleared.
  */
-async function deleteBranchRows(tx: Tx, id: string): Promise<void> {
+async function deleteSessionRows(tx: Tx, id: string): Promise<void> {
   const { messages, loopHolds, handoffRequests, formRequests, sessionEvents, turns, inboxItems } =
     schema;
   await tx.delete(messages).where(eq(messages.toId, id));
@@ -378,8 +378,8 @@ export class AgentService {
       };
       /** Chief of Staff spec §9.7: archiving withdraws the agent's open form requests in its transaction. */
       forms?: Pick<FormService, "withdrawFor">;
-      /** B3 §8.1: a branch's archive beyond its own row (absent in tests that build the service alone). */
-      ending?: BranchEnding;
+      /** B3 §8.1: a session's archive beyond its own row (absent in tests that build the service alone). */
+      ending?: SessionEnding;
     },
   ) {}
 
@@ -396,13 +396,13 @@ export class AgentService {
     }
   }
 
-  /** Who restored a branch, as its parent's note names them: an agent by mention, a person by name. */
+  /** Who restored a session, as its parent's note names them: an agent by mention, a person by name. */
   private async restorerOf(
     actor: Actor,
     viewer: Viewer,
     parentId: string,
-  ): Promise<BranchRestorer | undefined> {
-    // The parent restoring its own branch has the tool result: its note names nobody, as the start note's parent case.
+  ): Promise<SessionRestorer | undefined> {
+    // The parent restoring its own session has the tool result: its note names nobody, as the start note's parent case.
     if (actor.kind === "agent" && actor.id === parentId) return undefined;
     if (actor.kind === "agent") return { kind: "agent", mention: actorMention(actor) };
     if (viewer.kind !== "human") return undefined;
@@ -436,15 +436,15 @@ export class AgentService {
 
   /**
    * `exclude`: the live agents (neither archived nor terminated), in tree order. `only`: the ended ones (archived or
-   * terminated) but branches, flat, and `branches` the archived branches (B3 §8.5) the same way: newest end first, at most `ENDED_LIST_LIMIT` (`more` says whether older ones exist), so the cost
+   * terminated) but sessions, flat, and `sessions` the archived sessions (B3 §8.5) the same way: newest end first, at most `ENDED_LIST_LIMIT` (`more` says whether older ones exist), so the cost
    * stays flat as spawn history grows (S7 §14).
    */
   async list(
-    ended: "exclude" | "only" | "branches",
+    ended: "exclude" | "only" | "sessions",
     viewer: Viewer,
   ): Promise<{ agents: AgentSummary[]; more: boolean }> {
     if (ended === "exclude") return { agents: await this.listLive(viewer), more: false };
-    const rows = await (ended === "only" ? endedAgentsQuery : endedBranchesQuery)(
+    const rows = await (ended === "only" ? endedAgentsQuery : endedSessionsQuery)(
       this.d.db,
       viewer,
     );
@@ -486,7 +486,7 @@ export class AgentService {
         handle: principalOf(r, managers).handle,
         displayName: r.displayName,
         reportsTo: reportsToOf(r, managers),
-        kind: r.kind as "persistent" | "ephemeral" | "branch",
+        kind: r.kind as "persistent" | "ephemeral" | "session",
         startedAt: r.createdAt.toISOString(),
       })),
     );
@@ -529,20 +529,20 @@ export class AgentService {
     return seen;
   }
 
-  /** For each of these ids that is a branch, its parent's ref: the config a branch (and what it spawns) runs on. */
-  private async branchParentRefs(ids: string[]): Promise<Map<string, string>> {
+  /** For each of these ids that is a session, its parent's ref: the config a session (and what it spawns) runs on. */
+  private async sessionParentRefs(ids: string[]): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     if (ids.length === 0) return out;
-    const branches = await this.d.db
+    const sessions = await this.d.db
       .select({ id: schema.agents.id, parent: schema.agents.reportsTo })
       .from(schema.agents)
-      .where(and(inArray(schema.agents.id, ids), eq(schema.agents.kind, "branch")));
+      .where(and(inArray(schema.agents.id, ids), eq(schema.agents.kind, "session")));
     const parents = await principalsByIds(
       this.d.db,
-      branches.flatMap((b) => (b.parent ? [b.parent] : [])),
+      sessions.flatMap((b) => (b.parent ? [b.parent] : [])),
       SYSTEM,
     );
-    for (const b of branches) {
+    for (const b of sessions) {
       const p = b.parent ? parents.get(b.parent) : undefined;
       if (p && "id" in p) out.set(b.id, p.ref);
     }
@@ -550,20 +550,20 @@ export class AgentService {
   }
 
   /**
-   * For each branch: whether its parent is archived, and for an archived one how it ended (spec §10): the cascade
+   * For each session: whether its parent is archived, and for an archived one how it ended (spec §10): the cascade
    * (`archived_with_parent`), else from `archived_by`: itself, its parent, a human (with the name; a Chief of Staff acts
    * as its owner), or nobody (Brownie's idle end).
    */
-  private async branchEnds(
-    branches: AgentRow[],
+  private async sessionEnds(
+    sessions: AgentRow[],
   ): Promise<
-    Map<string, { parentArchived: boolean; endedHow?: BranchEndedHow; endedByName?: string }>
+    Map<string, { parentArchived: boolean; endedHow?: SessionEndedHow; endedByName?: string }>
   > {
     const out = new Map<
       string,
-      { parentArchived: boolean; endedHow?: BranchEndedHow; endedByName?: string }
+      { parentArchived: boolean; endedHow?: SessionEndedHow; endedByName?: string }
     >();
-    if (branches.length === 0) return out;
+    if (sessions.length === 0) return out;
     const { db } = this.d;
     const parents = new Map(
       (
@@ -573,13 +573,13 @@ export class AgentService {
           .where(
             inArray(
               schema.agents.id,
-              branches.map((b) => b.reportsTo),
+              sessions.map((b) => b.reportsTo),
             ),
           )
       ).map((p) => [p.id, p.archivedAt !== null]),
     );
     const enders = unique(
-      branches.flatMap((b) =>
+      sessions.flatMap((b) =>
         b.archivedAt && b.archivedBy && b.archivedBy !== b.id && b.archivedBy !== b.reportsTo
           ? [b.archivedBy]
           : [],
@@ -607,13 +607,13 @@ export class AgentService {
           ).map((u) => [u.id, u.name])
         : [],
     );
-    for (const b of branches) {
+    for (const b of sessions) {
       const parentArchived = parents.get(b.reportsTo) ?? false;
       if (!b.archivedAt) {
         out.set(b.id, { parentArchived });
         continue;
       }
-      const ended: { endedHow: BranchEndedHow; endedByName?: string } = b.archivedWithParent
+      const ended: { endedHow: SessionEndedHow; endedByName?: string } = b.archivedWithParent
         ? { endedHow: "with_parent" }
         : !b.archivedBy
           ? { endedHow: "idle" }
@@ -666,12 +666,14 @@ export class AgentService {
     const rows = shown.map((s) => s.row);
     const managers = knownManagers ?? (await this.managersOf(rows, viewer));
     const yamlOf = this.yamlReader();
-    const configOwners = await this.branchParentRefs(
+    const configOwners = await this.sessionParentRefs(
       rows.filter((r) => r.kind === "ephemeral").map((r) => r.reportsTo),
     );
-    // A branch looks like its parent: the colour is the parent's own (the avatar follows `configRef` below).
+    // A session looks like its parent: the colour is the parent's own (the avatar follows `configRef` below).
     const parentColor = new Map<string, number | null>();
-    const parentIds = [...new Set(rows.filter((r) => r.kind === "branch").map((r) => r.reportsTo))];
+    const parentIds = [
+      ...new Set(rows.filter((r) => r.kind === "session").map((r) => r.reportsTo)),
+    ];
     if (parentIds.length > 0)
       for (const p of await db
         .select({ id: schema.agents.id, color: schema.agents.color })
@@ -688,14 +690,14 @@ export class AgentService {
           and(
             inArray(schema.agents.reportsTo, liveIds),
             liveAgent,
-            // A branch isn't a report: the Org count and the manager's restart scope leave it out (B2 §5).
-            ne(schema.agents.kind, "branch"),
+            // A session isn't a report: the Org count and the manager's restart scope leave it out (B2 §5).
+            ne(schema.agents.kind, "session"),
           ),
         )
         .groupBy(schema.agents.reportsTo))
         if (r.managerId) reportCount.set(r.managerId, r.n);
-    // Every agent's branches, live and archived: the web fetches the branch list only when there is one.
-    const branchCount = new Map<string, number>();
+    // Every agent's sessions, live and archived: the web fetches the session list only when there is one.
+    const sessionCount = new Map<string, number>();
     for (const r of await db
       .select({ ownerId: schema.agents.reportsTo, n: count() })
       .from(schema.agents)
@@ -705,11 +707,11 @@ export class AgentService {
             schema.agents.reportsTo,
             rows.map((x) => x.id),
           ),
-          eq(schema.agents.kind, "branch"),
+          eq(schema.agents.kind, "session"),
         ),
       )
       .groupBy(schema.agents.reportsTo))
-      branchCount.set(r.ownerId, r.n);
+      sessionCount.set(r.ownerId, r.n);
     const openTasks = new Map<string, number>();
     for (const r of await db
       .select({ agentId: schema.tasks.assigneeAgentId, n: count() })
@@ -725,7 +727,7 @@ export class AgentService {
       )
       .groupBy(schema.tasks.assigneeAgentId))
       if (r.agentId) openTasks.set(r.agentId, r.n);
-    const branchEnds = await this.branchEnds(rows.filter((r) => r.kind === "branch"));
+    const sessionEnds = await this.sessionEnds(rows.filter((r) => r.kind === "session"));
     // S9: schedules targeting each shown agent that are neither deleted nor done (the strip's link).
     const scheduleCount = new Map<string, number>();
     for (const r of await db
@@ -746,8 +748,8 @@ export class AgentService {
     return Promise.all(
       shown.map(async ({ row: r, depth }) => {
         const ref = principalOf(r, managers).ref;
-        // A branch has no config of its own: it shows its parent's (B2 §5).
-        const configRef = r.kind === "branch" ? (managers.get(r.reportsTo)?.ref ?? ref) : ref;
+        // A session has no config of its own: it shows its parent's (B2 §5).
+        const configRef = r.kind === "session" ? (managers.get(r.reportsTo)?.ref ?? ref) : ref;
         const yaml = await yamlOf(configRef);
         // A spawned agent runs on its spawner's credential and projects (spec §9).
         // A hidden spawner's file is not read for a viewer who can't see it.
@@ -756,7 +758,7 @@ export class AgentService {
           r.kind === "ephemeral"
             ? spawner?.hidden
               ? null
-              : // A branch has no config: its spawned agents run on its parent's (I3).
+              : // A session has no config: its spawned agents run on its parent's (I3).
                 await yamlOf(configOwners.get(r.reportsTo) ?? spawner?.ref ?? "")
             : yaml;
         // A file that doesn't parse: the runtime read leniently, else the creation default (display only).
@@ -768,7 +770,7 @@ export class AgentService {
           handle: principalOf(r, managers).handle,
           displayName: r.displayName,
           description: r.description,
-          kind: r.kind as "persistent" | "ephemeral" | "branch",
+          kind: r.kind as "persistent" | "ephemeral" | "session",
           chiefOfStaff: r.chiefOfStaff,
           runtime,
           harness,
@@ -778,16 +780,16 @@ export class AgentService {
           model: yaml?.model ?? null,
           effort: yaml?.effort ?? null,
           reports: reportCount.get(r.id) ?? 0,
-          branchCount: branchCount.get(r.id) ?? 0,
-          ...(r.kind === "branch"
+          sessionCount: sessionCount.get(r.id) ?? 0,
+          ...(r.kind === "session"
             ? {
-                branch: {
-                  name: r.branchName,
-                  briefLine: briefLine(r.brief ?? ""),
+                session: {
+                  name: r.sessionName,
+                  firstLine: firstLine(r.brief ?? ""),
                   parentRef: managers.get(r.reportsTo)?.ref ?? "",
                   startedAt: r.createdAt.toISOString(),
                   parentArchived: false,
-                  ...branchEnds.get(r.id),
+                  ...sessionEnds.get(r.id),
                 },
               }
             : {}),
@@ -795,8 +797,8 @@ export class AgentService {
           ...(r.chiefOfStaff || r.kind === "ephemeral" || r.archivedAt || r.terminatedAt
             ? {}
             : {
-                branching:
-                  harness === null || !this.d.harnesses.get(harness).harnessCapabilities.branches
+                sessions:
+                  harness === null || !this.d.harnesses.get(harness).harnessCapabilities.sessions
                     ? ("unavailable" as const)
                     : ("offered" as const),
               }),
@@ -804,7 +806,7 @@ export class AgentService {
           scheduleCount: scheduleCount.get(r.id) ?? 0,
           // U2 §15.3: the agent's own copy, checked live from disk (never cached across responses).
           avatarVersion: await this.d.configs.avatarVersion(configRef),
-          color: r.kind === "branch" ? (parentColor.get(r.reportsTo) ?? null) : r.color,
+          color: r.kind === "session" ? (parentColor.get(r.reportsTo) ?? null) : r.color,
           credential: owner?.credential ?? null,
           projects: [...(owner?.projects ?? [])].sort(),
           depth,
@@ -857,10 +859,10 @@ export class AgentService {
   }
 
   /**
-   * A parent's branches (spec §10): live by latest activity, archived newest end first, deleted ones left out. One query
+   * A parent's sessions (spec §10): live by latest activity, archived newest end first, deleted ones left out. One query
    * for the rows, one for their latest messages to the parent, and the batched summaries for status and how each ended.
    */
-  async branchList(ref: string, viewer: Viewer): Promise<BranchList> {
+  async sessionList(ref: string, viewer: Viewer): Promise<SessionList> {
     const parent = await this.rowByRef(ref, viewer);
     const { db } = this.d;
     const rows = await db
@@ -868,7 +870,7 @@ export class AgentService {
       .from(schema.agents)
       .where(
         and(
-          eq(schema.agents.kind, "branch"),
+          eq(schema.agents.kind, "session"),
           eq(schema.agents.reportsTo, parent.id),
           isNull(schema.agents.deletedAt),
         ),
@@ -909,19 +911,19 @@ export class AgentService {
     );
     const summaries = await this.summaries([...refs.values()], viewer);
     const byRef = new Map(summaries.map((s) => [s.ref, s]));
-    const toRow = (r: AgentRow): BranchRow => {
+    const toRow = (r: AgentRow): SessionRow => {
       const s = byRef.get(refs.get(r.id) ?? "");
       const m = last.get(r.id);
       return {
         ref: s?.ref ?? "",
         handle: s?.handle ?? "",
-        name: s?.branch?.name ?? null,
+        name: s?.session?.name ?? null,
         status: s?.status ?? "hibernated",
         lastActivityAt: r.lastActivityAt.toISOString(),
         ...(m ? { lastMessage: { at: m.at.toISOString(), body: m.body } } : {}),
         ...(r.archivedAt ? { archivedAt: r.archivedAt.toISOString() } : {}),
-        ...(s?.branch?.endedHow ? { endedHow: s.branch.endedHow } : {}),
-        ...(s?.branch?.endedByName ? { endedByName: s.branch.endedByName } : {}),
+        ...(s?.session?.endedHow ? { endedHow: s.session.endedHow } : {}),
+        ...(s?.session?.endedByName ? { endedByName: s.session.endedByName } : {}),
       };
     };
     const time = (d: Date | null) => d?.getTime() ?? 0;
@@ -940,9 +942,9 @@ export class AgentService {
   /** The agent's own `config/avatar.svg` (U2 §15.3 link checks), or null; 404 for an unknown ref. */
   async avatar(ref: string, viewer: Viewer): Promise<{ version: string; body: Buffer } | null> {
     const row = await this.rowByRef(ref, viewer);
-    // A branch has no config of its own: it shows its parent's avatar.
-    if (row.kind === "branch") {
-      const parent = (await this.branchParentRefs([row.id])).get(row.id);
+    // A session has no config of its own: it shows its parent's avatar.
+    if (row.kind === "session") {
+      const parent = (await this.sessionParentRefs([row.id])).get(row.id);
       return parent ? this.d.configs.avatar(parent) : null;
     }
     return this.d.configs.avatar(ref);
@@ -1507,8 +1509,8 @@ export class AgentService {
         if (renamed !== undefined) await this.rename(tx, row.id, renamed);
         if (Object.keys(set).length)
           await tx.update(schema.agents).set(set).where(eq(schema.agents.id, row.id));
-        // A branch's stored display name leads with its parent's: rewritten in the same transaction (Q64).
-        if (set.displayName !== undefined) await this.renameBranches(tx, row.id, set.displayName);
+        // A session's stored display name leads with its parent's: rewritten in the same transaction (Q64).
+        if (set.displayName !== undefined) await this.renameSessions(tx, row.id, set.displayName);
       },
       after: async (opts = {}) => {
         if (renamed !== undefined || Object.keys(set).length)
@@ -1517,12 +1519,12 @@ export class AgentService {
         await runtimes.refresh(row.id);
         if (renamed !== undefined || set.displayName !== undefined || set.color !== undefined)
           await this.d.publishPrincipal(row.id);
-        // A branch wears its parent's colour: its principal item (mention chips) is republished with it.
+        // A session wears its parent's colour: its principal item (mention chips) is republished with it.
         if (set.color !== undefined)
           for (const b of await this.d.db
             .select({ id: schema.agents.id })
             .from(schema.agents)
-            .where(and(eq(schema.agents.reportsTo, row.id), eq(schema.agents.kind, "branch"))))
+            .where(and(eq(schema.agents.reportsTo, row.id), eq(schema.agents.kind, "session"))))
             await this.d.publishPrincipal(b.id);
         if (moved && before)
           await this.peerEvents(
@@ -1563,21 +1565,21 @@ export class AgentService {
     };
   }
 
-  /** Rewrites every branch of `parentId` (live or archived) to `<display name> · <name or suffix>`. */
-  private async renameBranches(tx: Tx, parentId: string, displayName: string) {
-    const branches = await tx
+  /** Rewrites every session of `parentId` (live or archived) to `<display name> · <name or suffix>`. */
+  private async renameSessions(tx: Tx, parentId: string, displayName: string) {
+    const sessions = await tx
       .select({
         id: schema.agents.id,
-        branchName: schema.agents.branchName,
+        sessionName: schema.agents.sessionName,
         handle: schema.principals.handle,
       })
       .from(schema.agents)
       .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      .where(and(eq(schema.agents.reportsTo, parentId), eq(schema.agents.kind, "branch")));
-    for (const b of branches)
+      .where(and(eq(schema.agents.reportsTo, parentId), eq(schema.agents.kind, "session")));
+    for (const b of sessions)
       await tx
         .update(schema.agents)
-        .set({ displayName: branchDisplayName(displayName, b.branchName, b.handle) })
+        .set({ displayName: sessionDisplayName(displayName, b.sessionName, b.handle) })
         .where(eq(schema.agents.id, b.id));
   }
 
@@ -1614,9 +1616,9 @@ export class AgentService {
   }
 
   /**
-   * Archives an agent (B3 §8.1). A branch may archive itself, its parent may archive it, and a human or a Chief of Staff
+   * Archives an agent (B3 §8.1). A session may archive itself, its parent may archive it, and a human or a Chief of Staff
    * may archive any agent but a Chief of Staff; any other agent actor is refused. `confirm` agrees to what ends with it:
-   * a branch's working spawned agents, or a parent's live branches (which are archived first, by this same path).
+   * a session's working spawned agents, or a parent's live sessions (which are archived first, by this same path).
    */
   async archive(
     ref: string,
@@ -1630,21 +1632,21 @@ export class AgentService {
     if (row.chiefOfStaff) throw chiefLocked(CHIEF_LOCKS.archive);
     const own =
       actor.kind === "agent" &&
-      row.kind === "branch" &&
+      row.kind === "session" &&
       (actor.id === row.id || actor.id === row.reportsTo);
     if (actor.kind === "agent" && !own) {
       if (actor.id === row.id) throw new OrgRefusedError("Ask a human to archive you.");
       if (!(await this.isChief(actor.id)))
         throw new OrgRefusedError(
-          `You can archive only your own branches, or yourself if you are a branch. Ask a human to archive @${await this.handleOfId(row.id)}.`,
+          `You can archive only your own sessions, or yourself if you are a session. Ask a human to archive @${await this.handleOfId(row.id)}.`,
         );
     }
-    // A branch has no config of its own: the local-runtime rule reads its parent's. Its own end, or its parent's, is not
+    // A session has no config of its own: the local-runtime rule reads its parent's. Its own end, or its parent's, is not
     // that rule's (an agent managing a local agent).
     if (!own)
       await this.assertAgentNotLocal(
         actor,
-        row.kind === "branch" ? await this.refOfId(row.reportsTo) : ref,
+        row.kind === "session" ? await this.refOfId(row.reportsTo) : ref,
       );
     this.assertPersistent(row);
     if (row.archivedAt) return this.summary(ref, viewer);
@@ -1658,14 +1660,14 @@ export class AgentService {
   }
 
   /**
-   * B3 §8.1 (Q113): Brownie's archive of a branch (the idle end): `archived_by` null, no confirm, no permission
-   * check. A branch whose spawned agent works is skipped (the caller skips it too, but rechecked here, right before its
-   * spawned agents would be terminated). A branch already archived is left as it is. Resolves
-   * whether this call archived it (false: it was already archived, or never a branch).
+   * B3 §8.1 (Q113): Brownie's archive of a session (the idle end): `archived_by` null, no confirm, no permission
+   * check. A session whose spawned agent works is skipped (the caller skips it too, but rechecked here, right before its
+   * spawned agents would be terminated). A session already archived is left as it is. Resolves
+   * whether this call archived it (false: it was already archived, or never a session).
    */
   async archiveByServer(agentId: string): Promise<boolean> {
     const row = await this.rowById(agentId);
-    if (!row || row.archivedAt || row.kind !== "branch") return false;
+    if (!row || row.archivedAt || row.kind !== "session") return false;
     return this.archiveRow(row, null, { confirm: true, withParent: false, idle: true });
   }
 
@@ -1705,7 +1707,7 @@ export class AgentService {
     );
     return rows
       .map((r) => {
-        // Only a spawned agent's work is lost with it (a branch's are counted by its own archive).
+        // Only a spawned agent's work is lost with it (a session's are counted by its own archive).
         const status = r.kind === "ephemeral" ? this.d.runtimes.statusOf(r) : undefined;
         return {
           id: r.id,
@@ -1717,22 +1719,22 @@ export class AgentService {
       .sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0));
   }
 
-  /** Today's `has_reports` refusals: a live spawned agent, then any other live report that isn't a branch. */
+  /** Today's `has_reports` refusals: a live spawned agent, then any other live report that isn't a session. */
   private async refuseReports(id: string, live: { kind: string; handle: string }[]): Promise<void> {
     const spawned = live.filter((r) => r.kind === "ephemeral").map((r) => r.handle);
     if (spawned.length)
       throw new ApiError(409, "has_reports", spawnedMessage(await this.handleOfId(id), spawned), {
         reports: spawned,
       });
-    const reports = live.filter((r) => r.kind !== "branch").map((r) => r.handle);
+    const reports = live.filter((r) => r.kind !== "session").map((r) => r.handle);
     if (reports.length)
       throw new ApiError(409, "has_reports", reportsMessage(reports), { reports });
   }
 
   /**
-   * B3 §8.1, one agent: the checks against what would end with it, the confirm, the cascade (a parent's branches, each
-   * by this path) or a branch's spawned agents terminated, then the archive under the row lock, the stop, the notices,
-   * and for a branch its tasks to the parent and the `branch_ended` row. A refusal before the cascade archives nothing.
+   * B3 §8.1, one agent: the checks against what would end with it, the confirm, the cascade (a parent's sessions, each
+   * by this path) or a session's spawned agents terminated, then the archive under the row lock, the stop, the notices,
+   * and for a session its tasks to the parent and the `session_ended` row. A refusal before the cascade archives nothing.
    */
   private async archiveRow(
     row: AgentRow,
@@ -1740,35 +1742,35 @@ export class AgentService {
     o: { confirm: boolean; withParent: boolean; idle?: boolean },
   ): Promise<boolean> {
     const { db, runtimes } = this.d;
-    const isBranch = row.kind === "branch";
+    const isSession = row.kind === "session";
     let before: Awaited<ReturnType<AgentService["snapshot"]>> | undefined;
-    /** What the confirm covered: the branches and working spawned agents of the first read. */
+    /** What the confirm covered: the sessions and working spawned agents of the first read. */
     let confirmed: Set<string> | undefined;
     for (let attempt = 0; ; attempt++) {
       // Read first, outside any lock: nothing ends before every refusal has had its say.
       const live = await this.liveReports(db, row.id);
-      const branches = isBranch ? [] : live.filter((r) => r.kind === "branch");
-      const spawned = isBranch ? live.filter((r) => r.kind === "ephemeral") : [];
-      if (!isBranch) await this.refuseReports(row.id, live);
-      // A branch's own reports are only spawned agents (Q76): anything else still refuses.
+      const sessions = isSession ? [] : live.filter((r) => r.kind === "session");
+      const spawned = isSession ? live.filter((r) => r.kind === "ephemeral") : [];
+      if (!isSession) await this.refuseReports(row.id, live);
+      // A session's own reports are only spawned agents (Q76): anything else still refuses.
       else
         await this.refuseReports(
           row.id,
           live.filter((r) => r.kind !== "ephemeral"),
         );
-      const branchKids = new Map<string, { id: string; handle: string; working: boolean }[]>();
-      for (const b of branches)
-        branchKids.set(
+      const sessionKids = new Map<string, { id: string; handle: string; working: boolean }[]>();
+      for (const b of sessions)
+        sessionKids.set(
           b.id,
           (await this.liveReports(db, b.id)).filter((r) => r.kind === "ephemeral"),
         );
       const working = [
         ...spawned.filter((r) => r.working),
-        ...[...branchKids.values()].flat().filter((r) => r.working),
+        ...[...sessionKids.values()].flat().filter((r) => r.working),
       ].map((r) => r.handle);
-      // Brownie's idle end (Q113) never ends a spawned agent at work: the branch stays, for a later sweep.
+      // Brownie's idle end (Q113) never ends a spawned agent at work: the session stays, for a later sweep.
       if (o.idle && working.length > 0) return false;
-      const ending = [...branches.map((b) => b.handle), ...working];
+      const ending = [...sessions.map((b) => b.handle), ...working];
       if (o.confirm && !confirmed) confirmed = new Set(ending);
       // A retry ("again") that found more to end than the confirm covered asks again rather than ending it unconfirmed.
       const unconfirmed = !o.confirm || ending.some((h) => !confirmed?.has(h));
@@ -1776,18 +1778,21 @@ export class AgentService {
         throw await this.confirmRequired(
           by,
           row.id,
-          branches.map((b) => b.handle),
+          sessions.map((b) => b.handle),
           working,
         );
-      // The parent cascade (Q6): each live branch by this same path, archived by the parent's archiver. Not atomic: a
-      // failure part-way leaves the branches archived so far archived and the parent live; a retry archives the rest
-      // (an archived branch is skipped) and then the parent, so it converges.
-      for (const b of branches) {
-        const [branchRow] = await db.select().from(schema.agents).where(eq(schema.agents.id, b.id));
-        if (branchRow && !branchRow.archivedAt)
-          await this.archiveRow(branchRow, by, { confirm: true, withParent: true });
+      // The parent cascade (Q6): each live session by this same path, archived by the parent's archiver. Not atomic: a
+      // failure part-way leaves the sessions archived so far archived and the parent live; a retry archives the rest
+      // (an archived session is skipped) and then the parent, so it converges.
+      for (const b of sessions) {
+        const [sessionRow] = await db
+          .select()
+          .from(schema.agents)
+          .where(eq(schema.agents.id, b.id));
+        if (sessionRow && !sessionRow.archivedAt)
+          await this.archiveRow(sessionRow, by, { confirm: true, withParent: true });
       }
-      // A branch's spawned agents end with it (§8.4), Brownie as the actor, before the branch is archived. The idle
+      // A session's spawned agents end with it (§8.4), Brownie as the actor, before the session is archived. The idle
       // end reads their status once more right before: one that started working since is never ended unconfirmed.
       if (
         o.idle &&
@@ -1796,7 +1801,7 @@ export class AgentService {
         return false;
       for (const c of spawned) await this.d.ending?.terminate(c.id);
       // S7 §5.7: the row lock first (`FOR NO KEY UPDATE`, never `FOR UPDATE`), then the live reports in the same
-      // transaction, so a spawn or a branch committing in between can't leave an archived agent a live one.
+      // transaction, so a spawn or a session committing in between can't leave an archived agent a live one.
       const done = await db.transaction(async (tx) => {
         const [locked] = await tx
           .select({ archivedAt: schema.agents.archivedAt })
@@ -1806,7 +1811,7 @@ export class AgentService {
         // A concurrent archive committed while this one waited on the lock: it wrote the peer events.
         if (locked?.archivedAt) return "already" as const;
         const now = await this.liveReports(tx, row.id);
-        if (isBranch) {
+        if (isSession) {
           await this.refuseReports(
             row.id,
             now.filter((r) => r.kind !== "ephemeral"),
@@ -1815,7 +1820,7 @@ export class AgentService {
           if (now.length) return "again" as const;
         } else {
           await this.refuseReports(row.id, now);
-          // Branched since the read: archive it too, then try again.
+          // Sessioned since the read: archive it too, then try again.
           if (now.length) return "again" as const;
         }
         const snap = await this.snapshot(row.id, tx);
@@ -1845,7 +1850,7 @@ export class AgentService {
     }
     const actor = by?.actor;
     const rt = await runtimes.get(row.id);
-    // Only this agent's process stops (B1): a branch's parent shares its workspace and keeps running.
+    // Only this agent's process stops (B1): a session's parent shares its workspace and keeps running.
     rt?.markArchived(actor ? actorMention(actor) : "@brownie");
     try {
       await rt?.stop({ graceMs: 3000, termWaitMs: 10_000 });
@@ -1865,12 +1870,12 @@ export class AgentService {
     await this.d.publishPrincipal(row.id);
     const ref = await this.refOfId(row.id);
     if (actor) await this.orgAction(actor, "agent_archived", ref);
-    if (isBranch && this.d.ending) {
+    if (isSession && this.d.ending) {
       // Q69, Q114: after the commit, its open tasks go to the parent, the parent as the actor.
       try {
         await this.d.ending.reassignTasks(row.id, row.reportsTo);
       } catch (err) {
-        this.d.log.error({ err, agent: row.id }, "Handing an archived branch's tasks back failed");
+        this.d.log.error({ err, agent: row.id }, "Handing an archived session's tasks back failed");
       }
       await this.d.ending.recordEnded(row.id, row.reportsTo, by ? endedActor(by) : null);
     }
@@ -1884,23 +1889,23 @@ export class AgentService {
   private async confirmRequired(
     by: Archiver,
     id: string,
-    branches: string[],
+    sessions: string[],
     working: string[],
   ): Promise<ApiError> {
     const at = (hs: string[]) => hs.map((h) => `@${h}`).join(", ");
     const parts = [
-      ...(branches.length ? [`branches ${at(branches)}`] : []),
+      ...(sessions.length ? [`sessions ${at(sessions)}`] : []),
       ...(working.length ? [`working spawned agents ${at(working)}`] : []),
     ];
     const text = `Archiving @${await this.handleOfId(id)} also ends: ${parts.join("; ")}. Call archive_agent again with confirm: true to archive them all.`;
     if (by?.actor.kind === "agent") return new OrgRefusedError(text);
-    return new ApiError(409, "confirm_required", text, { branches, working });
+    return new ApiError(409, "confirm_required", text, { sessions, working });
   }
 
   /**
    * Unarchives an agent. A human or a Chief of Staff may unarchive any agent but a Chief of Staff (only a human may);
-   * any other agent only its own branches (B3 §8.2). A branch whose parent is archived is refused (`parent_archived`,
-   * Q60); a restored branch wakes with `unarchived` in its own session, its first input the `branch_restored` notice.
+   * any other agent only its own sessions (B3 §8.2). A session whose parent is archived is refused (`parent_archived`,
+   * Q60); a restored session wakes with `unarchived` in its own session, its first input the `session_restored` notice.
    */
   async unarchive(ref: string, actor: Actor): Promise<AgentSummary> {
     const { db, runtimes } = this.d;
@@ -1910,16 +1915,16 @@ export class AgentService {
       throw new OrgRefusedError(
         `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
       );
-    const isBranch = row.kind === "branch";
-    const own = actor.kind === "agent" && isBranch && actor.id === row.reportsTo;
+    const isSession = row.kind === "session";
+    const own = actor.kind === "agent" && isSession && actor.id === row.reportsTo;
     if (actor.kind === "agent" && !own && !(await this.isChief(actor.id)))
       throw new OrgRefusedError(
-        `You can restore only your own branches. Ask a human to restore @${await this.handleOfId(row.id)}.`,
+        `You can restore only your own sessions. Ask a human to restore @${await this.handleOfId(row.id)}.`,
       );
-    // As for the archive: a branch's local-runtime rule reads its parent's config, and its parent's own act isn't that
+    // As for the archive: a session's local-runtime rule reads its parent's config, and its parent's own act isn't that
     // rule's.
     if (!own)
-      await this.assertAgentNotLocal(actor, isBranch ? await this.refOfId(row.reportsTo) : ref);
+      await this.assertAgentNotLocal(actor, isSession ? await this.refOfId(row.reportsTo) : ref);
     this.assertPersistent(row);
     if (!row.archivedAt) return this.summary(ref, viewer);
     // S9 §10.1: the agent row `FOR NO KEY UPDATE` first, then its schedules (agents before schedules). The manager
@@ -1952,14 +1957,14 @@ export class AgentService {
             );
           if (locked.reportsTo) {
             // `FOR SHARE`, after the agent's own row: a parent's archive in flight (its row `FOR NO KEY UPDATE`) commits
-            // first and is read here, or waits for this restore and then sees the branch among its live reports.
+            // first and is read here, or waits for this restore and then sees the session among its live reports.
             const [m] = await tx
               .select()
               .from(schema.agents)
               .where(eq(schema.agents.id, locked.reportsTo))
               .for("share");
-            // Q60: a branch's manager never changes, so the way back is its parent's restore.
-            const parent = m?.archivedAt && isBranch ? await principalById(tx, m.id) : undefined;
+            // Q60: a session's manager never changes, so the way back is its parent's restore.
+            const parent = m?.archivedAt && isSession ? await principalById(tx, m.id) : undefined;
             if (parent)
               throw new ApiError(
                 409,
@@ -1995,53 +2000,53 @@ export class AgentService {
     // After the refresh: a firing in the millisecond before it reaches a runtime that still thinks the agent is
     // archived and is rejected (accepted, spec §10.1).
     this.d.scheduling?.changed();
-    // B3 §8.2: a branch resumes its own session at once, told how long it was away. Restoring a parent restores none of
-    // its branches.
-    if (isBranch && archivedAt) {
+    // B3 §8.2: a session resumes its own session at once, told how long it was away. Restoring a parent restores none of
+    // its sessions.
+    if (isSession && archivedAt) {
       const away = Date.now() - archivedAt.getTime();
       try {
-        await (await runtimes.get(row.id))?.restored(notices.branchRestored(away));
+        await (await runtimes.get(row.id))?.restored(notices.sessionRestored(away));
       } catch (err) {
-        this.d.log.error({ err, agent: row.id }, "Waking a restored branch failed");
+        this.d.log.error({ err, agent: row.id }, "Waking a restored session failed");
       }
     }
-    let restoredBy: BranchRestorer | undefined;
-    if (isBranch) {
+    let restoredBy: SessionRestorer | undefined;
+    if (isSession) {
       // The restorer's name is a note's garnish: a failed lookup leaves the note unnamed, never fails the unarchive.
       try {
         restoredBy = await this.restorerOf(actor, viewer, row.reportsTo);
       } catch (err) {
-        this.d.log.error({ err, agent: row.id }, "Looking up who restored a branch failed");
+        this.d.log.error({ err, agent: row.id }, "Looking up who restored a session failed");
       }
     }
     await this.peerEvents(
       row.id,
-      isBranch ? { kind: "restored", restoredBy } : { kind: "joined", ...this.byOf(actor) },
+      isSession ? { kind: "restored", restoredBy } : { kind: "joined", ...this.byOf(actor) },
       noPeers,
     );
     await this.d.publishPrincipal(row.id);
     await this.orgAction(actor, "agent_unarchived", ref);
     const by = actor.kind === "agent" ? actor.id : viewer.kind === "human" ? viewer.userId : null;
-    if (isBranch && by)
+    if (isSession && by)
       await this.d.ending?.recordRestored(row.id, row.reportsTo, { kind: actor.kind, id: by });
     return this.summary(ref, viewer);
   }
 
   /**
-   * B3 §8.5 (Q112): a human deletes an archived branch. Its own data goes: its turns, session events, the messages
+   * B3 §8.5 (Q112): a human deletes an archived session. Its own data goes: its turns, session events, the messages
    * addressed to it (its chat messages to people are marked read), its loop holds (with the rows still held in them, which reached nobody), handoff and form requests,
-   * and its files (`Workspace.removeBranchFiles`: its per-process dir with its snapshot, its key file). Every row others
+   * and its files (`Workspace.removeSessionFiles`: its per-process dir with its snapshot, its key file). Every row others
    * hold stays, attributed to it. Its `agents` and `principals` rows stay as a tombstone: `deleted_at` set and the handle
-   * `~<ref>` (freed for a new branch; the ref stays, so old mentions resolve) in one transaction, under the owner's
+   * `~<ref>` (freed for a new session; the ref stays, so old mentions resolve) in one transaction, under the owner's
    * workspace lock. The shared workspace is never touched.
    */
-  async deleteBranch(ref: string, actor: Actor): Promise<void> {
+  async deleteSession(ref: string, actor: Actor): Promise<void> {
     const { db } = this.d;
     if (actor.kind !== "human")
-      throw new ApiError(409, "human_only", "Only a person can delete a branch.");
+      throw new ApiError(409, "human_only", "Only a person can delete a session.");
     const row = await this.rowByRef(ref, await viewerOfActor(db, actor));
-    if (row.kind !== "branch")
-      throw new ApiError(409, "not_a_branch", "Only a branch can be deleted.");
+    if (row.kind !== "session")
+      throw new ApiError(409, "not_a_session", "Only a session can be deleted.");
     if (!row.archivedAt) throw notArchived();
     const owner = await ownerRef(db, row);
     await this.d.workspace.lock.run(owner, async () => {
@@ -2054,7 +2059,7 @@ export class AgentService {
         if (!locked || locked.deletedAt) return "gone" as const;
         // Restored since the read above.
         if (!locked.archivedAt) return "live" as const;
-        await deleteBranchRows(tx, row.id);
+        await deleteSessionRows(tx, row.id);
         await tx
           .update(schema.agents)
           .set({ deletedAt: new Date() })
@@ -2067,11 +2072,11 @@ export class AgentService {
       });
       if (outcome === "gone") throw this.notFound();
       if (outcome === "live") throw notArchived();
-      // After the commit: the branch is gone for every reader, so a file that can't go is logged, never a failed delete.
+      // After the commit: the session is gone for every reader, so a file that can't go is logged, never a failed delete.
       try {
-        await this.d.workspace.removeBranchFiles(owner, ref);
+        await this.d.workspace.removeSessionFiles(owner, ref);
       } catch (err) {
-        this.d.log.error({ err, agent: row.id }, "Removing a deleted branch's files failed");
+        this.d.log.error({ err, agent: row.id }, "Removing a deleted session's files failed");
       }
     });
     await this.d.runtimes.refresh(row.id);

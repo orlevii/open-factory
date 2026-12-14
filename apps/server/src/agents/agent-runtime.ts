@@ -186,7 +186,7 @@ export interface RuntimeDeps {
    */
   forward: (f: Forward) => Promise<void>;
   /**
-   * B2 §7.5 step 5: reads a forked branch's own session file once, after its first turn, and says whether anything of
+   * B2 §7.5 step 5: reads a forked session's own session file once, after its first turn, and says whether anything of
    * another session follows the anchor. Absent: no check (tests that don't look at it).
    */
   forkGuard?: (i: {
@@ -198,14 +198,14 @@ export interface RuntimeDeps {
   }) => Promise<ForkCheck>;
 }
 
-/** B2 Q90: the branch's start refusal when it has no session of its own and no fork to take. */
+/** B2 Q90: the session's start refusal when it has no session of its own and no fork to take. */
 export const FORK_LOST =
-  "This branch has no session and no fork to start from. Restart it to fork the parent's session again.";
+  "This session has no session and no fork to start from. Restart it to fork the parent's session again.";
 /** Spec §7.5 step 5 (D49). */
 export const FORK_CARRIED = "The fork carried the parent's in-flight turn.";
-/** D60 (the CPO's copy): "Start a new session" on a branch. */
-export const BRANCH_RESET_REFUSED =
-  "A branch can't start a new session. To start fresh, end it and start a new branch.";
+/** D60 (the CPO's copy): "Start a new session" on a session. */
+export const SESSION_RESET_REFUSED =
+  "A session can't start a new session. To start fresh, end it and start a new session.";
 
 export interface DockerDeps {
   containers: Pick<ContainerManager, "ensure" | "stopIfRunning" | "forceRemove" | "remove">;
@@ -296,7 +296,7 @@ type MessageEntry = {
   /** The subject agent's `<@ref>` mention (the envelope's `about`). */
   about?: string;
   subject?: Subject;
-  /** B3 §8.3: the archived branch a redirected row was meant for, as a `<@ref>` mention (the envelope's `for`). */
+  /** B3 §8.3: the archived session a redirected row was meant for, as a `<@ref>` mention (the envelope's `for`). */
   redirectedFrom?: string;
 };
 /**
@@ -506,7 +506,7 @@ const toBatchRow = (e: MessageEntry): BatchRow => ({
   body: e.row.body,
   createdAt: e.row.createdAt,
   ...(e.about ? { about: e.about } : {}),
-  // B3 §8.3: delivered to the parent of the archived branch it was meant for.
+  // B3 §8.3: delivered to the parent of the archived session it was meant for.
   ...(e.redirectedFrom ? { redirectedFrom: e.redirectedFrom } : {}),
   // A report's fact (spec §9.1) carries its fact code: the envelope's `fact`, with `about` naming the report.
   ...(isFactRow(e.row) && e.row.notice ? { fact: e.row.notice } : {}),
@@ -611,9 +611,9 @@ async function toEnvelopes(
   );
   // Viewport spec §5.4: the hand-back notices lead their batch ("anything that arrived meanwhile follows"), ahead of
   // notices older than them, which groupEnvelopes orders by time; among themselves, in queue order (as they happened).
-  // B3 §8.2: so does a restored branch's `branch_restored`, ahead of rows left pending at its archive.
+  // B3 §8.2: so does a restored session's `session_restored`, ahead of rows left pending at its archive.
   const lead = batch
-    .filter((e) => e.row.notice === "viewport_handback" || e.row.notice === "branch_restored")
+    .filter((e) => e.row.notice === "viewport_handback" || e.row.notice === "session_restored")
     .map((e) => e.row.id);
   if (!lead.length) return out;
   const leads = lead.flatMap((id) => out.filter((m) => m.id === id));
@@ -826,14 +826,14 @@ export class AgentRuntime {
   private afterExit: AfterExit | undefined; // the intent of the stop in progress, consumed by the `exited` job
   private noStart = false; // the closing latch (spec §5.6): never launch again
   /**
-   * Spec §7.5: a branch's fork, set by `forkOnStart` before its first wake. Each start of an agent with no session of
-   * its own forks from it; the `session_started` that stores the branch's session id spends it.
+   * Spec §7.5: a session's fork, set by `forkOnStart` before its first wake. Each start of an agent with no session of
+   * its own forks from it; the `session_started` that stores the session's session id spends it.
    */
   private pendingFork: ForkFrom | undefined;
-  /** Spec §7.5 step 5: the anchor a fork started from, checked once at the branch's first turn end on its own session. */
+  /** Spec §7.5 step 5: the anchor a fork started from, checked once at the session's first turn end on its own session. */
   private forkCheck: { anchor: string; sourceId?: string } | undefined;
   /**
-   * The branch's last fork carried the parent's turn (`FORK_CARRIED`), and no new fork was set since: a later
+   * The session's last fork carried the parent's turn (`FORK_CARRIED`), and no new fork was set since: a later
    * `FORK_LOST` keeps that reason, so the next Restart cuts again instead of reusing the snapshot that carried it.
    */
   private forkWasCarried: boolean;
@@ -1272,14 +1272,14 @@ export class AgentRuntime {
   }
 
   /**
-   * B3 §8.2: a restored branch. The `branch_restored` notice is queued and the branch wakes with `unarchived`, resuming
-   * its own session; `unarchived` isn't one of `ERRORED_WAKES`, so an errored branch keeps the notice for its next wake.
+   * B3 §8.2: a restored session. The `session_restored` notice is queued and the session wakes with `unarchived`, resuming
+   * its own session; `unarchived` isn't one of `ERRORED_WAKES`, so an errored session keeps the notice for its next wake.
    */
   restored(body: string): Promise<void> {
     return this.run(async () => {
       if (this.terminated || this.archived) return;
       // First in the queue (after any hand-back), so its batch opens with it (`toEnvelopes`).
-      await this.addNotice("branch_restored", body, undefined, { first: true });
+      await this.addNotice("session_restored", body, undefined, { first: true });
       if (this.proc) await this.flushOrStop("flush after a restore failed");
       else await this.wakeToDeliver("unarchived", { attempts: false, inline: false });
       this.publishStatus();
@@ -2554,9 +2554,9 @@ export class AgentRuntime {
     return this.apiJob(async () => {
       this.refuseTerminated();
       if (this.archived) throw new AgentArchivedError(this.agent.handle);
-      // D60: a branch's session is its fork of the parent's; a blank one would lose that context.
-      if (this.agent.kind === "branch")
-        throw new RecoveryRefusedError("reset_not_allowed", BRANCH_RESET_REFUSED);
+      // D60: a session's session is its fork of the parent's; a blank one would lose that context.
+      if (this.agent.kind === "session")
+        throw new RecoveryRefusedError("reset_not_allowed", SESSION_RESET_REFUSED);
       this.refuseWhileTakenOver();
       this.refuseRecoveryWhileAttempting();
       if (
@@ -3893,7 +3893,7 @@ export class AgentRuntime {
   }
 
   /**
-   * Spec §7.5: the next start of this agent (a new branch, no session yet) forks from `from` instead of starting fresh.
+   * Spec §7.5: the next start of this agent (a new session, no session yet) forks from `from` instead of starting fresh.
    * Call before the wake that delivers the brief; a stored session id always wins over it.
    */
   forkOnStart(from: ForkFrom): void {
@@ -3902,7 +3902,7 @@ export class AgentRuntime {
   }
 
   /**
-   * B2 §7.5: a branch whose fork couldn't be taken (no anchor in the source's session file). A start failure like any
+   * B2 §7.5: a session whose fork couldn't be taken (no anchor in the source's session file). A start failure like any
    * other (D26): the reason is stored and shown, and its parent gets the `errored` fact.
    */
   forkFailed(message: string): Promise<void> {
@@ -3913,8 +3913,8 @@ export class AgentRuntime {
   }
 
   /**
-   * Spec §7.5 step 5 (D49), once, at a fork's first turn end: one read of the branch's own session file. Anything of
-   * another session after the anchor errors the branch (`fork_failed`) and stops its process. A file the check can't
+   * Spec §7.5 step 5 (D49), once, at a fork's first turn end: one read of the session's own session file. Anything of
+   * another session after the anchor errors the session (`fork_failed`) and stops its process. A file the check can't
    * read, or one without the anchor, is logged and let through (Task 6 checks the live shape).
    */
   private async forkCarried(proc: HarnessProcess): Promise<boolean> {
@@ -3933,11 +3933,11 @@ export class AgentRuntime {
         ...(check.sourceId ? { sourceId: check.sourceId } : {}),
       });
     } catch (err) {
-      this.d.log.error({ err, agent: this.agent.handle }, "checking a branch's fork failed");
+      this.d.log.error({ err, agent: this.agent.handle }, "checking a session's fork failed");
       return false;
     }
     if (found === "unverifiable")
-      this.d.log.warn({ agent: this.agent.handle }, "a branch's fork couldn't be checked");
+      this.d.log.warn({ agent: this.agent.handle }, "a session's fork couldn't be checked");
     if (found !== "foreign") return false;
     await this.failFork(FORK_CARRIED);
     this.stopFailing(proc);
@@ -3945,7 +3945,7 @@ export class AgentRuntime {
   }
 
   /**
-   * The `error` event and errored `fork_failed` (Q90): nothing retries it but a Restart, which forks again. The branch's
+   * The `error` event and errored `fork_failed` (Q90): nothing retries it but a Restart, which forks again. The session's
    * session is dropped (D62: a §7.5 failure's session carried the parent's turn), so it has no session and no fork:
    * the one state a Restart forks again from.
    */
@@ -3962,12 +3962,13 @@ export class AgentRuntime {
   }
 
   /**
-   * Q90, D62: whether a Restart of this branch must fork again first: only when it has no session of its own
-   * (`sessionId`, read fresh) and no fork to take, which is where a failed fork leaves it. A branch with a session
+   * Q90, D62: whether a Restart of this session must fork again first: only when it has no session of its own
+   * (`sessionId`, read fresh) and no fork to take, which is where a failed fork leaves it. A session with a session
    * resumes it, never forks again. Never while a process, a start or an attempt is under way.
    */
   needsFork(sessionId: string | null): boolean {
-    if (this.agent.kind !== "branch" || this.proc || this.starting || this.attempting) return false;
+    if (this.agent.kind !== "session" || this.proc || this.starting || this.attempting)
+      return false;
     return !sessionId && !this.pendingFork;
   }
 
@@ -4083,8 +4084,8 @@ export class AgentRuntime {
   ): Promise<boolean> {
     // prepareStart takes the workspace owner's ref lock (KeyedMutex is not re-entrant). The runtime never holds that
     // lock: it has no handle to it, and its own serialization is the job queue.
-    // Q90: a branch never starts a blank session. With no session of its own and no fork to take, it refuses.
-    if (this.agent.kind === "branch" && !this.pendingFork) {
+    // Q90: a session never starts a blank session. With no session of its own and no fork to take, it refuses.
+    if (this.agent.kind === "session" && !this.pendingFork) {
       const own = await this.d.store.agentByIdSystem(this.agent.id);
       if (!own?.sessionId) {
         await this.failFork(FORK_LOST);
@@ -4696,7 +4697,7 @@ export class AgentRuntime {
         const row = await this.d.store.agentByIdSystem(this.agent.id);
         if (!row?.sessionId) {
           await this.d.store.setSessionId(this.agent.id, e.sessionId);
-          // A branch's fork: every later start resumes its own session; its first turn end checks the copy (§7.5).
+          // A session's fork: every later start resumes its own session; its first turn end checks the copy (§7.5).
           if (this.pendingFork?.anchor)
             this.forkCheck = {
               anchor: this.pendingFork.anchor,

@@ -245,7 +245,7 @@ test("a spawned child's agent.yaml is a profile copy without projects or credent
   expect((await effective()).config).toMatchObject({ credential: "spare", projects: [] });
 });
 
-test("an agent a branch spawned shows, and follows, the branch's parent's credential and projects (I3)", async () => {
+test("an agent a session spawned shows, and follows, the session's parent's credential and projects (I3)", async () => {
   const { t } = await setup();
   await t.app.agents.create(
     {
@@ -271,11 +271,11 @@ test("an agent a branch spawned shows, and follows, the branch's parent's creden
     if (!r.ok) throw new Error(r.message);
     return row(t, r.handle);
   };
-  // A branch of lead (it has no config of its own), and a child it spawned.
-  const branch = await spawn("b1");
-  await t.sql`update agents set kind = 'branch' where id = ${branch.id}`;
+  // A session of lead (it has no config of its own), and a child it spawned.
+  const session = await spawn("b1");
+  await t.sql`update agents set kind = 'session' where id = ${session.id}`;
   const child = await spawn("c1");
-  await t.sql`update agents set reports_to = ${branch.id} where id = ${child.id}`;
+  await t.sql`update agents set reports_to = ${session.id} where id = ${child.id}`;
   expect(await t.app.agents.summary(child.ref, SYSTEM)).toMatchObject({
     credential: "work",
     projects: ["app", "docs"],

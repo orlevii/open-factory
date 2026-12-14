@@ -80,7 +80,7 @@ const BASE_TOOLS = [
   "update_task",
 ];
 
-/** S9 (Q12): persistent agents also list the schedule tools, and (B2 §7.1, on a harness with branches) start_branch
+/** S9 (Q12): persistent agents also list the schedule tools, and (B2 §7.1, on a harness with sessions) start_session
  *  with (B3 §8.1) archive_agent and unarchive_agent; a spawned agent never does. */
 const PERSISTENT_TOOLS = [
   ...BASE_TOOLS,
@@ -89,7 +89,7 @@ const PERSISTENT_TOOLS = [
   "list_schedules",
   "restart_agent",
   "schedule_message",
-  "start_branch",
+  "start_session",
   "unarchive_agent",
 ].sort();
 

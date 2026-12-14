@@ -30,7 +30,6 @@ import { ownerRef, workspaceOwner } from "./agents/workspace-owner.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
 import type { PasswordHasher } from "./auth/options.ts";
 import { authScope } from "./auth/scope.ts";
-import { BranchService } from "./branching/branch-service.ts";
 import { BrowserManager } from "./browser/manager.ts";
 import { closeBrowsersForShutdown, reconcileBrowsers } from "./browser/reconcile.ts";
 import { BrowserRelay } from "./browser/relay.ts";
@@ -73,7 +72,7 @@ import { scheduleTools } from "./mcp/tools/schedule-tools.ts";
 import { sendCommandTool } from "./mcp/tools/send-command.ts";
 import { sendMessageTool } from "./mcp/tools/send-message.ts";
 import { type SpawnableProfile, type SpawnPort, spawnAgentTool } from "./mcp/tools/spawn-agent.ts";
-import { type StartBranchPort, startBranchTool } from "./mcp/tools/start-branch.ts";
+import { type StartSessionPort, startSessionTool } from "./mcp/tools/start-session.ts";
 import { taskTools } from "./mcp/tools/task-tools.ts";
 import { type TerminatePort, terminateAgentTool } from "./mcp/tools/terminate-agent.ts";
 import { LoopGuard } from "./messaging/loop-guard.ts";
@@ -132,6 +131,7 @@ import { ScheduleStore } from "./scheduling/schedule-store.ts";
 import { Scheduler } from "./scheduling/scheduler.ts";
 import { createSecretsFetch } from "./secrets/agent-fetch.ts";
 import { SecretService, secretValue } from "./secrets/secret-service.ts";
+import { SessionService } from "./sessions/session-service.ts";
 import { TeamSettings } from "./settings/team-settings.ts";
 import { maySpawn } from "./spawning/may-spawn.ts";
 import { Reaper } from "./spawning/reaper.ts";
@@ -210,8 +210,8 @@ declare module "fastify" {
     neighborhood: Neighborhood;
     agentTokens: AgentTokens;
     spawner: SpawnService;
-    /** B2 §7: starting a branch (the start_branch tool and the Branch route). */
-    branches: BranchService;
+    /** B2 §7: starting a session (the start_session tool and the Session route). */
+    sessions: SessionService;
     terminator: TerminateService;
     tasks: TaskService;
     usage: UsageService;
@@ -401,7 +401,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       commOf: (id) => harnesses.get(id).binary.name,
       homeScrubOf: (id) => harnesses.get(id).dockerHomeScrub ?? [],
       // A process's transport starts from its loaded runtime (built below), which names the agent. An unloaded one
-      // (never expected) falls back to the agent itself, its own owner in B1; B2's branches always have a runtime.
+      // (never expected) falls back to the agent itself, its own owner in B1; B2's sessions always have a runtime.
       ownerOf: (id) => {
         const a = runtimes.byId(id)?.agent;
         const o = a && runtimes.byId(workspaceOwner(a))?.agent;
@@ -431,9 +431,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     kits,
     serverImage: config.defaultImage,
     warmWindowMinutes: () => settings.get().warmWindowMinutes,
-    // A branch runs its parent's config. The system's read of an id the branch row holds.
-    parentOf: async (branch) =>
-      (await agentRecords(deps.db, SYSTEM, eq(schema.agents.id, branch.reportsTo)))[0],
+    // A session runs its parent's config. The system's read of an id the session row holds.
+    parentOf: async (session) =>
+      (await agentRecords(deps.db, SYSTEM, eq(schema.agents.id, session.reportsTo)))[0],
   });
   const workspace = new Workspace({
     brownieHome: config.brownieHome,
@@ -558,8 +558,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     defaultWarmWindowMinutes: settings.warmWindowMinutes,
     // S6 §9.1: reports forward through the Router (built below; runtimes are created lazily, after it exists).
     forward: (f) => router.forward(f),
-    // B2 §7.5 step 5: the BranchService (built below) checks a fork's first turn.
-    forkGuard: (i) => branches.checkFork(i),
+    // B2 §7.5 step 5: the SessionService (built below) checks a fork's first turn.
+    forkGuard: (i) => sessions.checkFork(i),
     localRuntimeAllowed: () => config.allowLocalRuntime,
     // The same ContainerManager the exec transport stops containers with.
     docker: {
@@ -677,9 +677,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       terminate: async (id) => {
         await terminator.terminate(id, null);
       },
-      reassignTasks: (branchId, parentId) => tasks.reassignFromEnded(branchId, parentId),
-      recordEnded: (branchId, parentId, by) => branches.recordEnded(branchId, parentId, by),
-      recordRestored: (branchId, parentId, by) => branches.recordRestored(branchId, parentId, by),
+      reassignTasks: (sessionAgentId, parentId) =>
+        tasks.reassignFromEnded(sessionAgentId, parentId),
+      recordEnded: (sessionAgentId, parentId, by) =>
+        sessions.recordEnded(sessionAgentId, parentId, by),
+      recordRestored: (sessionAgentId, parentId, by) =>
+        sessions.recordRestored(sessionAgentId, parentId, by),
     },
   });
   const configs = new ConfigService({
@@ -866,7 +869,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     publishPrincipal: publishPrincipalFrame,
   });
   app.decorate("spawner", spawner);
-  const branches = new BranchService({
+  const sessions = new SessionService({
     db: deps.db,
     store,
     workspace,
@@ -880,7 +883,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     publishPrincipal: publishPrincipalFrame,
     closing: () => runtimes.supervisor.closing(),
   });
-  app.decorate("branches", branches);
+  app.decorate("sessions", sessions);
   const terminator = new TerminateService({
     db: deps.db,
     store,
@@ -1068,7 +1071,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       resolver,
       harnesses,
       spawner,
-      branches,
+      sessions,
       terminator,
       profiles,
       tasks,
@@ -1175,7 +1178,7 @@ async function listenForAgents(
     resolver: ConfigResolver;
     harnesses: HarnessRegistry;
     spawner: SpawnPort;
-    branches: StartBranchPort & RestartForkPort;
+    sessions: StartSessionPort & RestartForkPort;
     terminator: TerminatePort;
     profiles: Pick<ProfileIndex, "spawnable">;
     tasks: TaskService;
@@ -1211,12 +1214,12 @@ async function listenForAgents(
       // The enum is what the process started with, less the profiles that are missing or invalid now; the
       // descriptions and skills are the profiles' current ones. With none left, only terminate_agent stays.
       const spawnable = spawns ? await d.profiles.spawnable(started.maySpawn) : [];
-      const mayBranch =
-        ((caller.kind === "persistent" && !caller.chiefOfStaff) || caller.kind === "branch") &&
+      const maySession =
+        ((caller.kind === "persistent" && !caller.chiefOfStaff) || caller.kind === "session") &&
         !caller.archivedAt &&
         !caller.terminatedAt &&
         !!started &&
-        d.harnesses.get(started.harness).harnessCapabilities.branches;
+        d.harnesses.get(started.harness).harnessCapabilities.sessions;
       return [
         sendMessageTool(d.router, started?.harness),
         replyTool(d.router, started?.harness),
@@ -1236,8 +1239,8 @@ async function listenForAgents(
           facing: (want) => d.store.facing(want, viewer),
           actions: d.org.actions,
         }),
-        // Q12 and I7 §9.1: persistent agents and branches (Q68); a spawned agent never sees the schedule or restart tools.
-        ...(caller.kind === "persistent" || caller.kind === "branch"
+        // Q12 and I7 §9.1: persistent agents and sessions (Q68); a spawned agent never sees the schedule or restart tools.
+        ...(caller.kind === "persistent" || caller.kind === "session"
           ? [
               restartAgentTool({
                 caller,
@@ -1250,7 +1253,7 @@ async function listenForAgents(
                 db: d.db,
                 localRuntimeAllowed: () => config.allowLocalRuntime,
                 actions: d.org.actions,
-                branches: d.branches,
+                sessions: d.sessions,
               }),
               ...scheduleTools({
                 schedules: d.schedules,
@@ -1303,14 +1306,14 @@ async function listenForAgents(
               terminateAgentTool({ terminate: d.terminator }),
             ]
           : []),
-        // B2 §7.1: a live persistent agent that isn't a Chief of Staff, or a branch (a sibling), on a harness that
-        // branches. Its running process decides the harness, like the spawn tools. B3 §8.1: the same agents end and
-        // restore branches with archive_agent and unarchive_agent (the Chief of Staff has them in orgTools).
-        ...(mayBranch
+        // B2 §7.1: a live persistent agent that isn't a Chief of Staff, or a session (a sibling), on a harness that
+        // sessions. Its running process decides the harness, like the spawn tools. B3 §8.1: the same agents end and
+        // restore sessions with archive_agent and unarchive_agent (the Chief of Staff has them in orgTools).
+        ...(maySession
           ? [
-              startBranchTool({
+              startSessionTool({
                 caller,
-                branches: d.branches,
+                sessions: d.sessions,
                 store: d.store,
                 harness: started.harness,
               }),

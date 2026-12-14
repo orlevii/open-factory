@@ -219,7 +219,7 @@ describe("reconcileBrowsers (spec §4.6)", () => {
     expect(opsOn("start", a)).toBe(0);
   });
 
-  test("every branch at once, and one agent's failure doesn't stop the others", async () => {
+  test("every session at once, and one agent's failure doesn't stop the others", async () => {
     const gone = await seed("gone", { running: true, state: "ended" });
     const kept = await seed("kept", { running: true, requestOpen: true });
     const slept = await seed("slept", { running: true });

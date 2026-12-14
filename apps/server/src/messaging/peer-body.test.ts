@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
 import {
-  type BranchStarter,
-  branchedBody,
   type PeerBodyEvent,
   peerBody,
   peerLeftOf,
+  type SessionStarter,
+  sessionedBody,
 } from "./peer-body.ts";
 
 const dev = { ref: "k7x2m9qd", displayName: "Developer" };
@@ -114,14 +114,14 @@ test.each<PeerBodyEvent & { kind: "peer_left" }>([
   expect(peerLeftOf(peerBody(dev, "peer", change, LEAD))).toEqual(change.left);
 });
 
-test("a branch's note to its parent names who started it (B2 §7.3), and is never read as a left body", () => {
-  const branched = (startedBy: BranchStarter) => branchedBody(dev.ref, startedBy);
-  expect(branched({ kind: "human", name: "Or" })).toBe(
-    "<@k7x2m9qd> joined as your branch, started by Or.",
+test("a session's note to its parent names who started it (B2 §7.3), and is never read as a left body", () => {
+  const sessioned = (startedBy: SessionStarter) => sessionedBody(dev.ref, startedBy);
+  expect(sessioned({ kind: "human", name: "Or" })).toBe(
+    "<@k7x2m9qd> joined as your session, started by Or.",
   );
-  expect(branched({ kind: "branch", mention: mention(HR) })).toBe(
-    "<@k7x2m9qd> joined as your branch, started by <@h4r5r6r7> from its session.",
+  expect(sessioned({ kind: "session", mention: mention(HR) })).toBe(
+    "<@k7x2m9qd> joined as your session, started by <@h4r5r6r7> from its session.",
   );
-  expect(branched({ kind: "parent" })).toBe("<@k7x2m9qd> joined as your branch.");
-  expect(peerLeftOf(branched({ kind: "human", name: "Or" }))).toBeUndefined();
+  expect(sessioned({ kind: "parent" })).toBe("<@k7x2m9qd> joined as your session.");
+  expect(peerLeftOf(sessioned({ kind: "human", name: "Or" }))).toBeUndefined();
 });

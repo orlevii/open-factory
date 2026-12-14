@@ -51,7 +51,7 @@ export interface PrepareInput {
   ref: string;
   /**
    * This process's own folder in the workdir (its config dir or `CODEX_HOME`): the instruction file is written in it.
-   * The owner's start passes its own (`.claude-config`, `.codex-home`); a branch passes its branch folder's.
+   * The owner's start passes its own (`.claude-config`, `.codex-home`); a session passes its session folder's.
    */
   processDir: string;
   /** The agent's handle at this start (the system prompt and the git identity name it). */
@@ -69,7 +69,7 @@ export interface PrepareInput {
   humans: OrgHuman[];
   /** The agent listener's MCP endpoint as this agent reaches it (local loopback, or the Docker agentUrl). */
   mcpUrl: string;
-  kind: "persistent" | "ephemeral" | "branch";
+  kind: "persistent" | "ephemeral" | "session";
   /** A spawned agent's spawner; null for a persistent agent. */
   spawner: Mentioned | null;
   /** Set for an agent that holds the spawn tools (S7 §11.3). */
@@ -255,19 +255,19 @@ export class Workspace {
   }
 
   /**
-   * B3 §8.5: a deleted branch's own files in its owner's workspace, each by its absolute path through `SafeFs`: its
+   * B3 §8.5: a deleted session's own files in its owner's workspace, each by its absolute path through `SafeFs`: its
    * per-process dirs (Claude's holds its snapshot, Codex's its copied rollout; a link inside, such as the shared memory
    * link, is removed, never followed) and its key file. Nothing else of the workspace. Callers hold `lock.run(ownerRef)`.
    */
-  async removeBranchFiles(ownerRef: string, branchRef: string): Promise<void> {
+  async removeSessionFiles(ownerRef: string, sessionRef: string): Promise<void> {
     const workdir = this.workdir(ownerRef);
     const safe = new SafeFs(workdir);
     for (const dir of [
-      claudeConfigDirOf(workdir, branchRef, false),
-      codexHomeOf(workdir, branchRef, false),
+      claudeConfigDirOf(workdir, sessionRef, false),
+      codexHomeOf(workdir, sessionRef, false),
     ])
       await safe.remove(path.relative(workdir, dir));
-    await new SafeFs(workspaceKeysDir(this.d.brownieHome, ownerRef)).remove(`${branchRef}.json`);
+    await new SafeFs(workspaceKeysDir(this.d.brownieHome, ownerRef)).remove(`${sessionRef}.json`);
   }
 
   /**

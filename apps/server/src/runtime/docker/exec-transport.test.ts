@@ -354,23 +354,23 @@ test("terminate signals the process group named in its own pid file, with absolu
   // Two processes of one workspace: each reads only its own pid file.
   const d = fakeDocker({
     pidFile: "42\n",
-    pidFiles: { [harnessPidFile("branch01")]: "77\n" },
+    pidFiles: { [harnessPidFile("session01")]: "77\n" },
     comm: "claude\n",
   });
   expect(harnessPidFile("dev")).toBe("/tmp/brownie-harness-dev.pid");
-  expect(harnessPidFile("branch01")).toBe("/tmp/brownie-harness-branch01.pid");
+  expect(harnessPidFile("session01")).toBe("/tmp/brownie-harness-session01.pid");
   expect(await transport(d).terminate()).toBe(true);
-  const branch = dockerTransport({
+  const session = dockerTransport({
     docker: d.client,
     containers: d.containers,
     commOf: () => "claude",
-  })({ ...spec, agentId: "a2", ref: "branch01" }, ["-p"]);
-  expect(await branch.terminate()).toBe(true);
+  })({ ...spec, agentId: "a2", ref: "session01" }, ["-p"]);
+  expect(await session.terminate()).toBe(true);
   expect(d.execs.map((e) => e.cmd)).toEqual([
     ["/bin/cat", "/tmp/brownie-harness-dev.pid"],
     ["/bin/cat", "/proc/42/comm"],
     ["/bin/kill", "-TERM", "--", "-42"],
-    ["/bin/cat", "/tmp/brownie-harness-branch01.pid"],
+    ["/bin/cat", "/tmp/brownie-harness-session01.pid"],
     ["/bin/cat", "/proc/77/comm"],
     ["/bin/kill", "-TERM", "--", "-77"],
   ]);

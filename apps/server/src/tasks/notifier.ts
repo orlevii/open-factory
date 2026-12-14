@@ -17,7 +17,7 @@ export type PlannedRow = {
   inboxKind?: "mention" | "task_event";
   /** A human's comment to an agent wakes it as a human message; everything else as a task message. */
   wake: "human" | "task_message";
-  /** B3 §8.3: the archived branch this row was meant for; `to` is its parent. */
+  /** B3 §8.3: the archived session this row was meant for; `to` is its parent. */
   redirectedFrom?: string;
 };
 
@@ -42,7 +42,7 @@ export type PlanInput = {
   /** Agent ids that are live under the lock. */
   live: ReadonlySet<string>;
   /**
-   * B3 §8.3: archived branches whose parent is live under the lock (branch id → parent id, `redirectsOf`). A row meant
+   * B3 §8.3: archived sessions whose parent is live under the lock (session id → parent id, `redirectsOf`). A row meant
    * for one goes to the parent, marked; never one the parent is the actor of.
    */
   redirects?: ReadonlyMap<string, string>;
@@ -66,7 +66,7 @@ export type PlanInput = {
     mentionedUserIds: string[];
   };
   /**
-   * B3 Q69, Q114: an ended branch's task handed to its parent, the parent as the actor. The parent still gets its
+   * B3 Q69, Q114: an ended session's task handed to its parent, the parent as the actor. The parent still gets its
    * `task_assigned` (it never owes it: the assignment is its own, `loopOutcome`).
    */
   toActor?: true;
@@ -96,8 +96,8 @@ type Entry = {
 
 /**
  * Spec §7.1: from a change, its actor and the task's people, the message rows to write. Pure. Never to the actor, never
- * to an agent that isn't live, at most one row per recipient per task per action. B3 §8.3: a row for an archived branch
- * in `redirects` goes to its parent instead, marked with the branch (dropped when the parent is the actor).
+ * to an agent that isn't live, at most one row per recipient per task per action. B3 §8.3: a row for an archived session
+ * in `redirects` goes to its parent instead, marked with the session (dropped when the parent is the actor).
  */
 export function plan(i: PlanInput): PlannedRow[] {
   const redirects = i.redirects ?? new Map<string, string>();
@@ -107,8 +107,8 @@ export function plan(i: PlanInput): PlannedRow[] {
     if (i.actor.kind === "agent" && i.actor.id === parent) return [];
     return [{ ...r, to: { kind: "agent", id: parent }, redirectedFrom: r.to.id }];
   });
-  // One row per recipient per task. A comment: a parent reached itself and through its branch gets one, marked with the
-  // branch (so a mention of the branch is owed, `loopOutcome`). An assignment or update: the parent's own row wins, and a
+  // One row per recipient per task. A comment: a parent reached itself and through its session gets one, marked with the
+  // session (so a mention of the session is owed, `loopOutcome`). An assignment or update: the parent's own row wins, and a
   // redirected one is kept, marked, only when it is the parent's sole row.
   const isComment = (r: PlannedRow) => r.kind === "task_comment";
   const sameSlot = (a: PlannedRow, b: PlannedRow) =>

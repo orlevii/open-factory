@@ -36,13 +36,13 @@ export type AgentRef =
       handle: string;
       displayName: string;
       ended?: "archived" | "terminated";
-      /** B4 Q117: a deleted branch, whose `handle` is its stored display name, bare. */
+      /** B4 Q117: a deleted session, whose `handle` is its stored display name, bare. */
       deleted?: true;
     }
   | RedactedAgentRef;
 /**
  * A principal as the task API names it: its kind, ref and current handle; a hidden Chief of Staff redacted. A deleted
- * branch's handle is its stored display name, bare, with `deleted` (B4 Q117).
+ * session's handle is its stored display name, bare, with `deleted` (B4 Q117).
  */
 export type PrincipalRef =
   | { kind: PrincipalKind; ref: string; handle: string; deleted?: true }
@@ -455,7 +455,7 @@ export class TaskReads {
       rows.map((r) => r.ref),
       viewer,
     );
-    // An assignee event's value is the web's plain name, with a flag when that agent is a deleted branch (Q117).
+    // An assignee event's value is the web's plain name, with a flag when that agent is a deleted session (Q117).
     const assignee = (v: unknown) => {
       if (typeof v !== "string") return null;
       const p = handles.get(v);

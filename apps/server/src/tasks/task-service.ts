@@ -15,7 +15,6 @@ import type { FastifyBaseLogger } from "fastify";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
-import { parentsOfBranches, redirectsOf } from "../branching/redirect.ts";
 import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { withDeadlockRetry } from "../db-errors.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
@@ -26,6 +25,7 @@ import { resolveArg } from "../principals/principal-args.ts";
 import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
 import { actorViewer, SYSTEM, type Viewer } from "../principals/viewer.ts";
+import { parentsOfSessions, redirectsOf } from "../sessions/redirect.ts";
 import { blockedBy, isBlocked } from "./blocked.ts";
 import { TaskError } from "./errors.ts";
 import type { Who } from "./notifier.ts";
@@ -314,8 +314,8 @@ export class TaskService {
     const involved = new Set<string>(candidates.map((c) => c.id));
     if (actor.kind === "agent") involved.add(actor.id);
     if (task.assigneeAgentId) involved.add(task.assigneeAgentId);
-    // B3 §8.3: a branch's parent is locked with it, in the one statement, for its redirect.
-    for (const id of await parentsOfBranches(tx, [...involved])) involved.add(id);
+    // B3 §8.3: a session's parent is locked with it, in the one statement, for its redirect.
+    for (const id of await parentsOfSessions(tx, [...involved])) involved.add(id);
     const locked = await T.lockAgents(tx, [...involved]);
     const ended = new Map<string, "archived" | "terminated">();
     for (const a of locked) {
@@ -443,17 +443,17 @@ export class TaskService {
   }
 
   /**
-   * B3 §8.1 step 4 (Q69, Q114): after a branch's archive, each of its open tasks goes to its parent, the parent as the
+   * B3 §8.1 step 4 (Q69, Q114): after a session's archive, each of its open tasks goes to its parent, the parent as the
    * actor. The same `task_events` and `task_assigned` row as `update`, with no action row (it is no one's org write).
    * Internal: no tool or route calls it.
    */
-  async reassignFromEnded(branchId: string, parentId: string): Promise<void> {
+  async reassignFromEnded(sessionAgentId: string, parentId: string): Promise<void> {
     const open = await this.d.db
       .select({ number: schema.tasks.number })
       .from(schema.tasks)
       .where(
         and(
-          eq(schema.tasks.assigneeAgentId, branchId),
+          eq(schema.tasks.assigneeAgentId, sessionAgentId),
           inArray(schema.tasks.status, ["open", "in_progress"]),
         ),
       );
@@ -475,7 +475,7 @@ export class TaskService {
       } catch (err) {
         this.d.log.error(
           { err, task: taskKey(number) },
-          "Handing a branch's task to its parent failed",
+          "Handing a session's task to its parent failed",
         );
       }
     }
@@ -665,8 +665,8 @@ export class TaskService {
       ...unblockedCandidates.map((x) => x.assigneeAgentId),
     ])
       if (id) involved.add(id);
-    // B3 §8.3: a branch's parent is locked with it, in the one statement, for its redirect.
-    for (const id of await parentsOfBranches(tx, [...involved])) involved.add(id);
+    // B3 §8.3: a session's parent is locked with it, in the one statement, for its redirect.
+    for (const id of await parentsOfSessions(tx, [...involved])) involved.add(id);
     const lockedAgents = await T.lockAgents(tx, [...involved]);
     const ended = new Map<string, "archived" | "terminated">();
     for (const a of lockedAgents) {

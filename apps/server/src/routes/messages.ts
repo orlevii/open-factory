@@ -77,7 +77,7 @@ export const messagesRoutes: FastifyPluginAsyncZod = async (app) => {
       const out: SendMessagesResponse["results"] = results.map((r) => {
         if (r.status === "refused")
           return { to: r.to, status: "refused", reason: r.reason, code: r.code };
-        // B3 §8.3: a message to an archived branch went to its parent; the composer shows where.
+        // B3 §8.3: a message to an archived session went to its parent; the composer shows where.
         const redirect =
           "delivered_to" in r && r.delivered_to
             ? { deliveredTo: r.delivered_to, ...(r.note ? { note: r.note } : {}) }

@@ -1,11 +1,11 @@
 import { principalById } from "../principals/principal-store.ts";
 
 /**
- * The agent whose workspace (workdir, state, container, lock) this agent runs in: itself, or for a branch its parent
- * (`reports_to`, which never changes for a branch).
+ * The agent whose workspace (workdir, state, container, lock) this agent runs in: itself, or for a session its parent
+ * (`reports_to`, which never changes for a session).
  */
 export function workspaceOwner(agent: { id: string; kind: string; reportsTo: string }): string {
-  return agent.kind === "branch" ? agent.reportsTo : agent.id;
+  return agent.kind === "session" ? agent.reportsTo : agent.id;
 }
 
 /**

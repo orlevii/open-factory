@@ -375,7 +375,7 @@ describe("list_peers filters", () => {
     expect(out.peers.some((p: { kind: string }) => p.kind === "human")).toBe(false);
   });
 
-  test("list_peers shows a branch with relation branch, its name and the brief's first line; reports includes it; a branch sees its siblings as branch", async () => {
+  test("list_peers shows a session with relation session, its name and the brief's first line; reports includes it; a session sees its siblings as session", async () => {
     await insertAgent(t.sql, { id: "bp", handle: "bp", displayName: "BP" });
     await insertAgent(t.sql, { id: "bpr", handle: "bpr", displayName: "BPR", reportsTo: "bp" });
     for (const [id, name] of [
@@ -387,8 +387,8 @@ describe("list_peers filters", () => {
         handle: `bp-${name}`,
         displayName: `BP · ${name}`,
         reportsTo: "bp",
-        kind: "branch",
-        branchName: name,
+        kind: "session",
+        sessionName: name,
         brief: `Own ${name}.\nSecond line.`,
       });
     }
@@ -397,10 +397,10 @@ describe("list_peers filters", () => {
     expect(parent.peers).toContainEqual(
       expect.objectContaining({
         handle: "@bp-pricing",
-        relation: "branch",
+        relation: "session",
         displayName: "BP · pricing",
-        branchName: "pricing",
-        briefLine: "Own pricing.",
+        sessionName: "pricing",
+        firstLine: "Own pricing.",
       }),
     );
     expect(parent.peers).toContainEqual(row("@bpr", "report"));
@@ -411,12 +411,12 @@ describe("list_peers filters", () => {
       "@bpr",
     ]);
     const below = await callOf(tools(), "list_peers", { relation: "below" }, "bp");
-    expect(below.peers).toContainEqual(row("@bp-launch", "branch"));
+    expect(below.peers).toContainEqual(row("@bp-launch", "session"));
     expect(below.peers).toContainEqual(row("@bpr", "report"));
     const mine = await callOf(tools(), "list_peers", {}, "bp1");
     expect(mine.peers).toContainEqual(row("@bp", "manager"));
     expect(mine.peers).toContainEqual(
-      expect.objectContaining({ handle: "@bp-launch", relation: "branch", branchName: "launch" }),
+      expect.objectContaining({ handle: "@bp-launch", relation: "session", sessionName: "launch" }),
     );
     expect(mine.peers).toContainEqual(row("@bpr", "peer"));
     const peers = await callOf(tools(), "list_peers", { relation: "peers" }, "bp1");

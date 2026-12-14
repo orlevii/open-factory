@@ -221,15 +221,15 @@ const KIT_SECRET_GRANT =
   "In kit.yaml, `secrets` is an `ENV: key` map (e.g. `secrets: { FIGMA_TOKEN: figma-bot-token }`), and assigning a secret in a kit grants its value to every agent that carries the kit (and every agent spawned from a profile that carries it).";
 
 /**
- * `archive_agent` and `unarchive_agent` (B3 §8.1): the Chief of Staff's, and also those of branches and of agents that
- * may branch (`archiveTools`). Who may archive what is the service's rule (proxy R4).
+ * `archive_agent` and `unarchive_agent` (B3 §8.1): the Chief of Staff's, and also those of sessions and of agents that
+ * may have sessions (`archiveTools`). Who may archive what is the service's rule (proxy R4).
  */
 function archiveToolDefs(d: { agents: AgentService; viewer: Viewer }) {
   return [
     {
       name: "archive_agent",
       description:
-        "Archive an agent; a branch may archive itself. Refused while it has reports; the refusal names them. Archiving an agent with branches, or a branch whose spawned agents work, needs confirm: true.",
+        "Archive an agent; a session may archive itself. Refused while it has reports; the refusal names them. Archiving an agent with sessions, or a session whose spawned agents work, needs confirm: true.",
       schema: archiveAgentToolSchema,
       run: async (
         { target, confirm }: z.infer<typeof archiveAgentToolSchema>,
@@ -248,7 +248,7 @@ function archiveToolDefs(d: { agents: AgentService; viewer: Viewer }) {
     {
       name: "unarchive_agent",
       description:
-        "Unarchive an agent. An agent can unarchive only its own branches; a Chief of Staff can unarchive any agent except another Chief of Staff (humans only). Refused when its manager is archived (a branch's parent must be restored first). A restored branch wakes in its previous session and is told how long it was archived.",
+        "Unarchive an agent. An agent can unarchive only its own sessions; a Chief of Staff can unarchive any agent except another Chief of Staff (humans only). Refused when its manager is archived (a session's parent must be restored first). A restored session wakes in its previous session and is told how long it was archived.",
       schema: getAgentToolSchema,
       run: async ({ target }: z.infer<typeof getAgentToolSchema>, actor: AgentActor) => {
         const { ref, mention, warning } = await d.agents.agentOf(target, d.viewer);
@@ -265,7 +265,7 @@ function archiveToolDefs(d: { agents: AgentService; viewer: Viewer }) {
 }
 
 /**
- * B3 §8.1: `archive_agent` and `unarchive_agent` for a branch and for an agent that may branch (not a Chief of Staff,
+ * B3 §8.1: `archive_agent` and `unarchive_agent` for a session and for an agent that may have sessions (not a Chief of Staff,
  * which has them in `orgTools`). The call-time check: the caller must still exist and be live.
  */
 export function archiveTools(d: {

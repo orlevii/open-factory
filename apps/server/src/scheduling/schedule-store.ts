@@ -27,9 +27,9 @@ import { type ScheduleRow, schema } from "@brownie/db";
 import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Exec } from "../agents/event-store.ts";
-import { deliveryTarget } from "../branching/redirect.ts";
 import { type RedactedPrincipal, redactedByRefs } from "../principals/principal-store.ts";
 import { type Viewer, visibleAgents } from "../principals/viewer.ts";
+import { deliveryTarget } from "../sessions/redirect.ts";
 
 const { schedules, agents, principals, messages } = schema;
 
@@ -55,7 +55,7 @@ export type ScheduleRecord = ScheduleRow & {
     status: string;
     archivedAt: Date | null;
     terminatedAt: Date | null;
-    /** B3 §8.3: an archived branch whose firings go to its live parent (`deliveryTarget`). */
+    /** B3 §8.3: an archived session whose firings go to its live parent (`deliveryTarget`). */
     redirected: boolean;
   };
   createdBy: SchedulePrincipal;
@@ -336,7 +336,7 @@ export class ScheduleStore {
       missed: number;
       late: boolean;
       now: Date;
-      /** B3 §8.3: the target is an archived branch: the row goes to its parent (`toId`), marked with the branch. */
+      /** B3 §8.3: the target is an archived session: the row goes to its parent (`toId`), marked with the session. */
       redirect?: { toId: string; from: string };
     },
     /** Runs only on the insert path (no open row), before the insert; `{ holdId }` inserts the row `loop_held`. */

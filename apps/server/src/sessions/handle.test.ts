@@ -1,28 +1,28 @@
 import { describe, expect, test } from "vitest";
 import {
-  branchDisplayName,
-  branchHandle,
-  branchNameLimit,
-  claimBranchHandle,
-  resolveBranchHandle,
+  claimSessionHandle,
+  resolveSessionHandle,
+  sessionDisplayName,
+  sessionHandle,
+  sessionNameLimit,
 } from "./handle.ts";
 
 const none = async () => undefined;
 
-describe("a branch handle", () => {
+describe("a session handle", () => {
   test("is parent-slug of the name", () => {
-    expect(branchHandle("of-cpo", "Pricing", "abcde")).toEqual({
+    expect(sessionHandle("of-cpo", "Pricing", "abcde")).toEqual({
       ok: true,
       handle: "of-cpo-pricing",
     });
-    expect(branchHandle("of-cpo", "  Q3 plan!! v2 ", "abcde")).toEqual({
+    expect(sessionHandle("of-cpo", "  Q3 plan!! v2 ", "abcde")).toEqual({
       ok: true,
       handle: "of-cpo-q3-plan-v2",
     });
   });
 
   test("a name with no letter or digit is unusable", () => {
-    expect(branchHandle("of-cpo", "!!!", "abcde")).toMatchObject({
+    expect(sessionHandle("of-cpo", "!!!", "abcde")).toMatchObject({
       ok: false,
       code: "name_unusable",
     });
@@ -30,18 +30,18 @@ describe("a branch handle", () => {
 
   test("a name over the limit is refused with the limit, never cut", () => {
     const parent = "p".repeat(30);
-    expect(branchNameLimit(parent)).toBe(9);
-    expect(branchHandle(parent, "123456789", "abcde")).toEqual({
+    expect(sessionNameLimit(parent)).toBe(9);
+    expect(sessionHandle(parent, "123456789", "abcde")).toEqual({
       ok: true,
       handle: `${parent}-123456789`,
     });
-    expect(branchHandle(parent, "1234567890", "abcde")).toMatchObject({
+    expect(sessionHandle(parent, "1234567890", "abcde")).toMatchObject({
       ok: false,
       code: "name_too_long",
       limit: 9,
     });
-    expect(branchNameLimit("of-cpo")).toBe(24);
-    expect(branchHandle("of-cpo", "n".repeat(25), "abcde")).toMatchObject({
+    expect(sessionNameLimit("of-cpo")).toBe(24);
+    expect(sessionHandle("of-cpo", "n".repeat(25), "abcde")).toMatchObject({
       code: "name_too_long",
       limit: 24,
     });
@@ -49,50 +49,50 @@ describe("a branch handle", () => {
 
   test("no name gives parent-suffix", () => {
     for (const name of [undefined, "", "   "])
-      expect(branchHandle("of-cpo", name, "k7x2m")).toEqual({ ok: true, handle: "of-cpo-k7x2m" });
-    expect(branchHandle("of-cpo", undefined)).toMatchObject({
+      expect(sessionHandle("of-cpo", name, "k7x2m")).toEqual({ ok: true, handle: "of-cpo-k7x2m" });
+    expect(sessionHandle("of-cpo", undefined)).toMatchObject({
       handle: expect.stringMatching(/^of-cpo-[a-z0-9]{5}$/),
     });
   });
 
-  test("with a parent handle of 39 or 40 characters only an unnamed branch is possible, and the parent part is cut, never the suffix", () => {
+  test("with a parent handle of 39 or 40 characters only an unnamed session is possible, and the parent part is cut, never the suffix", () => {
     for (const len of [39, 40]) {
       const parent = "p".repeat(len);
-      expect(branchNameLimit(parent)).toBeLessThan(1);
-      expect(branchHandle(parent, "x", "abcde")).toMatchObject({
+      expect(sessionNameLimit(parent)).toBeLessThan(1);
+      expect(sessionHandle(parent, "x", "abcde")).toMatchObject({
         ok: false,
         code: "name_too_long",
         limit: 0,
       });
-      const r = branchHandle(parent, undefined, "abcde");
+      const r = sessionHandle(parent, undefined, "abcde");
       expect(r).toEqual({ ok: true, handle: `${"p".repeat(34)}-abcde` });
     }
   });
 
   test("a cut parent part doesn't leave a double hyphen", () => {
     const parent = `${"a".repeat(33)}-bcdef`;
-    const r = branchHandle(parent, undefined, "abcde");
+    const r = sessionHandle(parent, undefined, "abcde");
     expect(r).toEqual({ ok: true, handle: `${"a".repeat(33)}-abcde` });
   });
 });
 
-describe("resolving a branch handle", () => {
+describe("resolving a session handle", () => {
   test("a taken named handle is refused with its state and ref, whether live or archived", async () => {
     const held = (state: "live" | "archived") => async (h: string) =>
       h === "of-cpo-pricing" ? { state, ref: "abcd2345" } : undefined;
-    expect(await resolveBranchHandle("of-cpo", "pricing", held("live"))).toMatchObject({
+    expect(await resolveSessionHandle("of-cpo", "pricing", held("live"))).toMatchObject({
       ok: false,
       code: "handle_taken",
       state: "live",
       ref: "abcd2345",
     });
-    expect(await resolveBranchHandle("of-cpo", "Pricing", held("archived"))).toMatchObject({
+    expect(await resolveSessionHandle("of-cpo", "Pricing", held("archived"))).toMatchObject({
       ok: false,
       code: "handle_taken",
       state: "archived",
       ref: "abcd2345",
     });
-    expect(await resolveBranchHandle("of-cpo", "other", held("live"))).toEqual({
+    expect(await resolveSessionHandle("of-cpo", "other", held("live"))).toEqual({
       ok: true,
       handle: "of-cpo-other",
     });
@@ -101,7 +101,7 @@ describe("resolving a branch handle", () => {
   test("an unnamed handle that collides retries with a new suffix, up to 5 tries", async () => {
     const suffixes = ["aaaaa", "bbbbb", "ccccc"];
     const taken = new Set(["of-cpo-aaaaa", "of-cpo-bbbbb"]);
-    const r = await resolveBranchHandle(
+    const r = await resolveSessionHandle(
       "of-cpo",
       undefined,
       async (h) => (taken.has(h) ? { state: "live", ref: "x" } : undefined),
@@ -109,7 +109,7 @@ describe("resolving a branch handle", () => {
     );
     expect(r).toEqual({ ok: true, handle: "of-cpo-ccccc" });
     let calls = 0;
-    const never = await resolveBranchHandle(
+    const never = await resolveSessionHandle(
       "of-cpo",
       undefined,
       async () => {
@@ -122,42 +122,42 @@ describe("resolving a branch handle", () => {
     expect(calls).toBe(5);
   });
 
-  test("a taken handle's message names a branch only when a branch holds it, and says whether one does (M6, Q92)", async () => {
+  test("a taken handle's message names a session only when a session holds it, and says whether one does (M6, Q92)", async () => {
     const held =
-      (branch: boolean, state: "live" | "archived" = "live") =>
+      (session: boolean, state: "live" | "archived" = "live") =>
       async () => ({
         state,
         ref: "abcd2345",
-        branch,
+        session,
       });
-    expect(await resolveBranchHandle("of-cpo", "pricing", held(true))).toMatchObject({
-      branch: true,
-      message: "There's already a branch called pricing: @of-cpo-pricing.",
+    expect(await resolveSessionHandle("of-cpo", "pricing", held(true))).toMatchObject({
+      session: true,
+      message: "There's already a session called pricing: @of-cpo-pricing.",
     });
-    expect(await resolveBranchHandle("of-cpo", "pricing", held(true, "archived"))).toMatchObject({
-      branch: true,
-      message: "There's an archived branch called pricing: @of-cpo-pricing.",
+    expect(await resolveSessionHandle("of-cpo", "pricing", held(true, "archived"))).toMatchObject({
+      session: true,
+      message: "There's an archived session called pricing: @of-cpo-pricing.",
     });
-    expect(await resolveBranchHandle("of-cpo", "pricing", held(false))).toMatchObject({
-      branch: false,
+    expect(await resolveSessionHandle("of-cpo", "pricing", held(false))).toMatchObject({
+      session: false,
       message: "@of-cpo-pricing is already taken. Choose another name.",
     });
-    expect(await resolveBranchHandle("of-cpo", "pricing", held(false, "archived"))).toMatchObject({
-      branch: false,
+    expect(await resolveSessionHandle("of-cpo", "pricing", held(false, "archived"))).toMatchObject({
+      session: false,
       message: "@of-cpo-pricing belongs to an archived agent. Choose another name.",
     });
   });
 
   test("a name's length is checked without its surrounding spaces (M6)", () => {
-    const limit = branchNameLimit("of-cpo");
-    expect(branchHandle("of-cpo", `  ${"a".repeat(limit)}  `, "abcde")).toEqual({
+    const limit = sessionNameLimit("of-cpo");
+    expect(sessionHandle("of-cpo", `  ${"a".repeat(limit)}  `, "abcde")).toEqual({
       ok: true,
       handle: `of-cpo-${"a".repeat(limit)}`,
     });
   });
 
   test("a name that fits and is free resolves", async () => {
-    expect(await resolveBranchHandle("of-cpo", "pricing", none)).toEqual({
+    expect(await resolveSessionHandle("of-cpo", "pricing", none)).toEqual({
       ok: true,
       handle: "of-cpo-pricing",
     });
@@ -165,17 +165,17 @@ describe("resolving a branch handle", () => {
 });
 
 test("the display name is parent name · name, or the suffix when unnamed", () => {
-  expect(branchDisplayName("Factory CPO", "pricing", "of-cpo-pricing")).toBe(
+  expect(sessionDisplayName("Factory CPO", "pricing", "of-cpo-pricing")).toBe(
     "Factory CPO · pricing",
   );
-  expect(branchDisplayName("Factory CPO", null, "of-cpo-k7x2m")).toBe("Factory CPO · k7x2m");
+  expect(sessionDisplayName("Factory CPO", null, "of-cpo-k7x2m")).toBe("Factory CPO · k7x2m");
 });
 
-describe("claiming a branch handle (M6)", () => {
-  test("an unnamed branch that loses the race for its handle retries with a new suffix", async () => {
+describe("claiming a session handle (M6)", () => {
+  test("an unnamed session that loses the race for its handle retries with a new suffix", async () => {
     const suffixes = ["aaaaa", "bbbbb"];
     const tried: string[] = [];
-    const r = await claimBranchHandle(
+    const r = await claimSessionHandle(
       "of-cpo",
       undefined,
       none,
@@ -189,12 +189,12 @@ describe("claiming a branch handle (M6)", () => {
     expect(r).toEqual({ ok: true, handle: "of-cpo-bbbbb", claimed: "row:of-cpo-bbbbb" });
   });
 
-  test("a named branch that loses the race is refused like a taken name", async () => {
+  test("a named session that loses the race is refused like a taken name", async () => {
     let held = false;
-    const r = await claimBranchHandle(
+    const r = await claimSessionHandle(
       "of-cpo",
       "pricing",
-      async () => (held ? { state: "live" as const, ref: "abcd2345", branch: true } : undefined),
+      async () => (held ? { state: "live" as const, ref: "abcd2345", session: true } : undefined),
       async () => {
         held = true;
         return undefined;
@@ -205,8 +205,8 @@ describe("claiming a branch handle (M6)", () => {
       code: "handle_taken",
       state: "live",
       ref: "abcd2345",
-      branch: true,
-      message: "There's already a branch called pricing: @of-cpo-pricing.",
+      session: true,
+      message: "There's already a session called pricing: @of-cpo-pricing.",
     });
   });
 });

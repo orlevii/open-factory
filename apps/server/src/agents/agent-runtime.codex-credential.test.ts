@@ -146,7 +146,7 @@ test("a stop empties the credential file; an archive's exit removes it", async (
 });
 
 test("the container's mounts don't change when a second Codex process starts", async () => {
-  // Two processes of one workspace (B2's owner and a branch), each with its own key: the owner's keys/ folder is the
+  // Two processes of one workspace (B2's owner and a session), each with its own key: the owner's keys/ folder is the
   // one mount, so the container spec (and its hash) is the same whichever process starts it.
   const adapter = createCodexAdapter({
     bins: { host: "x", docker: "x" },
@@ -180,10 +180,12 @@ test("the container's mounts don't change when a second Codex process starts", a
       toolsDir: "/fh/state/agents/own/tools",
     });
   const first = deliver("own", "sk-test-FAKE-owner");
-  const second = deliver("own-branch", "sk-test-FAKE-branch");
+  const second = deliver("own-session", "sk-test-FAKE-session");
   expect(hashOf(second)).toBe(hashOf(first));
   // Each process still reads its own key, from its own file in that folder.
   const keys = path.join(stateDir, "workspaces", "own", "keys");
   expect(readFileSync(path.join(keys, "own.json"), "utf8")).toContain("sk-test-FAKE-owner");
-  expect(readFileSync(path.join(keys, "own-branch.json"), "utf8")).toContain("sk-test-FAKE-branch");
+  expect(readFileSync(path.join(keys, "own-session.json"), "utf8")).toContain(
+    "sk-test-FAKE-session",
+  );
 });

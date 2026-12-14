@@ -82,7 +82,7 @@ export async function resolveField(
 
 /**
  * For rendering to `viewer`: one query for every ref in the texts. An unknown ref gives `undefined`; a Chief of Staff
- * the viewer can't see gives its owner label, and a deleted branch its shown label, which render bare (vis §5.1).
+ * the viewer can't see gives its owner label, and a deleted session its shown label, which render bare (vis §5.1).
  */
 export async function mentionLookupFor(
   tx: Tx,
@@ -96,7 +96,7 @@ export async function mentionLookupFor(
     const p = byRef.get(ref);
     if (!p) return undefined;
     if ("private" in p) return { ref: p.ref, label: p.private.ownerLabel };
-    // B3 §8.5: a deleted branch renders bare, as its stored name marked deleted (never its `~<ref>` handle).
+    // B3 §8.5: a deleted session renders bare, as its stored name marked deleted (never its `~<ref>` handle).
     return p.deleted ? { ref: p.ref, label: p.handle } : p;
   };
 }

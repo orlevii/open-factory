@@ -176,11 +176,11 @@ test("14 an ended assignee gets nothing", () => {
   ).toEqual([]);
 });
 
-// B3 §8.3: `br` is an archived branch of `dev`, which is live.
+// B3 §8.3: `br` is an archived session of `dev`, which is live.
 const redirects = new Map([["br", "dev"]]);
 const marked = (rows: PlannedRow[]) =>
   rows.map((r) => [r.kind, r.to.kind === "agent" ? r.to.id : `u:${r.to.id}`, r.redirectedFrom]);
-test("a comment reaching the parent itself and through its archived branch is one row, marked with the branch", () => {
+test("a comment reaching the parent itself and through its archived session is one row, marked with the session", () => {
   const rows = plan(
     input({
       actor: or,
@@ -190,7 +190,7 @@ test("a comment reaching the parent itself and through its archived branch is on
   );
   expect(marked(rows)).toEqual([["task_comment", "dev", "br"]]);
 });
-test("a row meant for an archived branch is dropped when its parent is the actor", () => {
+test("a row meant for an archived session is dropped when its parent is the actor", () => {
   const rows = plan(
     input({
       actor: agent("dev"),
@@ -212,11 +212,11 @@ test("a row meant for an archived branch is dropped when its parent is the actor
   );
   expect(marked(other)).toEqual([["task_update", "dev", "br"]]);
 });
-test("a parent that is the assignee and its archived branch's creator gets one update row, its own", () => {
+test("a parent that is the assignee and its archived session's creator gets one update row, its own", () => {
   const brTask = { ...input({ actor: or }).task, creator: { kind: "agent" as const, id: "br" } };
   const rows = plan(input({ actor: or, redirects, after: snap({ status: "done" }), task: brTask }));
   expect(marked(rows)).toEqual([["task_update", "dev", undefined]]);
-  // A reassign from the archived branch to its parent: the parent's `task_assigned` only.
+  // A reassign from the archived session to its parent: the parent's `task_assigned` only.
   const reassigned = plan(
     input({ actor: or, redirects, before: snap({ assigneeId: "br" }), after: snap() }),
   );

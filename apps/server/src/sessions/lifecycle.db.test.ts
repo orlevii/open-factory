@@ -15,7 +15,7 @@ import { agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { workspaceKeysDir } from "../workspace/paths.ts";
 import { claudeProjectDir, claudeSession, completeTurn, writeFile } from "./testing.ts";
 
-// B3 §8.1: ending a branch (archive), the confirm protocol and the parent cascade, against real Postgres and the
+// B3 §8.1: ending a session (archive), the confirm protocol and the parent cascade, against real Postgres and the
 // scripted harness driver.
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let driver: FakeDriver;
@@ -58,9 +58,9 @@ const procOf = async (handle: string) => {
   });
   return driver.startsOf(handle).at(-1) as FakeProcess;
 };
-/** A branch of cpo started by Or, whose first turn (the brief) has ended. */
-async function startBranch(name: string) {
-  const { branch, started } = await t.app.branches.start({
+/** A session of cpo started by Or, whose first turn (the brief) has ended. */
+async function startSession(name: string) {
+  const { session, started } = await t.app.sessions.start({
     parent: cpo,
     source: cpo,
     starter: { kind: "human", id: or.id },
@@ -68,11 +68,11 @@ async function startBranch(name: string) {
     brief: `Look into ${name}.`,
   });
   await started;
-  const p = await procOf(branch.handle);
+  const p = await procOf(session.handle);
   await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
   p.emit(ev.session(`sess-${name}`), ev.turn(), ev.usage(), ev.end({ endEntryId: `${name}-1` }));
-  await (await runtimeOf(t.app, branch.handle))?.settled();
-  return { branch, p };
+  await (await runtimeOf(t.app, session.handle))?.settled();
+  return { session, p };
 }
 /** `archived_at` as epoch milliseconds (null while live), `archived_by` and `archived_with_parent`. */
 const archivedOf = async (id: string) => {
@@ -103,28 +103,28 @@ function working(...ids: string[]) {
   );
 }
 
-test("a branch archives itself with archive_agent: archived, archived_by itself, its process stopped, the parent's process untouched", async () => {
-  const { branch, p } = await startBranch("pricing");
-  const r = await callTool(url, tokenOf(p), "archive_agent", { target: `<@${branch.ref}>` });
+test("a session archives itself with archive_agent: archived, archived_by itself, its process stopped, the parent's process untouched", async () => {
+  const { session, p } = await startSession("pricing");
+  const r = await callTool(url, tokenOf(p), "archive_agent", { target: `<@${session.ref}>` });
   expect(r.isError).not.toBe(true);
   expect(JSON.parse(r.content[0]?.text ?? "")).toMatchObject({ archived: true });
-  expect(await archivedOf(branch.id)).toMatchObject({
+  expect(await archivedOf(session.id)).toMatchObject({
     archived_at: expect.any(Number),
-    archived_by: branch.id,
+    archived_by: session.id,
     archived_with_parent: false,
   });
   expect(p.stopped).toBe(true);
   expect(parentProc.stopped).toBe(false);
-  const [s] = await t.app.agents.summaries([branch.ref], SYSTEM);
-  expect(s?.branch).toMatchObject({ endedHow: "handed_back", parentArchived: false });
+  const [s] = await t.app.agents.summaries([session.ref], SYSTEM);
+  expect(s?.session).toMatchObject({ endedHow: "handed_back", parentArchived: false });
 });
 
-test("the parent archives its branch; another non-Chief-of-Staff agent can't, and can't archive any non-branch either", async () => {
-  const { branch } = await startBranch("pricing");
+test("the parent archives its session; another non-Chief-of-Staff agent can't, and can't archive any non-session either", async () => {
+  const { session } = await startSession("pricing");
   await t.seedAgent({ handle: "dev" });
   await t.seedAgent({ handle: "solo" });
   const dev = await agentActor(t.app.db, (await agentRowOf(t.app, "dev"))?.id ?? "");
-  await expect(t.app.agents.archive(branch.ref, dev)).rejects.toBeInstanceOf(OrgRefusedError);
+  await expect(t.app.agents.archive(session.ref, dev)).rejects.toBeInstanceOf(OrgRefusedError);
   await expect(t.app.agents.archive(t.seededRef("solo"), dev)).rejects.toBeInstanceOf(
     OrgRefusedError,
   );
@@ -133,51 +133,51 @@ test("the parent archives its branch; another non-Chief-of-Staff agent can't, an
   await expect(t.app.agents.archive(cpo.ref, parent)).rejects.toThrow(
     new OrgRefusedError("Ask a human to archive you."),
   );
-  expect((await archivedOf(branch.id))?.archived_at).toBeNull();
+  expect((await archivedOf(session.id))?.archived_at).toBeNull();
   expect((await archivedOf((await agentRowOf(t.app, "solo"))?.id ?? ""))?.archived_at).toBeNull();
-  await t.app.agents.archive(branch.ref, parent);
-  expect(await archivedOf(branch.id)).toMatchObject({ archived_by: cpo.id });
-  const [s] = await t.app.agents.summaries([branch.ref], SYSTEM);
-  expect(s?.branch).toMatchObject({ endedHow: "parent" });
-  // A branch_ended row from the parent to Or, who started the branch; the parent acted.
+  await t.app.agents.archive(session.ref, parent);
+  expect(await archivedOf(session.id)).toMatchObject({ archived_by: cpo.id });
+  const [s] = await t.app.agents.summaries([session.ref], SYSTEM);
+  expect(s?.session).toMatchObject({ endedHow: "parent" });
+  // A session_ended row from the parent to Or, who started the session; the parent acted.
   const rows = await t.sql<{ from_id: string; to_id: string; action: Record<string, unknown> }[]>`
-    select from_id, to_id, action from messages where notice = 'chat_action' and action->>'verb' = 'branch_ended'`;
+    select from_id, to_id, action from messages where notice = 'chat_action' and action->>'verb' = 'session_ended'`;
   expect(rows).toEqual([
     {
       from_id: cpo.id,
       to_id: or.id,
-      action: expect.objectContaining({ subject: branch.ref, actor: { kind: "agent" } }),
+      action: expect.objectContaining({ subject: session.ref, actor: { kind: "agent" } }),
     },
   ]);
 });
 
-test("a Chief of Staff ends a branch for its owner: the summary and the branch_ended row both read as the owner's", async () => {
-  const { branch } = await startBranch("pricing");
+test("a Chief of Staff ends a session for its owner: the summary and the session_ended row both read as the owner's", async () => {
+  const { session } = await startSession("pricing");
   await t.seedAgent({ handle: "chief" });
   await t.sql`update agents set chief_of_staff = true, reports_to = ${or.id}
     where id = (select id from principals where handle = 'chief')`;
   const chief = await agentActor(t.app.db, (await agentRowOf(t.app, "chief"))?.id ?? "");
-  await t.app.agents.archive(branch.ref, chief);
-  const [s] = await t.app.agents.summaries([branch.ref], SYSTEM);
-  expect(s?.branch).toMatchObject({ endedHow: "human", endedByName: "Or" });
+  await t.app.agents.archive(session.ref, chief);
+  const [s] = await t.app.agents.summaries([session.ref], SYSTEM);
+  expect(s?.session).toMatchObject({ endedHow: "human", endedByName: "Or" });
   // One row, to Or (who is both the owner and the starter: no duplicate), with Or as the human actor.
   const rows = await t.sql<{ from_id: string; to_id: string; action: Record<string, unknown> }[]>`
-    select from_id, to_id, action from messages where notice = 'chat_action' and action->>'verb' = 'branch_ended'`;
+    select from_id, to_id, action from messages where notice = 'chat_action' and action->>'verb' = 'session_ended'`;
   expect(rows).toEqual([
     {
       from_id: cpo.id,
       to_id: or.id,
       action: expect.objectContaining({
-        subject: branch.ref,
+        subject: session.ref,
         actor: { kind: "human", name: "Or" },
       }),
     },
   ]);
 });
 
-test("the parent's Chat carries each branch row's actor: Or's start reads as Or's, the parent's end as an agent's", async () => {
-  const { branch } = await startBranch("pricing");
-  await t.app.agents.archive(branch.ref, await agentActor(t.app.db, cpo.id));
+test("the parent's Chat carries each session row's actor: Or's start reads as Or's, the parent's end as an agent's", async () => {
+  const { session } = await startSession("pricing");
+  await t.app.agents.archive(session.ref, await agentActor(t.app.db, cpo.id));
   const chat = await t.app.inject({
     method: "GET",
     url: `/api/agents/${cpo.ref}/chat`,
@@ -185,22 +185,22 @@ test("the parent's Chat carries each branch row's actor: Or's start reads as Or'
   });
   expect(chat.statusCode).toBe(200);
   const rows = (chat.json() as ChatPage).entries.flatMap((e) =>
-    e.kind === "action" && e.subject === branch.ref ? [[e.verb, e.actor]] : [],
+    e.kind === "action" && e.subject === session.ref ? [[e.verb, e.actor]] : [],
   );
   expect(rows).toEqual([
-    ["branch_started", { kind: "human", name: "Or" }],
-    ["branch_ended", { kind: "agent" }],
+    ["session_started", { kind: "human", name: "Or" }],
+    ["session_ended", { kind: "agent" }],
   ]);
 });
 
-test("a branch's open tasks move to the parent with the parent as actor; the parent gets task_assigned and doesn't owe it", async () => {
-  const { branch } = await startBranch("pricing");
+test("a session's open tasks move to the parent with the parent as actor; the parent gets task_assigned and doesn't owe it", async () => {
+  const { session } = await startSession("pricing");
   const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
-  const open = await t.app.tasks.create(asOr, { title: "Price it", assignee: branch.ref });
-  const done = await t.app.tasks.create(asOr, { title: "Old", assignee: branch.ref });
+  const open = await t.app.tasks.create(asOr, { title: "Price it", assignee: session.ref });
+  const done = await t.app.tasks.create(asOr, { title: "Old", assignee: session.ref });
   await t.app.tasks.update(asOr, done.task.key, { status: "done" });
   const since = new Date();
-  await t.app.agents.archive(branch.ref, human());
+  await t.app.agents.archive(session.ref, human());
   await vi.waitFor(async () => {
     const [task] = await t.sql<{ assignee_agent_id: string }[]>`
       select assignee_agent_id from tasks where number = ${Number(open.task.key.slice(2))}`;
@@ -208,11 +208,11 @@ test("a branch's open tasks move to the parent with the parent as actor; the par
   });
   const [kept] = await t.sql<{ assignee_agent_id: string }[]>`
     select assignee_agent_id from tasks where number = ${Number(done.task.key.slice(2))}`;
-  expect(kept?.assignee_agent_id).toBe(branch.id);
+  expect(kept?.assignee_agent_id).toBe(session.id);
   const events = await t.sql<{ actor_id: string; from: unknown; to: unknown }[]>`
     select e.actor_id, e.from_value as "from", e.to_value as "to" from task_events e join tasks k on k.id = e.task_id
     where k.number = ${Number(open.task.key.slice(2))} and e.type = 'assignee' order by e.at`;
-  expect(events.at(-1)).toEqual({ actor_id: cpo.id, from: branch.id, to: cpo.id });
+  expect(events.at(-1)).toEqual({ actor_id: cpo.id, from: session.id, to: cpo.id });
   const assigned = await t.sql<{ id: string }[]>`
     select id from messages where to_id = ${cpo.id} and kind = 'task_assigned' and created_at >= ${since.toISOString()}::timestamptz`;
   expect(assigned).toHaveLength(1);
@@ -221,45 +221,45 @@ test("a branch's open tasks move to the parent with the parent as actor; the par
   expect(owed).not.toContain(cpo.id);
 });
 
-test("a branch with a working spawned agent: confirm_required for a human and an agent; with confirm the child is terminated and the branch archived", async () => {
-  const { branch } = await startBranch("pricing");
-  const kid = await spawnedOf(branch.id, "cpo-pricing-kid");
+test("a session with a working spawned agent: confirm_required for a human and an agent; with confirm the child is terminated and the session archived", async () => {
+  const { session } = await startSession("pricing");
+  const kid = await spawnedOf(session.id, "cpo-pricing-kid");
   working(kid);
-  await expect(t.app.agents.archive(branch.ref, human())).rejects.toMatchObject({
+  await expect(t.app.agents.archive(session.ref, human())).rejects.toMatchObject({
     status: 409,
     code: "confirm_required",
-    extra: { branches: [], working: ["cpo-pricing-kid"] },
+    extra: { sessions: [], working: ["cpo-pricing-kid"] },
   });
   await expect(
-    t.app.agents.archive(branch.ref, await agentActor(t.app.db, cpo.id)),
+    t.app.agents.archive(session.ref, await agentActor(t.app.db, cpo.id)),
   ).rejects.toThrow(
     new OrgRefusedError(
       "Archiving @cpo-pricing also ends: working spawned agents @cpo-pricing-kid. Call archive_agent again with confirm: true to archive them all.",
     ),
   );
-  expect((await archivedOf(branch.id))?.archived_at).toBeNull();
-  await t.app.agents.archive(branch.ref, human(), { confirm: true });
+  expect((await archivedOf(session.id))?.archived_at).toBeNull();
+  await t.app.agents.archive(session.ref, human(), { confirm: true });
   const k = await terminatedOf(kid);
   expect(k).toEqual({ terminated_at: expect.any(Number), terminated_by: null });
-  expect(await archivedOf(branch.id)).toMatchObject({
+  expect(await archivedOf(session.id)).toMatchObject({
     archived_at: expect.any(Number),
     archived_by: or.id,
   });
-  expect(k?.terminated_at).toBeLessThanOrEqual((await archivedOf(branch.id))?.archived_at ?? 0);
+  expect(k?.terminated_at).toBeLessThanOrEqual((await archivedOf(session.id))?.archived_at ?? 0);
 });
 
-test("a branch whose spawned agents are idle is archived without confirm; they are terminated", async () => {
-  const { branch } = await startBranch("pricing");
-  const kid = await spawnedOf(branch.id, "cpo-pricing-idle");
-  await t.app.agents.archive(branch.ref, human());
+test("a session whose spawned agents are idle is archived without confirm; they are terminated", async () => {
+  const { session } = await startSession("pricing");
+  const kid = await spawnedOf(session.id, "cpo-pricing-idle");
+  await t.app.agents.archive(session.ref, human());
   const k = await terminatedOf(kid);
   expect(k?.terminated_at).toEqual(expect.any(Number));
-  expect((await archivedOf(branch.id))?.archived_at).toEqual(expect.any(Number));
+  expect((await archivedOf(session.id))?.archived_at).toEqual(expect.any(Number));
 });
 
-test("a parent with live branches: confirm_required lists them and their working children; with confirm each branch is archived (archived_by the actor), then the parent", async () => {
-  const pricing = (await startBranch("pricing")).branch;
-  const hiring = (await startBranch("hiring")).branch;
+test("a parent with live sessions: confirm_required lists them and their working children; with confirm each session is archived (archived_by the actor), then the parent", async () => {
+  const pricing = (await startSession("pricing")).session;
+  const hiring = (await startSession("hiring")).session;
   const kid = await spawnedOf(pricing.id, "cpo-pricing-kid");
   working(kid);
   const archive = (payload?: object) =>
@@ -274,8 +274,8 @@ test("a parent with live branches: confirm_required lists them and their working
   expect(refused.json().error).toEqual({
     code: "confirm_required",
     message:
-      "Archiving @cpo also ends: branches @cpo-hiring, @cpo-pricing; working spawned agents @cpo-pricing-kid. Call archive_agent again with confirm: true to archive them all.",
-    branches: ["cpo-hiring", "cpo-pricing"],
+      "Archiving @cpo also ends: sessions @cpo-hiring, @cpo-pricing; working spawned agents @cpo-pricing-kid. Call archive_agent again with confirm: true to archive them all.",
+    sessions: ["cpo-hiring", "cpo-pricing"],
     working: ["cpo-pricing-kid"],
   });
   for (const id of [cpo.id, pricing.id, hiring.id])
@@ -292,55 +292,55 @@ test("a parent with live branches: confirm_required lists them and their working
   const k = await terminatedOf(kid);
   expect(k?.terminated_at).toEqual(expect.any(Number));
   const [s] = await t.app.agents.summaries([pricing.ref], SYSTEM);
-  expect(s?.branch).toMatchObject({ endedHow: "with_parent", parentArchived: true });
+  expect(s?.session).toMatchObject({ endedHow: "with_parent", parentArchived: true });
 });
 
-test("a confirmed archive whose retry finds a branch the confirm didn't cover asks again; the branches already archived stay so", async () => {
-  const { branch: pricing } = await startBranch("pricing");
+test("a confirmed archive whose retry finds a session the confirm didn't cover asks again; the sessions already archived stay so", async () => {
+  const { session: pricing } = await startSession("pricing");
   const refresh = t.app.runtimes.refresh.bind(t.app.runtimes);
   vi.spyOn(t.app.runtimes, "refresh").mockImplementationOnce(async (id) => {
-    // A branch started while the cascade archived pricing.
+    // A session started while the cascade archived pricing.
     await insertAgent(t.sql, {
       id: "id-cpo-legal",
       handle: "cpo-legal",
-      kind: "branch",
+      kind: "session",
       reportsTo: cpo.id,
     });
     return refresh(id);
   });
   await expect(t.app.agents.archive(cpo.ref, human(), { confirm: true })).rejects.toMatchObject({
     code: "confirm_required",
-    extra: { branches: ["cpo-legal"], working: [] },
+    extra: { sessions: ["cpo-legal"], working: [] },
   });
   expect((await archivedOf(cpo.id))?.archived_at).toBeNull();
   expect((await archivedOf("id-cpo-legal"))?.archived_at).toBeNull();
   expect((await archivedOf(pricing.id))?.archived_at).toEqual(expect.any(Number));
 });
 
-test("Brownie's idle archive skips a branch whose spawned agent works, and ends nothing", async () => {
-  const { branch } = await startBranch("pricing");
-  const kid = await spawnedOf(branch.id, "cpo-pricing-kid");
+test("Brownie's idle archive skips a session whose spawned agent works, and ends nothing", async () => {
+  const { session } = await startSession("pricing");
+  const kid = await spawnedOf(session.id, "cpo-pricing-kid");
   working(kid);
-  expect(await t.app.agents.archiveByServer(branch.id)).toBe(false);
-  expect((await archivedOf(branch.id))?.archived_at).toBeNull();
+  expect(await t.app.agents.archiveByServer(session.id)).toBe(false);
+  expect((await archivedOf(session.id))?.archived_at).toBeNull();
   expect((await terminatedOf(kid))?.terminated_at).toBeNull();
 });
 
-test("a parent with live branches and another live report is refused with has_reports, and nothing is archived", async () => {
-  const { branch } = await startBranch("pricing");
+test("a parent with live sessions and another live report is refused with has_reports, and nothing is archived", async () => {
+  const { session } = await startSession("pricing");
   await insertAgent(t.sql, { id: "id-cpo-rep", handle: "cpo-rep", reportsTo: cpo.id });
   await expect(t.app.agents.archive(cpo.ref, human(), { confirm: true })).rejects.toMatchObject({
     code: "has_reports",
     extra: { reports: ["cpo-rep"] },
   });
   expect((await archivedOf(cpo.id))?.archived_at).toBeNull();
-  expect((await archivedOf(branch.id))?.archived_at).toBeNull();
+  expect((await archivedOf(session.id))?.archived_at).toBeNull();
 });
 
 test("endedHow follows archived_by", async () => {
   const add = async (handle: string, set: { by: string | null; withParent?: boolean }) => {
     const id = `id-${handle}`;
-    await insertAgent(t.sql, { id, handle, kind: "branch", reportsTo: cpo.id, archived: true });
+    await insertAgent(t.sql, { id, handle, kind: "session", reportsTo: cpo.id, archived: true });
     await t.sql`update agents set archived_by = ${set.by === "self" ? id : set.by},
       archived_with_parent = ${set.withParent ?? false} where id = ${id}`;
     return (await agentRowOf(t.app, handle))?.ref ?? "";
@@ -355,11 +355,11 @@ test("endedHow follows archived_by", async () => {
   await insertAgent(t.sql, {
     id: "id-cpo-live",
     handle: "cpo-live",
-    kind: "branch",
+    kind: "session",
     reportsTo: cpo.id,
   });
   refs.push((await agentRowOf(t.app, "cpo-live"))?.ref ?? "");
-  const out = (await t.app.agents.summaries(refs, SYSTEM)).map((s) => s.branch);
+  const out = (await t.app.agents.summaries(refs, SYSTEM)).map((s) => s.session);
   expect(out).toEqual([
     expect.objectContaining({ endedHow: "handed_back", parentArchived: false }),
     expect.objectContaining({ endedHow: "parent" }),
@@ -370,8 +370,8 @@ test("endedHow follows archived_by", async () => {
   ]);
 });
 
-test("archive_agent and unarchive_agent are listed for a branch and a parent that may branch, and once for a Chief of Staff", async () => {
-  const { p } = await startBranch("pricing");
+test("archive_agent and unarchive_agent are listed for a session and a parent that may have sessions, and once for a Chief of Staff", async () => {
+  const { p } = await startSession("pricing");
   const list = async (token: string) =>
     (await mcpCall(url, token, "tools/list", {})).json.result.tools as {
       name: string;
@@ -387,12 +387,12 @@ test("archive_agent and unarchive_agent are listed for a branch and a parent tha
       "confirm",
       "target",
     ]);
-    // Branches never have branches: the restore is an agent's own branches'.
+    // Sessions never have sessions: the restore is an agent's own sessions'.
     expect(tools.find((x) => x.name === "unarchive_agent")?.description).toContain(
-      "An agent can unarchive only its own branches",
+      "An agent can unarchive only its own sessions",
     );
   }
-  // A Chief of Staff lists them once, with its org tools, and can't branch.
+  // A Chief of Staff lists them once, with its org tools, and can't session.
   await t.seedAgent({ handle: "chief" });
   await t.sql`update agents set chief_of_staff = true, reports_to = ${or.id}
     where id = (select id from principals where handle = 'chief')`;
@@ -405,15 +405,15 @@ test("archive_agent and unarchive_agent are listed for a branch and a parent tha
   const names = (await list(tokenOf(chief))).map((x) => x.name);
   expect(names.filter((n) => n === "archive_agent")).toHaveLength(1);
   expect(names.filter((n) => n === "unarchive_agent")).toHaveLength(1);
-  expect(names).not.toContain("start_branch");
+  expect(names).not.toContain("start_session");
 });
 
-// B3 §8.3: what is meant for an archived branch goes to its live parent, marked; with the parent archived too, nothing
+// B3 §8.3: what is meant for an archived session goes to its live parent, marked; with the parent archived too, nothing
 // is redirected (Q74).
-/** A branch of cpo, archived by Or (its parent stays live). */
-async function archivedBranch(name = "pricing") {
-  const started = await startBranch(name);
-  await t.app.agents.archive(started.branch.ref, human());
+/** A session of cpo, archived by Or (its parent stays live). */
+async function archivedSession(name = "pricing") {
+  const started = await startSession(name);
+  await t.app.agents.archive(started.session.ref, human());
   return started;
 }
 /** The parent's newest process once it has been handed a message matching `pred`, and that message. */
@@ -431,27 +431,27 @@ const redirectedRows = () =>
   t.sql<{ kind: string; to_id: string; redirected_from: string }[]>`
     select kind, to_id, redirected_from from messages where redirected_from is not null order by created_at`;
 
-test("a message to an archived branch is delivered to its parent, marked, and the sender is told", async () => {
-  const { branch } = await archivedBranch();
+test("a message to an archived session is delivered to its parent, marked, and the sender is told", async () => {
+  const { session } = await archivedSession();
   const res = await t.app.inject({
     method: "POST",
     url: "/api/messages",
     headers: { cookie },
-    payload: { to: [branch.ref], body: "Is the price final?", urgent: false },
+    payload: { to: [session.ref], body: "Is the price final?", urgent: false },
   });
   expect(res.statusCode).toBe(202);
-  const b = mentionOfAgent(branch);
+  const b = mentionOfAgent(session);
   const p = mentionOfAgent(cpo);
   expect(res.json().results).toEqual([
     expect.objectContaining({
       to: b,
       status: "queued",
       deliveredTo: [p],
-      note: `${b} is archived; delivered to ${p}.`,
+      note: `${b} has ended; delivered to ${p}.`,
     }),
   ]);
   expect(await redirectedRows()).toEqual([
-    { kind: "message", to_id: cpo.id, redirected_from: branch.id },
+    { kind: "message", to_id: cpo.id, redirected_from: session.id },
   ]);
   const { m } = await parentGot((x) => x.kind === "message" && x.redirectedFrom !== undefined);
   expect(m.redirectedFrom).toBe(b);
@@ -463,7 +463,7 @@ test("a message to an archived branch is delivered to its parent, marked, and th
   const dev = (await agentRowOf(t.app, "dev")) as AgentRecord;
   const sent = await t.app.router.send(
     { agentId: dev.id },
-    [`<@${branch.ref}>`],
+    [`<@${session.ref}>`],
     "Numbers attached.",
     false,
   );
@@ -471,20 +471,20 @@ test("a message to an archived branch is delivered to its parent, marked, and th
     expect.objectContaining({
       to: b,
       delivered_to: [p],
-      note: `${b} is archived; delivered to ${p}.`,
+      note: `${b} has ended; delivered to ${p}.`,
     }),
   ]);
 });
 
-test("a send naming an archived branch and its parent writes the parent one row and a line for each, in either order", async () => {
-  const { branch } = await archivedBranch();
+test("a send naming an archived session and its parent writes the parent one row and a line for each, in either order", async () => {
+  const { session } = await archivedSession();
   await t.seedAgent({ handle: "dev" });
   const dev = (await agentRowOf(t.app, "dev")) as AgentRecord;
-  const b = mentionOfAgent(branch);
+  const b = mentionOfAgent(session);
   const p = mentionOfAgent(cpo);
   for (const [order, body] of [
-    [[branch.ref, cpo.ref], "branch first"],
-    [[cpo.ref, branch.ref], "parent first"],
+    [[session.ref, cpo.ref], "session first"],
+    [[cpo.ref, session.ref], "parent first"],
   ] as const) {
     const sent = await t.app.router.send(
       { agentId: dev.id },
@@ -493,10 +493,10 @@ test("a send naming an archived branch and its parent writes the parent one row 
       false,
     );
     const lines = sent.results.map((r) => [r.to, "note" in r ? r.note : undefined]);
-    const branchLine = [b, `${b} is archived; delivered to ${p}.`];
+    const sessionLine = [b, `${b} has ended; delivered to ${p}.`];
     const parentLine = [p, undefined];
     expect(lines).toEqual(
-      order[0] === branch.ref ? [branchLine, parentLine] : [parentLine, branchLine],
+      order[0] === session.ref ? [sessionLine, parentLine] : [parentLine, sessionLine],
     );
     const rows = await t.sql<{ to_id: string; recipient_ids: string[] }[]>`
       select to_id, recipient_ids from messages where body = ${body}`;
@@ -505,16 +505,16 @@ test("a send naming an archived branch and its parent writes the parent one row 
 });
 
 test("a redirected start_failed says the redirect once, in note", async () => {
-  const { branch } = await archivedBranch();
+  const { session } = await archivedSession();
   const spy = vi.spyOn(t.app.runtimes, "deliver").mockRejectedValue(new Error("boom"));
   try {
     const res = await t.app.inject({
       method: "POST",
       url: "/api/messages",
       headers: { cookie },
-      payload: { to: [branch.ref], body: "Fails to start", urgent: false },
+      payload: { to: [session.ref], body: "Fails to start", urgent: false },
     });
-    const b = mentionOfAgent(branch);
+    const b = mentionOfAgent(session);
     const p = mentionOfAgent(cpo);
     expect(res.json().results).toEqual([
       {
@@ -523,7 +523,7 @@ test("a redirected start_failed says the redirect once, in note", async () => {
         id: expect.any(String),
         reason: "boom",
         deliveredTo: [p],
-        note: `${b} is archived; delivered to ${p}.`,
+        note: `${b} has ended; delivered to ${p}.`,
       },
     ]);
   } finally {
@@ -531,25 +531,25 @@ test("a redirected start_failed says the redirect once, in note", async () => {
   }
 });
 
-test("the archived branch isn't woken", async () => {
-  const { branch } = await archivedBranch();
-  const starts = driver.startsOf(branch.handle).length;
+test("the archived session isn't woken", async () => {
+  const { session } = await archivedSession();
+  const starts = driver.startsOf(session.handle).length;
   await t.app.inject({
     method: "POST",
     url: "/api/messages",
     headers: { cookie },
-    payload: { to: [branch.ref], body: "Still there?", urgent: false },
+    payload: { to: [session.ref], body: "Still there?", urgent: false },
   });
   await parentGot((x) => x.parts.some((part) => part.body === "Still there?"));
-  await (await runtimeOf(t.app, branch.handle))?.settled();
-  expect(driver.startsOf(branch.handle)).toHaveLength(starts);
+  await (await runtimeOf(t.app, session.handle))?.settled();
+  expect(driver.startsOf(session.handle)).toHaveLength(starts);
   const [n] = await t.sql<{ n: number }[]>`
-    select count(*)::int as n from messages where to_id = ${branch.id} and body = 'Still there?'`;
+    select count(*)::int as n from messages where to_id = ${session.id} and body = 'Still there?'`;
   expect(n?.n).toBe(0);
 });
 
 test("a human's message redirected to the parent, unanswered at loop end, earns the parent a reminder naming that human; an agent's doesn't", async () => {
-  const { branch } = await archivedBranch();
+  const { session } = await archivedSession();
   const reminders = (since: Date) =>
     t.sql<{ body: string }[]>`select body from messages where to_id = ${cpo.id}
       and notice = 'reminder' and created_at >= ${since.toISOString()}::timestamptz`;
@@ -557,7 +557,7 @@ test("a human's message redirected to the parent, unanswered at loop end, earns 
   await t.seedAgent({ handle: "dev" });
   const dev = (await agentRowOf(t.app, "dev")) as AgentRecord;
   const before = new Date();
-  await t.app.router.send({ agentId: dev.id }, [`<@${branch.ref}>`], "FYI: numbers in.", false);
+  await t.app.router.send({ agentId: dev.id }, [`<@${session.ref}>`], "FYI: numbers in.", false);
   const first = await parentGot((x) => x.parts.some((part) => part.body === "FYI: numbers in."));
   first.p.emit(ev.turn(), ev.usage(), ev.end());
   await (await runtimeOf(t.app, "cpo"))?.settled();
@@ -568,7 +568,7 @@ test("a human's message redirected to the parent, unanswered at loop end, earns 
     method: "POST",
     url: "/api/messages",
     headers: { cookie },
-    payload: { to: [branch.ref], body: "Is the price final?", urgent: false },
+    payload: { to: [session.ref], body: "Is the price final?", urgent: false },
   });
   const second = await parentGot((x) =>
     x.parts.some((part) => part.body === "Is the price final?"),
@@ -582,70 +582,70 @@ test("a human's message redirected to the parent, unanswered at loop end, earns 
   );
 });
 
-test("a comment mentioning the archived branch on its task reaches the parent, marked, and is owed", async () => {
-  const { branch } = await startBranch("pricing");
+test("a comment mentioning the archived session on its task reaches the parent, marked, and is owed", async () => {
+  const { session } = await startSession("pricing");
   const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
-  const made = await t.app.tasks.create(await agentActor(t.app.db, branch.id), {
+  const made = await t.app.tasks.create(await agentActor(t.app.db, session.id), {
     title: "Check the price",
   });
-  await t.app.agents.archive(branch.ref, human());
+  await t.app.agents.archive(session.ref, human());
   const since = new Date();
-  const r = await t.app.tasks.comment(asOr, made.task.key, `<@${branch.ref}> did you check it?`);
+  const r = await t.app.tasks.comment(asOr, made.task.key, `<@${session.ref}> did you check it?`);
   expect(r.notReached).toEqual([]);
   expect(r.deliveredTo.map((d) => d.ref)).toEqual([cpo.ref]);
   expect(await redirectedRows()).toEqual([
-    { kind: "task_comment", to_id: cpo.id, redirected_from: branch.id },
+    { kind: "task_comment", to_id: cpo.id, redirected_from: session.id },
   ]);
   const { m } = await parentGot((x) => x.kind === "task_comment");
-  expect(m.redirectedFrom).toBe(mentionOfAgent(branch));
-  // Delivered in the parent's loop, it is owed to Or (it mentions the branch, not the parent).
+  expect(m.redirectedFrom).toBe(mentionOfAgent(session));
+  // Delivered in the parent's loop, it is owed to Or (it mentions the session, not the parent).
   expect((await t.app.store.loopOutcome(cpo.id, since)).owed).toEqual([or.id]);
 });
 
-test("a task the archived branch created: its done notice reaches the parent, marked", async () => {
-  const { branch } = await startBranch("pricing");
+test("a task the archived session created: its done notice reaches the parent, marked", async () => {
+  const { session } = await startSession("pricing");
   const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
-  const made = await t.app.tasks.create(await agentActor(t.app.db, branch.id), {
+  const made = await t.app.tasks.create(await agentActor(t.app.db, session.id), {
     title: "Check the price",
   });
-  await t.app.agents.archive(branch.ref, human());
+  await t.app.agents.archive(session.ref, human());
   await t.app.tasks.update(asOr, made.task.key, { status: "done" });
   expect(await redirectedRows()).toEqual([
-    { kind: "task_update", to_id: cpo.id, redirected_from: branch.id },
+    { kind: "task_update", to_id: cpo.id, redirected_from: session.id },
   ]);
 });
 
-test("a schedule aimed at an archived branch fires to the parent, marked", async () => {
-  const { branch } = await startBranch("pricing");
+test("a schedule aimed at an archived session fires to the parent, marked", async () => {
+  const { session } = await startSession("pricing");
   const { item } = await t.app.schedules.create(
     { kind: "human", id: or.id },
-    { target: branch.ref, cron: "0 9 * * *", timezone: "UTC", body: "Daily price check." },
+    { target: session.ref, cron: "0 9 * * *", timezone: "UTC", body: "Daily price check." },
   );
-  await t.app.agents.archive(branch.ref, human());
-  // It fires to the parent, so it reads as active (aimed at the branch still).
+  await t.app.agents.archive(session.ref, human());
+  // It fires to the parent, so it reads as active (aimed at the session still).
   expect(await t.app.schedules.get(SYSTEM, item.key)).toMatchObject({
     state: "active",
-    target: { ref: branch.ref, archived: true },
+    target: { ref: session.ref, archived: true },
   });
   await t.sql`update schedules set next_run_at = now() - interval '1 minute'
     where number = ${Number(item.key.slice(2))}`;
   await t.app.scheduler.tick();
   await t.app.scheduler.idle();
   expect(await redirectedRows()).toEqual([
-    { kind: "scheduled", to_id: cpo.id, redirected_from: branch.id },
+    { kind: "scheduled", to_id: cpo.id, redirected_from: session.id },
   ]);
   const { m } = await parentGot((x) => x.kind === "scheduled");
-  expect(m).toMatchObject({ scheduleKey: item.key, redirectedFrom: mentionOfAgent(branch) });
+  expect(m).toMatchObject({ scheduleKey: item.key, redirectedFrom: mentionOfAgent(session) });
 });
 
-test("when the parent is archived too, a message to the branch is refused as archived and nothing is redirected", async () => {
-  const { branch } = await startBranch("pricing");
-  const made = await t.app.tasks.create(await agentActor(t.app.db, branch.id), {
+test("when the parent is archived too, a message to the session is refused as archived and nothing is redirected", async () => {
+  const { session } = await startSession("pricing");
+  const made = await t.app.tasks.create(await agentActor(t.app.db, session.id), {
     title: "Check the price",
   });
   const { item } = await t.app.schedules.create(
     { kind: "human", id: or.id },
-    { target: branch.ref, cron: "0 9 * * *", timezone: "UTC", body: "Daily price check." },
+    { target: session.ref, cron: "0 9 * * *", timezone: "UTC", body: "Daily price check." },
   );
   await t.app.agents.archive(cpo.ref, human(), { confirm: true });
   expect((await t.app.schedules.get(SYSTEM, item.key))?.state).toBe("skipped_archived");
@@ -653,7 +653,7 @@ test("when the parent is archived too, a message to the branch is refused as arc
     method: "POST",
     url: "/api/messages",
     headers: { cookie },
-    payload: { to: [branch.ref], body: "Is the price final?", urgent: false },
+    payload: { to: [session.ref], body: "Is the price final?", urgent: false },
   });
   expect(res.json().results).toEqual([
     expect.objectContaining({
@@ -663,7 +663,7 @@ test("when the parent is archived too, a message to the branch is refused as arc
     }),
   ]);
   const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
-  const r = await t.app.tasks.comment(asOr, made.task.key, `<@${branch.ref}> did you check it?`);
+  const r = await t.app.tasks.comment(asOr, made.task.key, `<@${session.ref}> did you check it?`);
   expect(r.notReached).toEqual([{ name: "cpo-pricing", reason: "archived" }]);
   await t.sql`update schedules set next_run_at = now() - interval '1 minute'
     where number = ${Number(item.key.slice(2))}`;
@@ -675,10 +675,10 @@ test("when the parent is archived too, a message to the branch is refused as arc
   expect(n?.n).toBe(0);
 });
 
-// B3 §8.2: restoring a branch (unarchive).
+// B3 §8.2: restoring a session (unarchive).
 const restoredRows = () =>
   t.sql<{ from_id: string; to_id: string; action: Record<string, unknown> }[]>`
-    select from_id, to_id, action from messages where notice = 'chat_action' and action->>'verb' = 'branch_restored'`;
+    select from_id, to_id, action from messages where notice = 'chat_action' and action->>'verb' = 'session_restored'`;
 const wakeReasons = async (agentId: string) =>
   (await t.app.store.after(agentId, 0, 500))
     .map((e) => e.event)
@@ -686,17 +686,17 @@ const wakeReasons = async (agentId: string) =>
     .map((e) => (e as { reason?: string }).reason);
 
 test("unarchive resumes the same session and its first input says how long it was archived", async () => {
-  const { branch } = await archivedBranch();
-  const starts = driver.startsOf(branch.handle).length;
-  await t.sql`update agents set archived_at = now() - interval '3 days 5 hours' where id = ${branch.id}`;
-  await t.app.agents.unarchive(branch.ref, human());
-  expect(await archivedOf(branch.id)).toEqual({
+  const { session } = await archivedSession();
+  const starts = driver.startsOf(session.handle).length;
+  await t.sql`update agents set archived_at = now() - interval '3 days 5 hours' where id = ${session.id}`;
+  await t.app.agents.unarchive(session.ref, human());
+  expect(await archivedOf(session.id)).toEqual({
     archived_at: null,
     archived_by: null,
     archived_with_parent: false,
   });
-  await vi.waitFor(() => expect(driver.startsOf(branch.handle).length).toBe(starts + 1));
-  const p = driver.startsOf(branch.handle).at(-1) as FakeProcess;
+  await vi.waitFor(() => expect(driver.startsOf(session.handle).length).toBe(starts + 1));
+  const p = driver.startsOf(session.handle).at(-1) as FakeProcess;
   expect(p.opts.resumeSessionId).toBe("sess-pricing");
   await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
   expect(p.sent[0]).toEqual([
@@ -706,17 +706,17 @@ test("unarchive resumes the same session and its first input says how long it wa
       body: "You were archived for 3 days. Files and tasks may have changed since: re-read the files before you decide.",
     }),
   ]);
-  expect((await wakeReasons(branch.id)).at(-1)).toBe("unarchived");
+  expect((await wakeReasons(session.id)).at(-1)).toBe("unarchived");
   const [row] = await t.sql<{ notice: string }[]>`
-    select notice from messages where to_id = ${branch.id} and kind = 'system' order by created_at desc limit 1`;
-  expect(row?.notice).toBe("branch_restored");
-  // A branch_restored row from the parent to Or, who acted (and started the branch): one, no duplicate.
+    select notice from messages where to_id = ${session.id} and kind = 'system' order by created_at desc limit 1`;
+  expect(row?.notice).toBe("session_restored");
+  // A session_restored row from the parent to Or, who acted (and started the session): one, no duplicate.
   expect(await restoredRows()).toEqual([
     {
       from_id: cpo.id,
       to_id: or.id,
       action: expect.objectContaining({
-        subject: branch.ref,
+        subject: session.ref,
         actor: { kind: "human", name: "Or" },
       }),
     },
@@ -729,53 +729,53 @@ const joinedNotes = (subjectId: string) =>
     select body from messages where kind = 'peer_joined' and to_id = ${cpo.id}
       and subject_agent_id = ${subjectId} order by created_at`;
 
-test("restoring a branch notes its parent: is back as your branch, restored by the human's name", async () => {
-  const { branch } = await archivedBranch();
-  await t.app.agents.unarchive(branch.ref, human());
-  const bodies = (await joinedNotes(branch.id)).map((r) => r.body);
-  expect(bodies.at(-1)).toBe(`<@${branch.ref}> is back as your branch, restored by Or.`);
+test("restoring a session notes its parent: is back as your session, restored by the human's name", async () => {
+  const { session } = await archivedSession();
+  await t.app.agents.unarchive(session.ref, human());
+  const bodies = (await joinedNotes(session.id)).map((r) => r.body);
+  expect(bodies.at(-1)).toBe(`<@${session.ref}> is back as your session, restored by Or.`);
   expect(bodies).toHaveLength(2);
 });
 
 test("a person with an empty name is restored by 'a person'", async () => {
-  const { branch } = await archivedBranch();
+  const { session } = await archivedSession();
   await t.sql`update users set name = '' where id = ${or.id}`;
-  await t.app.agents.unarchive(branch.ref, human());
-  expect((await joinedNotes(branch.id)).at(-1)?.body).toBe(
-    `<@${branch.ref}> is back as your branch, restored by a person.`,
+  await t.app.agents.unarchive(session.ref, human());
+  expect((await joinedNotes(session.id)).at(-1)?.body).toBe(
+    `<@${session.ref}> is back as your session, restored by a person.`,
   );
 });
 
-test("a failed lookup of who restored still unarchives the branch, its note naming nobody", async () => {
-  const { branch } = await archivedBranch();
+test("a failed lookup of who restored still unarchives the session, its note naming nobody", async () => {
+  const { session } = await archivedSession();
   const svc = t.app.agents as unknown as { restorerOf(): Promise<unknown> };
   vi.spyOn(svc, "restorerOf").mockRejectedValue(new Error("db down"));
-  const summary = await t.app.agents.unarchive(branch.ref, human());
+  const summary = await t.app.agents.unarchive(session.ref, human());
   expect(summary.archivedAt).toBeNull();
-  expect((await joinedNotes(branch.id)).at(-1)?.body).toBe(
-    `<@${branch.ref}> is back as your branch.`,
+  expect((await joinedNotes(session.id)).at(-1)?.body).toBe(
+    `<@${session.ref}> is back as your session.`,
   );
 });
 
-test("a Chief of Staff restoring a branch is named by mention in the parent's note", async () => {
-  const { branch } = await archivedBranch();
+test("a Chief of Staff restoring a session is named by mention in the parent's note", async () => {
+  const { session } = await archivedSession();
   await t.seedAgent({ handle: "chief" });
   await t.sql`update agents set chief_of_staff = true, reports_to = ${or.id}
     where id = (select id from principals where handle = 'chief')`;
   const chiefRow = await agentRowOf(t.app, "chief");
   const chief = await agentActor(t.app.db, chiefRow?.id ?? "");
-  await t.app.agents.unarchive(branch.ref, chief);
-  const bodies = (await joinedNotes(branch.id)).map((r) => r.body);
+  await t.app.agents.unarchive(session.ref, chief);
+  const bodies = (await joinedNotes(session.id)).map((r) => r.body);
   expect(bodies.at(-1)).toBe(
-    `<@${branch.ref}> is back as your branch, restored by <@${t.seededRef("chief")}>.`,
+    `<@${session.ref}> is back as your session, restored by <@${t.seededRef("chief")}>.`,
   );
 });
 
-test("a parent restoring its own branch is told no name; a non-branch agent keeps 'joined as your report'", async () => {
-  const { branch } = await archivedBranch();
-  await t.app.agents.unarchive(branch.ref, await agentActor(t.app.db, cpo.id));
-  expect((await joinedNotes(branch.id)).at(-1)?.body).toBe(
-    `<@${branch.ref}> is back as your branch.`,
+test("a parent restoring its own session is told no name; a non-session agent keeps 'joined as your report'", async () => {
+  const { session } = await archivedSession();
+  await t.app.agents.unarchive(session.ref, await agentActor(t.app.db, cpo.id));
+  expect((await joinedNotes(session.id)).at(-1)?.body).toBe(
+    `<@${session.ref}> is back as your session.`,
   );
   await t.seedAgent({ handle: "dev", reportsTo: cpo.id });
   const dev = (await agentRowOf(t.app, "dev")) as AgentRecord;
@@ -786,15 +786,15 @@ test("a parent restoring its own branch is told no name; a non-branch agent keep
 });
 
 test("the restore notice leads its batch, ahead of an older notice left pending at archive time", async () => {
-  const { branch } = await archivedBranch();
-  const starts = driver.startsOf(branch.handle).length;
-  const rt = await runtimeOf(t.app, branch.handle);
+  const { session } = await archivedSession();
+  const starts = driver.startsOf(session.handle).length;
+  const rt = await runtimeOf(t.app, session.handle);
   await rt?.postNotice("crash", "Left over from before the archive.");
   await t.sql`update messages set created_at = now() - interval '1 hour'
-    where to_id = ${branch.id} and notice = 'crash'`;
-  await t.app.agents.unarchive(branch.ref, human());
-  await vi.waitFor(() => expect(driver.startsOf(branch.handle).length).toBe(starts + 1));
-  const p = driver.startsOf(branch.handle).at(-1) as FakeProcess;
+    where to_id = ${session.id} and notice = 'crash'`;
+  await t.app.agents.unarchive(session.ref, human());
+  await vi.waitFor(() => expect(driver.startsOf(session.handle).length).toBe(starts + 1));
+  const p = driver.startsOf(session.handle).at(-1) as FakeProcess;
   await vi.waitFor(() => expect(p.sent.flat().length).toBeGreaterThan(1));
   expect(p.sent.flat().map((m) => m.body)).toEqual([
     expect.stringMatching(/^You were archived for/),
@@ -802,32 +802,32 @@ test("the restore notice leads its batch, ahead of an older notice left pending 
   ]);
 });
 
-test("restoring an errored branch doesn't wake it; the notice waits and rides ahead of a human's next message", async () => {
-  const { branch } = await archivedBranch();
-  const starts = driver.startsOf(branch.handle).length;
-  const rt = await runtimeOf(t.app, branch.handle);
+test("restoring an errored session doesn't wake it; the notice waits and rides ahead of a human's next message", async () => {
+  const { session } = await archivedSession();
+  const starts = driver.startsOf(session.handle).length;
+  const rt = await runtimeOf(t.app, session.handle);
   // The runtime outlives the archive, so the error is set on it (and the row), as a failed start would.
   await (rt as unknown as { setErrored(m: string, k: string): Promise<void> }).setErrored(
     "boom",
     "start",
   );
-  await t.app.agents.unarchive(branch.ref, human());
+  await t.app.agents.unarchive(session.ref, human());
   await rt?.settled();
   // `unarchived` isn't one of ERRORED_WAKES: no start, and the notice stays queued.
-  expect(driver.startsOf(branch.handle)).toHaveLength(starts);
+  expect(driver.startsOf(session.handle)).toHaveLength(starts);
   const [queued] = await t.sql<{ n: number }[]>`
     select count(*)::int as n from messages
-    where to_id = ${branch.id} and notice = 'branch_restored' and delivered_at is null`;
+    where to_id = ${session.id} and notice = 'session_restored' and delivered_at is null`;
   expect(queued?.n).toBe(1);
   const res = await t.app.inject({
     method: "POST",
     url: "/api/messages",
     headers: { cookie },
-    payload: { to: [branch.ref], body: "Try again.", urgent: false },
+    payload: { to: [session.ref], body: "Try again.", urgent: false },
   });
   expect(res.statusCode).toBe(202);
-  await vi.waitFor(() => expect(driver.startsOf(branch.handle).length).toBe(starts + 1));
-  const p = driver.startsOf(branch.handle).at(-1) as FakeProcess;
+  await vi.waitFor(() => expect(driver.startsOf(session.handle).length).toBe(starts + 1));
+  const p = driver.startsOf(session.handle).at(-1) as FakeProcess;
   await vi.waitFor(() => expect(p.sent.flat().length).toBeGreaterThan(1));
   const bodies = p.sent.flat().map((m) => m.body ?? m.parts?.map((x) => x.body).join(""));
   const at = (re: RegExp) => bodies.findIndex((b) => re.test(String(b)));
@@ -837,55 +837,55 @@ test("restoring an errored branch doesn't wake it; the notice waits and rides ah
 
 test("the restore notice names the largest whole unit", () => {
   const min = 60_000;
-  expect(notices.branchRestored(40 * min + 59_000)).toBe(
+  expect(notices.sessionRestored(40 * min + 59_000)).toBe(
     "You were archived for 40 minutes. Files and tasks may have changed since: re-read the files before you decide.",
   );
-  expect(notices.branchRestored(5 * 60 * min + 59 * min)).toContain("archived for 5 hours.");
-  expect(notices.branchRestored(3 * 24 * 60 * min + 23 * 60 * min)).toContain(
+  expect(notices.sessionRestored(5 * 60 * min + 59 * min)).toContain("archived for 5 hours.");
+  expect(notices.sessionRestored(3 * 24 * 60 * min + 23 * 60 * min)).toContain(
     "archived for 3 days.",
   );
-  expect(notices.branchRestored(24 * 60 * min)).toContain("archived for 1 day.");
-  expect(notices.branchRestored(60 * min)).toContain("archived for 1 hour.");
-  expect(notices.branchRestored(10_000)).toContain("archived for 1 minute.");
+  expect(notices.sessionRestored(24 * 60 * min)).toContain("archived for 1 day.");
+  expect(notices.sessionRestored(60 * min)).toContain("archived for 1 hour.");
+  expect(notices.sessionRestored(10_000)).toContain("archived for 1 minute.");
 });
 
-test("the parent can restore its branch with unarchive_agent; another non-Chief-of-Staff agent can't", async () => {
-  const { branch } = await archivedBranch();
+test("the parent can restore its session with unarchive_agent; another non-Chief-of-Staff agent can't", async () => {
+  const { session } = await archivedSession();
   await t.seedAgent({ handle: "dev" });
   await t.seedAgent({ handle: "solo" });
   await t.app.agents.archive(t.seededRef("solo"), human());
   const dev = await agentActor(t.app.db, (await agentRowOf(t.app, "dev"))?.id ?? "");
-  await expect(t.app.agents.unarchive(branch.ref, dev)).rejects.toBeInstanceOf(OrgRefusedError);
+  await expect(t.app.agents.unarchive(session.ref, dev)).rejects.toBeInstanceOf(OrgRefusedError);
   await expect(t.app.agents.unarchive(t.seededRef("solo"), dev)).rejects.toBeInstanceOf(
     OrgRefusedError,
   );
-  // The parent can't restore an agent that isn't its branch either.
+  // The parent can't restore an agent that isn't its session either.
   await expect(
     t.app.agents.unarchive(t.seededRef("solo"), await agentActor(t.app.db, cpo.id)),
   ).rejects.toBeInstanceOf(OrgRefusedError);
-  expect((await archivedOf(branch.id))?.archived_at).toEqual(expect.any(Number));
+  expect((await archivedOf(session.id))?.archived_at).toEqual(expect.any(Number));
   const r = await callTool(url, tokenOf(parentProc), "unarchive_agent", {
-    target: `<@${branch.ref}>`,
+    target: `<@${session.ref}>`,
   });
   expect(r.isError).not.toBe(true);
   expect(JSON.parse(r.content[0]?.text ?? "")).toMatchObject({ archived: false });
-  expect(await archivedOf(branch.id)).toMatchObject({ archived_at: null, archived_by: null });
-  // The parent acted: the row goes to Or, who started the branch, worded as the parent's.
+  expect(await archivedOf(session.id)).toMatchObject({ archived_at: null, archived_by: null });
+  // The parent acted: the row goes to Or, who started the session, worded as the parent's.
   expect(await restoredRows()).toEqual([
     {
       from_id: cpo.id,
       to_id: or.id,
-      action: expect.objectContaining({ subject: branch.ref, actor: { kind: "agent" } }),
+      action: expect.objectContaining({ subject: session.ref, actor: { kind: "agent" } }),
     },
   ]);
 });
 
-test("a branch whose parent is archived can't be restored: parent_archived", async () => {
-  const { branch } = await startBranch("pricing");
+test("a session whose parent is archived can't be restored: parent_archived", async () => {
+  const { session } = await startSession("pricing");
   await t.app.agents.archive(cpo.ref, human(), { confirm: true });
   const res = await t.app.inject({
     method: "POST",
-    url: `/api/agents/${branch.ref}/unarchive`,
+    url: `/api/agents/${session.ref}/unarchive`,
     headers: { cookie },
   });
   expect(res.statusCode).toBe(409);
@@ -894,11 +894,11 @@ test("a branch whose parent is archived can't be restored: parent_archived", asy
     message: `Restore ${mentionOfAgent(cpo)} first.`,
     parentRef: cpo.ref,
   });
-  expect((await archivedOf(branch.id))?.archived_at).toEqual(expect.any(Number));
+  expect((await archivedOf(session.id))?.archived_at).toEqual(expect.any(Number));
 });
 
-test("a branch's restore waits on its parent's archive in flight and is then refused: parent_archived", async () => {
-  const { branch } = await archivedBranch();
+test("a session's restore waits on its parent's archive in flight and is then refused: parent_archived", async () => {
+  const { session } = await archivedSession();
   // The parent's archive, holding its row lock (as `archiveRow` does) and not yet committed.
   let commit = () => {};
   const held = new Promise<void>((r) => {
@@ -915,7 +915,7 @@ test("a branch's restore waits on its parent's archive in flight and is then ref
     await held;
   });
   await isLocked;
-  const restore = t.app.agents.unarchive(branch.ref, human()).then(
+  const restore = t.app.agents.unarchive(session.ref, human()).then(
     () => "restored",
     (e: { code?: string }) => e.code,
   );
@@ -929,59 +929,59 @@ test("a branch's restore waits on its parent's archive in flight and is then ref
   commit();
   await archive;
   expect(await restore).toBe("parent_archived");
-  expect((await archivedOf(branch.id))?.archived_at).toEqual(expect.any(Number));
+  expect((await archivedOf(session.id))?.archived_at).toEqual(expect.any(Number));
 });
 
-test("restoring a parent doesn't restore its branches", async () => {
-  const { branch } = await startBranch("pricing");
+test("restoring a parent doesn't restore its sessions", async () => {
+  const { session } = await startSession("pricing");
   await t.app.agents.archive(cpo.ref, human(), { confirm: true });
-  const starts = driver.startsOf(branch.handle).length;
+  const starts = driver.startsOf(session.handle).length;
   await t.app.agents.unarchive(cpo.ref, human());
   expect((await archivedOf(cpo.id))?.archived_at).toBeNull();
-  expect(await archivedOf(branch.id)).toMatchObject({
+  expect(await archivedOf(session.id)).toMatchObject({
     archived_at: expect.any(Number),
     archived_with_parent: true,
   });
-  expect(driver.startsOf(branch.handle)).toHaveLength(starts);
+  expect(driver.startsOf(session.handle)).toHaveLength(starts);
   expect(await restoredRows()).toEqual([]);
-  // Now the branch itself can be restored.
-  await t.app.agents.unarchive(branch.ref, human());
-  expect(await archivedOf(branch.id)).toEqual({
+  // Now the session itself can be restored.
+  await t.app.agents.unarchive(session.ref, human());
+  expect(await archivedOf(session.id)).toEqual({
     archived_at: null,
     archived_by: null,
     archived_with_parent: false,
   });
 });
 
-test("after unarchive, messages reach the branch again", async () => {
-  const { branch } = await archivedBranch();
-  await t.app.agents.unarchive(branch.ref, human());
-  const p = await procOf(branch.handle);
+test("after unarchive, messages reach the session again", async () => {
+  const { session } = await archivedSession();
+  await t.app.agents.unarchive(session.ref, human());
+  const p = await procOf(session.handle);
   await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
   p.emit(ev.turn(), ev.usage(), ev.end());
-  await (await runtimeOf(t.app, branch.handle))?.settled();
+  await (await runtimeOf(t.app, session.handle))?.settled();
   const res = await t.app.inject({
     method: "POST",
     url: "/api/messages",
     headers: { cookie },
-    payload: { to: [branch.ref], body: "Back on it?", urgent: false },
+    payload: { to: [session.ref], body: "Back on it?", urgent: false },
   });
   expect(res.json().results).toEqual([
     expect.not.objectContaining({ deliveredTo: expect.anything() }),
   ]);
   const [row] = await t.sql<{ to_id: string; redirected_from: string | null }[]>`
     select to_id, redirected_from from messages where body = 'Back on it?'`;
-  expect(row).toEqual({ to_id: branch.id, redirected_from: null });
+  expect(row).toEqual({ to_id: session.id, redirected_from: null });
   await vi.waitFor(() => {
     const got = driver
-      .startsOf(branch.handle)
+      .startsOf(session.handle)
       .flatMap((x) => x.sent.flat())
       .some((m) => m.parts.some((part) => part.body === "Back on it?"));
-    if (!got) throw new Error("the branch wasn't handed it");
+    if (!got) throw new Error("the session wasn't handed it");
   });
 });
 
-// B3 §8.5 (Q112): only a human deletes an archived branch; its own data goes, the tombstone stays, the workspace stays.
+// B3 §8.5 (Q112): only a human deletes an archived session; its own data goes, the tombstone stays, the workspace stays.
 const del = (ref: string, headers: Record<string, string> = { cookie }) =>
   t.app.inject({ method: "DELETE", url: `/api/agents/${ref}`, headers });
 const tombstoneOf = async (id: string) => {
@@ -991,52 +991,52 @@ const tombstoneOf = async (id: string) => {
     from principals p join agents a on a.id = p.id where p.id = ${id}`;
   return r;
 };
-/** cpo renamed "Factory CPO" first, so its branch's stored display name is "Factory CPO · <name>" (Q64). */
+/** cpo renamed "Factory CPO" first, so its session's stored display name is "Factory CPO · <name>" (Q64). */
 async function renamedParent() {
   await t.sql`update agents set display_name = 'Factory CPO' where id = ${cpo.id}`;
   cpo = (await agentRowOf(t.app, "cpo")) as AgentRecord;
 }
 
-test("a human deletes an archived branch: its own data and config dir go, every workspace file stays, and the tasks and messages it wrote still show it as 'Factory CPO · pricing' with deleted: true; the agent envelope still says '(deleted)'", async () => {
+test("a human deletes an archived session: its own data and config dir go, every workspace file stays, and the tasks and messages it wrote still show it as 'Factory CPO · pricing' with deleted: true; the agent envelope still says '(deleted)'", async () => {
   await renamedParent();
-  const { branch } = await startBranch("pricing");
+  const { session } = await startSession("pricing");
   // Q117: the web reads the stored name bare and a `deleted` flag; an agent reads the name marked " (deleted)".
   const name = "Factory CPO · pricing";
   const label = "Factory CPO · pricing (deleted)";
-  const asBranch = await agentActor(t.app.db, branch.id);
+  const asSession = await agentActor(t.app.db, session.id);
   // What others hold: a message it sent to Or, a task it created and a comment it wrote.
-  await t.app.router.send({ agentId: branch.id }, [`<@${or.ref}>`], "Prices are in.", false);
-  const made = await t.app.tasks.create(asBranch, { title: "Check the price" });
-  await t.app.tasks.comment(asBranch, made.task.key, `Started on it, <@${or.ref}>.`);
+  await t.app.router.send({ agentId: session.id }, [`<@${or.ref}>`], "Prices are in.", false);
+  const made = await t.app.tasks.create(asSession, { title: "Check the price" });
+  await t.app.tasks.comment(asSession, made.task.key, `Started on it, <@${or.ref}>.`);
   // Its own: a loop hold with its parent, and a key file next to the owner's.
-  const [lo, hi] = [branch.id, cpo.id].sort();
+  const [lo, hi] = [session.id, cpo.id].sort();
   await t.sql`insert into loop_holds (id, agent_a, agent_b, opened_at) values ('hold-1', ${lo ?? ""}, ${hi ?? ""}, now())`;
   const keys = workspaceKeysDir(t.brownieHome, cpo.ref);
-  writeFile(path.join(keys, `${branch.ref}.json`), "{}");
+  writeFile(path.join(keys, `${session.ref}.json`), "{}");
   writeFile(path.join(keys, `${cpo.ref}.json`), "{}");
   const workdir = t.seededWorkdir("cpo");
   writeFile(path.join(workdir, "notes.md"), "shared work");
-  const branchCfg = path.join(workdir, `.claude-config-${branch.ref}`);
+  const sessionCfg = path.join(workdir, `.claude-config-${session.ref}`);
   const ownerSession = path.join(
     claudeProjectDir(path.join(workdir, ".claude-config"), workdir),
     "sess-p.jsonl",
   );
-  expect(existsSync(branchCfg)).toBe(true); // its snapshot lives there
+  expect(existsSync(sessionCfg)).toBe(true); // its snapshot lives there
   // Its `memory` entry is a link into the owner's memory folder; a file written there is the owner's.
   const ownerMemory = path.join(path.dirname(ownerSession), "memory");
-  const branchMemory = path.join(claudeProjectDir(branchCfg, workdir), "memory");
-  expect(lstatSync(branchMemory).isSymbolicLink()).toBe(true);
-  expect(realpathSync(branchMemory)).toBe(realpathSync(ownerMemory));
+  const sessionMemory = path.join(claudeProjectDir(sessionCfg, workdir), "memory");
+  expect(lstatSync(sessionMemory).isSymbolicLink()).toBe(true);
+  expect(realpathSync(sessionMemory)).toBe(realpathSync(ownerMemory));
   writeFile(path.join(ownerMemory, "kept.md"), "owner memory");
   const counts = async () => {
     const [c] = await t.sql<
       { turns: number; events: number; to_it: number; holds: number; from_it: number }[]
     >`select
-        (select count(*)::int from turns where agent_id = ${branch.id}) as turns,
-        (select count(*)::int from session_events where agent_id = ${branch.id}) as events,
-        (select count(*)::int from messages where to_id = ${branch.id}) as to_it,
-        (select count(*)::int from loop_holds where agent_a = ${branch.id} or agent_b = ${branch.id}) as holds,
-        (select count(*)::int from messages where from_id = ${branch.id}) as from_it`;
+        (select count(*)::int from turns where agent_id = ${session.id}) as turns,
+        (select count(*)::int from session_events where agent_id = ${session.id}) as events,
+        (select count(*)::int from messages where to_id = ${session.id}) as to_it,
+        (select count(*)::int from loop_holds where agent_a = ${session.id} or agent_b = ${session.id}) as holds,
+        (select count(*)::int from messages where from_id = ${session.id}) as from_it`;
     return c;
   };
   const before = await counts();
@@ -1048,13 +1048,13 @@ test("a human deletes an archived branch: its own data and config dir go, every 
   expect(before?.turns).toBeGreaterThan(0);
   expect(before?.events).toBeGreaterThan(0);
   expect(before?.to_it).toBeGreaterThan(0);
-  await t.app.agents.archive(branch.ref, human());
+  await t.app.agents.archive(session.ref, human());
   const inboxOf = () => t.app.inject({ method: "GET", url: "/api/inbox", headers: { cookie } });
   expect((await inboxOf()).json().chats).toEqual([
-    expect.objectContaining({ agent: expect.objectContaining({ ref: branch.ref }) }),
+    expect.objectContaining({ agent: expect.objectContaining({ ref: session.ref }) }),
   ]);
 
-  const res = await del(branch.ref);
+  const res = await del(session.ref);
   expect(res.statusCode).toBe(204);
   expect(await counts()).toEqual({
     turns: 0,
@@ -1063,28 +1063,28 @@ test("a human deletes an archived branch: its own data and config dir go, every 
     holds: 0,
     from_it: before?.from_it,
   });
-  expect(existsSync(branchCfg)).toBe(false);
-  expect(existsSync(path.join(keys, `${branch.ref}.json`))).toBe(false);
+  expect(existsSync(sessionCfg)).toBe(false);
+  expect(existsSync(path.join(keys, `${session.ref}.json`))).toBe(false);
   expect(existsSync(path.join(keys, `${cpo.ref}.json`))).toBe(true);
   expect(readFileSync(path.join(workdir, "notes.md"), "utf8")).toBe("shared work");
   expect(readFileSync(ownerSession, "utf8")).toBe(claudeSession("a-1"));
-  // The owner's memory folder, which the branch's project linked to, is untouched.
+  // The owner's memory folder, which the session's project linked to, is untouched.
   expect(existsSync(ownerMemory)).toBe(true);
   expect(readFileSync(path.join(ownerMemory, "kept.md"), "utf8")).toBe("owner memory");
-  expect(await tombstoneOf(branch.id)).toEqual({
-    handle: `~${branch.ref}`,
-    ref: branch.ref,
+  expect(await tombstoneOf(session.id)).toEqual({
+    handle: `~${session.ref}`,
+    ref: session.ref,
     deleted: true,
     archived: true,
   });
   // The Chat (and Session) name a sender through the principals list: the stored name, flagged.
   const principals = await t.app.inject({
     method: "GET",
-    url: `/api/principals?refs=${branch.ref}`,
+    url: `/api/principals?refs=${session.ref}`,
     headers: { cookie },
   });
   expect(principals.json().principals).toEqual([
-    expect.objectContaining({ ref: branch.ref, handle: name, name, deleted: true }),
+    expect.objectContaining({ ref: session.ref, handle: name, name, deleted: true }),
   ]);
   // The task thread: its creator and its comment's author.
   const task = await t.app.inject({
@@ -1092,7 +1092,7 @@ test("a human deletes an archived branch: its own data and config dir go, every 
     url: `/api/tasks/${made.task.key}`,
     headers: { cookie },
   });
-  const shown = { kind: "agent", ref: branch.ref, handle: name, deleted: true };
+  const shown = { kind: "agent", ref: session.ref, handle: name, deleted: true };
   expect(task.json().createdBy).toEqual(shown);
   // The task list's creator too.
   const list = await t.app.inject({ method: "GET", url: "/api/tasks", headers: { cookie } });
@@ -1114,7 +1114,7 @@ test("a human deletes an archived branch: its own data and config dir go, every 
   // stored name, marked, never `~<ref>`.
   const [sent] = await t.sql<
     { id: string }[]
-  >`select id from messages where from_id = ${branch.id}`;
+  >`select id from messages where from_id = ${session.id}`;
   const joined = await t.app.store.pendingRow(sent?.id ?? "");
   expect(joined.fromHandle).toBe(label);
   // An agent reading the task gets the marked name, bare: tool results keep " (deleted)".
@@ -1132,26 +1132,26 @@ test("a human deletes an archived branch: its own data and config dir go, every 
   expect(inbox.json().chats).toEqual([]);
   // Gone from every reader of the agent itself.
   expect(
-    (await t.app.inject({ method: "GET", url: `/api/agents/${branch.ref}`, headers: { cookie } }))
+    (await t.app.inject({ method: "GET", url: `/api/agents/${session.ref}`, headers: { cookie } }))
       .statusCode,
   ).toBe(404);
   expect(
     (
       await t.app.inject({
         method: "POST",
-        url: `/api/agents/${branch.ref}/unarchive`,
+        url: `/api/agents/${session.ref}/unarchive`,
         headers: { cookie },
       })
     ).statusCode,
   ).toBe(404);
-  expect((await del(branch.ref)).statusCode).toBe(404);
+  expect((await del(session.ref)).statusCode).toBe(404);
 });
 
-test("after delete, a new branch can take the same name, and the old mentions still resolve to the deleted one", async () => {
+test("after delete, a new session can take the same name, and the old mentions still resolve to the deleted one", async () => {
   await renamedParent();
-  const { branch: old } = await archivedBranch("pricing");
+  const { session: old } = await archivedSession("pricing");
   expect((await del(old.ref)).statusCode).toBe(204);
-  const { branch: fresh } = await startBranch("pricing");
+  const { session: fresh } = await startSession("pricing");
   expect(fresh.handle).toBe(old.handle);
   expect(fresh.ref).not.toBe(old.ref);
   const facing = await t.app.store.facing(
@@ -1164,28 +1164,28 @@ test("after delete, a new branch can take the same name, and the old mentions st
   );
 });
 
-test("a deleted branch gets nothing redirected: a message to it is refused, a comment doesn't reach it and its schedule is skipped", async () => {
-  const { branch } = await startBranch("pricing");
-  const made = await t.app.tasks.create(await agentActor(t.app.db, branch.id), {
+test("a deleted session gets nothing redirected: a message to it is refused, a comment doesn't reach it and its schedule is skipped", async () => {
+  const { session } = await startSession("pricing");
+  const made = await t.app.tasks.create(await agentActor(t.app.db, session.id), {
     title: "Check the price",
   });
   const { item } = await t.app.schedules.create(
     { kind: "human", id: or.id },
-    { target: branch.ref, cron: "0 9 * * *", timezone: "UTC", body: "Daily price check." },
+    { target: session.ref, cron: "0 9 * * *", timezone: "UTC", body: "Daily price check." },
   );
-  await t.app.agents.archive(branch.ref, human());
-  expect((await del(branch.ref)).statusCode).toBe(204);
+  await t.app.agents.archive(session.ref, human());
+  expect((await del(session.ref)).statusCode).toBe(204);
   const res = await t.app.inject({
     method: "POST",
     url: "/api/messages",
     headers: { cookie },
-    payload: { to: [branch.ref], body: "Is the price final?", urgent: false },
+    payload: { to: [session.ref], body: "Is the price final?", urgent: false },
   });
   expect(res.json().results).toEqual([
     expect.objectContaining({ status: "refused", code: "archived" }),
   ]);
   const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
-  const r = await t.app.tasks.comment(asOr, made.task.key, `<@${branch.ref}> did you check it?`);
+  const r = await t.app.tasks.comment(asOr, made.task.key, `<@${session.ref}> did you check it?`);
   expect(r.notReached).toEqual([expect.objectContaining({ reason: "archived" })]);
   await t.sql`update schedules set next_run_at = now() - interval '1 minute'
     where number = ${Number(item.key.slice(2))}`;
@@ -1197,38 +1197,38 @@ test("a deleted branch gets nothing redirected: a message to it is refused, a co
   expect(n?.n).toBe(0);
 });
 
-test("an agent can't delete a branch", async () => {
-  const { branch, p } = await archivedBranch();
+test("an agent can't delete a session", async () => {
+  const { session, p } = await archivedSession();
   // The REST API never reads an agent's token, and the service refuses an agent actor.
-  expect((await del(branch.ref, { authorization: `Bearer ${tokenOf(p)}` })).statusCode).toBe(401);
+  expect((await del(session.ref, { authorization: `Bearer ${tokenOf(p)}` })).statusCode).toBe(401);
   expect(
-    (await del(branch.ref, { authorization: `Bearer ${tokenOf(parentProc)}` })).statusCode,
+    (await del(session.ref, { authorization: `Bearer ${tokenOf(parentProc)}` })).statusCode,
   ).toBe(401);
   await expect(
-    t.app.agents.deleteBranch(branch.ref, await agentActor(t.app.db, cpo.id)),
+    t.app.agents.deleteSession(session.ref, await agentActor(t.app.db, cpo.id)),
   ).rejects.toMatchObject({ status: 409, code: "human_only" });
-  expect(await tombstoneOf(branch.id)).toMatchObject({ handle: branch.handle, deleted: false });
+  expect(await tombstoneOf(session.id)).toMatchObject({ handle: session.handle, deleted: false });
 });
 
-test("a live branch can't be deleted, nor an archived agent that isn't a branch", async () => {
-  const { branch } = await startBranch("pricing");
-  const live = await del(branch.ref);
+test("a live session can't be deleted, nor an archived agent that isn't a session", async () => {
+  const { session } = await startSession("pricing");
+  const live = await del(session.ref);
   expect(live.statusCode).toBe(409);
   expect(live.json().error.code).toBe("not_archived");
-  expect(await tombstoneOf(branch.id)).toMatchObject({ handle: branch.handle, deleted: false });
+  expect(await tombstoneOf(session.id)).toMatchObject({ handle: session.handle, deleted: false });
   await t.seedAgent({ handle: "solo" });
   const solo = (await agentRowOf(t.app, "solo")) as AgentRecord;
   await t.app.agents.archive(solo.ref, human());
   const other = await del(solo.ref);
   expect(other.statusCode).toBe(409);
-  expect(other.json().error.code).toBe("not_a_branch");
+  expect(other.json().error.code).toBe("not_a_session");
   expect(await tombstoneOf(solo.id)).toMatchObject({ handle: "solo", deleted: false });
 });
 
-test("the Ended list has no branches; ended=branches lists the archived ones, not deleted or live", async () => {
-  const { branch: kept } = await archivedBranch("pricing");
-  const { branch: gone } = await archivedBranch("legal");
-  await startBranch("live");
+test("the Ended list has no sessions; ended=sessions lists the archived ones, not deleted or live", async () => {
+  const { session: kept } = await archivedSession("pricing");
+  const { session: gone } = await archivedSession("legal");
+  await startSession("live");
   await t.seedAgent({ handle: "solo" });
   await t.app.agents.archive(t.seededRef("solo"), human());
   expect((await del(gone.ref)).statusCode).toBe(204);
@@ -1237,5 +1237,5 @@ test("the Ended list has no branches; ended=branches lists the archived ones, no
       .json()
       .agents.map((a: { ref: string }) => a.ref);
   expect(await list("only")).toEqual([t.seededRef("solo")]);
-  expect(await list("branches")).toEqual([kept.ref]);
+  expect(await list("sessions")).toEqual([kept.ref]);
 });

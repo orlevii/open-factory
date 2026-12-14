@@ -53,7 +53,7 @@ import { noForward, noopTokens, sendAs, silentLog } from "./testing/runtime-harn
  * claude path as a local child (the fake claude), so no test seam exists in production code.
  */
 
-/** B1 has no branch kind: a second process of one workspace exists only through this stub (B2 adds the real case). */
+/** B1 has no session kind: a second process of one workspace exists only through this stub (B2 adds the real case). */
 const owners = vi.hoisted(() => new Map<string, string>());
 /** The owners' refs, by id, for the transport's `ownerOf`. */
 const ownerRefs = new Map<string, string>();
@@ -903,7 +903,7 @@ test("a second process's start doesn't stop the running container", async () => 
   expect(w.rt.live().status).toBe("idle");
 });
 
-test("a branch's failed start or termination doesn't stop or remove the owner's running container", async () => {
+test("a session's failed start or termination doesn't stop or remove the owner's running container", async () => {
   const w = await setup();
   await idleAgent(w);
   const running = container(w)?.id;

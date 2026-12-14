@@ -125,7 +125,7 @@ export type PendingRow = MessageRow & {
   scheduleZone: string | null;
   authorMention: string | null;
   authorKind: "human" | "agent" | null;
-  /** B3 §8.3: the archived branch a redirected row was meant for, as a `<@ref>` mention (the envelope's `for`). */
+  /** B3 §8.3: the archived session a redirected row was meant for, as a `<@ref>` mention (the envelope's `for`). */
   redirectedFromMention: string | null;
 };
 export interface MessageLookup {
@@ -459,15 +459,15 @@ export class EventStore {
       .orderBy(asc(agents.lastActivityAt), asc(agents.id));
     return rows.map((r) => r.agent);
   }
-  /** B3 §8.1: live branches idle since before `cutoff` (the 24-hour archive's candidates; the runtime is checked after). */
-  async idleBranchCandidates(cutoff: Date): Promise<AgentRecord[]> {
+  /** B3 §8.1: live sessions idle since before `cutoff` (the 24-hour archive's candidates; the runtime is checked after). */
+  async idleSessionCandidates(cutoff: Date): Promise<AgentRecord[]> {
     const rows = await this.db
       .select({ agent: agentRecordColumns })
       .from(agents)
       .innerJoin(principals, eq(principals.id, agents.id))
       .where(
         and(
-          eq(agents.kind, "branch"),
+          eq(agents.kind, "session"),
           isNull(agents.terminatedAt),
           isNull(agents.archivedAt),
           lt(agents.lastActivityAt, cutoff),
@@ -1218,7 +1218,7 @@ export class EventStore {
    * `owed`: the distinct principals whose rows were delivered to it in the loop and still wait for its answer, in
    * first-delivered order. Owed (spec §4.5, the CPO's rule): a human's message, a task assigned to the agent, and a
    * task comment that mentions it (stored text holds `<@ref>` or `<@ref|handle>`). A row redirected from an archived
-   * branch (B3 §8.3, Q62) counts by the same rules, and its comment also when it mentions that branch. Never owed: an agent's message (a
+   * session (B3 §8.3, Q62) counts by the same rules, and its comment also when it mentions that session. Never owed: an agent's message (a
    * report's update doesn't make its manager owe a reply), a comment that reached it only as the assignee, Brownie and
    * scheduled rows. A message is answered by a message from the agent to that sender; a task row by that or by a
    * comment of the agent on that task.
@@ -1282,7 +1282,7 @@ export class EventStore {
   }
 
   /**
-   * A branch's brief as sent (B3 Q111, `agents.brief_message_id`): its id, body and sender, with the sender's kind.
+   * A session's brief as sent (B3 Q111, `agents.brief_message_id`): its id, body and sender, with the sender's kind.
    * Undefined when it has none (any other kind, or a brief that was refused), never another message to it.
    */
   async briefOf(
@@ -1320,7 +1320,7 @@ export class EventStore {
       /** `loop_held` parks the row under an open loop hold (I8 §6.3); it is never handed over. */
       state?: "pending" | "loop_held";
       loopHoldId?: string | null;
-      /** B3 §8.3: the archived branch this row was meant for (`toAgentId` is its parent). */
+      /** B3 §8.3: the archived session this row was meant for (`toAgentId` is its parent). */
       redirectedFrom?: string | null;
     },
     tx: Exec = this.db,
@@ -1358,7 +1358,7 @@ export class EventStore {
       urgent: boolean;
       clientMessageId: string;
       attachments?: MessageAttachment[] | null;
-      /** B3 §8.3: the archived branch this row was meant for (`toAgentId` is its parent). */
+      /** B3 §8.3: the archived session this row was meant for (`toAgentId` is its parent). */
       redirectedFrom?: string | null;
     },
     tx: Exec = this.db,
@@ -1450,7 +1450,7 @@ export class EventStore {
       /** `loop_held` parks the row under an open loop hold (I8 §6.3); it is never handed over. */
       state?: "pending" | "loop_held";
       loopHoldId?: string | null;
-      /** B3 §8.3: the archived branch this row was meant for (`toAgentId` is its parent). */
+      /** B3 §8.3: the archived session this row was meant for (`toAgentId` is its parent). */
       redirectedFrom?: string;
     },
   ): Promise<PendingRow> {

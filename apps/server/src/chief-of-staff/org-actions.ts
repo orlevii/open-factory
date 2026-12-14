@@ -472,7 +472,7 @@ export class OrgActions {
   }
 
   /**
-   * B2 §10 (Q79): an action shown in an agent's own Chat with each of `humans` (a branch's start, in its parent's
+   * B2 §10 (Q79): an action shown in an agent's own Chat with each of `humans` (a session's start, in its parent's
    * Chat): one `chat_action` row from `from` to each, carrying who acted, then that human's Chat is told. No frame and
    * no Inbox item. `turnOf` is the agent whose open turn the action happened in, when an agent acted. Never throws.
    */

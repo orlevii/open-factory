@@ -320,7 +320,7 @@ export const sendMessagesResultSchema = z.object({
   code: z.enum(REFUSAL_CODES).optional(),
   /**
    * B3 §8.3: `to` is an archived session and the message went to its parent: the parent's mention, and the note
-   * "<@session> is archived; delivered to <@parent>."
+   * "<@session> has ended; delivered to <@parent>."
    */
   deliveredTo: z.array(z.string()).optional(),
   note: z.string().optional(),

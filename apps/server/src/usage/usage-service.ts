@@ -123,12 +123,12 @@ function add(a: Totals, b: Totals): Totals {
 }
 
 /**
- * `c` (an `agents` row) counts in persistent agent `parent`'s spawned usage: a spawned agent or branch of it, or one a
- * branch of it spawned (I2), so every turn rolls up to exactly one top-level row.
+ * `c` (an `agents` row) counts in persistent agent `parent`'s spawned usage: a spawned agent or session of it, or one a
+ * session of it spawned (I2), so every turn rolls up to exactly one top-level row.
  */
 const spawnedBy = (parent: SQL) =>
-  sql`c.kind in ('ephemeral','branch') and (c.reports_to = ${parent} or c.reports_to in (
-    select b.id from agents b where b.kind = 'branch' and b.reports_to = ${parent}))`;
+  sql`c.kind in ('ephemeral','session') and (c.reports_to = ${parent} or c.reports_to in (
+    select b.id from agents b where b.kind = 'session' and b.reports_to = ${parent}))`;
 const arr = (v: unknown) => (v as Raw[] | null) ?? [];
 
 /**
@@ -136,13 +136,13 @@ const arr = (v: unknown) => (v as Raw[] | null) ?? [];
  * never re-typed. Always true for the system.
  */
 /**
- * `plainHandle` for raw SQL (B4 Q117): a deleted branch's `~<ref>` handle reads as its stored display name, bare; the
+ * `plainHandle` for raw SQL (B4 Q117): a deleted session's `~<ref>` handle reads as its stored display name, bare; the
  * row says `deleted` (`gone`) and the web marks it.
  */
 function plainName(id: SQL, handle: SQL): SQL {
   return sql`case when left(${handle}, 1) = '~' then coalesce((select d.display_name from agents d where d.id = ${id} and d.deleted_at is not null), ${handle}) else ${handle} end`;
 }
-/** Whether the handle is a deleted branch's tombstone (`isDeleted` for raw SQL); false for a null one. */
+/** Whether the handle is a deleted session's tombstone (`isDeleted` for raw SQL); false for a null one. */
 function gone(handle: SQL): SQL {
   return sql`coalesce(left(${handle}, 1) = '~', false)`;
 }
@@ -232,7 +232,7 @@ export class UsageService {
                ${prefixed("own")}, s.*
         from agents a
         join principals ap on ap.id = a.id
-        left join agents sp on a.kind in ('ephemeral','branch') and sp.id = a.reports_to and ${seen(sql`sp.id`, viewer)}
+        left join agents sp on a.kind in ('ephemeral','session') and sp.id = a.reports_to and ${seen(sql`sp.id`, viewer)}
         left join principals spp on spp.id = sp.id
         left join w on w.agent_id = a.id
         left join lateral (
@@ -261,7 +261,7 @@ export class UsageService {
           ref: String(a.ref),
           handle: String(a.handle),
           displayName: String(a.display_name),
-          kind: a.kind === "branch" ? "branch" : spawned ? "persistent" : "ephemeral",
+          kind: a.kind === "session" ? "session" : spawned ? "persistent" : "ephemeral",
           ...flag(a.deleted),
           ...(a.spawner_ref
             ? {
@@ -392,7 +392,7 @@ export class UsageService {
         handle: String(r.handle),
         ...flag(r.deleted),
         displayName: String(r.display_name),
-        kind: r.kind === "ephemeral" || r.kind === "branch" ? r.kind : "persistent",
+        kind: r.kind === "ephemeral" || r.kind === "session" ? r.kind : "persistent",
       },
       timezone: p.tz,
       total: totals(r.total as Raw),

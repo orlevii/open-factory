@@ -87,11 +87,11 @@ export function compactedSession(anchor: string, summary: string, postTokens = 3
 }
 
 /**
- * A branch's own session JSONL after its first turn: the copy of `claudeSession(anchor)` up to the anchor, then the
- * branch's own prompt and reply in `sessionId`. `foreign` puts the source's in-flight prompt (session `sess-p`) right
- * after the anchor, as a fork that carried it would; `"rewritten"` gives that line the branch's own `sessionId` (D61).
+ * A session's own session JSONL after its first turn: the copy of `claudeSession(anchor)` up to the anchor, then the
+ * session's own prompt and reply in `sessionId`. `foreign` puts the source's in-flight prompt (session `sess-p`) right
+ * after the anchor, as a fork that carried it would; `"rewritten"` gives that line the session's own `sessionId` (D61).
  */
-export function branchSession(
+export function sessionTranscript(
   anchor: string,
   sessionId: string,
   o: { foreign?: boolean | "rewritten" } = {},

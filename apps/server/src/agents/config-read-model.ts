@@ -63,12 +63,12 @@ export class ConfigReadModel {
       })
       .from(schema.agents)
       .innerJoin(schema.principals, eq(schema.principals.id, schema.agents.id))
-      // A branch has no config of its own (it runs its parent's), so it carries and uses nothing: the parent is the user.
+      // A session has no config of its own (it runs its parent's), so it carries and uses nothing: the parent is the user.
       .where(
         and(
           visibleAgents(viewer),
           isNull(schema.agents.terminatedAt),
-          ne(schema.agents.kind, "branch"),
+          ne(schema.agents.kind, "session"),
         ),
       );
     const yamls = new Map((await this.d.configs.all()).map((c) => [c.ref, c.yaml]));

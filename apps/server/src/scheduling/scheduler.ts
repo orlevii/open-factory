@@ -4,11 +4,11 @@ import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
-import { deliveryTarget, parentsOfBranches } from "../branching/redirect.ts";
 import { isDeadlock } from "../db-errors.ts";
 import { type GuardResult, type LoopGuard, pairOf } from "../messaging/loop-guard.ts";
 import { principalById } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
+import { deliveryTarget, parentsOfSessions } from "../sessions/redirect.ts";
 import { backoffMs, DUE_BATCH, LATE_MS, TICK_MAX_MS, TICK_MIN_MS } from "./limits.ts";
 import type { ScheduleStore } from "./schedule-store.ts";
 
@@ -249,10 +249,10 @@ export class Scheduler {
   private async fireOnce(id: string, targetAgentId: string): Promise<Outcome> {
     const now = this.d.now();
     const out = await this.d.db.transaction(async (tx): Promise<Outcome> => {
-      // B3 §8.3: a branch target's parent is locked with it, for the redirect.
+      // B3 §8.3: a session target's parent is locked with it, for the redirect.
       const locked = await this.d.schedules.lockAgents(tx, [
         { id: targetAgentId, mode: "share" },
-        ...(await parentsOfBranches(tx, [targetAgentId])).map((id) => ({
+        ...(await parentsOfSessions(tx, [targetAgentId])).map((id) => ({
           id,
           mode: "share" as const,
         })),
@@ -290,7 +290,7 @@ export class Scheduler {
         return { progress: true };
       }
       const base = { nextRunAt: f.next, failCount: 0, retryAt: null, updatedAt: now };
-      // B3 §8.3: an archived branch's firing goes to its live parent, marked; any other archived target is skipped.
+      // B3 §8.3: an archived session's firing goes to its live parent, marked; any other archived target is skipped.
       const to = target.archivedAt
         ? await deliveryTarget(tx, target.id)
         : { toId: target.id, redirectedFrom: undefined };

@@ -264,21 +264,21 @@ test("a mention item: from the agent or the human author, with the task and a de
   });
 });
 
-// B4 Q117, Q132: a deleted branch (its tombstone, as `DELETE /api/agents/:ref` leaves it) in Or's Inbox.
-async function deleteAsBranchOf(handle: string, parent: string) {
-  await h.sql`update agents set kind = 'branch', display_name = 'Factory CPO · pricing',
+// B4 Q117, Q132: a deleted session (its tombstone, as `DELETE /api/agents/:ref` leaves it) in Or's Inbox.
+async function deleteAsSessionOf(handle: string, parent: string) {
+  await h.sql`update agents set kind = 'session', display_name = 'Factory CPO · pricing',
     reports_to = (select id from principals where handle = ${parent}), archived_at = now(), deleted_at = now()
     where id = (select id from principals where handle = ${handle})`;
   await h.sql`update principals set handle = '~' || ref where handle = ${handle}`;
 }
 
-test("an Inbox row for a deleted branch has deleted and parentRef (its parent's Chat opens); one whose parent the viewer can't see has no parentRef", async () => {
+test("an Inbox row for a deleted session has deleted and parentRef (its parent's Chat opens); one whose parent the viewer can't see has no parentRef", async () => {
   const { or, agent } = await actors();
   await h.app.tasks.create(or, { title: "Plan", assignee: "bob" });
   await h.app.tasks.comment(agent, "T-1", "@or can you confirm?");
   await h.sql`update agents set reports_to = ${orId} where id = ${agent.id}`;
   await h.app.router.forward({ agentId: agent.id, fact: "errored", body: "@ada is errored." });
-  await deleteAsBranchOf("ada", "bob");
+  await deleteAsSessionOf("ada", "bob");
   const bobRef = await h.refOf("bob");
   const items = (await get("/api/inbox")).json().items as Record<string, unknown>[];
   expect(items.find((i) => i.kind === "mention")).toMatchObject({

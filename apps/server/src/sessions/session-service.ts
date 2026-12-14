@@ -21,7 +21,7 @@ import { ownerRef } from "../agents/workspace-owner.ts";
 import type { OrgActions } from "../chief-of-staff/org-actions.ts";
 import { ApiError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
-import type { BranchStarter } from "../messaging/peer-body.ts";
+import type { SessionStarter } from "../messaging/peer-body.ts";
 import type { Router, Sender } from "../messaging/router.ts";
 import type { PublishPrincipal } from "../principals/principal-events.ts";
 import {
@@ -36,10 +36,10 @@ import { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
 import { SafeFs } from "../workspace/safe-fs.ts";
 import {
-  type BranchHandleFailure,
-  branchDisplayName,
-  claimBranchHandle,
+  claimSessionHandle,
   handleHolderOf,
+  type SessionHandleFailure,
+  sessionDisplayName,
 } from "./handle.ts";
 
 /**
@@ -50,48 +50,47 @@ export const compactThreshold = (window?: number): number =>
   window !== undefined && window > 200_000 ? Math.floor(window / 2) : 100_000;
 
 /** The CPO's copy (B2 plan header). */
-export const NO_COMPLETED_TURN = "You can branch once this turn ends.";
-export const BRANCHING_OFF = "Branching isn't available for Codex agents yet.";
+export const NO_COMPLETED_TURN = "You can start a session once this turn ends.";
 export const ANCHOR_MISSING = "Couldn't find the parent's last completed turn in its session file.";
-const COPY_FAILED = "Couldn't copy the parent's session for the branch; check the server log.";
-const SHUTTING_DOWN = "Brownie is shutting down; start the branch after it restarts.";
+const COPY_FAILED = "Couldn't copy the parent's session for the session; check the server log.";
+const SHUTTING_DOWN = "Brownie is shutting down; start the session after it restarts.";
 
-/** Who asked for the branch: the agent calling `start_branch`, or the human of the Branch request. */
+/** Who asked for the session: the agent calling `start_session`, or the human of the Session request. */
 export type Starter = { kind: "agent"; id: string } | { kind: "human"; id: string };
 
-export type StartBranch = {
-  /** The original parent: the workspace owner, which the branch reports to. */
+export type StartSession = {
+  /** The original parent: the workspace owner, which the session reports to. */
   parent: AgentRecord;
-  /** Whose session is forked: the parent, or (a sibling, §7.4) the calling branch. */
+  /** Whose session is forked: the parent, or (a sibling, §7.4) the calling session. */
   source: AgentRecord;
   starter: Starter;
   name?: string;
   brief: string;
-  /** The `start_branch` tool call, for the brief's link back to it. */
+  /** The `start_session` tool call, for the brief's link back to it. */
   callId?: string | null;
 };
 
-/** What the locked part leaves for the start: the fork, or why it failed (the branch is then errored). */
+/** What the locked part leaves for the start: the fork, or why it failed (the session is then errored). */
 type Prepared = {
-  branch: AgentRecord;
+  session: AgentRecord;
   peers: PendingRow[];
   fork: { ok: true; from: ForkFrom } | { ok: false; reason: string };
 };
 
 const refuse = (status: number, code: string, message: string, extra?: Record<string, unknown>) =>
   new ApiError(status, code, message, extra);
-const unavailable = (message: string) => refuse(409, "branching_unavailable", message);
+const unavailable = (message: string) => refuse(409, "sessions_unavailable", message);
 
 /** `<from>`'s path relative to `root`, for `SafeFs` (which refuses one outside it). */
 const rel = (root: string, abs: string) => path.relative(root, abs);
 
 /**
- * `BranchService.start` (B2 §7.3): checks, the row, the snapshot of the source session at its last completed turn,
- * the branch's files, the parent's passive note and the action rows, all inside the owner's workspace lock; then, in
+ * `SessionService.start` (B2 §7.3): checks, the row, the snapshot of the source session at its last completed turn,
+ * the session's files, the parent's passive note and the action rows, all inside the owner's workspace lock; then, in
  * the background, the fork start, an optional compaction around the brief, and the brief as the first message.
  */
-export class BranchService {
-  /** One Restart's fork check, re-fork and brief resend at a time per branch, so two at once send the brief once. */
+export class SessionService {
+  /** One Restart's fork check, re-fork and brief resend at a time per session, so two at once send the brief once. */
   private readonly restarts = new KeyedMutex();
 
   constructor(
@@ -112,69 +111,69 @@ export class BranchService {
   ) {}
 
   /**
-   * Starts a branch. Returns once the snapshot is written (the tool's answer), with `started`: the background start,
-   * which never rejects (a failure errors the branch like any start). A refusal throws an `ApiError` with the spec §10
+   * Starts a session. Returns once the snapshot is written (the tool's answer), with `started`: the background start,
+   * which never rejects (a failure errors the session like any start). A refusal throws an `ApiError` with the spec §10
    * code and creates nothing.
    */
-  async start(i: StartBranch): Promise<{ branch: AgentRecord; started: Promise<void> }> {
+  async start(i: StartSession): Promise<{ session: AgentRecord; started: Promise<void> }> {
     if (this.d.closing()) throw refuse(503, "shutting_down", SHUTTING_DOWN);
     const lockRef = await ownerRef(this.d.db, i.parent);
     const prepared = await this.d.workspace.lock.run(lockRef, () => this.locked(i));
-    const { branch } = prepared;
-    // M2: the runtime holds the fork (or its failure) before anything can reach the branch, so a message that comes
+    const { session } = prepared;
+    // M2: the runtime holds the fork (or its failure) before anything can reach the session, so a message that comes
     // once it is published never finds it with no fork to take.
     const rt = await this.armFork(prepared);
-    // The branch exists from here: a failure to publish it is logged, never a reason to drop its brief.
+    // The session exists from here: a failure to publish it is logged, never a reason to drop its brief.
     await this.d
-      .publishPrincipal(branch.id)
+      .publishPrincipal(session.id)
       .catch((err: unknown) =>
-        this.d.log.error({ err, agent: branch.handle }, "publishing a branch failed"),
+        this.d.log.error({ err, agent: session.handle }, "publishing a session failed"),
       );
-    // Errored only once published, so the parent's `errored` fact names a branch it can resolve; still before the brief,
+    // Errored only once published, so the parent's `errored` fact names a session it can resolve; still before the brief,
     // which then only queues (Q90): a Restart forks again and delivers it.
     if (rt && !prepared.fork.ok) await rt.forkFailed(prepared.fork.reason);
     this.d.router.handOffRows(prepared.peers);
-    await this.recordAction(i, branch);
+    await this.recordAction(i, session);
     const started = this.launch(i, prepared, rt).catch((err: unknown) =>
-      this.d.log.error({ err, agent: branch.handle }, "starting a branch failed"),
+      this.d.log.error({ err, agent: session.handle }, "starting a session failed"),
     );
-    return { branch, started };
+    return { session, started };
   }
 
   /**
-   * The branch's runtime with its fork set (`forkOnStart`); a failed fork is set by `start` once the branch is
-   * published. Undefined (logged) when the runtime can't be loaded: the brief still queues, and the branch's first
+   * The session's runtime with its fork set (`forkOnStart`); a failed fork is set by `start` once the session is
+   * published. Undefined (logged) when the runtime can't be loaded: the brief still queues, and the session's first
    * start refuses with `FORK_LOST` until a Restart forks it again.
    */
   private async armFork(p: Prepared): Promise<AgentRuntime | undefined> {
-    const rt = await this.d.runtimes.load(p.branch.id).catch((err: unknown) => {
-      this.d.log.error({ err, agent: p.branch.handle }, "loading a branch's runtime failed");
+    const rt = await this.d.runtimes.load(p.session.id).catch((err: unknown) => {
+      this.d.log.error({ err, agent: p.session.handle }, "loading a session's runtime failed");
       return undefined;
     });
     if (rt && p.fork.ok) rt.forkOnStart(p.fork.from);
     return rt;
   }
 
-  private async locked(i: StartBranch): Promise<Prepared> {
+  private async locked(i: StartSession): Promise<Prepared> {
     const { db, store } = this.d;
     const parent = await store.agentByIdSystem(i.parent.id);
     const source = await store.agentByIdSystem(i.source.id);
     if (!parent || !source) throw refuse(404, "agent_not_found", "That agent no longer exists.");
-    // §7.1: a live persistent agent that isn't a Chief of Staff; the source is it or one of its live branches.
+    // §7.1: a live persistent agent that isn't a Chief of Staff; the source is it or one of its live sessions.
     if (parent.archivedAt || parent.terminatedAt)
-      throw unavailable(`@${parent.handle} has ended, so it can't have branches.`);
+      throw unavailable(`@${parent.handle} has ended, so it can't have sessions.`);
     if (parent.chiefOfStaff || parent.kind !== "persistent")
-      throw unavailable(`@${parent.handle} can't have branches.`);
+      throw unavailable(`@${parent.handle} can't have sessions.`);
     if (
       source.archivedAt ||
       source.terminatedAt ||
-      !(source.id === parent.id || (source.kind === "branch" && source.reportsTo === parent.id))
+      !(source.id === parent.id || (source.kind === "session" && source.reportsTo === parent.id))
     )
-      throw unavailable(`@${source.handle} can't start a branch of @${parent.handle}.`);
+      throw unavailable(`@${source.handle} can't start a session of @${parent.handle}.`);
     const harness = await this.d.resolver.harnessOf(parent, this.d.runtimes.startedOf(parent.id));
     if (!harness) throw unavailable(`@${parent.handle}'s configuration can't be read.`);
-    if (!this.d.harnesses.get(harness).harnessCapabilities.branches)
-      throw unavailable(BRANCHING_OFF);
+    if (!this.d.harnesses.get(harness).harnessCapabilities.sessions)
+      throw unavailable(`@${parent.handle} can't have sessions.`);
     // Review Focus 2: no closed turn at all is a refusal and makes no row. A closed turn without an anchor (one
     // recorded before anchors, or not a clean end) is a missing anchor, below.
     const [closed] = await db
@@ -187,42 +186,42 @@ export class BranchService {
         "no_completed_turn",
         i.starter.kind === "agent"
           ? NO_COMPLETED_TURN
-          : `@${source.handle} can branch once it finishes a turn.`,
+          : `@${source.handle} can start a session once it finishes a turn.`,
       );
     const brief = await this.checkedBrief(i);
-    const named = await claimBranchHandle(parent.handle, i.name, handleHolderOf(db), (handle) =>
+    const named = await claimSessionHandle(parent.handle, i.name, handleHolderOf(db), (handle) =>
       this.insert(parent, handle, i.name, brief),
     );
     if (!named.ok) throw handleRefusal(named);
-    const branch = named.claimed;
-    const fork = await this.snapshot(parent, source, branch, harness).catch((err: unknown) => {
+    const session = named.claimed;
+    const fork = await this.snapshot(parent, source, session, harness).catch((err: unknown) => {
       this.d.log.error(
-        { err, agent: branch.handle },
-        "copying the source session for a branch failed",
+        { err, agent: session.handle },
+        "copying the source session for a session failed",
       );
       return { ok: false as const, reason: COPY_FAILED };
     });
     if (!fork.ok)
-      this.d.log.warn({ agent: branch.handle, reason: fork.reason }, "a branch's fork failed");
-    // Step 5: the parent alone hears of it, passively (Q67), whatever became of the fork: the branch exists.
+      this.d.log.warn({ agent: session.handle, reason: fork.reason }, "a session's fork failed");
+    // Step 5: the parent alone hears of it, passively (Q67), whatever became of the fork: the session exists.
     const startedBy = await this.starterForNote(i, parent);
     const peers = await db.transaction((tx) =>
       this.d.router.persistPeerEvents(
         tx,
-        branch.id,
-        { kind: "branched", startedBy },
+        session.id,
+        { kind: "sessioned", startedBy },
         { managerId: null, peerIds: [] },
       ),
     );
-    return { branch, peers, fork };
+    return { session, peers, fork };
   }
 
   /**
-   * Q90: before a Restart of a branch with no session and no fork to take (where a failed fork leaves it; one with a
+   * Q90: before a Restart of a session with no session and no fork to take (where a failed fork leaves it; one with a
    * session resumes it, D62), fork again: from its kept snapshot, else cut again at the parent's current last completed
-   * turn. A fork that still fails keeps the branch errored (`fork_failed`, with the reason) and refuses the Restart (409
+   * turn. A fork that still fails keeps the session errored (`fork_failed`, with the reason) and refuses the Restart (409
    * `fork_failed`). A fork taken sends the brief again when the first one isn't still waiting (D59). Else: no-op.
-   * The check, the re-fork and the resend are one step per branch: a second Restart at the same time finds the fork
+   * The check, the re-fork and the resend are one step per session: a second Restart at the same time finds the fork
    * already taken and sends nothing.
    */
   forkBeforeRestart(
@@ -230,31 +229,31 @@ export class BranchService {
     rt: Pick<AgentRuntime, "needsFork" | "takenOver" | "forkFailed" | "refork">,
   ): Promise<void> {
     return this.restarts.run(agentId, async () => {
-      const branch = await this.d.store.agentByIdSystem(agentId);
-      if (branch?.kind !== "branch" || branch.archivedAt || branch.terminatedAt) return;
-      if (rt.takenOver() || !rt.needsFork(branch.sessionId)) return; // the Restart refuses or resumes by itself
-      const fork = await this.refork(branch);
+      const session = await this.d.store.agentByIdSystem(agentId);
+      if (session?.kind !== "session" || session.archivedAt || session.terminatedAt) return;
+      if (rt.takenOver() || !rt.needsFork(session.sessionId)) return; // the Restart refuses or resumes by itself
+      const fork = await this.refork(session);
       if (!fork.ok) {
         await rt.forkFailed(fork.reason);
         throw new RecoveryRefusedError("fork_failed", fork.reason);
       }
       await rt.refork(fork.from);
-      await this.resendBrief(branch);
+      await this.resendBrief(session);
     });
   }
 
   /**
    * Q90's new fork, inside the owner's workspace lock: the kept snapshot, or a new cut of the parent's session. M1: the
-   * kept snapshot only when the fork was lost (`FORK_LOST`) or its copy failed, or the branch isn't errored; a fork that
+   * kept snapshot only when the fork was lost (`FORK_LOST`) or its copy failed, or the session isn't errored; a fork that
    * carried the parent's turn (or any other failure) cuts again.
    */
-  private async refork(branch: AgentRecord): Promise<Prepared["fork"]> {
+  private async refork(session: AgentRecord): Promise<Prepared["fork"]> {
     const keep =
-      branch.errorKind !== "fork_failed" ||
-      branch.lastError === FORK_LOST ||
-      branch.lastError === COPY_FAILED;
-    const parent = branch.reportsTo
-      ? await this.d.store.agentByIdSystem(branch.reportsTo)
+      session.errorKind !== "fork_failed" ||
+      session.lastError === FORK_LOST ||
+      session.lastError === COPY_FAILED;
+    const parent = session.reportsTo
+      ? await this.d.store.agentByIdSystem(session.reportsTo)
       : undefined;
     if (!parent) return { ok: false, reason: ANCHOR_MISSING };
     const harness = await this.d.resolver.harnessOf(parent, this.d.runtimes.startedOf(parent.id));
@@ -262,45 +261,45 @@ export class BranchService {
     const lockRef = await ownerRef(this.d.db, parent);
     return this.d.workspace.lock
       .run(lockRef, async () => {
-        const kept = keep ? await this.keptSnapshot(parent, branch, harness) : undefined;
-        return kept ?? (await this.snapshot(parent, parent, branch, harness));
+        const kept = keep ? await this.keptSnapshot(parent, session, harness) : undefined;
+        return kept ?? (await this.snapshot(parent, parent, session, harness));
       })
       .catch((err: unknown) => {
-        this.d.log.error({ err, agent: branch.handle }, "forking a branch again failed");
+        this.d.log.error({ err, agent: session.handle }, "forking a session again failed");
         return { ok: false as const, reason: COPY_FAILED };
       });
   }
 
   /**
-   * The snapshot a branch's first fork wrote (Claude: `<branch cfg>/projects/<encoded>/<branch id>.jsonl`), as a fork:
+   * The snapshot a session's first fork wrote (Claude: `<session cfg>/projects/<encoded>/<session id>.jsonl`), as a fork:
    * its clean point is the anchor. Its source isn't known again, so the fork check compares with the parent's file.
    * Undefined when there is none, or for Codex, whose copied rollout is re-cut from the parent instead (its rollout dir
    * also holds the fork's own thread, so the copy isn't told apart by name).
    */
   private async keptSnapshot(
     parent: AgentRecord,
-    branch: AgentRecord,
+    session: AgentRecord,
     harness: HarnessId,
   ): Promise<Prepared["fork"] | undefined> {
     if (harness !== "claude") return undefined;
     const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
-    const branchDir = this.d.harnesses.get(harness).processDir(workdir, branch.ref, false);
+    const sessionDir = this.d.harnesses.get(harness).processDir(workdir, session.ref, false);
     const file = path.join(
-      branchDir,
+      sessionDir,
       "projects",
       claudeProjectDirName(workdir),
-      `${branch.id}.jsonl`,
+      `${session.id}.jsonl`,
     );
     const text = (await new SafeFs(workdir).readIfRegular(rel(workdir, file)))?.toString("utf8");
     if (!text) return undefined;
     // The snapshot ends at the clean point it was cut at, so cutting it again finds that same point.
     const cut = cutClaudeSession(text);
     if ("error" in cut) return undefined;
-    return { ok: true, from: { snapshotId: branch.id, ...sizeOf(cut), anchor: cut.anchor } };
+    return { ok: true, from: { snapshotId: session.id, ...sizeOf(cut), anchor: cut.anchor } };
   }
 
   /**
-   * Spec §7.5 step 5 (D49): the runtime's one read, after a fork's first turn, of the branch's own session file. Codex
+   * Spec §7.5 step 5 (D49): the runtime's one read, after a fork's first turn, of the session's own session file. Codex
    * is never checked: `thread/fork` at `lastTurnId` writes the new thread from that turn, so nothing after it is carried.
    */
   async checkFork(i: {
@@ -316,9 +315,9 @@ export class BranchService {
       : undefined;
     if (!parent) return "unverifiable";
     const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
-    const branchDir = this.d.harnesses.get(i.harness).processDir(workdir, i.agent.ref, false);
+    const sessionDir = this.d.harnesses.get(i.harness).processDir(workdir, i.agent.ref, false);
     const file = path.join(
-      branchDir,
+      sessionDir,
       "projects",
       claudeProjectDirName(workdir),
       `${i.sessionId}.jsonl`,
@@ -330,7 +329,10 @@ export class BranchService {
     const source = await this.sourceFile(parent, i.harness, i.sourceId);
     const sourceText = source ? await safe.readIfRegular(rel(workdir, source)) : undefined;
     if (sourceText === undefined)
-      this.d.log.warn({ agent: i.agent.handle }, "a branch's source session wasn't found to check");
+      this.d.log.warn(
+        { agent: i.agent.handle },
+        "a session's source session wasn't found to check",
+      );
     return checkForkedSession(
       text.toString("utf8"),
       i.anchor,
@@ -340,7 +342,7 @@ export class BranchService {
   }
 
   /**
-   * The current session file of the fork's source: the agent the fork was cut from (the parent, or one of its branches
+   * The current session file of the fork's source: the agent the fork was cut from (the parent, or one of its sessions
    * for a sibling), else the parent. Undefined when it has no session, or is no longer the parent or one of its reports.
    * Found by the agent, never by a recorded turn: a cut's anchor (a compaction's summary) needn't be any turn's.
    */
@@ -361,7 +363,7 @@ export class BranchService {
   }
 
   /** The brief: 1 to 20,000 characters, its mentions resolved as the starter sees them (an unknown ref refuses). */
-  private async checkedBrief(i: StartBranch): Promise<string> {
+  private async checkedBrief(i: StartSession): Promise<string> {
     if (!i.brief.trim()) throw refuse(400, "validation_error", "Write a brief.");
     if (i.brief.length > BRIEF_MAX)
       throw refuse(400, "validation_error", `A brief can be at most ${BRIEF_MAX} characters.`);
@@ -372,27 +374,27 @@ export class BranchService {
     return (await resolveText(this.d.db, i.brief, i.starter.kind, viewer)).text;
   }
 
-  /** Step 2: the branch's principal and row; undefined when another start took the handle first (M6). */
+  /** Step 2: the session's principal and row; undefined when another start took the handle first (M6). */
   private async insert(
     parent: AgentRecord,
     handle: string,
     name: string | undefined,
     brief: string,
   ): Promise<AgentRecord | undefined> {
-    const branchName = name?.trim() ? name.trim() : null;
+    const sessionName = name?.trim() ? name.trim() : null;
     const at = new Date();
     const id = await this.d.db.transaction(async (tx) => {
-      // Lock order (§5.7), as a spawn locks its spawner: the parent's row `FOR NO KEY UPDATE` first. The branch's FK
+      // Lock order (§5.7), as a spawn locks its spawner: the parent's row `FOR NO KEY UPDATE` first. The session's FK
       // takes only `FOR KEY SHARE`, which an archive's lock doesn't wait on, so without this an archive committing after
-      // the check in `locked` would leave a live branch under an archived parent. Under the lock the parent is either
-      // archived (refused here) or its archive waits and then sees this branch among its live reports.
+      // the check in `locked` would leave a live session under an archived parent. Under the lock the parent is either
+      // archived (refused here) or its archive waits and then sees this session among its live reports.
       const [p] = await tx
         .select({ archivedAt: schema.agents.archivedAt, terminatedAt: schema.agents.terminatedAt })
         .from(schema.agents)
         .where(eq(schema.agents.id, parent.id))
         .for("no key update");
       if (!p || p.archivedAt || p.terminatedAt)
-        throw unavailable(`@${parent.handle} has ended, so it can't have branches.`);
+        throw unavailable(`@${parent.handle} has ended, so it can't have sessions.`);
       const principal = await createPrincipal(tx, "agent", handle).catch((e) => {
         if (e instanceof HandleTakenError) return null;
         throw e;
@@ -400,11 +402,11 @@ export class BranchService {
       if (!principal) return null;
       await tx.insert(schema.agents).values({
         id: principal.id,
-        displayName: branchDisplayName(parent.displayName, branchName, handle),
+        displayName: sessionDisplayName(parent.displayName, sessionName, handle),
         description: "",
-        kind: "branch",
+        kind: "session",
         reportsTo: parent.id,
-        branchName,
+        sessionName,
         brief,
         lastActivityAt: at,
         createdAt: at,
@@ -413,26 +415,26 @@ export class BranchService {
     });
     if (!id) return undefined;
     const row = await this.d.store.agentByIdSystem(id);
-    if (!row) throw new Error(`the branch ${handle} wasn't stored`);
+    if (!row) throw new Error(`the session ${handle} wasn't stored`);
     return row;
   }
 
   /**
    * Steps 3–5: read the source's current session file once, cut it at its last clean point found in that file (never
    * by a recorded turn id: a manual compact's turn records none, so a recorded id falls before the compaction), and
-   * write the branch's copy and memory link. A file with no clean point fails the fork loudly (Review Focus 1).
+   * write the session's copy and memory link. A file with no clean point fails the fork loudly (Review Focus 1).
    */
   private async snapshot(
     parent: AgentRecord,
     source: AgentRecord,
-    branch: AgentRecord,
+    session: AgentRecord,
     harness: HarnessId,
   ): Promise<Prepared["fork"]> {
     const adapter = this.d.harnesses.get(harness);
     const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
     const safe = new SafeFs(workdir);
     const sourceDir = adapter.processDir(workdir, source.ref, source.id === parent.id);
-    const branchDir = adapter.processDir(workdir, branch.ref, false);
+    const sessionDir = adapter.processDir(workdir, session.ref, false);
     const missing = { ok: false as const, reason: ANCHOR_MISSING };
     if (!source.sessionId) return missing;
     if (harness === "codex") {
@@ -446,7 +448,7 @@ export class BranchService {
       if (text === undefined) return missing;
       const last = lastCompletedTurn(text.toString("utf8"));
       if (!last) return missing;
-      await safe.writeFile(rel(workdir, path.join(branchDir, "sessions", found)), text);
+      await safe.writeFile(rel(workdir, path.join(sessionDir, "sessions", found)), text);
       // Memory: Brownie runs Codex with its memories feature off (`--disable memories`), so there is no folder to
       // share (spec §5, checked in B2).
       return {
@@ -462,28 +464,28 @@ export class BranchService {
     const cut = cutClaudeSession(text.toString("utf8"));
     if ("error" in cut) {
       this.d.log.warn(
-        { agent: branch.handle, error: cut.error },
-        "a branch's source had no clean point",
+        { agent: session.handle, error: cut.error },
+        "a session's source had no clean point",
       );
       return missing;
     }
-    // Named by the branch, so a Restart finds it (Q90); kept until the branch is deleted.
-    const snapshotId = branch.id;
-    const branchProject = path.join(branchDir, project);
-    await safe.writeFile(rel(workdir, path.join(branchProject, `${snapshotId}.jsonl`)), cut.lines);
+    // Named by the session, so a Restart finds it (Q90); kept until the session is deleted.
+    const snapshotId = session.id;
+    const sessionProject = path.join(sessionDir, project);
+    await safe.writeFile(rel(workdir, path.join(sessionProject, `${snapshotId}.jsonl`)), cut.lines);
     // The session's sidecar folder (subagents' transcripts), when it has one.
     await copyTree(
       safe,
       rel(workdir, path.join(sourceDir, project, source.sessionId)),
-      rel(workdir, path.join(branchProject, snapshotId)),
+      rel(workdir, path.join(sessionProject, snapshotId)),
     );
-    // Shared memory (Q1): the branch's memory folder is the owner's, created if missing; a relative link, so it holds
+    // Shared memory (Q1): the session's memory folder is the owner's, created if missing; a relative link, so it holds
     // in the container (the workdir is mounted at its own path) and outside it alike.
     const ownerMemory = path.join(adapter.processDir(workdir, parent.ref, true), project, "memory");
     await safe.mkdirp(rel(workdir, ownerMemory));
     await safe.link(
-      rel(workdir, path.join(branchProject, "memory")),
-      path.relative(branchProject, ownerMemory),
+      rel(workdir, path.join(sessionProject, "memory")),
+      path.relative(sessionProject, ownerMemory),
     );
     return {
       ok: true,
@@ -491,13 +493,13 @@ export class BranchService {
     };
   }
 
-  /** The parent's note names a human starter by name, a branch by mention; the parent itself goes unnamed. */
-  private async starterForNote(i: StartBranch, parent: AgentRecord): Promise<BranchStarter> {
+  /** The parent's note names a human starter by name, a session by mention; the parent itself goes unnamed. */
+  private async starterForNote(i: StartSession, parent: AgentRecord): Promise<SessionStarter> {
     if (i.starter.kind === "human")
       return { kind: "human", name: await this.humanName(i.starter.id) };
     if (i.starter.id === parent.id) return { kind: "parent" };
     const p = await principalById(this.d.db, i.starter.id);
-    return p ? { kind: "branch", mention: mentionOf(p.ref) } : { kind: "parent" };
+    return p ? { kind: "session", mention: mentionOf(p.ref) } : { kind: "parent" };
   }
 
   private async humanName(userId: string): Promise<string> {
@@ -509,11 +511,11 @@ export class BranchService {
   }
 
   /**
-   * The `branch_started` row in the parent's Chat (spec §10, Q79): with the human who started it; when the parent
-   * started it, with every human whose message it received in its current loop; when a branch started a sibling, with
-   * that branch's own human starter. Nobody else, and no fallback.
+   * The `session_started` row in the parent's Chat (spec §10, Q79): with the human who started it; when the parent
+   * started it, with every human whose message it received in its current loop; when a session started a sibling, with
+   * that session's own human starter. Nobody else, and no fallback.
    */
-  private async recordAction(i: StartBranch, branch: AgentRecord): Promise<void> {
+  private async recordAction(i: StartSession, session: AgentRecord): Promise<void> {
     try {
       let humans: string[] = [];
       if (i.starter.kind === "human") humans = [i.starter.id];
@@ -528,7 +530,7 @@ export class BranchService {
       await this.d.actions.chatRows(
         { id: i.parent.id, ref: i.parent.ref },
         humans,
-        { verb: "branch_started", subjectKind: "agent", subject: branch.ref },
+        { verb: "session_started", subjectKind: "agent", subject: session.ref },
         i.starter.kind === "human"
           ? { actor: { kind: "human", name: await this.humanName(i.starter.id) } }
           : {
@@ -537,35 +539,35 @@ export class BranchService {
             },
       );
     } catch (err) {
-      this.d.log.error({ err, agent: branch.handle }, "recording a branch's start failed");
+      this.d.log.error({ err, agent: session.handle }, "recording a session's start failed");
     }
   }
 
   /**
-   * B3 §8.1: the `branch_ended` row in the parent's Chat (spec §10, Q79), with no duplicates: the human who ended it;
+   * B3 §8.1: the `session_ended` row in the parent's Chat (spec §10, Q79), with no duplicates: the human who ended it;
    * the human who started it (its brief's sender); and when the parent ended it, every human whose message the parent
    * received in its current loop. Nobody else, and no fallback. `by` null is Brownie (the idle end). Never throws.
    */
   recordEnded(
-    branchId: string,
+    sessionAgentId: string,
     parentId: string,
     ender: { kind: "human" | "agent"; id: string } | null,
   ): Promise<void> {
-    return this.recordLifecycle("branch_ended", branchId, parentId, ender);
+    return this.recordLifecycle("session_ended", sessionAgentId, parentId, ender);
   }
 
-  /** B3 §8.2: the `branch_restored` row, to the same audience as `branch_ended` (Q79). Never throws. */
+  /** B3 §8.2: the `session_restored` row, to the same audience as `session_ended` (Q79). Never throws. */
   recordRestored(
-    branchId: string,
+    sessionAgentId: string,
     parentId: string,
     restorer: { kind: "human" | "agent"; id: string },
   ): Promise<void> {
-    return this.recordLifecycle("branch_restored", branchId, parentId, restorer);
+    return this.recordLifecycle("session_restored", sessionAgentId, parentId, restorer);
   }
 
   private async recordLifecycle(
-    verb: "branch_ended" | "branch_restored",
-    branchId: string,
+    verb: "session_ended" | "session_restored",
+    sessionAgentId: string,
     parentId: string,
     ender: { kind: "human" | "agent"; id: string } | null,
   ): Promise<void> {
@@ -581,7 +583,7 @@ export class BranchService {
       const by = chief?.owner ? { kind: "human" as const, id: chief.owner } : ender;
       const humans: string[] = [];
       if (by?.kind === "human") humans.push(by.id);
-      const brief = await this.d.store.briefOf(branchId);
+      const brief = await this.d.store.briefOf(sessionAgentId);
       if (brief?.fromKind === "human") humans.push(brief.fromId);
       const parentActed = by?.kind === "agent" && by.id === parentId;
       if (parentActed) {
@@ -589,15 +591,15 @@ export class BranchService {
         if (since) humans.push(...(await this.d.store.humanSendersSince(parentId, since)));
       }
       if (!humans.length) return;
-      const [parent, branch] = await Promise.all([
+      const [parent, session] = await Promise.all([
         principalById(this.d.db, parentId),
-        principalById(this.d.db, branchId),
+        principalById(this.d.db, sessionAgentId),
       ]);
-      if (!parent || !branch) return;
+      if (!parent || !session) return;
       await this.d.actions.chatRows(
         { id: parentId, ref: parent.ref },
         humans,
-        { verb, subjectKind: "agent", subject: branch.ref },
+        { verb, subjectKind: "agent", subject: session.ref },
         by === null
           ? { actor: { kind: "system" } }
           : by.kind === "human"
@@ -606,8 +608,8 @@ export class BranchService {
       );
     } catch (err) {
       this.d.log.error(
-        { err, agent: branchId, verb },
-        "recording a branch's end or restore failed",
+        { err, agent: sessionAgentId, verb },
+        "recording a session's end or restore failed",
       );
     }
   }
@@ -616,36 +618,36 @@ export class BranchService {
    * Step 7, after the lock and `armFork`: a compaction around the brief when the context is large (§7.7), then the
    * brief as a message from the starter (a human's lands in their Chat, Q7). A failed fork's brief only queues.
    */
-  private async launch(i: StartBranch, p: Prepared, rt: AgentRuntime | undefined): Promise<void> {
+  private async launch(i: StartSession, p: Prepared, rt: AgentRuntime | undefined): Promise<void> {
     if (
       rt &&
       p.fork.ok &&
       p.fork.from.contextTokens >= compactThreshold(p.fork.from.contextWindow)
     ) {
       const [self, parent] = await Promise.all([
-        this.d.store.agentMention(p.branch.id),
+        this.d.store.agentMention(p.session.id),
         this.d.store.agentMention(i.parent.id),
       ]);
       const brief = i.brief.trim();
       const end = /[.!?]$/.test(brief) ? "" : ".";
       await rt
         .compact({
-          focus: `Keep what this new topic needs and drop the rest. You are now ${self}, an agent branch of ${parent}, for this topic: ${brief}${end}`,
+          focus: `Keep what this new topic needs and drop the rest. You are now ${self}, an agent session of ${parent}, for this topic: ${brief}${end}`,
           by: await this.d.store.principalMention(i.starter.id),
         })
-        // A start that fails here errors the branch itself; the brief still goes, for the retry.
+        // A start that fails here errors the session itself; the brief still goes, for the retry.
         .catch((err: unknown) =>
-          this.d.log.info({ err, agent: p.branch.handle }, "a branch's compaction wasn't queued"),
+          this.d.log.info({ err, agent: p.session.handle }, "a session's compaction wasn't queued"),
         );
     }
-    await this.sendBrief(i, p.branch);
+    await this.sendBrief(i, p.session);
   }
 
   /**
-   * The brief as a message from the starter: a human's lands in their Chat (Q7). Its row is the branch's brief (Q111):
-   * what a re-fork resends and branch-info names the starter of. A refused brief leaves none, and is logged.
+   * The brief as a message from the starter: a human's lands in their Chat (Q7). Its row is the session's brief (Q111):
+   * what a re-fork resends and session-info names the starter of. A refused brief leaves none, and is logged.
    */
-  private async sendBrief(i: StartBranch, branch: AgentRecord): Promise<void> {
+  private async sendBrief(i: StartSession, session: AgentRecord): Promise<void> {
     const from: Sender =
       i.starter.kind === "human"
         ? {
@@ -653,31 +655,31 @@ export class BranchService {
             handle: (await principalById(this.d.db, i.starter.id))?.handle ?? "",
           }
         : { agentId: i.starter.id, callId: i.callId ?? null };
-    const sent = await this.d.router.send(from, [mentionOf(branch.ref)], i.brief, false);
+    const sent = await this.d.router.send(from, [mentionOf(session.ref)], i.brief, false);
     for (const r of sent.results) {
       if (r.status === "refused") {
         this.d.log.error(
-          { agent: branch.handle, reason: r.reason },
-          "a branch's brief was refused",
+          { agent: session.handle, reason: r.reason },
+          "a session's brief was refused",
         );
         continue;
       }
       await this.d.db
         .update(schema.agents)
         .set({ briefMessageId: r.id })
-        .where(eq(schema.agents.id, branch.id));
+        .where(eq(schema.agents.id, session.id));
     }
   }
 
   /**
    * D59: a re-fork's new session hasn't seen the brief (it went to the dropped one), so it goes again, once, as a
    * message from its original sender (a human's lands in their Chat). Not when that brief is still waiting: the start
-   * delivers it. A branch with no brief (it was refused) gets nothing: no other message stands in for it.
+   * delivers it. A session with no brief (it was refused) gets nothing: no other message stands in for it.
    */
-  private async resendBrief(branch: AgentRecord): Promise<void> {
-    const brief = await this.d.store.briefOf(branch.id);
+  private async resendBrief(session: AgentRecord): Promise<void> {
+    const brief = await this.d.store.briefOf(session.id);
     if (!brief) {
-      this.d.log.warn({ agent: branch.handle }, "a re-forked branch has no brief to send again");
+      this.d.log.warn({ agent: session.handle }, "a re-forked session has no brief to send again");
       return;
     }
     const m = schema.messages;
@@ -686,7 +688,7 @@ export class BranchService {
       .from(m)
       .where(
         and(
-          eq(m.toId, branch.id),
+          eq(m.toId, session.id),
           eq(m.kind, "message"),
           eq(m.fromId, brief.fromId),
           eq(m.body, brief.body),
@@ -701,20 +703,24 @@ export class BranchService {
       from.kind === "human"
         ? { userId: from.id, handle: from.handle }
         : { agentId: from.id, callId: null };
-    const sent = await this.d.router.send(sender, [mentionOf(branch.ref)], brief.body, false);
+    const sent = await this.d.router.send(sender, [mentionOf(session.ref)], brief.body, false);
     for (const r of sent.results)
       if (r.status === "refused")
         this.d.log.error(
-          { agent: branch.handle, reason: r.reason },
-          "a branch's brief wasn't sent again",
+          { agent: session.handle, reason: r.reason },
+          "a session's brief wasn't sent again",
         );
   }
 }
 
 /** The spec §10 refusal for a name: 409 `handle_taken` with the holder, 422 `name_too_long` with the limit, 422 `name_unusable`. */
-function handleRefusal(f: BranchHandleFailure): ApiError {
+function handleRefusal(f: SessionHandleFailure): ApiError {
   if (f.code === "handle_taken")
-    return refuse(409, "handle_taken", f.message, { state: f.state, ref: f.ref, branch: f.branch });
+    return refuse(409, "handle_taken", f.message, {
+      state: f.state,
+      ref: f.ref,
+      session: f.session,
+    });
   if (f.code === "name_too_long")
     return refuse(422, "name_too_long", f.message, { nameLimit: f.limit });
   return refuse(422, "name_unusable", f.message);

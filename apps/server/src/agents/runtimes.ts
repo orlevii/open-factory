@@ -65,7 +65,7 @@ export interface RuntimesDeps {
   defaultWarmWindowMinutes?: () => number;
   /** S6 §9.1: every runtime's forwarding port (the Router's `forward`). */
   forward: (f: Forward) => Promise<void>;
-  /** B2 §7.5 step 5: a forked branch's first-turn check (the BranchService's), passed to every runtime. */
+  /** B2 §7.5 step 5: a forked session's first-turn check (the SessionService's), passed to every runtime. */
   forkGuard?: RuntimeDeps["forkGuard"];
   /** The server's own env; only its PATH and HOME reach the version check. */
   serverEnv?: NodeJS.ProcessEnv;

@@ -141,7 +141,7 @@ test("after a restart a terminate removes the key file", async () => {
 });
 
 test("stopping a Codex process empties only its own key file", async () => {
-  // Two processes of one workspace (B2's owner and branch): the owner's key and a sibling's sit in the owner's keys/.
+  // Two processes of one workspace (B2's owner and session): the owner's key and a sibling's sit in the owner's keys/.
   let paused = false;
   const slots = new (class extends RecordingSlots {
     override pauseOf(): CredentialPause | undefined {

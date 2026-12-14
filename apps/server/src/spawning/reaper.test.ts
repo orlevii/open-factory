@@ -628,15 +628,15 @@ test("a stopped reaper starts no run, and a run requested during one joins it", 
   expect(candidates).toHaveBeenCalledTimes(1);
 });
 
-/** B3 §8.1: a branch of `lead` (a row; it never starts), idle since `idleMs` before the injected clock. */
-async function idleBranch(s: S, name: string, idleMs: number) {
-  const id = `branch-${name}`;
+/** B3 §8.1: a session of `lead` (a row; it never starts), idle since `idleMs` before the injected clock. */
+async function idleSession(s: S, name: string, idleMs: number) {
+  const id = `session-${name}`;
   await insertAgent(s.t.sql, {
     id,
     handle: `lead-${name}`,
-    kind: "branch",
+    kind: "session",
     reportsTo: s.lead.id,
-    branchName: name,
+    sessionName: name,
     brief: "Look into it.",
   });
   await s.t
@@ -652,11 +652,11 @@ const archivedBy = async (s: S, id: string) => {
 };
 const idleNotices = (s: S) =>
   s.t.sql<{ body: string; state: string }[]>`
-    select body, state from messages where kind = 'system' and notice = 'branch_idle_archived' and to_id = ${s.lead.id}`;
+    select body, state from messages where kind = 'system' and notice = 'session_idle_archived' and to_id = ${s.lead.id}`;
 
-test("a branch idle for 24 hours is archived by Brownie and its parent told with its last message", async () => {
+test("a session idle for 24 hours is archived by Brownie and its parent told with its last message", async () => {
   const s = await setup();
-  const id = await idleBranch(s, "pricing", day + 1000);
+  const id = await idleSession(s, "pricing", day + 1000);
   await s.t.sql`insert into messages (id, kind, from_id, to_id, body, state, recipient_ids)
     values ('m-old', 'message', ${id}, ${s.lead.id}, 'first', 'delivered', ${[s.lead.id]}),
            ('m-last', 'message', ${id}, ${s.lead.id}, 'Prices are in the sheet.', 'delivered', ${[s.lead.id]})`;
@@ -680,26 +680,26 @@ test("a branch idle for 24 hours is archived by Brownie and its parent told with
   );
 });
 
-test("a branch with no message to its parent says none", async () => {
+test("a session with no message to its parent says none", async () => {
   const s = await setup();
-  const id = await idleBranch(s, "quiet", day + 1000);
+  const id = await idleSession(s, "quiet", day + 1000);
   await s.reaper.run();
   expect((await idleNotices(s))[0]?.body).toBe(
     `${mentionOf(await refOfId(s, id))} was archived after 24 hours idle. Its last message to you: none`,
   );
 });
 
-test("a branch idle for 23 hours isn't archived", async () => {
+test("a session idle for 23 hours isn't archived", async () => {
   const s = await setup();
-  const id = await idleBranch(s, "pricing", day - 3_600_000);
+  const id = await idleSession(s, "pricing", day - 3_600_000);
   await s.reaper.run();
   expect((await archivedBy(s, id))?.archived_at).toBeNull();
   expect(await idleNotices(s)).toEqual([]);
 });
 
-test("a branch whose spawned agent is working isn't archived", async () => {
+test("a session whose spawned agent is working isn't archived", async () => {
   const s = await setup();
-  const id = await idleBranch(s, "pricing", day + 1000);
+  const id = await idleSession(s, "pricing", day + 1000);
   await insertAgent(s.t.sql, {
     id: "kid",
     handle: "lead-pricing-kid",
@@ -715,9 +715,9 @@ test("a branch whose spawned agent is working isn't archived", async () => {
   expect(await idleNotices(s)).toEqual([]);
 });
 
-test("a branch that is itself working isn't archived", async () => {
+test("a session that is itself working isn't archived", async () => {
   const s = await setup();
-  const id = await idleBranch(s, "pricing", day + 1000);
+  const id = await idleSession(s, "pricing", day + 1000);
   const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
   vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
     a.id === id ? "working" : real(a),
@@ -726,16 +726,16 @@ test("a branch that is itself working isn't archived", async () => {
   expect((await archivedBy(s, id))?.archived_at).toBeNull();
 });
 
-test("the sweep archives a branch with idle spawned children without confirm, and never reaches one with working children", async () => {
+test("the sweep archives a session with idle spawned children without confirm, and never reaches one with working children", async () => {
   const s = await setup();
-  const idle = await idleBranch(s, "calm", day + 1000);
+  const idle = await idleSession(s, "calm", day + 1000);
   await insertAgent(s.t.sql, {
     id: "kid-idle",
     handle: "lead-calm-kid",
     kind: "ephemeral",
     reportsTo: idle,
   });
-  const busy = await idleBranch(s, "busy", day + 2000);
+  const busy = await idleSession(s, "busy", day + 2000);
   await insertAgent(s.t.sql, {
     id: "kid-busy",
     handle: "lead-busy-kid",
@@ -756,12 +756,12 @@ test("the sweep archives a branch with idle spawned children without confirm, an
         { terminated_at: Date | null }[]
       >`select terminated_at from agents where id = 'kid-idle'`
     )[0]?.terminated_at,
-  ).not.toBeNull(); // the idle child ended with its branch
+  ).not.toBeNull(); // the idle child ended with its session
 });
 
-test("a spawned agent that is waiting keeps its branch from being archived", async () => {
+test("a spawned agent that is waiting keeps its session from being archived", async () => {
   const s = await setup();
-  const id = await idleBranch(s, "pricing", day + 1000);
+  const id = await idleSession(s, "pricing", day + 1000);
   await insertAgent(s.t.sql, {
     id: "kid",
     handle: "lead-pricing-kid",
@@ -776,9 +776,9 @@ test("a spawned agent that is waiting keeps its branch from being archived", asy
   expect((await archivedBy(s, id))?.archived_at).toBeNull();
 });
 
-test("a loaded branch whose process is idle (not only hibernated) is archived", async () => {
+test("a loaded session whose process is idle (not only hibernated) is archived", async () => {
   const s = await setup();
-  const id = await idleBranch(s, "pricing", day + 1000);
+  const id = await idleSession(s, "pricing", day + 1000);
   const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
   vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
     a.id === id ? "idle" : real(a),
@@ -788,9 +788,9 @@ test("a loaded branch whose process is idle (not only hibernated) is archived", 
   expect(await idleNotices(s)).toHaveLength(1);
 });
 
-test("a branch that gets input after the candidate read is left alone", async () => {
+test("a session that gets input after the candidate read is left alone", async () => {
   const s = await setup();
-  const id = await idleBranch(s, "pricing", day + 1000);
+  const id = await idleSession(s, "pricing", day + 1000);
   let busy = false;
   const real = s.t.app.runtimes.statusOf.bind(s.t.app.runtimes);
   vi.spyOn(s.t.app.runtimes, "statusOf").mockImplementation((a) =>
@@ -809,9 +809,9 @@ test("a branch that gets input after the candidate read is left alone", async ()
   expect(await idleNotices(s)).toEqual([]);
 });
 
-test("a branch archived by someone else in between gets no idle notice", async () => {
+test("a session archived by someone else in between gets no idle notice", async () => {
   const s = await setup();
-  const id = await idleBranch(s, "pricing", day + 1000);
+  const id = await idleSession(s, "pricing", day + 1000);
   const reports = s.t.app.store.liveEphemeralReports.bind(s.t.app.store);
   vi.spyOn(s.t.app.store, "liveEphemeralReports").mockImplementation(async (b) => {
     const r = await reports(b);
@@ -823,10 +823,10 @@ test("a branch archived by someone else in between gets no idle notice", async (
   expect(s.log.error).not.toHaveBeenCalled();
 });
 
-test("one branch's failing archive doesn't stop the next", async () => {
+test("one session's failing archive doesn't stop the next", async () => {
   const s = await setup();
-  const a = await idleBranch(s, "first", day + 5000);
-  const b = await idleBranch(s, "second", day + 1000);
+  const a = await idleSession(s, "first", day + 5000);
+  const b = await idleSession(s, "second", day + 1000);
   const real = s.t.app.agents.archiveByServer.bind(s.t.app.agents);
   vi.spyOn(s.t.app.agents, "archiveByServer").mockImplementation(async (id) => {
     if (id === a) throw new Error("the database blipped");
@@ -835,17 +835,17 @@ test("one branch's failing archive doesn't stop the next", async () => {
   await s.reaper.run();
   expect(s.log.error).toHaveBeenCalledWith(
     expect.objectContaining({ agent: "lead-first" }),
-    "archiving an idle branch failed; retrying next sweep",
+    "archiving an idle session failed; retrying next sweep",
   );
   expect((await archivedBy(s, a))?.archived_at).toBeNull();
   expect((await archivedBy(s, b))?.archived_at).not.toBeNull();
 });
 
-test("the reaper never deletes a workspace because of a branch", async () => {
+test("the reaper never deletes a workspace because of a session", async () => {
   const s = await setup();
-  // Branches long ended: one archived, one deleted (its tombstone), both idle and archived 10 days before the clock.
-  const archived = await idleBranch(s, "archived", 10 * day);
-  const deleted = await idleBranch(s, "deleted", 10 * day);
+  // Sessions long ended: one archived, one deleted (its tombstone), both idle and archived 10 days before the clock.
+  const archived = await idleSession(s, "archived", 10 * day);
+  const deleted = await idleSession(s, "deleted", 10 * day);
   await s.t.sql`update agents set archived_at = ${new Date(now - 10 * day).toISOString()}
     where id in (${archived}, ${deleted})`;
   await s.t

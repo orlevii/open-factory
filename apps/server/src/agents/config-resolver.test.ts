@@ -29,15 +29,15 @@ const resolver = (kits = fakeKits()) =>
     serverImage: "img:1",
     warmWindowMinutes: () => warm,
   });
-const BRANCH_PARENT = "boss";
-const branchResolver = (kits = fakeKits()) =>
+const SESSION_PARENT = "boss";
+const sessionResolver = (kits = fakeKits()) =>
   new ConfigResolver({
     configs: store,
     library,
     kits,
     serverImage: "img:1",
     warmWindowMinutes: () => warm,
-    parentOf: async (b) => (b.reportsTo === BRANCH_PARENT ? rec(BRANCH_PARENT) : undefined),
+    parentOf: async (b) => (b.reportsTo === SESSION_PARENT ? rec(SESSION_PARENT) : undefined),
   });
 const rec = (ref: string, over: Partial<AgentRecord> = {}) =>
   ({ id: ref, ref, handle: ref, kind: "persistent", ...over }) as AgentRecord;
@@ -351,17 +351,17 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
     expect(e.capabilities.projects.map((x) => x.key)).toEqual(["shared", "app"]);
   });
 
-  test("a branch resolves its parent's config, credential and projects, and has no config of its own", async () => {
+  test("a session resolves its parent's config, credential and projects, and has no config of its own", async () => {
     const parentFiles =
       "harness: claude\nruntime: docker\ncredential: boss-cred\nprojects: [p1]\nenv:\n  LOG: debug\nskills: [tdd]\nmodel: sonnet\n";
     await store.create("boss", { "agent.yaml": parentFiles });
     const skillDir = path.join(home, "agents", "boss", "config", "skills", "mine");
     mkdirSync(skillDir, { recursive: true });
     writeFileSync(path.join(skillDir, "SKILL.md"), "x");
-    const branch = rec("br-1", { kind: "branch", reportsTo: BRANCH_PARENT });
-    const r = branchResolver();
+    const session = rec("br-1", { kind: "session", reportsTo: SESSION_PARENT });
+    const r = sessionResolver();
     const own = await r.effective(rec("boss"));
-    const e = await r.effective(branch);
+    const e = await r.effective(session);
     expect(e.config).toMatchObject({
       harness: "claude",
       credential: "boss-cred",
@@ -374,18 +374,18 @@ describe("ConfigResolver.effective: capabilities (default kit, kits in order, ow
       ["tdd", { kind: "library" }],
     ]);
     // The view Configure draws, the harness and the skills follow the parent too; a changed parent applies at the next resolve.
-    expect(await r.harnessOf(branch, undefined)).toBe("claude");
-    expect((await r.viewOf(branch))?.capabilities.projects.map((x) => x.key)).toEqual(["p1"]);
-    expect(await r.skillsOf(branch, undefined)).toEqual(await r.skillsOf(rec("boss"), undefined));
+    expect(await r.harnessOf(session, undefined)).toBe("claude");
+    expect((await r.viewOf(session))?.capabilities.projects.map((x) => x.key)).toEqual(["p1"]);
+    expect(await r.skillsOf(session, undefined)).toEqual(await r.skillsOf(rec("boss"), undefined));
   });
 
-  test("a branch whose parent can't be found fails loudly rather than resolving its own (missing) config", async () => {
+  test("a session whose parent can't be found fails loudly rather than resolving its own (missing) config", async () => {
     await expect(
-      branchResolver().effective(rec("br-2", { kind: "branch", reportsTo: "nobody" })),
+      sessionResolver().effective(rec("br-2", { kind: "session", reportsTo: "nobody" })),
     ).rejects.toThrow(/no parent/);
     expect(
-      await branchResolver().harnessOf(
-        rec("br-2", { kind: "branch", reportsTo: "nobody" }),
+      await sessionResolver().harnessOf(
+        rec("br-2", { kind: "session", reportsTo: "nobody" }),
         undefined,
       ),
     ).toBeUndefined();

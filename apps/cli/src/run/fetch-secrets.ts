@@ -16,6 +16,19 @@ export class RunError extends Error {
 
 const TIMEOUT_MS = 10_000;
 
+const MAX_SERVER_MESSAGE = 300;
+
+// Drops control characters (C0, DEL, C1: no ESC, so no ANSI) and caps the length.
+function sanitize(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    const c = ch.codePointAt(0) ?? 0;
+    if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) continue;
+    out += ch;
+  }
+  return out.slice(0, MAX_SERVER_MESSAGE);
+}
+
 const fail = (message: string): RunError => new RunError(`bwn run: ${message}`, 125);
 
 async function readJson(res: Response): Promise<unknown> {
@@ -50,9 +63,8 @@ export async function fetchSecrets(
   const base = rawUrl.replace(/\/+$/, "");
   let shown: string;
   try {
-    const u = new URL(base);
-    // Print only the origin when the URL carries userinfo, so it can't leak a credential.
-    shown = u.username || u.password ? u.origin : base;
+    // Always print only the origin: userinfo, query and fragment can carry a credential.
+    shown = new URL(base).origin;
   } catch {
     throw fail("BROWNIE_URL is not a valid URL.");
   }
@@ -73,7 +85,8 @@ export async function fetchSecrets(
   if (res.status === 409) {
     const message = ((await readJson(res)) as { error?: { message?: unknown } } | null)?.error
       ?.message;
-    throw fail(typeof message === "string" ? message : "Brownie could not provide the secrets.");
+    const clean = typeof message === "string" ? sanitize(message) : "";
+    throw fail(clean || "Brownie could not provide the secrets.");
   }
   if (res.status !== 200) throw fail(`Brownie answered ${res.status}.`);
 

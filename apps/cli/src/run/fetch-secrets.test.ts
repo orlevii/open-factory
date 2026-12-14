@@ -42,6 +42,8 @@ async function failure(p: Promise<unknown>): Promise<RunError> {
 function expectClean(e: RunError) {
   expect(e.message).not.toContain(TOKEN);
   expect(e.message).not.toContain(SECRET_VALUE);
+  expect(e.cause).toBeUndefined();
+  expect(String(e.stack)).not.toContain(TOKEN);
 }
 
 describe("fetchSecrets", () => {
@@ -151,10 +153,37 @@ describe("fetchSecrets", () => {
     expectClean(e);
   });
 
+  test("a query string or fragment never reaches the message", async () => {
+    const e = await failure(
+      fetchSecrets(
+        {
+          BROWNIE_URL: "http://127.0.0.1:1?token=synthetic-q-123456#frag",
+          BROWNIE_AGENT_TOKEN: TOKEN,
+        },
+        fetch,
+      ),
+    );
+    expect(e.message).toBe("bwn run: can't reach Brownie at http://127.0.0.1:1.");
+    expect(e.message).not.toContain("synthetic-q");
+    expectClean(e);
+  });
+
+  test("409 message is stripped of control characters and capped at 300 chars", async () => {
+    const send = async (message: string) => {
+      const url = await serve((_q, res) => json(res, 409, { error: { message } }));
+      return failure(fetchSecrets({ BROWNIE_URL: url, BROWNIE_AGENT_TOKEN: TOKEN }, fetch));
+    };
+    const a = await send("GH_TOKEN \u001b[31mlocked\u001b[0m\r\nnow\u0007\u007f.");
+    expect(a.message).toBe("bwn run: GH_TOKEN [31mlocked[0mnow.");
+    const b = await send("x".repeat(1000));
+    expect(b.message).toBe(`bwn run: ${"x".repeat(300)}`);
+  });
+
   test("an unparseable URL does not echo it", async () => {
     const e = await failure(
       fetchSecrets({ BROWNIE_URL: `not a url ${TOKEN}`, BROWNIE_AGENT_TOKEN: TOKEN }, fetch),
     );
+    expect(e.message).toBe("bwn run: BROWNIE_URL is not a valid URL.");
     expect(e.code).toBe(125);
     expectClean(e);
   });
@@ -181,6 +210,7 @@ describe("fetchSecrets", () => {
     });
     const spy = vi.fn(fetch);
     const e = await failure(fetchSecrets({ BROWNIE_URL: url, BROWNIE_AGENT_TOKEN: TOKEN }, spy));
+    expect(e.message).toBe(`bwn run: can't reach Brownie at ${url}.`);
     expect(e.code).toBe(125);
     expect(targetHit).toBe(false);
     expect(spy.mock.calls[0]?.[1]).toMatchObject({ redirect: "error" });

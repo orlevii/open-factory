@@ -16,6 +16,7 @@ import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { linkClass } from "@/features/settings/shared";
+import { cn } from "@/lib/utils";
 import { AddSecretRow } from "./add-secret-row";
 import {
   FromKits,
@@ -27,7 +28,14 @@ import {
 } from "./capability-groups";
 import { CapabilityRow, KitRowMenu, SourceLabel } from "./capability-row";
 import type { RowNote } from "./config-list";
-import { EnvName, EnvRowShell, ItemNote, RemoveButton } from "./env-row-shell";
+import {
+  ENV_ROWS,
+  ENV_SUBGRID,
+  EnvName,
+  EnvRowShell,
+  ItemNote,
+  RemoveButton,
+} from "./env-row-shell";
 import { FIELD_PATHS } from "./fields";
 import { CAPABILITY_COPY, CONFIG_COPY, CONFIG_FIELD_MSG, secretNotSet } from "./messages";
 import { OverrideDisclosure, overridesNote } from "./override-disclosure";
@@ -251,12 +259,20 @@ function EnvField() {
         warning={shown.warning}
       >
         {({ id, describedBy, invalid }) => (
-          <div className="grid gap-2">
-            <div className="grid gap-1">
-              <p id={`${groupId}-own`} className="text-[0.8125rem] text-muted-foreground">
+          // Every row, listed or add, shares this grid's columns (see ENV_ROWS).
+          <div className={cn("grid gap-2", ENV_ROWS)}>
+            <div className={cn("grid gap-y-1", ENV_SUBGRID)}>
+              <p
+                id={`${groupId}-own`}
+                className="col-span-full text-[0.8125rem] text-muted-foreground"
+              >
                 {s.meta.ownGroup} · {envEntries.length + secretEntries.length}
               </p>
-              <ul ref={listEl} aria-labelledby={`${groupId}-own`} className="grid">
+              <ul
+                ref={listEl}
+                aria-labelledby={`${groupId}-own`}
+                className={cn("grid", ENV_SUBGRID)}
+              >
                 {envEntries.map(([n, v], i) => (
                   <EnvRow
                     key={`e:${n}`}
@@ -287,7 +303,19 @@ function EnvField() {
             </div>
             {readOnly ? null : (
               <>
-                <div className="grid gap-2 px-2 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] md:items-center">
+                <EnvRowShell
+                  as="div"
+                  note={
+                    nameNote ? (
+                      <p
+                        id={`${groupId}-upstream`}
+                        className="text-[0.8125rem] text-muted-foreground"
+                      >
+                        {nameNote}
+                      </p>
+                    ) : null
+                  }
+                >
                   <Input
                     ref={nameEl}
                     id={id}
@@ -322,15 +350,7 @@ function EnvField() {
                   <Button type="button" variant="ghost" inForm onClick={add}>
                     Add
                   </Button>
-                  {nameNote ? (
-                    <p
-                      id={`${groupId}-upstream`}
-                      className="text-[0.8125rem] text-muted-foreground md:col-span-3"
-                    >
-                      {nameNote}
-                    </p>
-                  ) : null}
-                </div>
+                </EnvRowShell>
                 <AddSecretRow
                   inputId={SECRET_INPUT_ID}
                   taken={taken}

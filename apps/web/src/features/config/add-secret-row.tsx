@@ -142,22 +142,25 @@ export function AddSecretRow({
         }}
         onKeyDown={onEnter}
       />
-      <div className="grid min-w-0 justify-items-start gap-1">
-        <div className="w-full min-w-0">
-          <Combobox
-            id={pickerId}
-            value={picked}
-            onValueChange={pick}
-            options={options}
-            renderOption={renderSecret}
-            placeholder="Pick a secret"
-            emptyText={pickEmpty(q, CONFIG_COPY.noSecrets)}
-            aria-label={CONFIG_COPY.secret}
-            aria-describedby={note ? noteId : undefined}
-          />
-        </div>
-        {human ? <InlineAddTrigger add={create}>{CONFIG_COPY.newSecret}</InlineAddTrigger> : null}
+      <div className="min-w-0">
+        <Combobox
+          id={pickerId}
+          value={picked}
+          onValueChange={pick}
+          options={options}
+          renderOption={renderSecret}
+          placeholder="Pick a secret"
+          emptyText={pickEmpty(q, CONFIG_COPY.noSecrets)}
+          aria-label={CONFIG_COPY.secret}
+          aria-describedby={note ? noteId : undefined}
+        />
       </div>
+      {/* Under the picker, off the row's line, so the picker and Add (and from md the name) stay centred on one line. */}
+      {human ? (
+        <div className="col-start-1 row-start-3 justify-self-start md:col-start-2 md:row-start-2">
+          <InlineAddTrigger add={create}>{CONFIG_COPY.newSecret}</InlineAddTrigger>
+        </div>
+      ) : null}
       <Button
         type="button"
         variant="ghost"

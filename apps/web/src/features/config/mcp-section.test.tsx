@@ -272,6 +272,33 @@ test("a header row offers no Insert secret", async () => {
   expect(screen.queryByRole("button", { name: /Insert secret/ })).toBeNull();
 });
 
+/** jsdom has no layout: pin the structure the alignment rests on (Or's misaligned GH_TOKEN row, Edit gh). */
+test.each([
+  ["an env pair", { command: "npx", env: { GH_TOKEN: "x" } }, "env variable 1"],
+  ["a header pair", { url: "https://x.dev", headers: { A: "b" } }, "header 1"],
+])(
+  "%s's Name and Value share their label, input and note rows; Remove sits in the inputs' row",
+  async (_, server, n) => {
+    render(<Form start={{ mcp: { mcpServers: { gh: server } } }} />);
+    await userEvent.click(screen.getByRole("button", { name: "gh" }));
+    const fields = [`Name, ${n}`, `Value, ${n}`].map(
+      (name) => screen.getByRole("textbox", { name }).closest("[data-field]") as HTMLElement,
+    );
+    for (const f of fields) {
+      // A subgrid over three rows: label row (with or without Insert secret), input, note. A fourth child would shift
+      // the input out of the shared row.
+      expect(f).toHaveClass("row-span-3", "grid-rows-subgrid");
+      expect(f.children).toHaveLength(3);
+    }
+    expect(fields[0]?.parentElement).toBe(fields[1]?.parentElement);
+    const remove = screen.getByRole("button", { name: `Remove ${n}` });
+    expect(remove.parentElement).toBe(fields[0]?.parentElement);
+    // In the inputs' row, centred: stacked beside Value's input (row 5), side by side beside both (row 2). No guessed margin.
+    expect(remove).toHaveClass("row-start-5", "@lg:row-start-2", "self-center");
+    expect(remove.className).not.toMatch(/\bmt-/);
+  },
+);
+
 test("Insert secret with no saved caret appends", async () => {
   const onValue = vi.fn();
   render(

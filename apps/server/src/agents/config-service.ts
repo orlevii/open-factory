@@ -310,6 +310,7 @@ export class ConfigService {
     const harnessIssues = current
       ? (this.d.harnesses?.get(current.config.harness).configIssues?.({
           mcpServers: current.capabilities.mcpServers,
+          env: current.capabilities.env,
         }) ?? [])
       : [];
     // A secret rotated to a value the proxy can't take since the save: the next browser start fails (spec §10).

@@ -5,7 +5,7 @@ import { linkSkills } from "../../workspace/links.ts";
 import { WorkspaceError } from "../../workspace/safe-fs.ts";
 import type { CredentialFile, PreparedWorkspace, WorkspaceContext } from "../types.ts";
 import { renderConfigToml } from "./config-toml.ts";
-import { toCodexMcp } from "./mcp.ts";
+import { secretNamesOf, toCodexMcp } from "./mcp.ts";
 import { renderRules } from "./rules.ts";
 
 const SKILLS = path.join(".agents", "skills");
@@ -123,8 +123,13 @@ export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<Prep
   }
   await checkProjectConfig(ctx);
   const { doc, capabilities } = ctx.effective;
-  // Translated before anything is written: a refused server leaves no config.toml.
-  const mcp = toCodexMcp(capabilities.mcpServers, { url: ctx.mcpUrl });
+  // Translated before anything is written: a refused server leaves no config.toml. Spec §5.5: one referencing a
+  // granted secret (the effective env's secret entries) runs under `bwn run`, or is left out and posted by the start.
+  const mcp = toCodexMcp(
+    capabilities.mcpServers,
+    { url: ctx.mcpUrl },
+    { bwnPath: ctx.bwnPath, secretNames: secretNamesOf(capabilities.env) },
+  );
   if (!mcp.ok) throw new WorkspaceError(mcp.issues.map((i) => i.message).join(" "), "config");
   const perms = codexPermissions.read(doc);
   await safe.mkdirp(homeRel);
@@ -141,5 +146,5 @@ export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<Prep
   );
   await safe.writeFile(path.join(homeRel, "rules", "brownie.rules"), renderRules(perms.forbidden));
   await placeCredentialFiles(ctx, ctx.effective.config.runtime === "local");
-  return prepared;
+  return { ...prepared, mcpLeftOut: mcp.leftOut };
 }

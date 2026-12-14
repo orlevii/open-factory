@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Entry } from "@brownie/shared";
+import { type Entry, MCP_SECRET_MSG } from "@brownie/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Effective } from "../../agents/config-resolver.ts";
 import { SafeFs, WorkspaceError } from "../../workspace/safe-fs.ts";
@@ -43,6 +43,7 @@ function ctx(
   o: {
     settings?: Record<string, unknown>;
     mcp?: Entry<unknown>[];
+    env?: Entry<unknown>[];
     checkOnly?: boolean;
     runtime?: "docker" | "local";
     credentialFiles?: CredentialFile[];
@@ -67,7 +68,7 @@ function ctx(
     effective: {
       doc: { settings: o.settings ?? {}, mcp: {} },
       config: { harness: "codex", runtime: o.runtime ?? "docker" },
-      capabilities: { mcpServers: o.mcp ?? [] },
+      capabilities: { mcpServers: o.mcp ?? [], env: o.env ?? [] },
     } as unknown as Effective,
   };
 }
@@ -187,6 +188,31 @@ describe("prepareCodexWorkspace", () => {
     const toml = readFileSync(path.join(home(), "config.toml"), "utf8");
     expect(toml).toContain('env_vars = [ "GH_TOKEN" ]');
     expect(toml).not.toMatch(/sk-/);
+  });
+
+  it("config.toml holds no secret value and the left-out server's notice reaches PreparedWorkspace", async () => {
+    const p = await prepareCodexWorkspace(
+      ctx({
+        env: [entry("GH_TOKEN", { kind: "secret", key: "gh-key" })],
+        mcp: [
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
+          entry("gh", { command: "gh-mcp", env: { GITHUB_TOKEN: "${GH_TOKEN}" } }),
+          entry("remote", {
+            type: "http",
+            url: "https://gh",
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
+            headers: { Authorization: "Bearer ${GH_TOKEN}" },
+          }),
+        ],
+      }),
+    );
+    const toml = readFileSync(path.join(home(), "config.toml"), "utf8");
+    expect(toml).toContain('command = "/opt/brownie/bin/bwn"');
+    expect(toml).toContain('env_vars = [ "BROWNIE_AGENT_TOKEN", "BROWNIE_URL" ]');
+    expect(toml).not.toContain("GH_TOKEN}");
+    expect(toml).not.toContain("[mcp_servers.remote]");
+    expect(toml).not.toContain('bearer_token_env_var = "GH_TOKEN"');
+    expect(p.mcpLeftOut).toEqual([{ server: "remote", message: MCP_SECRET_MSG.remote }]);
   });
 
   it("with checkOnly checks the skill links and writes nothing", async () => {

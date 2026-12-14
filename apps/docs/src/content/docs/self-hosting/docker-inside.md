@@ -63,7 +63,7 @@ secrets:
 Then the agent runs the login through `bwn run`, which gives the command the secret without putting it in the shell's environment:
 
 ```sh
-bwn run sh -c 'printf %s "$DOCKERHUB_TOKEN" | docker login -u <user> --password-stdin'
+bwn run -- sh -c 'printf %s "$DOCKERHUB_TOKEN" | docker login -u <user> --password-stdin'
 ```
 
 The login is stored in `/home/agent`, which a container re-creation clears (see [Docker runtime](../docker-runtime/)). Log in again after a re-creation.

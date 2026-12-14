@@ -8,13 +8,13 @@ Renaming a secret's display name changes no grant and restarts nobody; changing 
 
 ## How agents use a secret
 
-A granted secret is **not** in the agent's environment, so `env` shows nothing. To run a command that needs one, the agent puts `bwn run` in front of it:
+A granted secret is **not** in the agent's environment, so `env` shows nothing. To run a command that needs one, the agent puts `bwn run --` in front of it:
 
 ```sh
-bwn run gh pr create --title "Fix the build"
+bwn run -- gh pr create --title "Fix the build"
 ```
 
-`bwn run` fetches every secret the agent is granted, gives them to that one command under their granted names (`GH_TOKEN`, and so on), and replaces them in the command's output with `••••NAME`. `bwn run env` prints `GH_TOKEN=••••GH_TOKEN`. The command runs directly, not in a shell; for shell syntax use `bwn run sh -c '…'`. Run outside an agent, `bwn run` stops with an error.
+`bwn run` fetches every secret the agent is granted, gives them to that one command under their granted names (`GH_TOKEN`, and so on), and replaces them in the command's output with `••••NAME`. `bwn run -- env` prints `GH_TOKEN=••••GH_TOKEN`. The command runs directly, not in a shell; for shell syntax use `bwn run -- sh -c '…'`. Run outside an agent, `bwn run` stops with an error.
 
 A secret is checked when the agent starts: a missing or unreadable one stops the start, and the message names the variable when it has a plain name. After that the value is fetched when a command asks for it, from the agent's current grants, so a grant you remove stops working for a running agent at its next `bwn run`.
 

@@ -14,6 +14,8 @@ const USAGE = "bwn run [--env TARGET=NAME]... [--] <command> [args...]";
 const TOKEN_NAME = "BROWNIE_AGENT_TOKEN";
 /** Never passed to the child: the token, and the browser CDP headers that embed it. */
 const DROPPED = new Set([TOKEN_NAME, "AGENT_BROWSER_CDP_HEADERS"]);
+/** After a termination signal, how long a dead child's pipes may still deliver its output. */
+const SIGNALLED_DRAIN_GRACE_MS = 500;
 
 const usage = (why: string): RunError => new RunError(`bwn run: ${why} Usage: ${USAGE}`, 125);
 const fail = (message: string): RunError => new RunError(`bwn run: ${message}`, 125);
@@ -162,8 +164,11 @@ async function runChild(argv: string[], io: Io, launch: Launcher): Promise<numbe
     // Once the child has exited, what still holds its pipes is something it left behind (a
     // background job): a signal then stops the drain instead of waiting on that job. Closing
     // the pipes ends both scrubbers, so their held tails are still flushed, scrubbed, and
-    // bwn returns the child's own exit status.
+    // bwn returns the child's own exit status. A harness sends one SIGTERM only, so a
+    // termination signal received while the child still ran counts too: once the child
+    // exits, its last output gets a short grace, then the drain stops.
     let childExited = false;
+    let terminating = false;
     const stopDrain = () => {
       child.stdout.destroy();
       child.stderr.destroy();
@@ -173,7 +178,10 @@ async function runChild(argv: string[], io: Io, launch: Launcher): Promise<numbe
       disposers.push(
         proc.onSignal(sig, () => {
           if (childExited) stopDrain();
-          else if (toChild) child.kill(sig);
+          else if (toChild) {
+            terminating = true;
+            child.kill(sig);
+          }
         }),
       );
     on("SIGTERM", true);
@@ -195,6 +203,10 @@ async function runChild(argv: string[], io: Io, launch: Launcher): Promise<numbe
       throw e;
     }
     childExited = true;
+    if (terminating) {
+      const grace = setTimeout(stopDrain, SIGNALLED_DRAIN_GRACE_MS);
+      disposers.push(() => clearTimeout(grace));
+    }
     await drained;
     return exitCode(exit);
   } finally {

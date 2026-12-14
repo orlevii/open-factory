@@ -625,4 +625,27 @@ describe("bwn run as a real subprocess", () => {
     expect(performance.now() - t0).toBeLessThan(1500);
     expect(out).toBe(`started ${sleepPid}\n`);
   });
+
+  test("a single SIGTERM that kills the child ends bwn soon, though a background job holds the pipes", async () => {
+    // The shell dies on SIGTERM; its background sleep keeps the pipes open for 30 s. The
+    // tail has no newline, so the scrubber may still hold it when the shell dies.
+    const script = 'sleep 30 & echo "started $! $GH_TOKEN"; printf "tail $GH_TOKEN"; wait';
+    const p = bwn(["--", "/bin/sh", "-c", script]);
+    let out = "";
+    p.stdout?.on("data", (d: Buffer) => {
+      out += d.toString();
+    });
+    const exited = new Promise<number | null>((r) => p.on("close", (c) => r(c)));
+    p.stdin?.end();
+    await until(() => /started \d+ /.test(out));
+    const sleepPid = Number(/started (\d+)/.exec(out)?.[1]);
+    pids.push(sleepPid);
+    await new Promise((r) => setTimeout(r, 50)); // the shell is in `wait` by now
+    const t0 = performance.now();
+    p.kill("SIGTERM");
+    expect(await exited).toBe(143);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(out).toBe(`started ${sleepPid} ••••GH_TOKEN\ntail ••••GH_TOKEN`);
+    expect(alive(sleepPid)).toBe(true); // the job itself is left alone, as without bwn
+  });
 });

@@ -5,7 +5,7 @@ title: Profiles
 A profile is a folder under `${BROWNIE_HOME}/profiles/<name>/`. The folder name is the profile's permanent name; `display_name` is the editable label.
 
 ```
-profile.yaml      description (required, one line, 1-200 characters), display_name, runtime, image, permission_mode, model, effort, kits, skills, secrets (an `ENV: key` map), env, warm_window_minutes
+profile.yaml      description (required, one line, 1-200 characters), display_name, runtime, image, permission_mode, model, effort, kits, skills, secrets (an `ENV: key` map of grants: agents use them with `bwn run`, they are not set in the environment), env, warm_window_minutes
 AGENTS.md         the persona
 settings.json     optional, Claude Code settings (permissions, hooks, ...; never env)
 mcp.json          optional, MCP servers

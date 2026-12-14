@@ -74,7 +74,7 @@ const choiceFieldSchema = z
 
 const secretFieldSchema = z
   .object({
-    /** The env var the secret is granted as. */
+    /** The name the secret is granted under (the name `bwn run` gives the command). */
     name: z
       .string()
       .regex(ENV_NAME, "Not a valid env name.")

@@ -296,7 +296,7 @@ function Pairs({
             onPatch={onPatch}
             onRemove={remove}
             onTouch={onTouch}
-            secretEnvNames={secretEnvNames}
+            secretEnvNames={which === "env" ? secretEnvNames : undefined}
           />
         ))}
       </div>
@@ -334,7 +334,8 @@ const PairRow = memo(function PairRow({
   onPatch: (which: PairList, id: number, patch: Partial<Pair>) => void;
   onRemove: (id: number, index: number) => void;
   onTouch: (id: number) => void;
-  secretEnvNames: readonly string[];
+  /** The names Insert secret offers; absent on header rows, which don't offer it (a remote server's headers can't carry a secret). */
+  secretEnvNames?: readonly string[];
 }) {
   const caret = useRef<Caret | null>(null);
   const valueEl = useRef<HTMLInputElement>(null);
@@ -376,11 +377,13 @@ const PairRow = memo(function PairRow({
         name={`${base}-value`}
         label="Value"
         action={
-          <InsertSecret
-            label={`${CONFIG_COPY.insertSecret}, ${n}`}
-            names={secretEnvNames}
-            onPick={onPick}
-          />
+          secretEnvNames && (
+            <InsertSecret
+              label={`${CONFIG_COPY.insertSecret}, ${n}`}
+              names={secretEnvNames}
+              onPick={onPick}
+            />
+          )
         }
       >
         {({ id, describedBy }) => (

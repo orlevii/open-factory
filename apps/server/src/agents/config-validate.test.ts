@@ -1,4 +1,11 @@
-import { type Actor, type ConfigDoc, HARNESS_FIXED, type HarnessId } from "@brownie/shared";
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: MCP files reference secrets as ${NAME}.
+import {
+  type Actor,
+  type ConfigDoc,
+  HARNESS_FIXED,
+  type HarnessId,
+  MCP_SECRET_MSG,
+} from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import { FIELD_MSG } from "../field-messages.ts";
 import { harnessChangeIssue, validateConfigWrite } from "./config-validate.ts";
@@ -861,5 +868,45 @@ describe("a profile's credential", () => {
         message: "No such credential.",
       },
     ]);
+  });
+});
+
+describe("a secret an MCP server can't be given (spec 5.5)", () => {
+  const withServer = (server: unknown) =>
+    doc({ secrets: { GH: "github-token" } }, { mcp: { mcpServers: { gh: server } } });
+  const mcpIssues = (server: unknown) =>
+    check(withServer(server)).filter((i) => i.file === "mcp.json");
+
+  test("a secret in a remote header is a warning with the remote copy", () => {
+    expect(
+      mcpIssues({ url: "https://x.test/mcp", headers: { Authorization: "Bearer ${GH}" } }),
+    ).toEqual([
+      {
+        severity: "warning",
+        file: "mcp.json",
+        path: "mcpServers.gh.headers.Authorization",
+        message: MCP_SECRET_MSG.remote,
+      },
+    ]);
+  });
+
+  test("a secret in args is a warning with the placement copy", () => {
+    expect(mcpIssues({ command: "x", args: ["--token=${GH}"] })).toEqual([
+      {
+        severity: "warning",
+        file: "mcp.json",
+        path: "mcpServers.gh.args.0",
+        message: MCP_SECRET_MSG.placement,
+      },
+    ]);
+  });
+
+  test("a whole-value env reference is not an issue", () => {
+    expect(mcpIssues({ command: "x", env: { TOKEN: "${GH}" } })).toEqual([]);
+  });
+
+  test("the warning never blocks a save", () => {
+    const issues = check(withServer({ command: "x", args: ["${GH}"] }));
+    expect(issues.map((i) => i.severity)).toEqual(["warning"]);
   });
 });

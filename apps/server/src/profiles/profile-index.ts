@@ -739,6 +739,7 @@ export class ProfileIndex {
       strs(after.yaml.kits).filter((k) => !had.has(k)),
     );
     const efforts = await effortLookupFor(this.harnesses, after);
+    // Warnings (a secret an MCP server cannot be given) never refuse a save.
     return validateConfigWrite({
       ...(efforts ? { efforts } : {}),
       target: "profile",
@@ -757,7 +758,7 @@ export class ProfileIndex {
       local: false,
       localKits,
       localRuntimeAllowed: ctx.localRuntimeAllowed,
-    });
+    }).filter((i) => i.severity === "error");
   }
 
   /**

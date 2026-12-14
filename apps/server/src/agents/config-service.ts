@@ -853,7 +853,7 @@ export class ConfigService {
       localKits,
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
       acknowledgedRisk,
-    });
+    }).filter((i) => i.severity === "error");
     // Spec §8.7: a changed Browser setting's proxy password is resolved now, so a value the proxy can't take is refused
     // at save on that field. An unrelated save isn't refused for a secret rotated since (getConfig shows that one).
     if (

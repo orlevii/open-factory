@@ -1269,7 +1269,7 @@ export class AgentService {
       localKits: new Set(),
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
       acknowledgedRisk: b.acknowledgedRisk,
-    });
+    }).filter((i) => i.severity === "error");
     if (!actsAsHuman(actor)) {
       // The agent is judged on what it changed from the profile's copy (the human-written baseline): its own
       // projects, credential and may_spawn are on its allowlist. The runtime is its pick at creation (spec §10.1;

@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BROWNIE_ENV_NAMES, emptyDoc } from "@brownie/shared";
+import { BROWNIE_ENV_NAMES, emptyDoc, MCP_SECRET_MSG } from "@brownie/shared";
 import { describe, expect, test } from "vitest";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import {
@@ -317,8 +317,7 @@ test("an MCP reference to a secret or env var raises nothing", async () => {
     ...base,
     "profile.yaml":
       "harness: claude\ndescription: Leads.\ndisplay_name: X\nsecrets:\n  GH_TOKEN: github-token\nenv:\n  REGION: eu\n",
-    "mcp.json":
-      '{"mcpServers":{"gh":{"url":"u","headers":{"A":"Bearer ${GH_TOKEN}"},"env":{"R":"${REGION}"}}}}',
+    "mcp.json": '{"mcpServers":{"gh":{"command":"x","env":{"T":"${GH_TOKEN}","R":"${REGION}"}}}}',
   };
   expect((await validateProfile(dirWith(files), "tech-lead", ctx)).issues).toEqual([]);
 });
@@ -663,5 +662,51 @@ describe("kits: on profile.yaml", () => {
       "profile.yaml": "harness: claude\ndescription: Leads.\nkits: [github]\n",
     });
     expect((await validateProfile(dir, "tech-lead", ctx)).issues).toEqual([]);
+  });
+});
+
+describe("a secret an MCP server can't be given (spec 5.5)", () => {
+  const mcpIssues = async (server: unknown) => {
+    const doc = {
+      ...baseDoc(),
+      yaml: { ...baseDoc().yaml, secrets: { GH: "github-token" } },
+      mcp: { mcpServers: { gh: server } },
+    };
+    return (await validateEffective(doc, { ...ctx, mode: "write" })).filter(
+      (i) => i.file === "mcp.json",
+    );
+  };
+
+  test("a secret in a remote header is a warning with the remote copy", async () => {
+    expect(
+      await mcpIssues({ url: "https://x.test/mcp", headers: { Authorization: "Bearer ${GH}" } }),
+    ).toEqual([
+      {
+        severity: "warning",
+        file: "mcp.json",
+        path: "mcp.mcpServers.gh.headers.Authorization",
+        message: MCP_SECRET_MSG.remote,
+      },
+    ]);
+  });
+
+  test("a secret in args is a warning with the placement copy", async () => {
+    expect(await mcpIssues({ command: "x", args: ["--token=${GH}"] })).toEqual([
+      {
+        severity: "warning",
+        file: "mcp.json",
+        path: "mcp.mcpServers.gh.args.0",
+        message: MCP_SECRET_MSG.placement,
+      },
+    ]);
+  });
+
+  test("a whole-value env reference is not an issue", async () => {
+    expect(await mcpIssues({ command: "x", env: { TOKEN: "${GH}" } })).toEqual([]);
+  });
+
+  test("the warning never blocks a save", async () => {
+    const issues = await mcpIssues({ command: "x", args: ["${GH}"] });
+    expect(issues.map((i) => i.severity)).toEqual(["warning"]);
   });
 });

@@ -1,7 +1,7 @@
 import type { ConfigDoc } from "./config.ts";
 import { CONFIG_MSG } from "./config-base.ts";
 import { canonicalJson } from "./config-merge.ts";
-import { isRefusedEnv, isReservedEnvName } from "./env-names.ts";
+import { ENV_REFERENCE, isRefusedEnv, isReservedEnvName } from "./env-names.ts";
 import { HARNESS_POLICIES, HARNESSES, type HarnessId } from "./harnesses/index.ts";
 import { MSG } from "./messages.ts";
 import type { ProfileFile, ProfileIssue } from "./profiles.ts";
@@ -45,16 +45,13 @@ export const AGENT_EDITABLE = {
   mcp: ["mcpServers.*"],
 } as const satisfies Record<string, readonly string[]>;
 
-// A nested default (`${X:-${PATH}}`) is cut at the first `}` on purpose: Claude Code's expander doesn't expand nested defaults either.
-const REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)?\}/g;
-
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Each `${X}` / `${X:-…}` of a refused name in any string of `value`, with the path of that string. */
 function referencesIn(value: unknown, path: string[]): { path: string[]; name: string }[] {
   if (typeof value === "string")
-    return [...value.matchAll(REFERENCE)]
+    return [...value.matchAll(ENV_REFERENCE)]
       .map((m) => m[1] as string)
       .filter(isRefusedEnv)
       .map((name) => ({ path, name }));

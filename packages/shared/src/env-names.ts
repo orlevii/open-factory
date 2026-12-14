@@ -10,6 +10,9 @@ import { MSG } from "./messages.ts";
 
 export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+// A nested default (`${X:-${PATH}}`) is cut at the first `}` on purpose: Claude Code's expander doesn't expand nested defaults either.
+export const ENV_REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)?\}/g;
+
 /** Whether a name is plain enough to echo in a start message: upper-case, digits and `_`, at most 64 characters. */
 export const isStrictEnvDisplayName = (name: string): boolean =>
   /^[A-Z_][A-Z0-9_]{0,63}$/.test(name);

@@ -183,7 +183,7 @@ export const notices = {
     }. A human can fix it in your Browser setting.`,
   /** Secret blast radius §5.5: passive; the MCP servers this start left out, one line per server. */
   mcpLeftOut: (items: readonly { server: string; message: string }[]): string =>
-    items.map((i) => `MCP server ${i.server} was left out: ${i.message}`).join("\n"),
+    items.map((i) => `MCP server "${oneLine(i.server)}" was left out: ${i.message}`).join("\n"),
   /** Browser spec §11 (P6): passive; the agent's handoff request expired unanswered. `name` is the person's name. */
   handoffExpired: (name: string) =>
     `Your request to ${name} to take over your browser expired after 24 hours. Ask again if you still need it.`,

@@ -371,6 +371,33 @@ describe("secrets: ENV: key assignments through the one validator", () => {
       ]);
     });
 
+    test("a server a kit supplies, left out because the agent grants the secret, is warned about on the kit's header", async () => {
+      mkdirSync(path.join(home, "kits", "remote"), { recursive: true });
+      writeFileSync(
+        path.join(home, "kits", "remote", "kit.yaml"),
+        "description: The remote kit.\n",
+      );
+      writeFileSync(
+        path.join(home, "kits", "remote", "mcp.json"),
+        '{"mcpServers":{"hub":{"url":"https://hub.example/mcp","headers":{"Authorization":"Bearer ${GH}"}}}}\n',
+      );
+      await saveYaml(`${SECRET_YAML}kits: [remote]\n`, human);
+      const issues = (await cfg.getConfig(ref, SYSTEM)).issues;
+      expect(issues).toEqual([
+        expect.objectContaining({
+          severity: "warning",
+          path: "mcpServers.hub.headers.Authorization",
+          message: expect.stringContaining("remote server's headers"),
+        }),
+      ]);
+    });
+
+    test("no secret granted, nothing refused: no such warning", async () => {
+      mkdirSync(path.join(home, "kits", "remote"), { recursive: true });
+      await saveYaml(`${YAML}kits: [remote]\n`, human);
+      expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
+    });
+
     test("an error and a warning in one save refuse it, with the error alone in the payload", async () => {
       const err = await refusal(
         saveBoth(`${SECRET_YAML}env:\n  CLAUDE_CONFIG_DIR: /x\n`, REFUSED_MCP),

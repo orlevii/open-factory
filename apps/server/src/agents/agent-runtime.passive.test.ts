@@ -255,7 +255,7 @@ test("launching queues mcp_left_out as a passive notice that wakes nothing by it
     { server: "gh", message: "m1" },
     { server: "s", message: "m2" },
   ]);
-  expect(text).toBe("MCP server gh was left out: m1\nMCP server s was left out: m2");
+  expect(text).toBe('MCP server "gh" was left out: m1\nMCP server "s" was left out: m2');
   await make({ mcpNotice: { type: "mcp_left_out", text } });
   await send("boot");
   const sent = (driver.last.sent[0] ?? []).filter((m) => m.kind === "system");

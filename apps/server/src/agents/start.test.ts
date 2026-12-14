@@ -421,7 +421,7 @@ test("a left-out server becomes an mcp_left_out notice and the agent starts", as
   const spec = await prepareStart(agent, { agentToken: "tok" });
   expect(spec.mcpNotice).toEqual({
     type: "mcp_left_out",
-    text: "MCP server remote was left out: Secrets can't go in a remote server's headers: the agent would be able to read them. Run the server locally (stdio) instead.",
+    text: "MCP server \"remote\" was left out: Secrets can't go in a remote server's headers: the agent would be able to read them. Run the server locally (stdio) instead.",
   });
   const mcp = JSON.parse(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8"));
   expect(Object.keys(mcp.mcpServers)).toEqual(["gh", "brownie"]);

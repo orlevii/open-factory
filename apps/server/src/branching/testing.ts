@@ -7,7 +7,7 @@ import { type makeTestApp, runtimeOf } from "../test/helpers.ts";
 
 type TestApp = Awaited<ReturnType<typeof makeTestApp>>;
 
-/** A Claude session JSONL: a user prompt and one assistant entry `anchor` whose prompt was `contextTokens` long. */
+/** A Claude session JSONL: a user prompt and one finished assistant entry `anchor` whose prompt was `contextTokens` long. */
 export function claudeSession(anchor: string, contextTokens = 1200): string {
   return [
     { type: "user", uuid: "u-1", message: { role: "user", content: "hello" } },
@@ -17,6 +17,7 @@ export function claudeSession(anchor: string, contextTokens = 1200): string {
       message: {
         role: "assistant",
         content: [{ type: "text", text: "hi" }],
+        stop_reason: "end_turn",
         usage: {
           input_tokens: contextTokens - 200,
           cache_read_input_tokens: 150,
@@ -29,6 +30,60 @@ export function claudeSession(anchor: string, contextTokens = 1200): string {
   ]
     .map((l) => `${JSON.stringify(l)}\n`)
     .join("");
+}
+
+/** A Claude session JSONL with no clean point to cut at: its only turn is still in a tool call. */
+export function unfinishedSession(): string {
+  return [
+    { type: "user", uuid: "u-1", message: { role: "user", content: "hello" } },
+    {
+      type: "assistant",
+      uuid: "a-open",
+      message: {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "tu-open", name: "Bash", input: {} }],
+        stop_reason: "tool_use",
+      },
+    },
+  ]
+    .map((l) => `${JSON.stringify(l)}\n`)
+    .join("");
+}
+
+/**
+ * A Claude session JSONL right after a manual `/compact` (CLI 2.1.340's shape): a finished turn `anchor`, the
+ * compaction's boundary and its summary `summary` (`postTokens` after it), then the agent's next turn, still running in
+ * a tool call. The compact's own turn recorded no anchor.
+ */
+export function compactedSession(anchor: string, summary: string, postTokens = 3058): string {
+  return `${[
+    ...claudeSession(anchor).split("\n").slice(0, 2),
+    JSON.stringify({ type: "last-prompt", lastPrompt: "hello" }),
+    JSON.stringify({
+      type: "system",
+      subtype: "compact_boundary",
+      uuid: "boundary-1",
+      parentUuid: null,
+      logicalParentUuid: anchor,
+      compactMetadata: { trigger: "manual", preTokens: 19065, postTokens },
+    }),
+    JSON.stringify({
+      type: "user",
+      uuid: summary,
+      parentUuid: "boundary-1",
+      isCompactSummary: true,
+      message: { role: "user", content: "[summary]" },
+    }),
+    JSON.stringify({ type: "user", uuid: "p-next", message: { role: "user", content: "next" } }),
+    JSON.stringify({
+      type: "assistant",
+      uuid: "p-next-call",
+      message: {
+        content: [{ type: "tool_use", id: "tu-next", name: "Bash", input: {} }],
+        stop_reason: "tool_use",
+      },
+    }),
+  ].join("\n")}\n`;
 }
 
 /**

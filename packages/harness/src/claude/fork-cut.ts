@@ -22,47 +22,78 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0
  */
 export const claudeProjectDirName = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9]/g, "-");
 
-export type ForkCutError = "anchor_missing" | "anchor_unanswered_tool";
 export type ForkCut =
-  | { lines: string; contextTokens: number; contextWindow?: number }
-  | { error: ForkCutError };
+  | { lines: string; anchor: string; contextTokens: number; contextWindow?: number }
+  | { error: "no_clean_point" };
 
 /**
- * Spec §7.5: the source session JSONL at its last completed turn. Keeps the lines up to and including the one whose
- * `uuid` is the recorded `end_entry_id` (the turn's last assistant entry). The trailing bookkeeping (`queue-operation`,
- * `api-request-route`, `atis-latch`, `cost-state`, `last-prompt`) has no uuid and comes after the anchor, so ending at
- * the anchor drops it. Lines are copied verbatim (blank lines dropped). No anchor line is `anchor_missing`: there is no
- * fallback rule. An anchor whose content holds a tool call with no result before the cut is `anchor_unanswered_tool`
- * (Q89): the copy would resume on a dangling call. `contextTokens` is the anchor's prompt size: its input, cache read
- * and cache creation tokens. `contextWindow` (B3 Q91) is the anchor model's `contextWindow` in the last `cost-state`
- * line before the cut, when there is one: the CLI writes `cost-state` only at process exit, so it is often absent.
+ * Spec §7.5: the source session JSONL cut at its last clean point, found in the file itself (never by a stored entry
+ * id: a manual compact's turn records none, so a stored id falls before the compaction). A clean point is the last
+ * main-thread line that is either
+ * - a finished turn: a non-synthetic assistant line with `stop_reason: "end_turn"` and no tool call still open in its
+ *   turn (an in-flight turn has no such line yet, so the source's running turn is never carried); or
+ * - a manual compaction's summary (`isCompactSummary` after a `compact_boundary` whose trigger is `manual`): `/compact`
+ *   runs between turns, and the CLI itself resumes from there. An automatic compaction can run inside a turn and carry
+ *   it, so its summary is not a clean point.
+ * Lines up to and including the clean point are copied verbatim (blank lines dropped); the trailing bookkeeping
+ * (`queue-operation`, `last-prompt`, `cost-state`, ...) after it is dropped. `anchor` is the clean point's `uuid`.
+ * `contextTokens` is the prompt size there: a turn's input, cache read and cache creation tokens, or a compaction's
+ * `postTokens`. `contextWindow` (B3 Q91) is the cut model's `contextWindow` in the last `cost-state` line before the
+ * cut, when there is one (the CLI writes `cost-state` only at process exit, so it is often absent).
  */
-export function cutClaudeSession(jsonl: string, endEntryId: string): ForkCut {
-  const kept: string[] = [];
-  const answered = new Set<unknown>();
-  let anchor: Json | undefined;
-  let cost: Json | undefined;
-  for (const raw of jsonl.split("\n")) {
-    if (!raw.trim()) continue;
+export function cutClaudeSession(jsonl: string): ForkCut {
+  const lines = jsonl.split("\n").filter((l) => l.trim());
+  let found: { at: number; anchor: string; contextTokens: number; model?: unknown } | undefined;
+  let open = new Set<unknown>();
+  let manualCompaction: Json | undefined;
+  lines.forEach((raw, at) => {
     const o = parse(raw);
-    kept.push(raw);
-    if (o?.type === "cost-state") cost = o;
-    if (o?.uuid === endEntryId) {
-      anchor = o;
-      break;
+    if (!o || o.isSidechain === true) return;
+    if (o.type === "system" && o.subtype === "compact_boundary") {
+      manualCompaction = o.compactMetadata?.trigger === "manual" ? o : undefined;
+      open = new Set(); // the calls before it are summarised, not resumed
+      return;
     }
-    for (const b of blocks(o)) if (b.type === "tool_result") answered.add(b.tool_use_id);
-  }
-  if (!anchor) return { error: "anchor_missing" };
-  if (blocks(anchor).some((b) => b.type === "tool_use" && !answered.has(b.id)))
-    return { error: "anchor_unanswered_tool" };
-  const u = anchor.message?.usage ?? {};
-  const model: unknown = anchor.message?.model;
+    if (o.type === "user") {
+      if (o.isCompactSummary === true && manualCompaction && typeof o.uuid === "string")
+        found = {
+          at,
+          anchor: o.uuid,
+          contextTokens: num(manualCompaction.compactMetadata?.postTokens),
+        };
+      // A person's or Brownie's prompt starts a new turn: a call the last one left open (an interrupt) isn't this one's.
+      if (typeof o.message?.content === "string" && o.isMeta !== true) open = new Set();
+      for (const b of blocks(o)) if (b.type === "tool_result") open.delete(b.tool_use_id);
+      return;
+    }
+    if (o.type !== "assistant" || o.message?.model === "<synthetic>") return;
+    const calls = blocks(o).filter((b) => b.type === "tool_use");
+    for (const b of calls) open.add(b.id);
+    if (
+      o.message?.stop_reason !== "end_turn" ||
+      calls.length ||
+      open.size ||
+      typeof o.uuid !== "string"
+    )
+      return;
+    const u = o.message?.usage ?? {};
+    found = {
+      at,
+      anchor: o.uuid,
+      contextTokens:
+        num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens),
+      model: o.message?.model,
+    };
+  });
+  if (!found) return { error: "no_clean_point" };
+  const kept = lines.slice(0, found.at + 1);
+  const cost = kept.map(parse).findLast((o) => o?.type === "cost-state");
+  const model = found.model;
   const window = typeof model === "string" ? num(cost?.modelUsage?.[model]?.contextWindow) : 0;
   return {
     lines: kept.map((l) => `${l}\n`).join(""),
-    contextTokens:
-      num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens),
+    anchor: found.anchor,
+    contextTokens: found.contextTokens,
     ...(window > 0 ? { contextWindow: window } : {}),
   };
 }

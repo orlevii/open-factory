@@ -5,8 +5,10 @@ import { checkForkedSession, claudeProjectDirName, cutClaudeSession } from "./fo
 // Hand-built session files in the CLI's session JSONL shape: one assistant line per content block, each with its own
 // uuid, and the queue-operation / last-prompt / cost-state bookkeeping lines. The cost-state and mid-turn envelope lines
 // have the shapes of a live recording (B2 Task 6, CLI 2.1.331 and 2.1.340), and so does branch-clean: `--fork-session`
-// rewrites every copied line's sessionId to the branch's own and keeps the uuids. Turn 1 of each is complete; its
-// final assistant line is the anchor the runtime recorded as `end_entry_id`.
+// rewrites every copied line's sessionId to the branch's own and keeps the uuids. Turn 1 of each is complete: its
+// final assistant line (`stop_reason: "end_turn"`) is the last clean point.
+// `compacted` is a real CLI 2.1.340 session (haiku, scrubbed: request lines dropped, attachments reduced to their type):
+// two turns, a manual `/compact` (boundary, summary, the command's echo), a turn, and a turn of a resumed process.
 const fixture = (name: string) =>
   readFileSync(new URL(`./__fixtures__/fork/${name}.jsonl`, import.meta.url), "utf8");
 const ANCHOR = {
@@ -14,28 +16,78 @@ const ANCHOR = {
   toolLoop: "00007001-0000-4000-8000-000000000004",
   envelope: "0000e5e1-0000-4000-8000-000000000004",
 };
+const COMPACTED = {
+  beforeCompact: "dcb7846d-e1f0-426f-9ec7-592b0000f876",
+  boundary: "a7de3877-6417-4c33-9a37-ea8a6d2c86af",
+  summary: "330baeb3-6314-4d2b-8a85-4a22f15252ac",
+  lastTurn: "28ebac20-b572-4244-9cf4-7df981e0c54d",
+  /** The `/compact`'s `postTokens`: the context right after the compaction. */
+  postTokens: 3058,
+};
 type Line = {
   type: string;
+  subtype?: string;
   uuid?: string;
   message?: { content?: unknown };
   attachment?: { type?: string; prompt?: string };
+  compactMetadata?: { trigger?: string };
 };
 const parse = (jsonl: string): Line[] =>
   jsonl
     .split("\n")
     .filter((l) => l.trim())
     .map((l) => JSON.parse(l));
-function cut(jsonl: string, anchor: string) {
-  const r = cutClaudeSession(jsonl, anchor);
+function cut(jsonl: string) {
+  const r = cutClaudeSession(jsonl);
   if ("error" in r) throw new Error(r.error);
   return r;
 }
+const line = (o: object) => JSON.stringify(o);
+const use = (id: string) => ({ type: "tool_use", id, name: "Bash", input: {} });
+const result = (id: string) => ({ type: "tool_result", tool_use_id: id, content: "ok" });
+const said = (uuid: string, extra: object = {}) =>
+  line({
+    type: "assistant",
+    uuid,
+    message: { content: [{ type: "text", text: "done" }], stop_reason: "end_turn" },
+    ...extra,
+  });
+/** A turn of the source still running when the fork is cut: its prompt and a tool call with no result yet. */
+const inFlight = [
+  line({ type: "user", uuid: "f-u1", message: { content: "Start a session for the pricing." } }),
+  line({
+    type: "assistant",
+    uuid: "f-a1",
+    message: { content: [use("toolu_inflight")], stop_reason: "tool_use" },
+  }),
+];
+/** The compacted fixture up to the first prompt after its `/compact` (the compaction and its echo kept), then `rest`. */
+function rightAfterCompact(rest: string[], o: { trigger?: string } = {}) {
+  const lines = fixture("compacted")
+    .split("\n")
+    .filter((l) => l.trim());
+  const summaryAt = lines.findIndex((l) => JSON.parse(l).uuid === COMPACTED.summary);
+  const nextPrompt = lines.findIndex(
+    (l, i) =>
+      i > summaryAt && typeof JSON.parse(l).message?.content === "string" && !l.includes("command"),
+  );
+  const kept = lines.slice(0, nextPrompt);
+  const withTrigger = o.trigger
+    ? kept.map((l) => {
+        const x = JSON.parse(l) as Line;
+        if (x.subtype !== "compact_boundary") return l;
+        return line({ ...x, compactMetadata: { ...x.compactMetadata, trigger: o.trigger } });
+      })
+    : kept;
+  return [...withTrigger, ...rest].join("\n");
+}
 
 describe("cutClaudeSession", () => {
-  test("an idle session is kept up to the anchor, without trailing bookkeeping", () => {
+  test("an idle session is cut at its last finished turn, without the trailing bookkeeping", () => {
     const src = fixture("idle");
-    const { lines } = cut(src, ANCHOR.idle);
+    const { lines, anchor } = cut(src);
     const kept = parse(lines);
+    expect(anchor).toBe(ANCHOR.idle);
     expect(kept.at(-1)).toMatchObject({ type: "assistant", uuid: ANCHOR.idle });
     // The source ends with last-prompt and cost-state after the anchor: neither is kept.
     expect(
@@ -50,13 +102,13 @@ describe("cutClaudeSession", () => {
     expect(kept).toHaveLength(parse(src).length - 2);
   });
 
-  test("a mid-turn session is cut at the anchor: nothing of the in-flight turn is kept", () => {
+  test("a mid-turn session is cut at the last finished turn: nothing of the in-flight turn is kept", () => {
     const src = fixture("midturn-tool-loop");
-    const { lines } = cut(src, ANCHOR.toolLoop);
+    const { lines, anchor } = cut(src);
+    expect(anchor).toBe(ANCHOR.toolLoop);
     const kept = parse(lines);
-    expect(kept.at(-1)?.uuid).toBe(ANCHOR.toolLoop);
     expect(src.startsWith(lines)).toBe(true);
-    // The in-flight turn's prompt, calls and results are all after the anchor.
+    // The in-flight turn's prompt, its text line (stop_reason tool_use), calls and results are all after the cut.
     expect(lines).not.toContain("Now run the tests.");
     expect(lines).not.toContain("toolu_fixture_0002");
     expect(lines).not.toContain("toolu_fixture_0003");
@@ -65,7 +117,7 @@ describe("cutClaudeSession", () => {
     expect(kept).toEqual(all.slice(0, at + 1));
   });
 
-  test("an envelope written mid-turn after the anchor is not kept", () => {
+  test("an envelope written mid-turn after the last finished turn is not kept", () => {
     const src = fixture("midturn-envelope");
     // The CLI absorbs a message written mid-turn into the running turn: a queue-operation enqueue, then, after the
     // next tool result, a queued_command attachment (with its own uuid) and a queue-operation remove.
@@ -77,80 +129,127 @@ describe("cutClaudeSession", () => {
           !!l.attachment.prompt?.includes("Stop, use the staging config instead."),
       ),
     ).toBe(true);
-    const { lines } = cut(src, ANCHOR.envelope);
-    expect(parse(lines).at(-1)?.uuid).toBe(ANCHOR.envelope);
+    const { lines, anchor } = cut(src);
+    expect(anchor).toBe(ANCHOR.envelope);
     expect(lines).not.toContain("Stop, use the staging config instead.");
     expect(lines).not.toContain("m-0003");
-    // Turn 1's own envelope is kept: it is before the anchor.
+    // Turn 1's own envelope is kept: it is before the cut.
     expect(lines).toContain("Count the files in the work dir.");
   });
 
-  test("an anchor that isn't in the file gives anchor_missing", () => {
-    expect(cutClaudeSession(fixture("idle"), "not-a-uuid-in-this-file")).toEqual({
-      error: "anchor_missing",
+  test("a file with no finished turn has no clean point", () => {
+    expect(cutClaudeSession("")).toEqual({ error: "no_clean_point" });
+    expect(cutClaudeSession(inFlight.join("\n"))).toEqual({ error: "no_clean_point" });
+    // An assistant line that isn't the end of a turn (its message goes on to a tool call) isn't one either.
+    const unfinished = line({
+      type: "assistant",
+      uuid: "a1",
+      message: { content: [{ type: "text", text: "Let me look." }], stop_reason: "tool_use" },
     });
-    expect(cutClaudeSession("", ANCHOR.idle)).toEqual({ error: "anchor_missing" });
-    // Another session's anchor is not this one's.
-    expect(cutClaudeSession(fixture("idle"), ANCHOR.toolLoop)).toEqual({
-      error: "anchor_missing",
-    });
+    expect(cutClaudeSession(unfinished)).toEqual({ error: "no_clean_point" });
   });
 
-  test("an anchor on an unanswered tool call fails", () => {
-    const src = fixture("midturn-tool-loop");
-    // The in-flight turn's last line is a tool call whose result never came: resuming there would send a dangling call.
-    expect(cutClaudeSession(src, "00007001-0000-4000-8000-000000000009")).toEqual({
-      error: "anchor_unanswered_tool",
-    });
-    // A call answered only after the cut is unanswered in the copy too.
-    expect(cutClaudeSession(src, "00007001-0000-4000-8000-000000000002")).toEqual({
-      error: "anchor_unanswered_tool",
-    });
-    // Parallel calls on the anchor fail it; a text line after their results is a fine anchor.
-    const line = (o: object) => JSON.stringify(o);
-    const use = (id: string) => ({ type: "tool_use", id, name: "Bash", input: {} });
-    const result = (id: string) => ({ type: "tool_result", tool_use_id: id, content: "ok" });
+  test("a finished line with a tool call still open is not a clean point: the cut is the turn before", () => {
+    // Parallel calls whose results haven't all come: a text line ending a turn can't sit after an open call.
     const jsonl = [
       line({ type: "user", uuid: "u0", message: { content: "go" } }),
+      said("a0"),
+      line({ type: "user", uuid: "u1", message: { content: "again" } }),
       line({ type: "assistant", uuid: "a1", message: { content: [use("t-1"), use("t-2")] } }),
-      line({ type: "user", uuid: "u1", message: { content: [result("t-1"), result("t-2")] } }),
+      line({ type: "user", uuid: "u2", message: { content: [result("t-1")] } }),
+      said("a2"),
+    ];
+    expect(cut(jsonl.join("\n")).anchor).toBe("a0");
+    // Once every call has its result, the finished line is the cut.
+    const answered = [
+      ...jsonl.slice(0, 5),
+      line({ type: "user", uuid: "u3", message: { content: [result("t-2")] } }),
+      said("a3"),
+    ];
+    expect(cut(answered.join("\n")).anchor).toBe("a3");
+  });
+
+  test("a call an interrupted turn left without a result doesn't block the next turn's cut", () => {
+    const jsonl = [
+      line({ type: "user", uuid: "u0", message: { content: "go" } }),
+      line({ type: "assistant", uuid: "a0", message: { content: [use("t-cut")] } }),
+      line({ type: "user", uuid: "u1", message: { content: "Never mind, do this instead." } }),
+      said("a1"),
+    ];
+    expect(cut(jsonl.join("\n")).anchor).toBe("a1");
+  });
+
+  test("a subagent's line and a synthetic line are never the cut", () => {
+    const jsonl = [
+      line({ type: "user", uuid: "u0", message: { content: "go" } }),
+      said("a0"),
+      said("side", { isSidechain: true }),
       line({
         type: "assistant",
-        uuid: "a2",
-        message: { content: [{ type: "text", text: "done" }] },
+        uuid: "synthetic",
+        message: {
+          model: "<synthetic>",
+          content: [{ type: "text", text: "No response requested." }],
+          stop_reason: "end_turn",
+        },
       }),
-    ].join("\n");
-    expect(cutClaudeSession(jsonl, "a1")).toEqual({ error: "anchor_unanswered_tool" });
-    expect("error" in cutClaudeSession(jsonl, "a2")).toBe(false);
+    ];
+    expect(cut(jsonl.join("\n")).anchor).toBe("a0");
   });
 
-  test("contextTokens sums input, cache read and cache creation of the anchor line", () => {
+  test("right after a manual compact, the cut ends at the compaction's summary: the boundary is kept, the in-flight turn isn't", () => {
+    // B3 bug: the compact turn records no anchor, so a cut at the last recorded turn fell before the compaction.
+    const src = rightAfterCompact(inFlight);
+    const { lines, anchor, contextTokens } = cut(src);
+    expect(anchor).toBe(COMPACTED.summary);
+    const kept = parse(lines);
+    expect(kept.at(-1)?.uuid).toBe(COMPACTED.summary);
+    expect(kept.map((l) => l.uuid)).toContain(COMPACTED.boundary);
+    expect(src.startsWith(lines)).toBe(true);
+    expect(lines).not.toContain("toolu_inflight");
+    // The context is the compaction's size after it, not the turn before it.
+    expect(contextTokens).toBe(COMPACTED.postTokens);
+  });
+
+  test("a turn finished after the compact is the cut", () => {
+    const { anchor, lines } = cut(fixture("compacted"));
+    expect(anchor).toBe(COMPACTED.lastTurn);
+    expect(parse(lines).at(-1)?.uuid).toBe(COMPACTED.lastTurn);
+  });
+
+  test("an automatic compaction is not a clean point: it can carry the turn it ran in", () => {
+    const { anchor } = cut(rightAfterCompact(inFlight, { trigger: "auto" }));
+    expect(anchor).toBe(COMPACTED.beforeCompact);
+  });
+
+  test("contextTokens sums input, cache read and cache creation of the cut's line", () => {
     // The anchor's usage: input 5, cache creation 230, cache read 15300 (output 9 is not context).
-    expect(cut(fixture("idle"), ANCHOR.idle).contextTokens).toBe(5 + 230 + 15300);
-    expect(cut(fixture("midturn-tool-loop"), ANCHOR.toolLoop).contextTokens).toBe(15535);
+    expect(cut(fixture("idle")).contextTokens).toBe(5 + 230 + 15300);
+    expect(cut(fixture("midturn-tool-loop")).contextTokens).toBe(15535);
   });
 
-  test("a line before the anchor is kept verbatim, and a missing usage field counts as 0", () => {
-    const line = (o: object) => JSON.stringify(o);
+  test("a line before the cut is kept verbatim, and a missing usage field counts as 0", () => {
     const jsonl = [
       line({ type: "user", uuid: "u1", message: { role: "user", content: "hi" } }),
       "not json, kept verbatim",
       line({
         type: "assistant",
         uuid: "a1",
-        message: { usage: { input_tokens: 1, cache_read_input_tokens: 2 } },
+        message: {
+          usage: { input_tokens: 1, cache_read_input_tokens: 2 },
+          stop_reason: "end_turn",
+        },
       }),
       line({ type: "last-prompt", leafUuid: "a1" }),
     ].join("\n");
-    const r = cut(jsonl, "a1");
+    const r = cut(jsonl);
     expect(r.lines.split("\n").filter(Boolean)).toHaveLength(3);
     expect(r.lines).toContain("not json, kept verbatim");
     // A missing usage field counts as 0.
     expect(r.contextTokens).toBe(3);
   });
 
-  test("the window is the anchor model's from the last cost-state before the cut; none without one", () => {
-    const line = (o: object) => JSON.stringify(o);
+  test("the window is the cut model's from the last cost-state before the cut; none without one", () => {
     const cost = (windows: Record<string, number>) =>
       line({
         type: "cost-state",
@@ -160,27 +259,29 @@ describe("cutClaudeSession", () => {
       });
     const turn = (n: number) => [
       line({ type: "user", uuid: `u${n}`, message: { content: "go" } }),
-      line({ type: "assistant", uuid: `a${n}`, message: { model: "claude-opus-5-5" } }),
+      line({
+        type: "assistant",
+        uuid: `a${n}`,
+        message: { model: "claude-opus-5-5", stop_reason: "end_turn" },
+      }),
     ];
-    const jsonl = [
-      ...turn(1),
+    const upTo = (n: number, costs: string[]) =>
+      [...turn(1), costs[0], ...turn(2), costs[1], ...turn(3), costs[2]].slice(0, n).join("\n");
+    const costs = [
       cost({ "claude-opus-5-5": 200_000 }),
-      ...turn(2),
       cost({ "claude-haiku-5-5": 200_000, "claude-opus-5-5": 1_000_000 }),
-      ...turn(3),
-      // After the cut: never read.
+      // After the last turn: the cut ends before it, so it is never read.
       cost({ "claude-opus-5-5": 50_000 }),
-    ].join("\n");
-    expect(cut(jsonl, "a3").contextWindow).toBe(1_000_000);
-    expect(cut(jsonl, "a2").contextWindow).toBe(200_000);
-    // No cost-state before the cut (the CLI writes one only at exit), or none naming the anchor's model.
-    expect(cut(jsonl, "a1")).not.toHaveProperty("contextWindow");
+    ];
+    expect(cut(upTo(9, costs)).contextWindow).toBe(1_000_000);
+    expect(cut(upTo(5, costs)).contextWindow).toBe(200_000);
+    // No cost-state before the cut (the CLI writes one only at exit), or none naming the cut's model.
+    expect(cut(upTo(2, costs))).not.toHaveProperty("contextWindow");
     expect(
       cut(
         turn(1)
           .concat(cost({ "claude-haiku-5-5": 200_000 }), turn(2))
           .join("\n"),
-        "a2",
       ),
     ).not.toHaveProperty("contextWindow");
   });

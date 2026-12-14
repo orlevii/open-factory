@@ -34,7 +34,10 @@ export function buildAgentEnv(
      * Brownie sets wins over both. Tier-1 names (Brownie-owned, process-critical) are dropped, never passed on.
      */
     env: Record<string, string>;
-    agentUrl?: string;
+    /** Where this agent reaches the agent listener: `BROWNIE_URL`, on both runtimes. */
+    listenerUrl: string;
+    /** Local only: the folder holding the host `bwn` link, put first on the agent's PATH. */
+    hostBinDir?: string;
     agentToken: string;
     /** The Browser setting is on (browser spec §6.1): where the agent's `/browser` relay is. */
     browser?: { cdpUrl: string };
@@ -62,10 +65,10 @@ export function buildAgentEnv(
   Object.assign(env, extra.credential.env);
   env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = extra.handle;
   env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = `${extra.ref}@brownie.local`;
-  if (runtime === "docker") {
-    delete env.BROWNIE_URL;
-    if (extra.agentUrl) env.BROWNIE_URL = extra.agentUrl;
-  }
+  env.BROWNIE_URL = extra.listenerUrl;
+  // A container's PATH is the image's, where /opt/brownie/bin/bwn is already first.
+  if (runtime === "local" && extra.hostBinDir)
+    env.PATH = env.PATH ? `${extra.hostBinDir}:${env.PATH}` : extra.hostBinDir;
   // With the setting off the names are dropped, so an agent's own env never carries them (config issue, §6.1).
   delete env.AGENT_BROWSER_CDP;
   delete env.AGENT_BROWSER_CDP_HEADERS;

@@ -81,6 +81,7 @@ run(
       tokens: new AgentTokens(),
       isEnded: async () => false,
       mcp: async () => new Response("{}"),
+      secrets: async () => ({ ok: true, secrets: [] }),
       log,
     });
     try {

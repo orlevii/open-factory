@@ -1187,6 +1187,8 @@ test("with browser on, a local agent's env points at its own listener with its t
   expect(JSON.parse(spec.env.AGENT_BROWSER_CDP_HEADERS as string)).toEqual({
     Authorization: "Bearer tok-b",
   });
+  expect(spec.env.BROWNIE_URL).toBe(`http://127.0.0.1:${brownieConfig.agentPort}`);
+  expect((spec.env.PATH as string).startsWith(`${path.join(home, "bin")}:`)).toBe(true);
 });
 
 test("a Docker agent's browser URL uses the agentUrl host", async () => {
@@ -1210,6 +1212,8 @@ test("a Docker agent's browser URL uses the agentUrl host", async () => {
   });
   const spec = await prepare(agent, { agentToken: "tok-b", loaded: () => undefined });
   expect(spec.env.AGENT_BROWSER_CDP).toBe("ws://host.docker.internal:3999/browser");
+  expect(spec.env.BROWNIE_URL).toBe("http://host.docker.internal:3999");
+  expect(spec.env.PATH).toBeUndefined();
   expect(spec.browserNotice).toBeUndefined();
   expect(checks).toBe(0); // a Docker start never checks the host's agent-browser
 });

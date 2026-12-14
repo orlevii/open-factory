@@ -44,3 +44,6 @@ export const workspaceKeysMount = (workdir: string) => path.join(workdir, ".bwn-
 export const kitsDir = (brownieHome: string) => path.join(brownieHome, "kits");
 /** `<home>/kits/<name>`: one kit (kit.yaml, mcp.json, skills/). */
 export const kitDir = (brownieHome: string, name: string) => path.join(kitsDir(brownieHome), name);
+
+/** `<home>/bin`: the host `bwn` link, first on a local agent's PATH. Server-owned. */
+export const hostBinDir = (brownieHome: string) => path.join(brownieHome, "bin");

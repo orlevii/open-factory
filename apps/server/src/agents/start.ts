@@ -28,13 +28,14 @@ import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts
 import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
 import type { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import { MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "../scheduling/limits.ts";
+import { openGrantedSecrets } from "../secrets/granted.ts";
 import { type Inherited, inheritFrom, spawnerHolds } from "../spawning/inherit.ts";
 import { maySpawn } from "../spawning/may-spawn.ts";
 import type { ManagerRef, Mentioned } from "../workspace/instructions.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
-import { agentWorkdir, dockerDataDir, toolsDir } from "../workspace/paths.ts";
+import { agentWorkdir, dockerDataDir, hostBinDir, toolsDir } from "../workspace/paths.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import {
   type ConfigResolver,
@@ -43,7 +44,7 @@ import {
   spawnerUnreadable,
 } from "./config-resolver.ts";
 import { credentialHarnessIssue } from "./config-validate.ts";
-import { AgentArchivedError, AgentStartError, secretStartError } from "./errors.ts";
+import { AgentArchivedError, AgentStartError } from "./errors.ts";
 import { notices } from "./notices.ts";
 import { buildAgentEnv, buildRuntimeSpec } from "./runtime-spec.ts";
 import { ownerRef, workspaceOwner } from "./workspace-owner.ts";
@@ -331,22 +332,12 @@ export function createPrepareStart(d: {
       // A literal goes as it is; an `ENV: key` is looked up, and two names may share a key. A failure names the env var
       // (only when it is plain enough to show), never the key.
       const literals: Record<string, string> = {};
-      const secrets: Record<string, string> = {};
       for (const { key: env, value } of effective.capabilities.env) {
-        if (value.kind === "literal") {
-          literals[env] = value.value;
-          continue;
-        }
-        const key = value.key;
-        const [row] = await d.db.select().from(schema.secrets).where(eq(schema.secrets.key, key));
-        if (!row) throw secretStartError("missing", env);
-        try {
-          secrets[env] = d.vault.open(row.valueEnc, `secrets:${row.id}`);
-        } catch (err) {
-          if (err instanceof VaultError) throw secretStartError("undecryptable", env);
-          throw err;
-        }
+        if (value.kind === "literal") literals[env] = value.value;
       }
+      const secrets: Record<string, string> = {};
+      for (const g of await openGrantedSecrets(d, effective.capabilities.env))
+        secrets[g.env] = g.value;
 
       // "Your org" is what the agent itself sees (vis §6.2): its own viewer, so no hidden Chief of Staff is a peer.
       const viewer = await viewerOfAgent(d.db, agent.id);
@@ -553,7 +544,8 @@ export function createPrepareStart(d: {
             credential,
             secrets,
             env: literals,
-            agentUrl: d.config.agentUrl,
+            listenerUrl: docker ? d.config.agentUrl : `http://127.0.0.1:${d.config.agentPort}`,
+            ...(docker ? {} : { hostBinDir: hostBinDir(d.config.brownieHome) }),
             agentToken,
             ...(browserOn
               ? {

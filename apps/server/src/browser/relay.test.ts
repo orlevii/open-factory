@@ -110,6 +110,7 @@ async function setup(m: BrowserManager = manager()) {
     tokens,
     isEnded,
     mcp: async () => new Response("{}", { status: 200 }),
+    secrets: async () => ({ ok: true, secrets: [] }),
     log,
     relay,
   });

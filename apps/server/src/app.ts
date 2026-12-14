@@ -130,6 +130,7 @@ import { WorkspaceHosts } from "./runtime/workspace-host.ts";
 import { ScheduleService } from "./scheduling/schedule-service.ts";
 import { ScheduleStore } from "./scheduling/schedule-store.ts";
 import { Scheduler } from "./scheduling/scheduler.ts";
+import { createSecretsFetch } from "./secrets/agent-fetch.ts";
 import { SecretService, secretValue } from "./secrets/secret-service.ts";
 import { TeamSettings } from "./settings/team-settings.ts";
 import { maySpawn } from "./spawning/may-spawn.ts";
@@ -148,6 +149,7 @@ import { UserAdminService } from "./users/user-admin.ts";
 import { BROWNIE_VERSION } from "./version.ts";
 import { HandoffService } from "./viewports/handoffs.ts";
 import { viewportRoutes } from "./viewports/route.ts";
+import { ensureHostBin } from "./workspace/host-bin.ts";
 import { KeyedMutex } from "./workspace/lock.ts";
 import { dockerSocketPaths } from "./workspace/mounts.ts";
 import { agentWorkdir } from "./workspace/paths.ts";
@@ -310,6 +312,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   config.brownieHome = await realpath(config.brownieHome);
   await mkdir(path.join(config.brownieHome, "agents"), { recursive: true });
   await mkdir(path.join(config.brownieHome, "profiles"), { recursive: true });
+  // A host agent finds `bwn` on its PATH through this link (Docker's image has its own).
+  if (config.allowLocalRuntime) await ensureHostBin(config.brownieHome, config.cliBundle);
 
   const lock = new KeyedMutex();
   const configStore = new AgentConfigStore({ brownieHome: config.brownieHome, lock });
@@ -1052,6 +1056,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   try {
     agentListener = await listenForAgents(config, {
       db: deps.db,
+      vault,
       docker,
       tokens,
       store,
@@ -1157,6 +1162,8 @@ async function listenForAgents(
   config: Config,
   d: {
     db: Db;
+    /** Opens the granted secrets `POST /api/secrets` returns. */
+    vault: Vault;
     docker: ReturnType<typeof dockerodeClient>;
     tokens: AgentTokens;
     store: EventStore;
@@ -1333,6 +1340,7 @@ async function listenForAgents(
     tokens: d.tokens,
     isEnded,
     mcp,
+    secrets: createSecretsFetch({ db: d.db, vault: d.vault, resolver: d.resolver, log: d.log }),
     log: d.log,
     relay: new BrowserRelay({
       tokens: d.tokens,

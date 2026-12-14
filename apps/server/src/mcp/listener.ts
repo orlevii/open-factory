@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import type { BrowserRelay } from "../browser/relay.ts";
+import { SECRETS_UNAUTHORIZED, type SecretsFetch } from "../secrets/agent-fetch.ts";
 import { BRIDGE_WARNING, inCidr } from "./bind-hosts.ts";
 import type { AgentTokens } from "./tokens.ts";
 
@@ -17,6 +18,8 @@ export interface AgentListenerInput {
   tokens: AgentTokens;
   isEnded(agentId: string): Promise<boolean>;
   mcp: (req: Request, agentId: string) => Promise<Response>;
+  /** `POST /api/secrets`: the token's agent's granted secrets, grant-checked against its current config. */
+  secrets: (agentId: string) => Promise<SecretsFetch>;
   log: FastifyBaseLogger;
   /** The `/browser` WebSocket relay (browser spec §6.4); without it the listener answers no upgrade. */
   relay?: BrowserRelay;
@@ -35,6 +38,8 @@ declare module "fastify" {
  */
 export const LISTENER_ROUTES: readonly { method: string; url: string; auth: string }[] = [
   { method: "POST", url: "/mcp", auth: "agent token" },
+  // The agent's granted secret values for `bwn run` (secret blast radius spec): never cached, never logged.
+  { method: "POST", url: "/api/secrets", auth: "agent token" },
   // Answers 405 and runs nothing: the MCP transport is POST only.
   { method: "GET", url: "/mcp", auth: "source only" },
   { method: "DELETE", url: "/mcp", auth: "source only" },
@@ -47,6 +52,8 @@ export const LISTENER_UPGRADES: readonly { path: string; auth: string }[] = [
 ];
 
 const unauthorized = { error: { code: "unauthorized", message: "Unauthorized" } };
+/** The POST routes that take the agent token (the `onRequest` token hook). */
+const TOKEN_ROUTES = new Set(["/mcp", "/api/secrets"]);
 
 function bearer(header: string | undefined): string | undefined {
   const m = /^Bearer (\S+)$/i.exec(header ?? "");
@@ -96,9 +103,9 @@ function buildInstance(i: AgentListenerInput, allowed: (addr: string | undefined
         .send({ error: { code: "forbidden_origin", message: "Origin not allowed" } });
     }
   });
-  // 3. Token, on POST /mcp only.
+  // 3. Token, on POST /mcp and POST /api/secrets.
   app.addHook("onRequest", async (req, reply) => {
-    if (req.method !== "POST" || req.routeOptions.url !== "/mcp") return;
+    if (req.method !== "POST" || !TOKEN_ROUTES.has(req.routeOptions.url ?? "")) return;
     const id = i.tokens.verify(bearer(req.headers.authorization));
     if (!id || (await i.isEnded(id.agentId))) return reply.code(401).send(unauthorized);
     req.agentId = id.agentId;
@@ -112,6 +119,23 @@ function buildInstance(i: AgentListenerInput, allowed: (addr: string | undefined
     reply.code(405).send({ error: { code: "method_not_allowed", message: "Method not allowed" } });
   app.get("/mcp", notAllowed);
   app.delete("/mcp", notAllowed);
+  // The body is never read or logged; the response carries values, so no cache may keep it. An error echoes nothing.
+  app.post("/api/secrets", async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    const agentId = req.agentId;
+    if (!agentId) return reply.code(401).send(unauthorized);
+    let r: SecretsFetch;
+    try {
+      r = await i.secrets(agentId);
+    } catch (err) {
+      // Only the error's kind: its message isn't ours to vouch for.
+      req.log.error({ err: { name: (err as Error)?.name } }, "secrets fetch failed");
+      return reply.code(500).send({ error: { code: "internal_error", message: "Internal error" } });
+    }
+    if (r.ok) return reply.send({ secrets: r.secrets });
+    if (r.message === SECRETS_UNAUTHORIZED) return reply.code(401).send(unauthorized);
+    return reply.code(409).send({ error: { code: "secret_unavailable", message: r.message } });
+  });
   app.post("/mcp", async (req, reply) => {
     const agentId = req.agentId;
     if (!agentId) return reply.code(401).send(unauthorized);

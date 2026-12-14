@@ -52,9 +52,11 @@ Not stored either (P, 4): the first line. An ex-main's restore failure is not a 
 ### 3.2 Handles
 
 - Always `<agent>-<slug(name)>-<id>` or `<agent>-<id>`, the id from spawning's `randomSuffix` (5 characters) (Or A).
+- A name with nothing a handle can use (no Latin letters or digits: Hebrew, Japanese, emoji) is **allowed** (CPO, design review N2): it keeps its display name and the handle is `<agent>-<id>`. The "Use letters or numbers in the name." refusal goes.
 - The name limit is `min(24, HANDLE_MAX − len(agent) − 7)`; when even `<agent>-<id>` doesn't fit, the agent part is cut, never the id (as today).
 - Uniqueness is the principal's handle. The insert retries with a new id on a unique-constraint loss, at most 5 times, then fails with the generic "try again" (P, 4), as spawn-service does. The holder lookup, the `handle_taken` refusal and its "Restore it" hint, and the separate resolve step are deleted (P, 4). Duplicate names are fine.
-- The display name stays the built rule: "Factory CPO · pricing", or "Factory CPO · k7x2m" when unnamed. Whether to add the id when a name repeats is a client rule (it needs the siblings), not stored.
+- The display name stays the built rule: "Factory CPO · pricing", or "Factory CPO · k7x2m" when unnamed.
+- **`nameRepeats`** (Or A; design review M2; scope confirmed by the CPO): the server computes it, because no client view sees every sibling (a page holds 50 rows, the tree only live ones, a header or push title none). A session's name repeats when another not-deleted session of the same agent, live or ended, has the same name. It rides on the agent summary and on list rows, and every label that shows a session's name (tree, page, panel, header and push title, mention chip, End and Delete toasts and confirms) adds the id exactly when it is set.
 
 ### 3.3 Unchanged, renamed
 
@@ -102,15 +104,15 @@ The instruction file sections about branches become sessions, in the same places
 
 ### 6.1 When
 
-Only while main is errored with `error_kind` `resume` or `resume_unrecoverable` (the existing `resetSession` gate). Never on a healthy main, a session, a Chief of Staff's healthy main, or anywhere else. A Chief of Staff's main can Start over (no sessions UI, but the ended session exists and is reachable by URL; TL). No confirm (CPO).
+Only while main is errored with `error_kind` `resume` or `resume_unrecoverable` (the existing `resetSession` gate), and only by a human (as `reset-session` today). Never on a healthy main, a session, or anywhere else. A Chief of Staff's main can Start over too (6.2's last paragraph). No confirm (CPO).
 
 ### 6.2 What happens (P, 3)
 
 Start over is today's `resetSession` plus the move into an ex-main session, not a second flow. Inside the owner's workspace lock and the runtime's API job:
 
 1. **One transaction:**
-   - Append main's `session_reset` event (the existing event, its copy becoming "Started over by Or …"). Its seq is the boundary: main's seq never restarts, so `messages.subject_seq` and `delivered_event_seq` that point into main keep resolving to main's own events.
-   - Insert **the ex-main row**: a new principal and `agents` row, kind `session`, handle `<agent>-<id>`, no name, `started_from` and `started_by` null, `was_main_until` = now, `archived_at` = now, `archived_by` = the human, main's old `session_id`, and main's `last_error`/`error_kind` (so its notice says why).
+   - Insert **the ex-main row** first: a new principal and `agents` row, kind `session`, `reports_to` = the agent (so the list and "All sessions · N" find it), handle `<agent>-<id>`, no name, `started_from` and `started_by` null, `was_main_until` = now, `archived_at` = now, `archived_by` = the human, main's old `session_id`, and main's `last_error`/`error_kind` (so its notice says why).
+   - Append main's `session_reset` event (the existing event, its copy becoming "Started over by Or …"), carrying `endedSession` (the ex-main's ref) for the row's **Open it** link. Its seq is the boundary: main's seq never restarts, so `messages.subject_seq` and `delivered_event_seq` that point into main keep resolving to main's own events.
    - **Re-key** main's `session_events` with seq below the marker, and the `turns` they belong to, to the ex-main row. Rows move whole; nothing is edited. Usage still rolls up to the agent.
    - Main: `session_id` null.
 2. **After the commit, move the harness file** (not copy: one home per conversation), reusing the fork's helpers for paths and the memory link:
@@ -119,24 +121,26 @@ Start over is today's `resetSession` plus the move into an ex-main session, not 
    A move that fails is logged and left: the conversation was already beyond repair, and that ex-main's Restore then fails honestly with "Couldn't resume this conversation." Never moved back (moving first would make a failed Start over unrepeatable).
 3. **Main, as `resetSession` today:** errored cleared, pending notices dropped, pending human messages become the first turn of a fresh conversation.
 
-A failure in step 1 leaves main errored and unchanged, and the person gets a toast with the reason.
+`POST /start-over` answers with `{ endedSession }` (the toast's **Open**). A failure in step 1 leaves main errored and unchanged, and the person gets a toast with the reason.
+
+**A Chief of Staff** (CPO, replacing an earlier ruling): its Start over takes the same server path and keeps the old conversation as an ended session. The toast reads "Started over. The old conversation is kept." with **Open** (a deep link to the ended session's page); the tooltip and the timeline row drop "under Sessions". There is no Sessions page, and **Restore is hidden** on a Chief of Staff's ex-main: it is read-only. **Privacy:** the ex-main keeps the Chief of Staff's privacy. Only its owner can open it (every read route refuses anyone else as for a hidden agent, 404), and it is never listed anywhere (not in `list_peers`, the tree, the index, ⌘K, mentions or "Also to").
 
 Old deep links into the moved events (`?seq=` on main) become dead links on main: accepted (P, 3), no link-following code.
 
 ### 6.3 Reading the two conversations
 
 - **Session view** (transcript): keyed by agent, as today. Main shows its events from the marker on; the ex-main session shows the moved events. No query unions two agents' logs.
-- **Chat:** messages aren't re-keyed (CPO: Inboxes and other agents' histories stay exactly as sent). Main's Chat shows messages to and from main created since its conversation began (3.1); an ex-main's Chat shows main's messages inside its window. The "Started over by Or. The earlier conversation is under Sessions." row is main's marker event.
+- **Chat:** messages aren't re-keyed (CPO: Inboxes and other agents' histories stay exactly as sent). Main's Chat shows messages to and from main created since its conversation began (3.1); an ex-main's Chat shows main's messages inside its window, **followed by its own messages** (to and from its own handle) once it has been restored, so a restored ex-main's conversation reads whole. The "Started over by Or. The earlier conversation is under Sessions." row is main's marker event.
 
 ### 6.4 Restoring an ex-main (CPO; P, 2)
 
-Restore unarchives the session and starts it, resuming its own `session_id` from its own process dir, and **the request waits for that first start's outcome** before it answers: the row reads "Restoring…" and goes straight to Live, or stays Ended with "Couldn't resume this conversation." A resume that fails (`resume`/`resume_unrecoverable`) archives it again in the same job: `archived_by` stays, `error_kind` stays set, and Restore stays available for another try. On success the 24-hour clock restarts. There is no Start over on a session and no silent fresh start. If awaiting the start turns out invasive in the runtime, the fallback is to answer at once and let the row fall back to Ended a few seconds later (ex-main restores are rare); the plan decides after reading the runtime's start path.
+Restore unarchives the session (remembering its `archived_at`) and starts it, resuming its own `session_id` from its own process dir, and **the request waits for that first start's outcome** before it answers: the row reads "Restoring…" and goes straight to Live, or stays Ended with "Couldn't resume this conversation." A resume that fails (`resume`/`resume_unrecoverable`) archives it again in the same job: `archived_at` and `archived_by` are put back as they were (the row keeps its place and date in Ended), `error_kind` stays set, and Restore stays available for another try. On success the 24-hour clock restarts. There is no Start over on a session and no silent fresh start. If awaiting the start turns out invasive in the runtime, the fallback is to answer at once and let the row fall back to Ended a few seconds later (ex-main restores are rare); the plan decides after reading the runtime's start path.
 
 ## 7. API
 
 | Route | Was | Now |
 |---|---|---|
-| `POST /api/agents/:ref/sessions` | `POST …/branches` | `{ from: "main" \| "empty", name?, firstMessage? }` → 201 with the session; nothing is required (Or, the design) |
+| `POST /api/agents/:ref/sessions` | `POST …/branches` | `{ from: "main" \| "empty", name?, firstMessage? }` → 201 with the session; nothing is required (Or, the design). Refusals the sheet tells apart: 409 `no_completed_turn` (From main before main finished a turn), 422 `fork_failed` (the cut failed: "Couldn't start from main." with Start empty instead), 422 `name_too_long` with its limit |
 | `GET /api/agents/:ref/sessions` | `GET …/branches` (the parent's list) | The Sessions page list, 7.1 |
 | `GET /api/agents/:ref/session-info` | `…/branch-info` | Renamed; `startedBy` from the column, the first message derived (3.1.1), adds `startedFrom` and `wasMainUntil` |
 | `POST /api/agents/:ref/start-over` | `…/reset-session` | Start over (6) |
@@ -151,12 +155,15 @@ End, restore and delete stay the agent archive, unarchive and delete routes.
 - The agent's sessions (`reports_to = agent`, kind `session`, not deleted), visible as reading the agent is (a hidden agent is a 404).
 - `show=live` (the default): unarchived, by `last_activity_at desc, id`. `show=ended`: archived, by `archived_at desc, id`.
 - `q`: case-insensitive match on `session_name`, the handle's **last segment** (the id; so the agent's own name never matches every row), and the derived first line.
-- 50 rows and a `nextCursor` (keyset on the sort key and id). No offset.
+- `limit` (default 50, at most 50; the panel asks for 5) and a `nextCursor` (keyset on the sort key and id). No offset.
 - `counts: { live, ended }` from one query (`count(*) FILTER (…)`); while `q` is set, they count the matches. Without `q`, `live + ended` is "All sessions · N".
-- Each row: ref, handle, name, id (the handle's last segment), status, `startedFrom`, `wasMainUntil`, how it ended (archived_at, archived_by, archived with the agent, after 24 hours idle, `error_kind`), `lastActivityAt`, the first line, and the latest message to main (for the panel's rows).
+- Each row: ref, handle, name, id (the handle's last segment), `nameRepeats` (3.2), status, `startedFrom`, `startedBy`, `wasMainUntil`, `endedAt`, **`endedHow`**, `lastActivityAt`, the first line, and the latest message to main with its time (for the panel's rows).
+- **`endedHow`** is one value, not raw fields: the built `BRANCH_ENDED_HOW` (`handed_back | parent | human | idle | with_parent`), renamed, plus **`was_main`**. `was_main` wins while `was_main_until` is set and the current archive is the Start over's or a failed restore's (its `archived_at` is unchanged since, 6.4); after the ex-main was restored and ended some other way, that way reads.
 - Main is never a row: the client pins it. Performance: one agent's sessions, found by `reports_to`; a small-table scan is fine and no trigram index is added.
 
 ## 8. The UI's other server needs
+
+- **Can From main start?** The agent summary of a main that may have sessions carries `canStartFromMain` (it has a completed turn), so the sheet draws From main disabled with its reason before anyone presses Start.
 
 - **Agent details panel:** the same list (`show=live`, `limit=5`) and its counts.
 - **⌘K:** the server's search source drops sessions (live and ended).

@@ -24,7 +24,7 @@ import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { agentRefOf, agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { A_HUMAN, seedTestUser } from "../test/principals.ts";
 import { grantedNames } from "../test/secrets-line.ts";
-import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
+import { agentConfigDir, agentWorkdir, hostBinDir } from "../workspace/paths.ts";
 
 /** The secret names a process's instructions name (its Claude config dir's CLAUDE.md): none is `[]`. */
 const namedIn = (p: FakeProcess): string[] => {
@@ -668,9 +668,18 @@ test("a Claude Code lead spawns a Codex profile and the child runs on Codex with
   const workdir = agentWorkdir(h.brownieHome, childRow?.ref ?? "");
   expect(childProc.spec.env.CODEX_HOME).toBe(path.join(workdir, ".codex-home"));
   expect(existsSync(path.join(workdir, ".codex-home", "config.toml"))).toBe(true);
+  // Each forbidden prefix also gets its `bwn run` twins (bare and absolute bwn, with and without `--`).
+  const bwn = path.join(hostBinDir(h.brownieHome), "bwn");
+  const rule = (...p: string[]) =>
+    `prefix_rule(pattern=[${p.map((x) => JSON.stringify(x)).join(", ")}], decision="forbidden")\n`;
+  const twins = (...p: string[]) =>
+    rule(...p) +
+    rule("bwn", "run", ...p) +
+    rule("bwn", "run", "--", ...p) +
+    rule(bwn, "run", ...p) +
+    rule(bwn, "run", "--", ...p);
   expect(readFileSync(path.join(workdir, ".codex-home", "rules", "brownie.rules"), "utf8")).toBe(
-    'prefix_rule(pattern=["git", "push"], decision="forbidden")\n' +
-      'prefix_rule(pattern=["rm", "-rf"], decision="forbidden")\n',
+    twins("git", "push") + twins("rm", "-rf"),
   );
   // The lead's deny rule is nowhere in the child's workspace or config.
   for (const root of [workdir, agentConfigDir(h.brownieHome, childRow?.ref ?? "")])

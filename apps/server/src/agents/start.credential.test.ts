@@ -47,6 +47,7 @@ const stubWorkspace = {
       workdir: "/w",
       configDir: "/w/.claude-config",
       mounts: [],
+      mcpLeftOut: [],
       env: { CLAUDE_CONFIG_DIR: "/w/.claude-config", DISABLE_AUTOUPDATER: "1" },
     };
   },

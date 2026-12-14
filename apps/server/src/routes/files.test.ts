@@ -574,7 +574,7 @@ describe("a Docker Codex agent's key and the file browser", () => {
       effective: {
         doc: { settings: {}, mcp: {} },
         config: { harness: "codex", runtime: "docker" },
-        capabilities: { mcpServers: [] },
+        capabilities: { mcpServers: [], env: [] },
       } as unknown as Effective,
     });
     const f = delivery.files[0];

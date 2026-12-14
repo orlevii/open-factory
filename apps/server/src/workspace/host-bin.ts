@@ -1,4 +1,4 @@
-import { mkdir, rename, symlink } from "node:fs/promises";
+import { mkdir, rename, symlink, unlink } from "node:fs/promises";
 import path from "node:path";
 import { hostBinDir } from "./paths.ts";
 
@@ -12,6 +12,11 @@ export async function ensureHostBin(brownieHome: string, cliBundle: string): Pro
   const bin = path.join(dir, "bwn");
   const tmp = path.join(dir, `.bwn.${process.pid}.${Date.now()}`);
   await symlink(cliBundle, tmp);
-  await rename(tmp, bin);
+  try {
+    await rename(tmp, bin);
+  } catch (err) {
+    await unlink(tmp).catch(() => undefined);
+    throw err;
+  }
   return bin;
 }

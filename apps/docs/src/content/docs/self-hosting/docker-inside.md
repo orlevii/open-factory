@@ -53,17 +53,17 @@ If the agent can't have Docker inside at start, it still starts without it. Thes
 
 ## Log in to Docker Hub
 
-To pull private images, or to avoid anonymous pull limits, log in with a Docker Hub access token. Keep the token in a team secret, and give it to the agent as an environment variable with the `ENV: key` map:
+To pull private images, or to avoid anonymous pull limits, log in with a Docker Hub access token. Keep the token in a team secret, and grant it to the agent with the `ENV: key` map:
 
 ```yaml
 secrets:
   DOCKERHUB_TOKEN: dockerhub-token
 ```
 
-Then, in the agent's shell:
+Then the agent runs the login through `bwn run`, which gives the command the secret without putting it in the shell's environment:
 
 ```sh
-printf '%s' "$DOCKERHUB_TOKEN" | docker login -u <user> --password-stdin
+bwn run sh -c 'printf %s "$DOCKERHUB_TOKEN" | docker login -u <user> --password-stdin'
 ```
 
 The login is stored in `/home/agent`, which a container re-creation clears (see [Docker runtime](../docker-runtime/)). Log in again after a re-creation.

@@ -285,7 +285,6 @@ function Pairs({
   return (
     <fieldset className="grid min-w-0 gap-2">
       <legend className="mb-1.5 text-[0.8125rem] font-medium">{GROUP[which]}</legend>
-      {/* Stacked, a pair's two fields are 12px apart: pairs sit further apart so each reads as one unit. */}
       <div ref={rowsEl} className="grid gap-5 @lg:gap-3">
         {pairs.map((p, i) => (
           <PairRow
@@ -361,7 +360,8 @@ const PairRow = memo(function PairRow({
   };
 
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-3 @lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]">
+    // Stacked, a 1px rule between pairs keeps each Name and Value reading as one unit (DESIGN.md: rules carry structure).
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-3 @max-lg:not-first:border-t @max-lg:not-first:border-border @max-lg:not-first:pt-5 @lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]">
       <FieldShell
         name={`${base}-name`}
         label="Name"

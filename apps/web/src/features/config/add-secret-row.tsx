@@ -155,9 +155,9 @@ export function AddSecretRow({
           aria-describedby={note ? noteId : undefined}
         />
       </div>
-      {/* Under the picker, out of the row's line so the name, picker and Add stay centred on one line. */}
+      {/* Under the picker, off the row's line, so the picker and Add (and from md the name) stay centred on one line. */}
       {human ? (
-        <div className="justify-self-start md:col-start-2 md:row-start-2">
+        <div className="col-start-1 row-start-3 justify-self-start md:col-start-2 md:row-start-2">
           <InlineAddTrigger add={create}>{CONFIG_COPY.newSecret}</InlineAddTrigger>
         </div>
       ) : null}

@@ -264,7 +264,7 @@ function EnvField() {
             <div className={cn("grid gap-y-1", ENV_SUBGRID)}>
               <p
                 id={`${groupId}-own`}
-                className="text-[0.8125rem] text-muted-foreground md:col-span-3"
+                className="col-span-full text-[0.8125rem] text-muted-foreground"
               >
                 {s.meta.ownGroup} · {envEntries.length + secretEntries.length}
               </p>

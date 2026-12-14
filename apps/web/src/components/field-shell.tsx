@@ -37,7 +37,9 @@ type Props = {
   /**
    * Side by side with other fields (an env row's Name and Value): the field spans three rows of its parent grid and
    * shares them (label row, control, note) through subgrid, so a label row with an action (Insert secret, taller than a
-   * plain label) can't push this field's control out of line with its neighbours'. Single-input fields only, no `below`.
+   * plain label) can't push this field's control out of line with its neighbours'. Exactly three rows: a single-input
+   * field with a visible `<label>`, so not with `legend`, `below`, `hideLabel` (an sr-only label leaves the grid flow)
+   * or `plainLabel` (it doesn't centre in the shared label row).
    */
   subgrid?: boolean;
   /** Placement in the parent grid (a column span); for a `subgrid` field. */

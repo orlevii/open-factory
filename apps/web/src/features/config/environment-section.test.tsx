@@ -357,7 +357,7 @@ test("read-only: a secret shows its display name and key, never a value; a missi
 });
 
 /** jsdom has no layout: pin the structure that makes every row share one set of columns (Or's kit Environment). */
-test("listed rows and both add rows are column subgrids of one grid, so their value columns line up", async () => {
+test("listed rows and both add rows are column subgrids of one grid, so their value and action columns line up at every width", async () => {
   show({
     yaml: {
       runtime: "docker",
@@ -372,13 +372,15 @@ test("listed rows and both add rows are column subgrids of one grid, so their va
     secretEnvBox().parentElement as HTMLElement,
   ];
   const isRows = (el: Element) =>
-    el.className.includes("md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]");
+    el.className.includes(
+      "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]",
+    );
   const grids = new Set<Element>();
   for (const row of rows) {
     // Every level from the row up to the grid that holds the columns passes them down.
     let el: Element | null = row;
     while (el && !isRows(el)) {
-      expect(el).toHaveClass("md:col-span-3", "md:grid-cols-subgrid");
+      expect(el).toHaveClass("col-span-full", "grid-cols-subgrid");
       el = el.parentElement;
     }
     expect(el).not.toBeNull();

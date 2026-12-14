@@ -177,6 +177,8 @@ Root commands in agent containers use absolute paths and the fixed system PATH, 
 - [ ] **Step 4: Run the tests;** they pass. Also run `apps/server/src/agents/start.test.ts`.
 - [ ] **Step 5: Commit** `feat(secrets): listener URL and host bwn for agents`.
 
+**Deferred from PR 1 review (nit):** `secrets/agent-fetch.ts` imports `activeSpawnerOf` from `agents/start.ts`; move it into a small shared module to decouple the two (no cycle today).
+
 **PR 1 done when:** the draft PR #413 body's "Changes" lists Tasks 1-3, and CI is green.
 
 ---

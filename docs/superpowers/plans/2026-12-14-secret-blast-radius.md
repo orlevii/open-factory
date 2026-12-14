@@ -312,6 +312,15 @@ All files are under `apps/cli/src/run/` unless named otherwise. Tests run with `
 - [ ] **Step 5: Typecheck and lint.** `pnpm --filter @brownie/cli exec tsc --noEmit && pnpm biome check apps/cli`.
 - [ ] **Step 6: Commit** `feat(cli): bwn run with output scrubbing`.
 
+**Deferred from PR 2 review (not blocking):**
+- `patterns.ts`: `encodeURIComponent` throws on a value with a lone surrogate, so `bwn run` fails closed (125, "something went wrong").
+- `scrubber.ts`: worst-case scan cost is O(n x pattern length), so a long, highly self-repetitive secret over repetitive output can exceed the 1 s / 5 MB budget (measured 1.3 s). A KMP table or Aho-Corasick would fix it if PEM-sized secrets matter.
+- `scrubber.test.ts`: the randomized test compares chunked against single-chunk output of the same scrubber, not an independent reference.
+- Overlapping secrets (the end of one value is the start of another) can leave a fragment of the second visible after the first's label.
+- A start error ("command not found") prints the command name unscrubbed; the agent typed it.
+- `bwn run sh -c 'daemon &'` waits for the background job unless bwn is signalled; after a signal the drain stops 500 ms after the child exits.
+- Encodings outside spec 5.4 (hex, `encodeURI`-style, MIME-wrapped base64) are not scrubbed.
+
 ---
 
 # PR 3: the cutover

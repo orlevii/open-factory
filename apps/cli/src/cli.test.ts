@@ -152,6 +152,9 @@ test("help and --version", async () => {
   expect(await run([], h.io)).toBe(0);
   expect(h.out.join("\n")).toContain("Usage: bwn <command> [options]");
   expect(h.out.join("\n")).toMatch(/login[\s\S]*logout[\s\S]*status/);
+  expect(h.out.join("\n")).toMatch(
+    /^ {2}run {6}Run a command with this agent's secrets: bwn run /m,
+  );
   h.out.length = 0;
   expect(await run(["--version"], h.io)).toBe(0);
   expect(h.out).toEqual([CLI_VERSION]);

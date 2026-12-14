@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
+import type { Writable } from "node:stream";
 import { help } from "./commands/help.ts";
 import { login } from "./commands/login.ts";
 import { logout } from "./commands/logout.ts";
+import { runCommand } from "./commands/run.ts";
 import { status } from "./commands/status.ts";
+import { RunError } from "./run/fetch-secrets.ts";
 
 declare const __BROWNIE_VERSION__: string | undefined;
 // Injected by esbuild in the bundle; read from the root package.json when running from source.
@@ -22,6 +25,14 @@ export interface Io {
   askHidden(q: string): Promise<string>;
   env: Record<string, string | undefined>;
   fetch: typeof fetch;
+  /** The process's own streams and signals, for `bwn run`. */
+  proc?: {
+    stdout: Writable;
+    stderr: Writable;
+    stdinIsTTY: boolean;
+    /** Registers a signal handler; returns the function that removes it. */
+    onSignal(sig: NodeJS.Signals, fn: () => void): () => void;
+  };
 }
 
 export interface Command {
@@ -39,6 +50,12 @@ export const COMMANDS: Command[] = [
   },
   { name: "logout", summary: "Log out and forget the stored token", run: logout },
   { name: "status", summary: "Show server, version and login state", run: status },
+  {
+    name: "run",
+    summary:
+      "Run a command with this agent's secrets: bwn run [--env TARGET=NAME]... [--] <command> [args...]",
+    run: runCommand,
+  },
   { name: "help", summary: "Show this help", run: async (_a, io) => help(io) },
 ];
 
@@ -58,6 +75,11 @@ export async function run(argv: string[], io: Io): Promise<number> {
   try {
     return await cmd.run(rest, io);
   } catch (e) {
+    // A RunError's message already starts with "bwn run"; its code is bwn run's own exit status.
+    if (e instanceof RunError) {
+      io.err(e.message);
+      return e.code;
+    }
     // UnreachableError and parseArgs errors carry a plain, user-facing message.
     io.err(e instanceof Error ? e.message : String(e));
     return 1;

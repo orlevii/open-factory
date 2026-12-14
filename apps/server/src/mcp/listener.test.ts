@@ -2,6 +2,7 @@ import { connect } from "node:net";
 import { Writable } from "node:stream";
 import Fastify from "fastify";
 import { afterEach, expect, test } from "vitest";
+import { SECRETS_UNAUTHORIZED } from "../secrets/agent-fetch.ts";
 import { BRIDGE_WARNING } from "./bind-hosts.ts";
 import { LISTENER_ROUTES, LISTENER_UPGRADES, startAgentListener } from "./listener.ts";
 import { AgentTokens } from "./tokens.ts";
@@ -38,6 +39,7 @@ async function start(over: Partial<Parameters<typeof startAgentListener>[0]> = {
       seen.push(id);
       return new Response("{}", { status: 200 });
     },
+    secrets: async () => ({ ok: true, secrets: [] }),
     log,
     ...over,
   });
@@ -247,6 +249,7 @@ test("close() resolves while an SSE stream is open, and the stream is cancelled"
     tokens,
     isEnded: async () => false,
     mcp: h.mcp,
+    secrets: async () => ({ ok: true, secrets: [] }),
     log,
   });
   const { reader, first } = await openStream(
@@ -309,6 +312,7 @@ test("an optional host that is not a local address warns once; the listener stay
     tokens: new AgentTokens(),
     isEnded: async () => false,
     mcp: async () => new Response("{}"),
+    secrets: async () => ({ ok: true, secrets: [] }),
     log: capture,
   });
   closers.push(l.close);
@@ -326,6 +330,7 @@ test("a required host that can't be bound fails the start", async () => {
       tokens: new AgentTokens(),
       isEnded: async () => false,
       mcp: async () => new Response("{}"),
+      secrets: async () => ({ ok: true, secrets: [] }),
       log,
     }),
   ).rejects.toThrow(/could not bind 192\.0\.2\.1/);
@@ -347,8 +352,97 @@ test("C2: every listener route is classified with its auth; a new one fails unti
   // ("an upgrade without a token gets 401"), through this listener.
   expect(LISTENER_ROUTES.filter((r) => r.auth !== "source only").map((r) => r.url)).toEqual([
     "/mcp",
+    "/api/secrets",
   ]);
   expect(LISTENER_UPGRADES.map((u) => [u.path, u.auth])).toEqual([["/browser", "agent token"]]);
+});
+
+// ---------- POST /api/secrets (secret blast radius spec, the agent fetch) ----------
+
+const GH = "synthetic-gh-0123456789";
+const postSecrets = (url: string, token?: string) =>
+  fetch(`${url}/api/secrets`, {
+    method: "POST",
+    ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
+  });
+
+test("POST /api/secrets without or with a bad token is 401, and the provider is never called", async () => {
+  const asked: string[] = [];
+  const { url } = await start({
+    secrets: async (id) => {
+      asked.push(id);
+      return { ok: true, secrets: [] };
+    },
+  });
+  for (const token of [undefined, "x"]) {
+    const r = await postSecrets(url, token);
+    expect(r.status).toBe(401);
+    expect(await r.json()).toEqual({ error: { code: "unauthorized", message: "Unauthorized" } });
+  }
+  expect(asked).toEqual([]);
+});
+
+test("an ended agent's token gets 401 on /api/secrets", async () => {
+  const asked: string[] = [];
+  const { url, tokens } = await start({
+    isEnded: async () => true,
+    secrets: async (id) => {
+      asked.push(id);
+      return { ok: true, secrets: [{ env: "GH_TOKEN", value: GH }] };
+    },
+  });
+  const r = await postSecrets(url, tokens.mint("ag1").token);
+  expect(r.status).toBe(401);
+  expect(await r.text()).not.toContain(GH);
+  expect(asked).toEqual([]);
+});
+
+test("a valid token returns the provider's secrets with Cache-Control no-store", async () => {
+  const asked: string[] = [];
+  const { url, tokens } = await start({
+    secrets: async (id) => {
+      asked.push(id);
+      return { ok: true, secrets: [{ env: "GH_TOKEN", value: GH }] };
+    },
+  });
+  const r = await postSecrets(url, tokens.mint("ag1").token);
+  expect(r.status).toBe(200);
+  expect(r.headers.get("cache-control")).toBe("no-store");
+  expect(await r.json()).toEqual({ secrets: [{ env: "GH_TOKEN", value: GH }] });
+  expect(asked).toEqual(["ag1"]);
+});
+
+test("a refused fetch is 409 secret_unavailable with the provider's message", async () => {
+  const message = "Secret for GH_TOKEN isn't set. Add it in Settings → Secrets.";
+  const { url, tokens } = await start({ secrets: async () => ({ ok: false, message }) });
+  const { token } = tokens.mint("ag1");
+  const r = await postSecrets(url, token);
+  expect(r.status).toBe(409);
+  expect(r.headers.get("cache-control")).toBe("no-store");
+  const text = await r.text();
+  expect(JSON.parse(text)).toEqual({ error: { code: "secret_unavailable", message } });
+  expect(text).not.toContain(token);
+});
+
+test("an agent the provider no longer knows (archived or missing since the token check) gets 401", async () => {
+  const { url, tokens } = await start({
+    secrets: async () => ({ ok: false, message: SECRETS_UNAUTHORIZED }),
+  });
+  const r = await postSecrets(url, tokens.mint("ag1").token);
+  expect(r.status).toBe(401);
+  expect(await r.json()).toEqual({ error: { code: "unauthorized", message: "Unauthorized" } });
+});
+
+test("a provider failure is a generic 500 that echoes nothing", async () => {
+  const { url, tokens } = await start({
+    secrets: async () => {
+      throw new Error(`boom ${GH}`);
+    },
+  });
+  const r = await postSecrets(url, tokens.mint("ag1").token);
+  expect(r.status).toBe(500);
+  expect(r.headers.get("cache-control")).toBe("no-store");
+  expect(await r.text()).not.toContain(GH);
 });
 
 test("C2: the source-only routes answer the same with or without a token, and run nothing", async () => {

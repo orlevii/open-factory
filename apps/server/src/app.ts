@@ -130,6 +130,7 @@ import { WorkspaceHosts } from "./runtime/workspace-host.ts";
 import { ScheduleService } from "./scheduling/schedule-service.ts";
 import { ScheduleStore } from "./scheduling/schedule-store.ts";
 import { Scheduler } from "./scheduling/scheduler.ts";
+import { createSecretsFetch } from "./secrets/agent-fetch.ts";
 import { SecretService, secretValue } from "./secrets/secret-service.ts";
 import { TeamSettings } from "./settings/team-settings.ts";
 import { maySpawn } from "./spawning/may-spawn.ts";
@@ -1052,6 +1053,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   try {
     agentListener = await listenForAgents(config, {
       db: deps.db,
+      vault,
       docker,
       tokens,
       store,
@@ -1157,6 +1159,8 @@ async function listenForAgents(
   config: Config,
   d: {
     db: Db;
+    /** Opens the granted secrets `POST /api/secrets` returns. */
+    vault: Vault;
     docker: ReturnType<typeof dockerodeClient>;
     tokens: AgentTokens;
     store: EventStore;
@@ -1333,6 +1337,7 @@ async function listenForAgents(
     tokens: d.tokens,
     isEnded,
     mcp,
+    secrets: createSecretsFetch({ db: d.db, vault: d.vault, resolver: d.resolver, log: d.log }),
     log: d.log,
     relay: new BrowserRelay({
       tokens: d.tokens,

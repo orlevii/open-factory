@@ -569,6 +569,7 @@ describe("a Docker Codex agent's key and the file browser", () => {
       handle: "dcx",
       grants: [],
       mcpUrl: "http://host/mcp",
+      bwnPath: "/opt/brownie/bin/bwn",
       credentialFiles: delivery.files,
       effective: {
         doc: { settings: {}, mcp: {} },

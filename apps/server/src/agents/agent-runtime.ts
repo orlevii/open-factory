@@ -387,6 +387,7 @@ const isPassive = (e: Entry): boolean =>
         e.row.notice === "browser_tool_missing" ||
         e.row.notice === "browser_unsupported" ||
         e.row.notice === "browser_start_failed" ||
+        e.row.notice === "mcp_left_out" ||
         e.row.notice === "docker_inside_unavailable" ||
         e.row.notice === "image_updated" ||
         e.row.notice === "handoff_expired")));
@@ -4110,6 +4111,7 @@ export class AgentRuntime {
       credentialGeneration,
       effective,
       browserNotice,
+      mcpNotice,
       ...prepSpec
     } = prepared;
     // prepareStart recorded the credential it resolved as the row's run state; the pause checks below and the
@@ -4168,6 +4170,11 @@ export class AgentRuntime {
     if (browserNotice)
       await this.addNotice(browserNotice.type, browserNotice.text).catch((err) =>
         this.d.log.error({ err, agent: this.agent.handle }, "queuing the browser notice failed"),
+      );
+    // Secret blast radius §5.5: the MCP servers this start left out, a passive notice; it never fails the start.
+    if (mcpNotice)
+      await this.addNotice(mcpNotice.type, mcpNotice.text).catch((err) =>
+        this.d.log.error({ err, agent: this.agent.handle }, "queuing the MCP notice failed"),
       );
     // T-11 §6.7 (Q7): a fallback is told once, when its state first appears: the last one told is stored, so a server
     // restart doesn't tell it again. `addNotice` appends after the pending notices, so a pending access_approved

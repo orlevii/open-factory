@@ -23,6 +23,8 @@ export type NoticeType =
   | "browser_tool_missing"
   | "browser_unsupported"
   | "browser_start_failed"
+  // Secret blast radius §5.5: a start that left out MCP servers referencing a secret where it can't go.
+  | "mcp_left_out"
   | "handoff_expired"
   // T-11 §6.7: a start that fell back to running without Docker inside, once per change of state.
   | "docker_inside_unavailable"
@@ -179,6 +181,9 @@ export const notices = {
         ? "its proxy password can't contain @, quotes or spaces"
         : "the secret its proxy password names is missing"
     }. A human can fix it in your Browser setting.`,
+  /** Secret blast radius §5.5: passive; the MCP servers this start left out, one line per server. */
+  mcpLeftOut: (items: readonly { server: string; message: string }[]): string =>
+    items.map((i) => `MCP server ${i.server} was left out: ${i.message}`).join("\n"),
   /** Browser spec §11 (P6): passive; the agent's handoff request expired unanswered. `name` is the person's name. */
   handoffExpired: (name: string) =>
     `Your request to ${name} to take over your browser expired after 24 hours. Ask again if you still need it.`,

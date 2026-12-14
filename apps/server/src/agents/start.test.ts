@@ -390,6 +390,43 @@ test("prepare writes the agent's own settings.json and mcp.json, beside Brownie'
   const mcp = JSON.parse(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8"));
   expect(Object.keys(mcp.mcpServers)).toEqual(["a", "brownie"]);
   expect(spec.effective.config.secrets).toEqual({ GH_TOKEN: "gh-work" });
+  expect(spec.mcpNotice).toBeUndefined();
+});
+
+test("a left-out server becomes an mcp_left_out notice and the agent starts", async () => {
+  writeConfig(
+    agent,
+    "mcp.json",
+    JSON.stringify({
+      mcpServers: {
+        remote: {
+          type: "http",
+          url: "https://r",
+          headers: { Authorization: "Bearer ${GH_TOKEN}" },
+        },
+        gh: { command: "gh-mcp", env: { GITHUB_TOKEN: "${GH_TOKEN}" } },
+      },
+    }),
+  );
+  const spec = await prepareStart(agent, { agentToken: "tok" });
+  expect(spec.mcpNotice).toEqual({
+    type: "mcp_left_out",
+    text: "MCP server remote was left out: Secrets can't go in a remote server's headers: the agent would be able to read them. Run the server locally (stdio) instead.",
+  });
+  const mcp = JSON.parse(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8"));
+  expect(Object.keys(mcp.mcpServers)).toEqual(["gh", "brownie"]);
+  // A local start wraps in the host's absolute bwn link.
+  expect(mcp.mcpServers.gh).toEqual({
+    command: path.join(home, "bin", "bwn"),
+    args: ["run", "--env", "GITHUB_TOKEN=GH_TOKEN", "--", "gh-mcp"],
+    env: {},
+  });
+  // A Docker start wraps in the in-container bundle path.
+  writeConfig(agent, "agent.yaml", LEAD_YAML.replace("runtime: local", "runtime: docker"));
+  const docker = await prepareDockerStart(agent, { agentToken: "tok" });
+  expect(docker.mcpNotice?.type).toBe("mcp_left_out");
+  const dmcp = JSON.parse(readFileSync(path.join(docker.cwd, ".mcp.json"), "utf8"));
+  expect(dmcp.mcpServers.gh.command).toBe("/opt/brownie/bin/bwn");
 });
 
 // ---------- Kits: default, carried kits in order, own ----------

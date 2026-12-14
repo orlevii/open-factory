@@ -27,13 +27,20 @@ import {
   scanBundledSkills,
 } from "./links.ts";
 import type { KeyedMutex } from "./lock.ts";
-import { buildMounts, checkMounts, dockerSocketPaths, type MountCheckContext } from "./mounts.ts";
+import {
+  buildMounts,
+  CLI_BUNDLE_TARGET,
+  checkMounts,
+  dockerSocketPaths,
+  type MountCheckContext,
+} from "./mounts.ts";
 import {
   agentConfigDir,
   agentStateDir,
   agentWorkdir,
   claudeConfigDirOf,
   codexHomeOf,
+  hostBinDir,
   kitsDir,
   workspaceKeysDir,
 } from "./paths.ts";
@@ -275,6 +282,8 @@ export class Workspace {
     env: Record<string, string>;
     /** Docker only: the context `mounts` passed `checkMounts` with, for the pre-start re-check. */
     mountCheck?: MountCheckContext;
+    /** The MCP servers the harness's config left out for a secret reference (spec §5.5). */
+    mcpLeftOut: { server: string; message: string }[];
   }> {
     const workdir = this.workdir(i.ref);
     const safe = new SafeFs(workdir);
@@ -316,6 +325,11 @@ export class Workspace {
       effective: i.effective,
       grants: i.grants,
       mcpUrl: i.mcpUrl,
+      // Absolute, so a wrapped MCP server never resolves `bwn` on a PATH (spec §5.5).
+      bwnPath:
+        config.runtime === "docker"
+          ? CLI_BUNDLE_TARGET
+          : path.join(hostBinDir(this.d.brownieHome), "bwn"),
       credentialFiles: i.credentialFiles ?? [],
     });
     await linkProjects(workdir, i.grants);
@@ -387,8 +401,15 @@ export class Workspace {
         mounts: await checkMounts(mounts, mountCheck),
         env: prepared.env,
         mountCheck,
+        mcpLeftOut: prepared.mcpLeftOut,
       };
     }
-    return { workdir, configDir: prepared.configDir, mounts, env: prepared.env };
+    return {
+      workdir,
+      configDir: prepared.configDir,
+      mounts,
+      env: prepared.env,
+      mcpLeftOut: prepared.mcpLeftOut,
+    };
   }
 }

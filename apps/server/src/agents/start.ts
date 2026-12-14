@@ -96,6 +96,8 @@ export type PreparedSpec = AgentRuntimeSpec & {
   effective: Effective;
   /** A passive notice for the runtime to queue before the launch (browser spec §4.5, §6.1); never fails the start. */
   browserNotice?: { type: "browser_tool_missing" | "browser_unsupported"; text: string };
+  /** A passive notice naming the MCP servers this start left out (secret blast radius §5.5); queued like `browserNotice`. */
+  mcpNotice?: { type: "mcp_left_out"; text: string };
 };
 
 /** I2 §6.2: a loaded runtime's `started` config (what its running process started with); undefined when none runs. */
@@ -564,7 +566,17 @@ export function createPrepareStart(d: {
         config,
         mounts: prepared.mounts,
       });
-      const withNotice = browserNotice ? { browserNotice } : {};
+      const withNotice = {
+        ...(browserNotice ? { browserNotice } : {}),
+        ...(prepared.mcpLeftOut.length
+          ? {
+              mcpNotice: {
+                type: "mcp_left_out" as const,
+                text: notices.mcpLeftOut(prepared.mcpLeftOut),
+              },
+            }
+          : {}),
+      };
       return docker && prepared.mountCheck
         ? {
             ...spec,

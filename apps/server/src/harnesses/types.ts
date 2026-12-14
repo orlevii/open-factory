@@ -77,6 +77,9 @@ export type WorkspaceContext = {
       effective: Effective;
       grants: { name: string; hostPath: string }[];
       mcpUrl: string;
+      /** The absolute `bwn` path the process sees (Docker: the bundle's mount target; local: `<BROWNIE_HOME>/bin/bwn`):
+       *  a wrapped MCP server's command (spec §5.5). */
+      bwnPath: string;
       /** What `deliverCredential` wrote for this start: a Docker start mounts each, a local one links each. */
       credentialFiles: CredentialFile[];
     }
@@ -87,6 +90,8 @@ export type PreparedWorkspace = {
   env: Record<string, string>;
   skillsDir: string;
   configDir: string;
+  /** The MCP servers the generated config left out for a secret reference (spec §5.5); the start posts them as a notice. */
+  mcpLeftOut: { server: string; message: string }[];
 };
 
 /** The harness's own lines in the generated instructions: no builder branch names a harness. */

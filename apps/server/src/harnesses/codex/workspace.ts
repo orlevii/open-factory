@@ -110,6 +110,7 @@ export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<Prep
     env: { CODEX_HOME: home },
     skillsDir: path.join(workdir, SKILLS),
     configDir: home,
+    mcpLeftOut: [],
   };
   const linked = [
     ...ctx.skills.map((s) => ({ ...s, kind: "library" as const })),

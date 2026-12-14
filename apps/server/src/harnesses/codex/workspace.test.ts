@@ -62,6 +62,7 @@ function ctx(
     handle: "dev",
     grants: [],
     mcpUrl: "http://host/mcp",
+    bwnPath: "/opt/brownie/bin/bwn",
     credentialFiles: o.credentialFiles ?? [],
     effective: {
       doc: { settings: o.settings ?? {}, mcp: {} },

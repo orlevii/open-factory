@@ -22,7 +22,12 @@ export async function prepareClaudeWorkspace(ctx: WorkspaceContext): Promise<Pre
   const configDir = ctx.processDir;
   const configRel = path.relative(workdir, configDir);
   const env = { CLAUDE_CONFIG_DIR: configDir, DISABLE_AUTOUPDATER: "1" };
-  const prepared = { env, skillsDir: path.join(workdir, ".claude", "skills"), configDir };
+  const prepared = {
+    env,
+    skillsDir: path.join(workdir, ".claude", "skills"),
+    configDir,
+    mcpLeftOut: [],
+  };
   const linked = [
     ...ctx.skills.map((s) => ({ ...s, kind: "library" as const })),
     ...ctx.bundled.map((s) => ({ name: s.name, kind: "bundled" as const, dir: s.realDir })),
@@ -46,22 +51,23 @@ export async function prepareClaudeWorkspace(ctx: WorkspaceContext): Promise<Pre
     mcpUrl: ctx.mcpUrl,
   });
   await safe.writeFile(path.join(configRel, "settings.json"), JSON.stringify(settings, null, 2));
-  // Only when it differs: a second process of the workspace must not rewrite what the first one has loaded.
-  await safe.writeFileIfChanged(
-    ".mcp.json",
-    // The effective MCP servers (spec §7.2): the default kit's, the kits', the agent's own; the last wins per name.
-    JSON.stringify(
-      buildMcpJson(
-        {
-          mcpServers: Object.fromEntries(
-            ctx.effective.capabilities.mcpServers.map((e) => [e.key, e.value]),
-          ),
-        },
-        { url: ctx.mcpUrl },
+  // The effective MCP servers (spec §7.2): the default kit's, the kits', the agent's own; the last wins per name.
+  // Spec §5.5: one referencing a granted secret (the effective env's secret entries) runs under `bwn run`, or is left out.
+  const mcp = buildMcpJson(
+    {
+      mcpServers: Object.fromEntries(
+        ctx.effective.capabilities.mcpServers.map((e) => [e.key, e.value]),
       ),
-      null,
-      2,
-    ),
+    },
+    { url: ctx.mcpUrl },
+    {
+      bwnPath: ctx.bwnPath,
+      secretNames: new Set(
+        ctx.effective.capabilities.env.filter((e) => e.value.kind === "secret").map((e) => e.key),
+      ),
+    },
   );
-  return prepared;
+  // Only when it differs: a second process of the workspace must not rewrite what the first one has loaded.
+  await safe.writeFileIfChanged(".mcp.json", JSON.stringify(mcp.json, null, 2));
+  return { ...prepared, mcpLeftOut: mcp.leftOut };
 }

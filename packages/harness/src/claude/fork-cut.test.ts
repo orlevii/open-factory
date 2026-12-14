@@ -67,10 +67,12 @@ function rightAfterCompact(rest: string[], o: { trigger?: string } = {}) {
     .split("\n")
     .filter((l) => l.trim());
   const summaryAt = lines.findIndex((l) => JSON.parse(l).uuid === COMPACTED.summary);
-  const nextPrompt = lines.findIndex(
-    (l, i) =>
-      i > summaryAt && typeof JSON.parse(l).message?.content === "string" && !l.includes("command"),
-  );
+  const nextPrompt = lines.findIndex((l, i) => {
+    const x = JSON.parse(l) as Line & { isMeta?: boolean };
+    return (
+      i > summaryAt && typeof x.message?.content === "string" && !x.isMeta && !l.includes("command")
+    );
+  });
   const kept = lines.slice(0, nextPrompt);
   const withTrigger = o.trigger
     ? kept.map((l) => {

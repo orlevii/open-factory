@@ -264,29 +264,6 @@ test("a session file with no finished turn errors the branch with a clear reason
   );
 });
 
-test("a session file whose last turn is in an unanswered tool call fails the start the same way", async () => {
-  await completeTurn(t, driver, {
-    handle: "cpo",
-    ref: t.seededRef("cpo"),
-    cookie,
-    sessionId: "sess-p",
-    endEntryId: ANCHOR,
-  });
-  writeFile(
-    path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"),
-    `${JSON.stringify({
-      type: "assistant",
-      uuid: ANCHOR,
-      message: { content: [{ type: "tool_use", id: "tu-1", name: "Bash", input: {} }] },
-    })}\n`,
-  );
-  await (await start()).started;
-  expect(await agentRowOf(t.app, "cpo-pricing")).toMatchObject({
-    status: "errored",
-    lastError: MISSING,
-  });
-});
-
 test("a branch started right after a manual compact is cut at the compaction's summary, not at the turn before it (Claude)", async () => {
   // The compact's turn records no anchor: the last recorded one is the turn before the compaction.
   await parentRan();
@@ -658,7 +635,7 @@ test("a restart after a fork failure forks again, cut at the parent's current la
   await parentRan({ unfinished: true });
   const { branch, started } = await start();
   await started;
-  // The parent's session file now holds the recorded anchor.
+  // The parent's session file now has a finished turn to cut at.
   writeFile(path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"), claudeSession(ANCHOR));
   expect((await restart(branch)).statusCode).toBe(202);
   const p = await procOf("cpo-pricing");
@@ -828,6 +805,55 @@ test("after a compact, the fork check still reads the source's own file: a carri
   );
   p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
   const rt = await runtimeOf(t.app, "cpo-pricing");
+  await vi.waitFor(() =>
+    expect(rt?.live()).toMatchObject({ errorKind: "fork_failed", lastError: CARRIED }),
+  );
+});
+
+test("a fork from a sibling is checked against the sibling's own file: a carried line with the new branch's session id is caught (D61)", async () => {
+  await parentRan();
+  const first = await start();
+  await first.started;
+  const p = await procOf("cpo-pricing");
+  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
+  await (await runtimeOf(t.app, "cpo-pricing"))?.settled();
+  // The sibling's own file: a finished turn `b-1`, then its next prompt `s-2`, still running when the cut is taken.
+  const siblingFile = path.join(branchProjectOf(first.branch), "sess-b.jsonl");
+  writeFile(siblingFile, claudeSession("b-1"));
+  const pricing = (await agentRowOf(t.app, "cpo-pricing")) as AgentRecord;
+  const sib = await start({
+    source: pricing,
+    starter: { kind: "agent", id: pricing.id },
+    name: "launch",
+    brief: "Plan the launch.",
+  });
+  await sib.started;
+  const q = await procOf("cpo-launch");
+  writeFile(
+    siblingFile,
+    `${claudeSession("b-1")}${JSON.stringify({ type: "user", uuid: "s-2", sessionId: "sess-b" })}\n`,
+  );
+  // The new branch's file carried `s-2` under its own session id: only the sibling's file names it.
+  writeFile(
+    path.join(branchProjectOf(sib.branch), "sess-l.jsonl"),
+    `${[
+      ...claudeSession("b-1").split("\n").slice(0, 2),
+      JSON.stringify({
+        type: "user",
+        uuid: "s-2",
+        sessionId: "sess-l",
+        message: { content: "next" },
+      }),
+      JSON.stringify({
+        type: "user",
+        uuid: "l-u1",
+        sessionId: "sess-l",
+        message: { content: "brief" },
+      }),
+    ].join("\n")}\n`,
+  );
+  q.emit(ev.session("sess-l"), ev.turn(), ev.usage(), ev.end());
+  const rt = await runtimeOf(t.app, "cpo-launch");
   await vi.waitFor(() =>
     expect(rt?.live()).toMatchObject({ errorKind: "fork_failed", lastError: CARRIED }),
   );

@@ -51,9 +51,9 @@ export function unfinishedSession(): string {
 }
 
 /**
- * A Claude session JSONL right after a manual `/compact` (CLI 2.1.340's shape): a finished turn `anchor`, the
- * compaction's boundary and its summary `summary` (`postTokens` after it), then the agent's next turn, still running in
- * a tool call. The compact's own turn recorded no anchor.
+ * A Claude session JSONL right after a manual `/compact`, reduced to the lines the cut reads (the real file also has
+ * the command's meta and echo lines after the summary): a finished turn `anchor`, the compaction's boundary and its
+ * summary `summary` (`postTokens` after it), then the agent's next turn, still running in a tool call.
  */
 export function compactedSession(anchor: string, summary: string, postTokens = 3058): string {
   return `${[

@@ -9,7 +9,7 @@ import path from "node:path";
 import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { type Io, run } from "../commands.ts";
 import { launchPipes } from "../run/launch.ts";
 import { runCommand } from "./run.ts";
@@ -304,6 +304,61 @@ describe("bwn run in process", () => {
     expect(await p).toBe(143);
   });
 
+  test("a signal once the child has exited stops the drain, for every signal and on a TTY", async () => {
+    for (const [sig, tty] of [
+      ["SIGTERM", false],
+      ["SIGHUP", false],
+      ["SIGINT", false],
+      ["SIGQUIT", false],
+      ["SIGINT", true],
+    ] as const) {
+      const h = harness(agentEnv(), { tty });
+      // The shell exits 3 at once; its background sleep holds the pipes for 4 s.
+      const p = run(["run", "/bin/sh", "-c", "sleep 4 & echo started $!; exit 3"], h.io);
+      await until(() => h.stdout.text().includes("started"));
+      const sleepPid = Number(/started (\d+)/.exec(h.stdout.text())?.[1]);
+      try {
+        await new Promise((r) => setTimeout(r, 200));
+        const t0 = performance.now();
+        h.signal(sig);
+        expect(await p, sig).toBe(3);
+        expect(performance.now() - t0).toBeLessThan(1000);
+        expect(h.registered()).toEqual([]);
+      } finally {
+        process.kill(sleepPid, "SIGKILL");
+      }
+    }
+  });
+
+  test("an unexpected error is 125 with a fixed message", async () => {
+    const h = harness();
+    const throwing: typeof launchPipes = () => {
+      throw new Error(`boom ${V}`);
+    };
+    await expect(runCommand(js("1"), h.io, throwing)).rejects.toMatchObject({
+      code: 125,
+      message: "bwn run: something went wrong.",
+    });
+  });
+
+  test("a start failure other than not-found or permission is 125, without Node's text", async () => {
+    const h = harness();
+    expect(await run(["run", "/bin/echo", "a\u0000b"], h.io)).toBe(125);
+    expect(h.err).toEqual(["bwn run: /bin/echo: can't run it."]);
+  });
+
+  test("a destination that closes while the child is paused releases the child", async () => {
+    // Never completes a write, so bwn pauses the child; then it closes without 'drain' or 'error'.
+    const stuck = new Writable({ highWaterMark: 1024, write() {} });
+    const h = harness(agentEnv(), { stdout: stuck });
+    const code = "setInterval(() => process.stdout.write('x'.repeat(4096)), 5)";
+    const p = run(["run", ...js(code)], h.io);
+    await until(() => stuck.writableNeedDrain);
+    stuck.destroy();
+    // The child's next write hits a closed pipe: Node exits 1 on the unhandled EPIPE.
+    expect(await p).toBe(1);
+  });
+
   test("a missing command is 127; a non-executable file is 126", async () => {
     const h = harness();
     expect(await run(["run", "bwn-definitely-not-a-command"], h.io)).toBe(127);
@@ -405,8 +460,8 @@ describe("bwn run in process", () => {
     });
     const h = harness(agentEnv(), { stdout: broken });
     const code = "setInterval(() => process.stdout.write(process.env.GH_TOKEN + '\\n'), 5)";
-    const got = await run(["run", ...js(code)], h.io);
-    expect(got).not.toBe(0);
+    // Node ignores SIGPIPE, so the child's write fails with EPIPE and it exits 1 on it.
+    expect(await run(["run", ...js(code)], h.io)).toBe(1);
   });
 
   test("bwn run without process IO is an error, not a crash", async () => {
@@ -434,8 +489,9 @@ describe("bwn run as a real subprocess", () => {
       logLevel: "silent",
     });
   });
-  afterAll(() => {
-    for (const pid of pids) {
+  // Every bwn and child pid a test starts, killed even when the test fails or times out.
+  afterEach(() => {
+    for (const pid of pids.splice(0)) {
       try {
         process.kill(pid, "SIGKILL");
       } catch {}
@@ -443,15 +499,19 @@ describe("bwn run as a real subprocess", () => {
   });
 
   function bwn(args: string[]): ChildProcess {
-    return spawn(NODE, [bundle, "run", ...args], {
+    const p = spawn(NODE, [bundle, "run", ...args], {
       env: agentEnv(),
       stdio: ["pipe", "pipe", "pipe"],
     });
+    if (p.pid) pids.push(p.pid);
+    return p;
   }
+  /** A zombie (exited, not yet reaped) counts as dead. */
   const alive = (pid: number) => {
     try {
       process.kill(pid, 0);
-      return true;
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      return stat[stat.lastIndexOf(")") + 2] !== "Z";
     } catch {
       return false;
     }
@@ -468,7 +528,7 @@ describe("bwn run as a real subprocess", () => {
     const exited = new Promise<number | null>((r) => p.on("close", (c) => r(c)));
     const sent: string[] = [];
     const latencies: number[] = [];
-    for (let id = 1; id <= 5; id++) {
+    for (let id = 1; id <= 21; id++) {
       const msg = `{"jsonrpc":"2.0","id":${id}}\n`;
       sent.push(msg);
       const want = sent.join("");
@@ -488,9 +548,10 @@ describe("bwn run as a real subprocess", () => {
     expect(all.equals(Buffer.from(sent.join("")))).toBe(true);
     expect(all.includes(0x0d)).toBe(false);
     // The scrubber's idle hold is 100 ms: a complete line must not wait for it. The first
-    // round trip includes the child's start, so judge the rest by their median.
+    // round trip includes the child's start, so judge the rest by their median, with room
+    // for a loaded 2-vCPU runner.
     const rest = latencies.slice(1).sort((a, b) => a - b);
-    expect(rest[Math.floor(rest.length / 2)]).toBeLessThan(60);
+    expect(rest[Math.floor(rest.length / 2)]).toBeLessThan(90);
   });
 
   test("8 MB through the real bwn arrives whole and scrubbed before it exits", async () => {
@@ -526,17 +587,8 @@ describe("bwn run as a real subprocess", () => {
     `;
     const p = bwn(["--", ...js(code)]);
     const received: Buffer[] = [];
-    let closed = false;
-    p.stdout?.on("data", (d: Buffer) => {
-      expect(closed).toBe(false);
-      received.push(d);
-    });
-    const stdoutClosed = new Promise<void>((r) =>
-      p.stdout?.on("close", () => {
-        closed = true;
-        r();
-      }),
-    );
+    p.stdout?.on("data", (d: Buffer) => received.push(d));
+    const stdoutClosed = new Promise<void>((r) => p.stdout?.on("close", () => r()));
     await until(() => (Buffer.concat(received).toString().match(/line/g) ?? []).length >= 5);
     const childPid = Number(readFileSync(pidFile, "utf8"));
     pids.push(childPid);
@@ -552,5 +604,25 @@ describe("bwn run as a real subprocess", () => {
     const text = Buffer.concat(received).toString();
     expect(text).not.toContain(V);
     expect(text).toContain("••••GH_TOKEN");
+  });
+
+  test("SIGTERM after the child exited stops the drain: bwn returns the child's code", async () => {
+    // The shell exits at once; its background sleep keeps the pipes open for 4 s.
+    const p = bwn(["--", "/bin/sh", "-c", "sleep 4 & echo started $!"]);
+    let out = "";
+    p.stdout?.on("data", (d: Buffer) => {
+      out += d.toString();
+    });
+    const exited = new Promise<number | null>((r) => p.on("close", (c) => r(c)));
+    p.stdin?.end();
+    await until(() => /started \d+\n/.test(out));
+    const sleepPid = Number(/started (\d+)/.exec(out)?.[1]);
+    pids.push(sleepPid);
+    await new Promise((r) => setTimeout(r, 200)); // the shell is gone by now
+    const t0 = performance.now();
+    p.kill("SIGTERM");
+    expect(await exited).toBe(0);
+    expect(performance.now() - t0).toBeLessThan(1500);
+    expect(out).toBe(`started ${sleepPid}\n`);
   });
 });

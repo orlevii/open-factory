@@ -53,7 +53,7 @@ export const COMMANDS: Command[] = [
   {
     name: "run",
     summary:
-      "Run a command with this agent's secrets: bwn run [--env NAME=SECRET]... [--] <command> [args...]",
+      "Run a command with this agent's secrets: bwn run [--env TARGET=NAME]... [--] <command> [args...]",
     run: runCommand,
   },
   { name: "help", summary: "Show this help", run: async (_a, io) => help(io) },

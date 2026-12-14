@@ -21,7 +21,7 @@ export type Launcher = (command: string, args: string[], env: Record<string, str
 function startError(command: string, code: string | undefined): RunError {
   if (code === "ENOENT") return new RunError(`bwn run: ${command}: command not found.`, 127);
   if (code === "EACCES") return new RunError(`bwn run: ${command}: permission denied.`, 126);
-  return new RunError(`bwn run: ${command}: can't run it.`, 126);
+  return new RunError(`bwn run: ${command}: can't run it.`, 125);
 }
 
 /** stdin inherited, stdout and stderr piped, no shell; the command is resolved on env.PATH. */

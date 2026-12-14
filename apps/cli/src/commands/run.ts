@@ -60,8 +60,9 @@ export function parseRunArgs(argv: string[]): Parsed {
 /**
  * Copies a child's stream through its own scrubber into bwn's matching stream. Resolves on
  * the source's 'close', after the scrubber's final flush. Never throws: if the destination
- * breaks (EPIPE), the source is destroyed so the child gets EPIPE/SIGPIPE on its next
- * write, as it would without bwn. Back-pressure: a full destination pauses the source.
+ * breaks (EPIPE) or closes, the source is destroyed so the child gets EPIPE/SIGPIPE on its
+ * next write, as it would without bwn, and is never left paused. Back-pressure: a full
+ * destination pauses the source.
  */
 function pump(src: Readable, dest: Writable, patterns: Pattern[]): Promise<void> {
   return new Promise((resolve) => {
@@ -74,6 +75,8 @@ function pump(src: Readable, dest: Writable, patterns: Pattern[]): Promise<void>
     };
     // Left attached: a late EPIPE (after this run) must not become an uncaught error.
     dest.on("error", breakOff);
+    // A destination can close with neither 'drain' nor 'error' (destroyed): never stay paused.
+    dest.once("close", breakOff);
     const write = (b: Buffer) => {
       if (broken) return;
       try {
@@ -109,6 +112,16 @@ export async function runCommand(
   io: Io,
   launch: Launcher = launchPipes,
 ): Promise<number> {
+  try {
+    return await runChild(argv, io, launch);
+  } catch (e) {
+    if (e instanceof RunError) throw e;
+    // Never the error's own text: it can quote the env or the arguments.
+    throw fail("something went wrong.");
+  }
+}
+
+async function runChild(argv: string[], io: Io, launch: Launcher): Promise<number> {
   const proc = io.proc;
   if (!proc) throw fail("needs a process to run in.");
   const { aliases, command, args } = parseRunArgs(argv);
@@ -146,17 +159,29 @@ export async function runCommand(
   const child = launch(command, args, env);
   const disposers: (() => void)[] = [];
   try {
+    // Once the child has exited, what still holds its pipes is something it left behind (a
+    // background job): a signal then stops the drain instead of waiting on that job. Closing
+    // the pipes ends both scrubbers, so their held tails are still flushed, scrubbed, and
+    // bwn returns the child's own exit status.
+    let childExited = false;
+    const stopDrain = () => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
     // Registered in the same tick as the launch, so no signal falls in between.
-    const forward = (sig: NodeJS.Signals) =>
-      disposers.push(proc.onSignal(sig, () => child.kill(sig)));
-    forward("SIGTERM");
-    forward("SIGHUP");
-    for (const sig of ["SIGINT", "SIGQUIT"] as const) {
-      // On a terminal the key press already reaches the child (same process group): bwn only
-      // has to stay alive until the child exits and its output drains.
-      if (proc.stdinIsTTY) disposers.push(proc.onSignal(sig, () => {}));
-      else forward(sig);
-    }
+    const on = (sig: NodeJS.Signals, toChild: boolean) =>
+      disposers.push(
+        proc.onSignal(sig, () => {
+          if (childExited) stopDrain();
+          else if (toChild) child.kill(sig);
+        }),
+      );
+    on("SIGTERM", true);
+    on("SIGHUP", true);
+    // On a terminal the key press already reaches the child (same process group): bwn only
+    // has to stay alive until the child exits and its output drains.
+    on("SIGINT", !proc.stdinIsTTY);
+    on("SIGQUIT", !proc.stdinIsTTY);
     const drained = Promise.all([
       pump(child.stdout, proc.stdout, patterns),
       pump(child.stderr, proc.stderr, patterns),
@@ -165,11 +190,11 @@ export async function runCommand(
     try {
       exit = await child.exited;
     } catch (e) {
-      child.stdout.destroy();
-      child.stderr.destroy();
+      stopDrain();
       await drained;
       throw e;
     }
+    childExited = true;
     await drained;
     return exitCode(exit);
   } finally {

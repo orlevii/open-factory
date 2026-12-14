@@ -107,7 +107,7 @@ test("a human manager is named with how to reach them; no projects, no secrets",
 test("the secrets line is the CPO copy, byte for byte", () => {
   const md = build({ ...input, secretNames: ["GH_TOKEN", "NPM_TOKEN"] });
   expect(md).toContain(
-    "- Secrets granted to you: GH_TOKEN, NPM_TOKEN. They aren't in your environment, so `env` won't show them. To run a command that needs them, use `bwn run <command>` (for example `bwn run gh pr create \u2026`). It gives that one command every granted secret under these names, and its output shows them as \u2022\u2022\u2022\u2022NAME. Never write a secret's value to a file, message or commit.",
+    "- Secrets granted to you: GH_TOKEN, NPM_TOKEN. They aren't in your environment, so `env` won't show them. To run a command that needs them, use `bwn run -- <command>` (for example `bwn run -- gh pr create \u2026`). It gives that one command every granted secret under these names, and its output shows them as \u2022\u2022\u2022\u2022NAME. Never write a secret's value to a file, message or commit.",
   );
 });
 

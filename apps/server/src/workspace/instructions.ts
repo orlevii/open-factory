@@ -393,7 +393,7 @@ export function buildInstructions(
     ...(secretNames.length
       ? [
           // The CPO copy, spec §5.7: byte-exact (U+2026 in the example, four U+2022 before NAME).
-          `- Secrets granted to you: ${secretNames.join(", ")}. They aren't in your environment, so \`env\` won't show them. To run a command that needs them, use \`bwn run <command>\` (for example \`bwn run gh pr create \u2026\`). It gives that one command every granted secret under these names, and its output shows them as \u2022\u2022\u2022\u2022NAME. Never write a secret's value to a file, message or commit.`,
+          `- Secrets granted to you: ${secretNames.join(", ")}. They aren't in your environment, so \`env\` won't show them. To run a command that needs them, use \`bwn run -- <command>\` (for example \`bwn run -- gh pr create \u2026\`). It gives that one command every granted secret under these names, and its output shows them as \u2022\u2022\u2022\u2022NAME. Never write a secret's value to a file, message or commit.`,
         ]
       : []),
     ...(h.notes ?? []),

@@ -452,6 +452,77 @@ describe("bwn run in process", () => {
     expect(sink.maxBuffered).toBeLessThan(1024 * 1024);
   });
 
+  // The child writes a value prefix, then the rest 5 ms later, while bwn is stalled for
+  // longer than the scrubber's 100 ms idle hold. The held prefix must never leave raw.
+  const splitWrite = `
+    const v = process.env.GH_TOKEN;
+    process.stdout.write(".".repeat(100) + v.slice(0, 9));
+    setTimeout(() => process.stdout.write(v.slice(9) + "\\n"), 5);
+    setTimeout(() => {}, 600);
+  `;
+
+  test("back-pressure: a held prefix is not flushed raw while the source is paused", async () => {
+    const chunks: Buffer[] = [];
+    // Each write takes 300 ms, and the first one already exceeds the high-water mark.
+    const slow = new Writable({
+      highWaterMark: 16,
+      write(c: Buffer, _e, cb) {
+        chunks.push(Buffer.from(c));
+        setTimeout(cb, 300);
+      },
+    });
+    const h = harness(agentEnv(), { stdout: slow });
+    expect(await run(["run", ...js(splitWrite)], h.io)).toBe(0);
+    await new Promise<void>((r) => (slow.writableNeedDrain ? slow.once("drain", r) : r()));
+    const text = Buffer.concat(chunks).toString();
+    expect(text).not.toContain(V);
+    expect(text).toContain("••••GH_TOKEN");
+  });
+
+  test("a stalled event loop: a held prefix is not flushed raw", async () => {
+    const chunks: Buffer[] = [];
+    let first = true;
+    // The first write blocks bwn's event loop for 300 ms, past the idle hold.
+    const stalling = new Writable({
+      write(c: Buffer, _e, cb) {
+        chunks.push(Buffer.from(c));
+        if (first) {
+          first = false;
+          setImmediate(() => {
+            const end = Date.now() + 300;
+            while (Date.now() < end) {}
+          });
+        }
+        cb();
+      },
+    });
+    const h = harness(agentEnv(), { stdout: stalling });
+    expect(await run(["run", ...js(splitWrite)], h.io)).toBe(0);
+    const text = Buffer.concat(chunks).toString();
+    expect(text).not.toContain(V);
+    expect(text).toContain("••••GH_TOKEN");
+  });
+
+  test("notes never echo a secret name that is not plain", async () => {
+    secrets = [
+      { env: "GH_TOKEN", value: V },
+      { env: "gh_pin", value: "1234" },
+    ];
+    const h = harness();
+    expect(await run(["run", ...js("1")], h.io)).toBe(0);
+    expect(h.err).toEqual([
+      "bwn run: a secret is shorter than 6 characters, so it isn't masked in output.",
+    ]);
+    secrets = [{ env: "gh_token", value: `${V}\u0000x` }];
+    const h2 = harness();
+    expect(await run(["run", ...js("1")], h2.io)).toBe(125);
+    expect(h2.err).toEqual(["bwn run: a secret has a value the environment can't carry."]);
+    secrets = [{ env: "GH_TOKEN", value: `${V}\u0000x` }];
+    const h3 = harness();
+    expect(await run(["run", ...js("1")], h3.io)).toBe(125);
+    expect(h3.err).toEqual(["bwn run: GH_TOKEN has a value the environment can't carry."]);
+  });
+
   test("a closed stdout: the child gets EPIPE and bwn returns", async () => {
     const broken = new Writable({
       write(_c, _e, cb) {

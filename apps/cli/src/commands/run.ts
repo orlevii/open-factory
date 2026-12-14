@@ -3,7 +3,7 @@
 // its stdout and stderr. Values live in memory only.
 import os from "node:os";
 import type { Readable, Writable } from "node:stream";
-import { ENV_NAME } from "@brownie/shared";
+import { ENV_NAME, isStrictEnvDisplayName } from "@brownie/shared";
 import type { Io } from "../commands.ts";
 import { fetchSecrets, RunError } from "../run/fetch-secrets.ts";
 import { type Exit, type Launcher, launchPipes } from "../run/launch.ts";
@@ -64,7 +64,8 @@ export function parseRunArgs(argv: string[]): Parsed {
  * the source's 'close', after the scrubber's final flush. Never throws: if the destination
  * breaks (EPIPE) or closes, the source is destroyed so the child gets EPIPE/SIGPIPE on its
  * next write, as it would without bwn, and is never left paused. Back-pressure: a full
- * destination pauses the source.
+ * destination pauses the source and the scrubber's idle flush with it, so a held value
+ * prefix is never flushed raw just because bwn stopped reading.
  */
 function pump(src: Readable, dest: Writable, patterns: Pattern[]): Promise<void> {
   return new Promise((resolve) => {
@@ -79,14 +80,19 @@ function pump(src: Readable, dest: Writable, patterns: Pattern[]): Promise<void>
     dest.on("error", breakOff);
     // A destination can close with neither 'drain' nor 'error' (destroyed): never stay paused.
     dest.once("close", breakOff);
+    // Node resumes a child's stdio by itself once the child exits (to flush its pipes), so
+    // after the exit the source may flow again before 'drain': back-pressure isn't
+    // guaranteed from then on. The scrubber stays paused until 'drain' either way.
     const write = (b: Buffer) => {
       if (broken) return;
       try {
         if (!dest.write(b) && !waiting) {
           waiting = true;
           src.pause();
+          scrubber.pause();
           dest.once("drain", () => {
             waiting = false;
+            scrubber.resume();
             if (!broken) src.resume();
           });
         }
@@ -94,7 +100,7 @@ function pump(src: Readable, dest: Writable, patterns: Pattern[]): Promise<void>
         breakOff();
       }
     };
-    const scrubber = new Scrubber(patterns, write);
+    const scrubber: Scrubber = new Scrubber(patterns, write);
     src.on("data", (chunk: Buffer) => scrubber.push(chunk));
     // A stream may close without 'end' (destroyed): the held tail is still flushed, scrubbed.
     src.once("close", () => {
@@ -136,7 +142,10 @@ async function runChild(argv: string[], io: Io, launch: Launcher): Promise<numbe
     if (!ENV_NAME.test(name) || name.startsWith("BROWNIE_") || DROPPED.has(name)) {
       throw fail("Brownie sent an unexpected answer.");
     }
-    if (value.includes("\0")) throw fail(`${name} has a value the environment can't carry.`);
+    if (value.includes("\0")) {
+      const which = isStrictEnvDisplayName(name) ? name : "a secret";
+      throw fail(`${which} has a value the environment can't carry.`);
+    }
     values.set(name, value);
   }
   for (const { name } of aliases) {
@@ -148,7 +157,8 @@ async function runChild(argv: string[], io: Io, launch: Launcher): Promise<numbe
   const { patterns, unmasked } = buildPatterns([...secrets, { name: TOKEN_NAME, value: token }]);
   for (const name of new Set(unmasked)) {
     if (name === TOKEN_NAME) continue;
-    io.err(`bwn run: ${name} is shorter than 6 characters, so it isn't masked in output.`);
+    const which = isStrictEnvDisplayName(name) ? name : "a secret";
+    io.err(`bwn run: ${which} is shorter than 6 characters, so it isn't masked in output.`);
   }
 
   const env: Record<string, string> = {};

@@ -236,28 +236,48 @@ describe("Scrubber", () => {
     for (const p of patterns) expect(out.includes(p.bytes)).toBe(false);
   });
 
-  describe("idle flush", () => {
-    beforeEach(() => vi.useFakeTimers());
-    afterEach(() => vi.useRealTimers());
+  test("a stalled loop: data already due when the idle timer fires is read before the flush", async () => {
+    // Both timers are due in the same timers phase once the loop is free again: the
+    // scrubber's idle timer first, then the rest of the value. The flush must yield to it.
+    const c = collect(GH, { idleMs: 10 });
+    c.s.push(Buffer.from(`${".".repeat(100)}${V.slice(0, 9)}`));
+    setTimeout(() => c.s.push(Buffer.from(`${V.slice(9)}\n`)), 10);
+    const until = Date.now() + 40;
+    while (Date.now() < until) {}
+    await new Promise((r) => setTimeout(r, 50));
+    c.s.end();
+    expect(c.text()).not.toContain(V);
+    expect(c.text()).toBe(`${".".repeat(100)}••••GH_TOKEN\n`);
+  });
 
-    test("flushes a held prefix after 100 ms idle", () => {
+  describe("idle flush", () => {
+    // setImmediate stays real: a fired idle timer defers its flush by one, so each step
+    // advances the fake clock, then lets one real immediate run.
+    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+    afterEach(() => vi.useRealTimers());
+    const idle = async (ms: number) => {
+      vi.advanceTimersByTime(ms);
+      await new Promise((r) => setImmediate(r));
+    };
+
+    test("flushes a held prefix after 100 ms idle", async () => {
       const c = collect(GH);
       c.s.push(Buffer.from("abc synth"));
       expect(c.text()).toBe("abc ");
-      vi.advanceTimersByTime(99);
+      await idle(99);
       expect(c.text()).toBe("abc ");
-      vi.advanceTimersByTime(1);
+      await idle(1);
       expect(c.text()).toBe("abc synth");
       expect(vi.getTimerCount()).toBe(0);
       c.s.end();
     });
 
-    test("a push restarts the idle timer", () => {
+    test("a push restarts the idle timer", async () => {
       const c = collect(GH);
       c.s.push(Buffer.from("synth"));
-      vi.advanceTimersByTime(80);
+      await idle(80);
       c.s.push(Buffer.from("etic"));
-      vi.advanceTimersByTime(80);
+      await idle(80);
       expect(c.text()).toBe("");
       c.s.push(Buffer.from("-gh-0123456789!"));
       expect(c.text()).toBe("••••GH_TOKEN!");
@@ -265,42 +285,93 @@ describe("Scrubber", () => {
       c.s.end();
     });
 
-    test("the idle flush scrubs the held tail", () => {
+    test("the idle flush scrubs the held tail", async () => {
       const ps = pats(pat("abcdef", "<S>"), pat("abcdefgh", "<L>"));
       const c = collect(ps);
       c.s.push(Buffer.from("abcdefg"));
-      vi.advanceTimersByTime(100);
+      await idle(100);
       expect(c.text()).toBe("<S>g");
       c.s.end();
     });
 
-    test("respects a custom idleMs", () => {
+    test("respects a custom idleMs", async () => {
       const c = collect(GH, { idleMs: 10 });
       c.s.push(Buffer.from("synth"));
-      vi.advanceTimersByTime(10);
+      await idle(10);
       expect(c.text()).toBe("synth");
       c.s.end();
     });
 
-    test("no timer is armed when nothing is held", () => {
+    test("no timer is armed when nothing is held", async () => {
       const c = collect(GH);
       c.s.push(Buffer.from("hello\n"));
       expect(vi.getTimerCount()).toBe(0);
       c.s.end();
     });
 
-    test("end() flushes and stops the timer", () => {
+    test("end() flushes and stops the timer", async () => {
       const c = collect(GH);
       c.s.push(Buffer.from("abc synth"));
       expect(vi.getTimerCount()).toBe(1);
       c.s.end();
       expect(c.text()).toBe("abc synth");
       expect(vi.getTimerCount()).toBe(0);
-      vi.advanceTimersByTime(1000);
+      await idle(1000);
       expect(c.text()).toBe("abc synth");
     });
 
-    test("end() is idempotent and push after end throws", () => {
+    test("pause() suspends the idle flush; resume() re-arms a fresh idleMs", async () => {
+      const c = collect(GH);
+      c.s.push(Buffer.from("abc synth"));
+      await idle(50);
+      c.s.pause();
+      expect(vi.getTimerCount()).toBe(0);
+      await idle(1000);
+      expect(c.text()).toBe("abc ");
+      // A push while paused holds as usual but arms no timer.
+      c.s.push(Buffer.from("et"));
+      expect(vi.getTimerCount()).toBe(0);
+      await idle(1000);
+      expect(c.text()).toBe("abc ");
+      c.s.resume();
+      await idle(99);
+      expect(c.text()).toBe("abc ");
+      await idle(1);
+      expect(c.text()).toBe("abc synthet");
+      expect(vi.getTimerCount()).toBe(0);
+      c.s.end();
+    });
+
+    test("resume() with nothing held arms no timer; end() while paused flushes", async () => {
+      const c = collect(GH);
+      c.s.pause();
+      c.s.resume();
+      expect(vi.getTimerCount()).toBe(0);
+      c.s.push(Buffer.from("x synth"));
+      c.s.pause();
+      c.s.end();
+      expect(c.text()).toBe("x synth");
+      c.s.resume();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test("a push or pause between the timer firing and the deferred flush cancels it", async () => {
+      const c = collect(GH);
+      c.s.push(Buffer.from("synth"));
+      vi.advanceTimersByTime(100); // fired; the flush waits for the next immediate
+      c.s.push(Buffer.from("etic-gh-0123456789!"));
+      await new Promise((r) => setImmediate(r));
+      expect(c.text()).toBe("••••GH_TOKEN!");
+      c.s.push(Buffer.from("x synth"));
+      vi.advanceTimersByTime(100);
+      c.s.pause();
+      await new Promise((r) => setImmediate(r));
+      expect(c.text()).toBe("••••GH_TOKEN!x ");
+      c.s.end();
+      expect(c.text()).toBe("••••GH_TOKEN!x synth");
+    });
+
+    test("end() is idempotent and push after end throws", async () => {
       const c = collect(GH);
       c.s.push(Buffer.from(`x ${V.slice(0, 5)}`));
       c.s.end();

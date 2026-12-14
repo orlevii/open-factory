@@ -6,7 +6,10 @@
 // prefix of some pattern (including a position where a shorter pattern already matches
 // but a longer one could still complete), everything from that position on is held back
 // and rescanned with the next chunk. The held tail is flushed, scrubbed, on end() or after
-// idleMs without a push. Buffers only: bytes are never decoded.
+// idleMs without a push. The idle clock only runs while the reader is live: pause() stops it
+// while the reader can't read (back-pressure), resume() restarts it in full. A fired timer
+// defers its flush by a setImmediate, so data that was already readable (bwn's event loop
+// was blocked) is pushed first and cancels it. Buffers only: bytes are never decoded.
 
 import type { Pattern } from "./patterns.ts";
 
@@ -18,6 +21,10 @@ export class Scrubber {
   private readonly idleMs: number;
   private held: Buffer = Buffer.alloc(0);
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private deferred: ReturnType<typeof setImmediate> | undefined;
+  /** Bumped by every push, pause and end: a deferred flush from an older generation is void. */
+  private generation = 0;
+  private paused = false;
   private ended = false;
 
   constructor(
@@ -44,12 +51,20 @@ export class Scrubber {
     const data = this.held.length === 0 ? chunk : Buffer.concat([this.held, chunk]);
     this.held = Buffer.alloc(0);
     this.scan(data, false);
-    if (this.held.length > 0) {
-      this.timer = setTimeout(() => {
-        this.timer = undefined;
-        this.flush();
-      }, this.idleMs);
-    }
+    this.arm();
+  }
+
+  /** The reader is stalled (its source paused): no idle flush until resume(). */
+  pause(): void {
+    this.paused = true;
+    this.clearTimer();
+  }
+
+  /** The reader reads again: a held tail gets a fresh idleMs. */
+  resume(): void {
+    if (!this.paused) return;
+    this.paused = false;
+    this.arm();
   }
 
   end(): void {
@@ -66,10 +81,29 @@ export class Scrubber {
     this.scan(data, true);
   }
 
+  private arm(): void {
+    if (this.ended || this.paused || this.held.length === 0 || this.timer !== undefined) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      const generation = this.generation;
+      // Let the poll phase deliver data that is already readable before giving up on it.
+      this.deferred = setImmediate(() => {
+        this.deferred = undefined;
+        if (generation === this.generation && !this.paused && !this.ended) this.flush();
+      });
+    }, this.idleMs);
+  }
+
+  /** Stops the idle timer and voids a deferred flush. */
   private clearTimer(): void {
+    this.generation++;
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
       this.timer = undefined;
+    }
+    if (this.deferred !== undefined) {
+      clearImmediate(this.deferred);
+      this.deferred = undefined;
     }
   }
 

@@ -25,7 +25,7 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     rejectReason: z.string().optional(),
     attachments: z.array(messageAttachmentSchema).optional(),
     clientMessageId: z.string().optional(),
-    /** B3 §8.3: the archived branch this message was meant for, delivered to its parent (this thread's agent). */
+    /** B3 §8.3: the archived session this message was meant for, delivered to its parent (this thread's agent). */
     redirectedFrom: z.object({ ref: z.string() }).optional(),
   }),
   z.object({
@@ -55,7 +55,7 @@ export const chatEntrySchema = z.discriminatedUnion("kind", [
     effect: z.string().nullable(),
     detail: z.string().nullable(),
     carrierRef: z.string().nullable().optional(),
-    /** Who acted, on a branch's rows (`ChatAction.actor`); absent on every other row. */
+    /** Who acted, on a session's rows (`ChatAction.actor`); absent on every other row. */
     actor: chatActionActorSchema.optional(),
     failed: z.boolean(),
     reason: z.string().nullable(),

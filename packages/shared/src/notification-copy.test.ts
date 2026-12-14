@@ -618,12 +618,12 @@ describe("capTitle", () => {
     expect(out.endsWith("…")).toBe(true);
   });
 
-  test("a branch's 45-character display name titles its push as the cut head plus the whole tail", () => {
+  test("a session's 45-character display name titles its push as the cut head plus the whole tail", () => {
     const name = `Factory ${"C".repeat(27)} · pricing`;
     expect(name).toHaveLength(45);
     const base = chat({ name });
     const [b] = burstsOf({
-      chats: [{ ...base, agent: { ...base.agent, kind: "branch" } }],
+      chats: [{ ...base, agent: { ...base.agent, kind: "session" } }],
       items: [],
     });
     expect(b?.title).toHaveLength(40);

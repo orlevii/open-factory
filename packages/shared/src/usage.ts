@@ -26,11 +26,11 @@ export type DayUsage = z.infer<typeof dayUsageSchema>;
 export const dailyUsageSchema = z.object({ timezone: z.string(), days: z.array(dayUsageSchema) });
 export type DailyUsage = z.infer<typeof dailyUsageSchema>;
 
-const agentKind = z.enum(["persistent", "ephemeral", "branch"]);
+const agentKind = z.enum(["persistent", "ephemeral", "session"]);
 export const agentUsageRowSchema = z.object({
   ref: z.string(),
   handle: z.string(),
-  /** B4 Q117: a deleted branch; `handle` is then its stored display name, which the web marks. */
+  /** B4 Q117: a deleted session; `handle` is then its stored display name, which the web marks. */
   deleted: z.literal(true).optional(),
   displayName: z.string(),
   kind: agentKind,
@@ -99,7 +99,7 @@ export const agentUsageSchema = z.object({
   agent: z.object({
     ref: z.string(),
     handle: z.string(),
-    /** B4 Q117: a deleted branch; `handle` is then its stored display name, which the web marks. */
+    /** B4 Q117: a deleted session; `handle` is then its stored display name, which the web marks. */
     deleted: z.literal(true).optional(),
     displayName: z.string(),
     kind: agentKind,
@@ -115,7 +115,7 @@ export const agentUsageSchema = z.object({
     totalsSchema.extend({
       ref: z.string(),
       handle: z.string(),
-      /** B4 Q117: a deleted branch; `handle` is then its stored display name, which the web marks. */
+      /** B4 Q117: a deleted session; `handle` is then its stored display name, which the web marks. */
       deleted: z.literal(true).optional(),
       displayName: z.string(),
       terminated: z.boolean(),

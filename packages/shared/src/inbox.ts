@@ -14,7 +14,7 @@ export const chatRowSchema = z.object({
     displayName: z.string(),
     avatarVersion: z.string().nullable(),
     color: avatarColorSchema.nullable(),
-    kind: z.enum(["persistent", "ephemeral", "branch"]),
+    kind: z.enum(["persistent", "ephemeral", "session"]),
     status: agentStatusSchema,
     archivedAt: z.string().nullable(),
   }),

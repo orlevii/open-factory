@@ -108,8 +108,8 @@ export const envelopeSchema = z.object({
   /** UI-only (U3 §13.5): the message's confirmed uploads. Never rendered into the model's text. */
   attachments: z.array(messageAttachmentSchema).optional(),
   /**
-   * B3 §8.3: the archived branch this was meant for, delivered to its parent instead, as a mention. The model reads it
-   * as the envelope's `for` and the body's "(for <@branch>, archived)" note; the UI shows its own mark.
+   * B3 §8.3: the archived session this was meant for, delivered to its parent instead, as a mention. The model reads it
+   * as the envelope's `for` and the body's "(for <@session>, archived)" note; the UI shows its own mark.
    */
   redirectedFrom: z.string().optional(),
 });
@@ -186,7 +186,7 @@ export const inboxItemSchema = z.object({
       kind: z.enum(["agent", "human"]),
       ref: z.string(),
       handle: z.string(),
-      /** B4 Q117: a deleted branch; `handle` is then its stored display name, which the web marks. */
+      /** B4 Q117: a deleted session; `handle` is then its stored display name, which the web marks. */
       deleted: z.literal(true).optional(),
     }),
     z.object({ kind: z.literal("system") }),
@@ -210,7 +210,7 @@ export const inboxItemSchema = z.object({
   createdAt: z.string(),
   /**
    * B4 Q117, Q132: the item's agent (its sender, or the subject of a Brownie notice; `about` is then its stored name)
-   * is a deleted branch. A session link then opens `parentRef`'s Chat; with no `parentRef` (a parent the viewer can't
+   * is a deleted session. A session link then opens `parentRef`'s Chat; with no `parentRef` (a parent the viewer can't
    * see) the row has no link. Never a 404.
    */
   deleted: z.literal(true).optional(),

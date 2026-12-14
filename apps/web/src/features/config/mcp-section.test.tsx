@@ -227,24 +227,23 @@ test("the editor refuses a missing command, the reserved name and a bad env name
   expect(onValue).not.toHaveBeenCalled();
 });
 
-test(`Insert secret offers this agent's secret env names (GH_TOKEN, not its key) and puts \${GH_TOKEN} at the caret; the yaml is untouched`, async () => {
+test(`an env row offers Insert secret: this agent's secret env names (GH_TOKEN, not its key) go in as \${GH_TOKEN} at the caret; the yaml is untouched`, async () => {
   const onValue = vi.fn();
   render(
     <Form
       start={{
         yaml: { secrets: { GH_TOKEN: "acme-bot-token" } },
-        mcp: { mcpServers: { gh: { url: "https://x.dev" } } },
+        mcp: { mcpServers: { gh: { command: "npx", env: { T: "x" } } } },
       }}
       onValue={onValue}
     />,
   );
   await userEvent.click(screen.getByRole("button", { name: "gh" }));
-  await userEvent.click(screen.getByRole("button", { name: "Add header" }));
-  await userEvent.type(screen.getByRole("textbox", { name: "Name, header 1" }), "Authorization");
-  const value = screen.getByRole("textbox", { name: "Value, header 1" }) as HTMLInputElement;
+  const value = screen.getByRole("textbox", { name: "Value, env variable 1" }) as HTMLInputElement;
+  await userEvent.clear(value);
   await userEvent.type(value, "Bearer !");
   value.setSelectionRange(7, 7); // after "Bearer "
-  await userEvent.click(screen.getByRole("button", { name: "Insert secret, header 1" }));
+  await userEvent.click(screen.getByRole("button", { name: "Insert secret, env variable 1" }));
   const pop = await screen.findByRole("dialog", { name: CONFIG_COPY.insertSecret });
   expect(within(pop).queryByText(/acme-bot-token/)).toBeNull();
   await userEvent.click(within(pop).getByRole("button", { name: "GH_TOKEN" }));
@@ -254,16 +253,23 @@ test(`Insert secret offers this agent's secret env names (GH_TOKEN, not its key)
   await userEvent.click(screen.getByRole("button", { name: CONFIG_COPY.applyChanges }));
   expect(last(onValue)).toEqual({
     yaml: { secrets: { GH_TOKEN: "acme-bot-token" } },
-    mcp: {
-      mcpServers: {
-        gh: {
-          type: "http",
-          url: "https://x.dev",
-          headers: { Authorization: `Bearer \${GH_TOKEN}!` },
-        },
-      },
-    },
+    mcp: { mcpServers: { gh: { command: "npx", env: { T: `Bearer \${GH_TOKEN}!` } } } },
   });
+});
+
+test("a header row offers no Insert secret", async () => {
+  render(
+    <Form
+      start={{
+        yaml: { secrets: { GH_TOKEN: "acme-bot-token" } },
+        mcp: { mcpServers: { gh: { url: "https://x.dev" } } },
+      }}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "gh" }));
+  await userEvent.click(screen.getByRole("button", { name: "Add header" }));
+  expect(screen.getByRole("textbox", { name: "Value, header 1" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Insert secret/ })).toBeNull();
 });
 
 test("Insert secret with no saved caret appends", async () => {

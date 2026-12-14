@@ -87,7 +87,7 @@ export function SecretsSection({ addSecret }: { addSecret?: string }) {
     <SettingsSection
       id="secrets"
       title="Secrets"
-      description="Environment variables agents receive when their configuration lists them. Values can't be viewed after saving."
+      description="Secrets agents can use with `bwn run` when their configuration grants them. Values can't be viewed after saving."
     >
       {!data && query.isError && (
         <ErrorLine text="Couldn't load secrets." onRetry={() => void query.refetch()} />

@@ -3,9 +3,9 @@ title: Sessions and messages
 description: One continuous session per agent, and messages as the way everyone talks.
 ---
 
-## One agent, one session
+## One agent, one main session
 
-Every agent has exactly one session for its whole life. It survives hibernation and restarts, and long sessions are compacted by the harness instead of being replaced.
+Every agent has one main session for its whole life. It survives hibernation and restarts, and long sessions are compacted by the harness instead of being replaced.
 
 Each agent has two views:
 
@@ -13,6 +13,14 @@ Each agent has two views:
 - **Session:** everything the agent sees and does: incoming messages, its text, tool calls and their results, compactions and lifecycle events.
 
 Every message and session event has a link you can copy and share.
+
+## Sessions
+
+An agent's main session is the conversation you have with the agent itself. It can also have other sessions: separate conversations for a topic you want to work on alongside main, in the same workspace with the same settings. A session reports to its agent and can't have sessions of its own.
+
+- **Starting one.** An agent starts a session with the `start_session` tool. A session starts **From main**, as a fork of main's conversation as it stood at main's last clean point, or **Empty**, as a fresh conversation. A name and a first message are optional.
+- **Ending and restoring.** **End** moves a session to Ended. It is undone like an archive: no confirm and a toast with Undo, unless agents the session started are still working. An ended session keeps its conversation, and a message sent to it goes to its agent. **Restore** brings it back. **Delete** removes it for good; only a person can do that, and it always asks first. A session with no activity for 24 hours ends itself, and restoring it starts the clock again. Main never ends this way.
+- **Start over.** When main's conversation can't be resumed, its page offers **Start over**. It gives main a fresh conversation under the same handle and moves the broken one into an ended session, "Was main until ...", which you can restore like any other session. Start over is only for that case, never for a healthy main, and needs no confirm.
 
 ## Messages
 

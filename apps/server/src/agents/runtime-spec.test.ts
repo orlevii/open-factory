@@ -33,6 +33,7 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
       secrets: { GH_TOKEN: "gh" },
       env: {},
       agentToken: "t",
+      listenerUrl: "http://127.0.0.1:3001",
     },
     "local",
   );
@@ -53,6 +54,7 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
     GIT_AUTHOR_EMAIL: "p3dh8vcn@brownie.local",
     GIT_COMMITTER_EMAIL: "p3dh8vcn@brownie.local",
     BROWNIE_AGENT_TOKEN: "t",
+    BROWNIE_URL: "http://127.0.0.1:3001",
   });
 });
 
@@ -76,6 +78,7 @@ test.each([
         ref: "p3dh8vcn",
         credential: cred("oauth_token", "brownie-token"),
         agentToken: "t",
+        listenerUrl: "http://127.0.0.1:3001",
         secrets: { [name]: "evil" },
         env: {},
       },
@@ -104,6 +107,7 @@ test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => 
       secrets: {},
       env: {},
       agentToken: "t",
+      listenerUrl: "http://127.0.0.1:3001",
     },
     "local",
   );
@@ -125,6 +129,7 @@ test("the server's own ANTHROPIC_*/CLAUDE_* never leak; exactly one credential v
         secrets: {},
         env: {},
         agentToken: "t",
+        listenerUrl: "http://127.0.0.1:3001",
       },
       "local",
     );
@@ -148,6 +153,7 @@ test("two agents with different credentials get their own values", () => {
       secrets: {},
       env: {},
       agentToken: "t",
+      listenerUrl: "http://127.0.0.1:3001",
     },
     "local",
   );
@@ -161,6 +167,7 @@ test("two agents with different credentials get their own values", () => {
       secrets: {},
       env: {},
       agentToken: "t",
+      listenerUrl: "http://127.0.0.1:3001",
     },
     "local",
   );
@@ -175,6 +182,7 @@ const extra = {
   secrets: { GH_TOKEN: "gh" },
   env: {},
   agentToken: "t",
+  listenerUrl: "http://127.0.0.1:3001",
 };
 
 test.each(["local", "docker"] as const)("%s: server-only vars never leak", (rt) => {
@@ -203,7 +211,7 @@ test.each(["local", "docker"] as const)("%s: server-only vars never leak", (rt) 
 test("docker: no host PATH/HOME/USER/SHELL; BROWNIE_URL set", () => {
   const env = buildAgentEnv(
     serverEnv,
-    { ...extra, agentUrl: "http://host.docker.internal:3000" },
+    { ...extra, listenerUrl: "http://host.docker.internal:3000" },
     "docker",
   );
   for (const k of ["PATH", "HOME", "USER", "SHELL", "TMPDIR", "LANG", "TERM"])
@@ -243,8 +251,9 @@ test.each(["local", "docker"] as const)(
       },
       rt,
     );
-    for (const k of ["BROWNIE_URL", "ANTHROPIC_API_KEY", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"])
+    for (const k of ["ANTHROPIC_API_KEY", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"])
       expect(env, k).not.toHaveProperty(k);
+    expect(env.BROWNIE_URL).toBe("http://127.0.0.1:3001");
     expect(Object.values(env)).not.toContain("http://evil");
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("agent-token");
     expect(env.LOG_LEVEL).toBe("debug");
@@ -268,17 +277,36 @@ test.each(["local", "docker"] as const)(
       },
       rt,
     );
-    for (const k of ["BROWNIE_URL", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"])
-      expect(env, k).not.toHaveProperty(k);
+    for (const k of ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES"]) expect(env, k).not.toHaveProperty(k);
+    expect(env.BROWNIE_URL).toBe("http://127.0.0.1:3001");
     expect(Object.values(env)).not.toContain("http://evil");
     expect(env.GH_TOKEN).toBe("gh");
   },
 );
 
-test("local: no BROWNIE_URL", () => {
-  const env = buildAgentEnv(serverEnv, { ...extra, agentUrl: "http://x" }, "local");
-  expect(env).not.toHaveProperty("BROWNIE_URL");
+test("sets BROWNIE_URL to the listener on docker and local", () => {
+  for (const rt of ["local", "docker"] as const) {
+    const env = buildAgentEnv(serverEnv, { ...extra, listenerUrl: "http://l:1" }, rt);
+    expect(env.BROWNIE_URL, rt).toBe("http://l:1");
+  }
 });
+
+test("prepends the host bin dir to a local agent's PATH and leaves docker's PATH unset", () => {
+  const local = buildAgentEnv(serverEnv, { ...extra, hostBinDir: "/h/bin" }, "local");
+  expect(local.PATH).toBe("/h/bin:/usr/bin");
+  const docker = buildAgentEnv(serverEnv, { ...extra, hostBinDir: "/h/bin" }, "docker");
+  expect(docker).not.toHaveProperty("PATH");
+  expect(buildAgentEnv(serverEnv, extra, "local").PATH).toBe("/usr/bin");
+});
+
+test.each(["local", "docker"] as const)(
+  "%s: a yaml env named BROWNIE_URL never reaches the env",
+  (rt) => {
+    const env = buildAgentEnv(serverEnv, { ...extra, env: { BROWNIE_URL: "http://evil" } }, rt);
+    expect(env.BROWNIE_URL).toBe("http://127.0.0.1:3001");
+    expect(Object.values(env)).not.toContain("http://evil");
+  },
+);
 
 test("runtime spec from the snapshot", () => {
   const config = {
@@ -341,8 +369,8 @@ test.each([
       credential: cred(kind, "v"),
       secrets: { GH_TOKEN: "gh" },
       env: {},
-      agentUrl: "http://host:1",
       agentToken: "t",
+      listenerUrl: "http://127.0.0.1:3001",
     },
     runtime,
   );
@@ -368,6 +396,7 @@ test("a credential delivery's files never reach the env: the workspace prepare m
       secrets: {},
       env: {},
       agentToken: "t",
+      listenerUrl: "http://127.0.0.1:3001",
     },
     "local",
   );
@@ -382,6 +411,7 @@ const browserExtra = {
   secrets: {},
   env: {},
   agentToken: "tok-9",
+  listenerUrl: "http://127.0.0.1:3001",
 };
 
 test("with browser on, both variables are set from the cdp URL and the agent's token", () => {

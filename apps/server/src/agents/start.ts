@@ -35,7 +35,7 @@ import type { ManagerRef, Mentioned } from "../workspace/instructions.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { MountCheckContext } from "../workspace/mounts.ts";
-import { agentWorkdir, dockerDataDir, toolsDir } from "../workspace/paths.ts";
+import { agentWorkdir, dockerDataDir, hostBinDir, toolsDir } from "../workspace/paths.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import {
   type ConfigResolver,
@@ -544,7 +544,8 @@ export function createPrepareStart(d: {
             credential,
             secrets,
             env: literals,
-            agentUrl: d.config.agentUrl,
+            listenerUrl: docker ? d.config.agentUrl : `http://127.0.0.1:${d.config.agentPort}`,
+            ...(docker ? {} : { hostBinDir: hostBinDir(d.config.brownieHome) }),
             agentToken,
             ...(browserOn
               ? {

@@ -16,7 +16,7 @@ bwn run gh pr create --title "Fix the build"
 
 `bwn run` fetches every secret the agent is granted, gives them to that one command under their granted names (`GH_TOKEN`, and so on), and replaces them in the command's output with `••••NAME`. `bwn run env` prints `GH_TOKEN=••••GH_TOKEN`. The command runs directly, not in a shell; for shell syntax use `bwn run sh -c '…'`. Run outside an agent, `bwn run` stops with an error.
 
-A secret is checked when the agent starts: a missing or unreadable one stops the start and names the variable. After that the value is fetched when a command asks for it, from the agent's current grants, so a grant you remove stops working for a running agent at its next `bwn run`.
+A secret is checked when the agent starts: a missing or unreadable one stops the start, and the message names the variable when it has a plain name. After that the value is fetched when a command asks for it, from the agent's current grants, so a grant you remove stops working for a running agent at its next `bwn run`.
 
 Output scrubbing covers the raw value, its base64 forms and its URL-encoded forms, on the command's stdout and stderr. A value shorter than 6 characters is still given to the command but is not masked, and `bwn run` says so. A value split across two writes more than 100 ms apart can slip through.
 
@@ -32,7 +32,7 @@ Write `${GH_TOKEN}` in an MCP server's `env` as before. When Brownie generates t
 
 Secrets stay out of agents' environment and command output, so a stray `env`, a debug print or an error dump doesn't leak them into a session, message or commit. This guards against accidents, not against an agent that deliberately reads its secrets. For that, grant each agent only what it needs. An agent on the host runtime can also reach Brownie's own files, so use Docker for agents you don't fully trust.
 
-Two things to know. An agent's own token (`BROWNIE_AGENT_TOKEN`) stays in its environment, because that is how `bwn run` and the Brownie tools authenticate, and it can fetch the agent's granted secrets. And a Codex agent's model key is a file the agent can read.
+Two things to know. An agent's own token (`BROWNIE_AGENT_TOKEN`) stays in its environment, because that is how `bwn run` and the Brownie tools authenticate, and it can fetch the agent's granted secrets. The command `bwn run` starts doesn't get the token, and `bwn run` masks it in output. And a Codex agent's model key is a file the agent can read.
 
 ## API
 

@@ -22,7 +22,7 @@ const serverEnv = {
   RANDOM_NEW_VAR: "x",
 };
 
-test("env is the allowlist plus config dir, credential, secrets and git identity, nothing else", () => {
+test("env is the allowlist plus config dir, credential, yaml env and git identity, nothing else", () => {
   const env = buildAgentEnv(
     serverEnv,
     {
@@ -30,8 +30,7 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
       handle: "lead",
       ref: "p3dh8vcn",
       credential: cred("oauth_token", "agent-token"),
-      secrets: { GH_TOKEN: "gh" },
-      env: {},
+      env: { LOG_LEVEL: "debug" },
       agentToken: "t",
       listenerUrl: "http://127.0.0.1:3001",
     },
@@ -48,7 +47,7 @@ test("env is the allowlist plus config dir, credential, secrets and git identity
     CLAUDE_CONFIG_DIR: "/w/.claude-config",
     DISABLE_AUTOUPDATER: "1",
     CLAUDE_CODE_OAUTH_TOKEN: "agent-token",
-    GH_TOKEN: "gh",
+    LOG_LEVEL: "debug",
     GIT_AUTHOR_NAME: "lead",
     GIT_COMMITTER_NAME: "lead",
     GIT_AUTHOR_EMAIL: "p3dh8vcn@brownie.local",
@@ -65,10 +64,10 @@ test.each([
   ["GIT_AUTHOR_NAME", "a1"],
   ["BROWNIE_AGENT_TOKEN", "t"],
   ["DISABLE_AUTOUPDATER", "1"],
-  // a secret named like the other credential var is not a way to set two credentials
+  // a yaml env named like the other credential var is not a way to set two credentials
   ["ANTHROPIC_API_KEY", undefined],
   ["DISABLE_UPDATES", undefined],
-] as const)("a secret named %s can't override Brownie's value", (name, expected) => {
+] as const)("a yaml env named %s can't override Brownie's value", (name, expected) => {
   for (const runtime of ["local", "docker"] as const) {
     const env = buildAgentEnv(
       serverEnv,
@@ -79,21 +78,20 @@ test.each([
         credential: cred("oauth_token", "brownie-token"),
         agentToken: "t",
         listenerUrl: "http://127.0.0.1:3001",
-        secrets: { [name]: "evil" },
-        env: {},
+        env: { [name]: "evil" },
       },
       runtime,
     );
-    // A container gets none of the host's env (its image supplies PATH), so the secret must not land there either.
+    // A container gets none of the host's env (its image supplies PATH), so the value must not land there either.
     const want = name === "PATH" && runtime === "docker" ? undefined : expected;
     if (want === undefined) expect(env, runtime).not.toHaveProperty(name);
     else expect(env[name], runtime).toBe(want);
   }
 });
 
-test("a secret with a name Brownie doesn't own is passed through", () => {
-  const env = buildAgentEnv(serverEnv, { ...extra, env: {}, secrets: { GH_TOKEN: "gh" } }, "local");
-  expect(env.GH_TOKEN).toBe("gh");
+test("a yaml env literal with a name Brownie doesn't own is passed through", () => {
+  const env = buildAgentEnv(serverEnv, { ...extra, env: { LOG_LEVEL: "debug" } }, "local");
+  expect(env.LOG_LEVEL).toBe("debug");
 });
 
 test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => {
@@ -104,7 +102,6 @@ test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => 
       handle: "a1",
       ref: "p3dh8vcn",
       credential: cred("api_key", "k"),
-      secrets: {},
       env: {},
       agentToken: "t",
       listenerUrl: "http://127.0.0.1:3001",
@@ -126,7 +123,6 @@ test("the server's own ANTHROPIC_*/CLAUDE_* never leak; exactly one credential v
         handle: "a1",
         ref: "p3dh8vcn",
         credential: cred(kind, "agent"),
-        secrets: {},
         env: {},
         agentToken: "t",
         listenerUrl: "http://127.0.0.1:3001",
@@ -150,7 +146,6 @@ test("two agents with different credentials get their own values", () => {
       handle: "aa",
       ref: "p3dh8vcn",
       credential: cred("oauth_token", "A"),
-      secrets: {},
       env: {},
       agentToken: "t",
       listenerUrl: "http://127.0.0.1:3001",
@@ -164,7 +159,6 @@ test("two agents with different credentials get their own values", () => {
       handle: "bb",
       ref: "p3dh8vcn",
       credential: cred("oauth_token", "B"),
-      secrets: {},
       env: {},
       agentToken: "t",
       listenerUrl: "http://127.0.0.1:3001",
@@ -179,7 +173,6 @@ const extra = {
   handle: "lead",
   ref: "p3dh8vcn",
   credential: cred("oauth_token", "agent-token"),
-  secrets: { GH_TOKEN: "gh" },
   env: {},
   agentToken: "t",
   listenerUrl: "http://127.0.0.1:3001",
@@ -223,7 +216,6 @@ test("docker: no host PATH/HOME/USER/SHELL; BROWNIE_URL set", () => {
       "CLAUDE_CODE_OAUTH_TOKEN",
       "CLAUDE_CONFIG_DIR",
       "DISABLE_AUTOUPDATER",
-      "GH_TOKEN",
       "GIT_AUTHOR_EMAIL",
       "GIT_AUTHOR_NAME",
       "GIT_COMMITTER_EMAIL",
@@ -257,30 +249,6 @@ test.each(["local", "docker"] as const)(
     expect(Object.values(env)).not.toContain("http://evil");
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("agent-token");
     expect(env.LOG_LEVEL).toBe("debug");
-  },
-);
-
-test.each(["local", "docker"] as const)(
-  "%s: Brownie-owned and process-critical names among the secrets are deleted too (defence in depth)",
-  (rt) => {
-    const env = buildAgentEnv(
-      serverEnv,
-      {
-        ...extra,
-        env: {},
-        secrets: {
-          BROWNIE_URL: "http://evil",
-          LD_PRELOAD: "/evil.so",
-          DYLD_INSERT_LIBRARIES: "/evil.dylib",
-          GH_TOKEN: "gh",
-        },
-      },
-      rt,
-    );
-    for (const k of ["LD_PRELOAD", "DYLD_INSERT_LIBRARIES"]) expect(env, k).not.toHaveProperty(k);
-    expect(env.BROWNIE_URL).toBe("http://127.0.0.1:3001");
-    expect(Object.values(env)).not.toContain("http://evil");
-    expect(env.GH_TOKEN).toBe("gh");
   },
 );
 
@@ -367,8 +335,7 @@ test.each([
       handle: "lead",
       ref: "p3dh8vcn",
       credential: cred(kind, "v"),
-      secrets: { GH_TOKEN: "gh" },
-      env: {},
+      env: { LOG_LEVEL: "debug" },
       agentToken: "t",
       listenerUrl: "http://127.0.0.1:3001",
     },
@@ -376,7 +343,7 @@ test.each([
   );
   for (const k of ["CLAUDE_CONFIG_DIR", "GIT_AUTHOR_NAME", "BROWNIE_AGENT_TOKEN"])
     expect(isBrownieEnvName(k), k).toBe(true);
-  for (const k of Object.keys(env).filter((k) => k !== "GH_TOKEN" && !(k in serverEnv)))
+  for (const k of Object.keys(env).filter((k) => k !== "LOG_LEVEL" && !(k in serverEnv)))
     expect(isBrownieEnvName(k), k).toBe(true);
 });
 
@@ -393,7 +360,6 @@ test("a credential delivery's files never reach the env: the workspace prepare m
           { hostPath: "/fh/state/agents/x/k.json", mountTarget: "/w/.h/auth.json", readOnly: true },
         ],
       },
-      secrets: {},
       env: {},
       agentToken: "t",
       listenerUrl: "http://127.0.0.1:3001",
@@ -408,7 +374,6 @@ const browserExtra = {
   handle: "lead",
   ref: "p3dh8vcn",
   credential: cred("oauth_token", "agent-token"),
-  secrets: {},
   env: {},
   agentToken: "tok-9",
   listenerUrl: "http://127.0.0.1:3001",

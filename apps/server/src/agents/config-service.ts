@@ -18,8 +18,10 @@ import {
   describeChanges,
   IDENTITY_NOT_SAVED,
   type IdentityChanges,
+  MCP_SECRET_MSG,
   PROXY_PASSWORD_REFUSED,
   type ProfileIssue,
+  planMcpSecrets,
   type SysboxSupport,
   touchesLocalRuntime,
 } from "@brownie/shared";
@@ -38,6 +40,7 @@ import {
   principalById,
 } from "../principals/principal-store.ts";
 import { SYSTEM, type Viewer, viewerOfActor } from "../principals/viewer.ts";
+import { redactOutput } from "../redact.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
 import type { AgentService, UpdatePlan } from "./agent-service.ts";
@@ -310,8 +313,29 @@ export class ConfigService {
     const harnessIssues = current
       ? (this.d.harnesses?.get(current.config.harness).configIssues?.({
           mcpServers: current.capabilities.mcpServers,
+          env: current.capabilities.env,
         }) ?? [])
       : [];
+    // A server left out because a secret granted in another layer reaches it (a kit's header, say): the per-file
+    // validators only see their own file, so the effective config is checked here, once, for any harness.
+    const seen = new Set([...issues, ...harnessIssues].map((x) => `${x.file}\u0000${x.path}`));
+    const secretNames = new Set(
+      (current?.capabilities.env ?? []).filter((e) => e.value.kind === "secret").map((e) => e.key),
+    );
+    const refusedIssues: typeof issues = [];
+    for (const { key: name, value: server } of current?.capabilities.mcpServers ?? []) {
+      if (name === "brownie") continue; // replaced by the built-in entry on every start
+      const plan = planMcpSecrets(server, secretNames);
+      if (plan.kind !== "refused") continue;
+      const path = redactOutput(["mcpServers", name, ...plan.path].join("."));
+      if (seen.has(`mcp.json\u0000${path}`)) continue;
+      refusedIssues.push({
+        severity: "warning",
+        file: "mcp.json",
+        path,
+        message: MCP_SECRET_MSG[plan.reason],
+      });
+    }
     // A secret rotated to a value the proxy can't take since the save: the next browser start fails (spec §10).
     const proxyIssue = await this.proxyPasswordIssue(parsed.doc, PROXY_PASSWORD_REFUSED);
     const supportIssue = await this.browserSupportIssue(parsed.doc);
@@ -325,6 +349,7 @@ export class ConfigService {
       issues: [
         ...issues,
         ...harnessIssues,
+        ...refusedIssues,
         ...(proxyIssue ? [proxyIssue] : []),
         ...(supportIssue ? [supportIssue] : []),
         ...(dockerIssue ? [dockerIssue] : []),
@@ -852,7 +877,7 @@ export class ConfigService {
       localKits,
       localRuntimeAllowed: this.d.localRuntimeAllowed(),
       acknowledgedRisk,
-    });
+    }).filter((i) => i.severity === "error");
     // Spec §8.7: a changed Browser setting's proxy password is resolved now, so a value the proxy can't take is refused
     // at save on that field. An unrelated save isn't refused for a secret rotated since (getConfig shows that one).
     if (

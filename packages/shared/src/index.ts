@@ -34,6 +34,7 @@ export * from "./inbox.ts";
 export * from "./keys.ts";
 export * from "./kits.ts";
 export * from "./library.ts";
+export * from "./mcp-secrets.ts";
 export * from "./messages.ts";
 export * from "./messaging.ts";
 export * from "./models.ts";

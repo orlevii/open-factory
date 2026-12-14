@@ -12,8 +12,10 @@ import {
   type KitFile,
   type KitYaml,
   kitYamlSchema,
+  MCP_SECRET_MSG,
   MSG,
   type ProfileIssue,
+  planMcpSecrets,
   schemaIssueMessage,
   tier1EnvIssues,
 } from "@brownie/shared";
@@ -235,6 +237,19 @@ export async function validateKit(i: KitValidation): Promise<{
     else at("kit.yaml", "kit", t.path, t.message);
   if (Object.hasOwn(mcp.mcpServers, "brownie"))
     at("mcp.json", "mcp", ["mcpServers", "brownie"], 'The MCP server name "brownie" is reserved.');
+
+  // A secret that can't reach an MCP server (spec 5.5): a warning, the save still succeeds.
+  const secretNames = new Set(Object.keys(config.secrets ?? {}));
+  for (const [name, server] of Object.entries(mcp.mcpServers)) {
+    const plan = planMcpSecrets(server, secretNames);
+    if (plan.kind === "refused")
+      issues.push({
+        severity: "warning",
+        file: "mcp.json",
+        message: MCP_SECRET_MSG[plan.reason],
+        path: plainPath(["mcp", "mcpServers", name, ...plan.path].join(".")),
+      });
+  }
 
   // 5. References: secret keys (refused at a write, a warning at a scan), registered projects, Library skills.
   for (const [name, key] of Object.entries(config.secrets ?? {}))

@@ -77,6 +77,9 @@ export type WorkspaceContext = {
       effective: Effective;
       grants: { name: string; hostPath: string }[];
       mcpUrl: string;
+      /** The absolute `bwn` path the process sees (Docker: the bundle's mount target; local: `<BROWNIE_HOME>/bin/bwn`):
+       *  a wrapped MCP server's command (spec §5.5). */
+      bwnPath: string;
       /** What `deliverCredential` wrote for this start: a Docker start mounts each, a local one links each. */
       credentialFiles: CredentialFile[];
     }
@@ -87,6 +90,8 @@ export type PreparedWorkspace = {
   env: Record<string, string>;
   skillsDir: string;
   configDir: string;
+  /** The MCP servers the generated config left out for a secret reference (spec §5.5); the start posts them as a notice. */
+  mcpLeftOut: { server: string; message: string }[];
 };
 
 /** The harness's own lines in the generated instructions: no builder branch names a harness. */
@@ -145,9 +150,13 @@ export interface HarnessAdapter {
   prepareWorkspace(ctx: WorkspaceContext): Promise<PreparedWorkspace>;
   /**
    * What this harness can't run in the effective config, shown as issues in Configure (Codex: an MCP server whose header
-   * it can't express). Undefined: nothing to add. The start refuses the same things.
+   * it can't express). Undefined: nothing to add. The start refuses the same things. `env` names the granted secrets,
+   * whose MCP references are wrapped or left out rather than refused (spec §5.5).
    */
-  configIssues?(effective: { mcpServers: Capabilities["mcpServers"] }): ProfileIssue[];
+  configIssues?(effective: {
+    mcpServers: Capabilities["mcpServers"];
+    env: Capabilities["env"];
+  }): ProfileIssue[];
   /** This process's own folder in the owner's workdir: `owner` keeps the bare name, a branch's is suffixed with its ref. */
   processDir(workdir: string, ref: string, owner: boolean): string;
   /** Where the generated instructions go: in the process's own folder. */

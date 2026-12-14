@@ -38,6 +38,7 @@ async function make(
   o: {
     spawned?: boolean;
     browserNotice?: PreparedSpec["browserNotice"];
+    mcpNotice?: PreparedSpec["mcpNotice"];
     status?: string;
     errorKind?: string;
     /** Rows written before the runtime's `init()`, so its boot load sees them. */
@@ -82,6 +83,7 @@ async function make(
       mounts: [],
       effective: testEffective(),
       ...(o.browserNotice ? { browserNotice: o.browserNotice } : {}),
+      ...(o.mcpNotice ? { mcpNotice: o.mcpNotice } : {}),
     }),
     log: { debug() {}, info() {}, warn() {}, error() {} },
     slots: new RecordingSlots(),
@@ -248,6 +250,21 @@ test.each([
   },
 );
 
+test("launching queues mcp_left_out as a passive notice that wakes nothing by itself", async () => {
+  const text = notices.mcpLeftOut([
+    { server: "gh", message: "m1" },
+    { server: "s", message: "m2" },
+  ]);
+  expect(text).toBe('MCP server "gh" was left out: m1\nMCP server "s" was left out: m2');
+  await make({ mcpNotice: { type: "mcp_left_out", text } });
+  await send("boot");
+  const sent = (driver.last.sent[0] ?? []).filter((m) => m.kind === "system");
+  expect(sent.map((m) => m.body)).toEqual([text]);
+  driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
+  await rt.settled();
+  expect(rt.hasDeliverable()).toBe(false);
+});
+
 test("a failing addNotice at the launch never blocks it", async () => {
   await make({ browserNotice: { type: "browser_tool_missing", text: "x" } });
   vi.spyOn(rt, "addNotice").mockRejectedValue(new Error("db down"));
@@ -287,6 +304,7 @@ test.each([
   "browser_tool_missing",
   "browser_unsupported",
   "browser_start_failed",
+  "mcp_left_out",
   "docker_inside_unavailable",
 ] as const)("a queued %s never wakes the agent at boot", async (notice) => {
   await store.createNotice({ toAgentId: id, notice, body: "x" });

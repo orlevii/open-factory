@@ -10,7 +10,7 @@ import { CODEX } from "@brownie/shared";
 import { codexHomeOf } from "../../workspace/paths.ts";
 import type { HarnessAdapter } from "../types.ts";
 import { deliverCodexAccount, deliverCodexKey, releaseCodexKey } from "./credential.ts";
-import { toCodexMcp } from "./mcp.ts";
+import { secretNamesOf, toCodexMcp } from "./mcp.ts";
 import { codexEffortsOf, codexModels } from "./models.ts";
 import { verifyCodexKey } from "./verify.ts";
 import { codexContextFile, prepareCodexWorkspace } from "./workspace.ts";
@@ -146,7 +146,12 @@ export function createCodexAdapter(o: {
     prepareWorkspace: prepareCodexWorkspace,
     // The same refusal the start makes (workspace.ts), shown in Configure (spec §13.4).
     configIssues: (e) => {
-      const r = toCodexMcp(e.mcpServers, { url: "" });
+      // Only the start refusals: a left-out server is a warning from the config validators (spec §5.5).
+      const r = toCodexMcp(
+        e.mcpServers,
+        { url: "" },
+        { bwnPath: "", secretNames: secretNamesOf(e.env) },
+      );
       return r.ok
         ? []
         : r.issues.map((i) => ({

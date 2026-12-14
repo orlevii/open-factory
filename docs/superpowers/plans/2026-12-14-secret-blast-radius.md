@@ -492,6 +492,15 @@ Root commands in agent containers use absolute paths and the fixed system PATH, 
 - [ ] **Step 4: Run the tests;** they pass.
 - [ ] **Step 5: Commit** `feat(secrets): instructions teach bwn run`.
 
+**Deferred from PR 3 review (not blocking, known limits):**
+- Permission mirroring (Task 12): Codex prefix rules can't express `bwn run --env …`, so it is not mirrored on Codex. Other spellings slip past both harnesses' rules: `./bwn`, `env bwn run`, `command bwn run`, `bwn run sh -c …`, `/usr/local/bin/bwn`, and `--env=` forms on Codex. Rules in a workspace's own `.claude/settings*.json` are not mirrored (agent-writable anyway).
+- The extra Claude twins `Bash(bwn run * <base> *)` over-match for short bases (deny `Bash(rm:*)` also denies `bwn run gh pr create --body "rm old files"`). An empty-prefix user rule `Bash(:*)` yields twins that deny every `bwn run`.
+- `agents/config-service.ts` warns per effective config; a per-file validator still warns when a later layer overrides the granted name with a literal (false positive).
+- Codex: an `sse` server that mentions a secret fails the start rather than being left out. Claude/Codex: a string-`url` server with a secret in env/args is refused with the "remote" copy.
+- `request-form.ts` tool description still says a secret "is the env var it's granted as": PR 4 copy.
+- `runtime/docker/docker.int.test.ts` is gated by `BROWNIE_DOCKER_TESTS`, which CI doesn't set; its rewritten setup (fake Claude settings as agent.yaml `env:`) has not run anywhere yet.
+- Task 14b gates (need a real harness): Claude passes its process env (`BROWNIE_URL`, `BROWNIE_AGENT_TOKEN`) to a wrapped stdio MCP child; Codex `env_vars` forwarding and Codex's default MCP env include PATH (bwn's shebang needs `node`); Claude accepts mid-rule `*` twins without rejecting settings.json (`/permissions` lists them); a deny fires through `bwn run --env X=Y -- git push --force`; Codex execpolicy matches the absolute bwn path literally; the Task 11 smoke check was not run.
+
 **PR 3 done when:**
 - `grep -rn "secretEnv\|secrets\[env\]" apps/server/src/agents` finds no value delivery;
 - each task's tests pass;

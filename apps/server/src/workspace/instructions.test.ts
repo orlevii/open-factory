@@ -1,6 +1,7 @@
 import type { HarnessCapabilities } from "@brownie/shared";
 import { expect, test } from "vitest";
 import { testRef } from "../test/principals.ts";
+import { secretsLine } from "../test/secrets-line.ts";
 import {
   buildInstructions,
   type InstructionsInput,
@@ -86,7 +87,8 @@ test("the operator rule: un-enveloped input comes from an operator, answered in 
 });
 test("only strict env display names are listed", () => {
   const md = build({ ...input, secretNames: ["GH_TOKEN", "bad name", "lower"] });
-  expect(md).toContain("Environment variables provided to you: GH_TOKEN. Use them");
+  expect(md).toContain(secretsLine(["GH_TOKEN"]));
+  expect(md).not.toContain("Environment variables provided to you");
   expect(md).not.toContain("bad name");
 });
 test("a human manager is named with how to reach them; no projects, no secrets", () => {
@@ -99,6 +101,14 @@ test("a human manager is named with how to reach them; no projects, no secrets",
   expect(md).toContain(`- Manager: ${T("or")} (Or Levi, a human)`);
   expect(md).toContain("No projects are granted to you.");
   expect(md).not.toContain("Environment variables provided to you");
+  expect(md).not.toContain("Secrets granted to you");
+  expect(md).not.toContain("bwn run");
+});
+test("the secrets line is the CPO copy, byte for byte", () => {
+  const md = build({ ...input, secretNames: ["GH_TOKEN", "NPM_TOKEN"] });
+  expect(md).toContain(
+    "- Secrets granted to you: GH_TOKEN, NPM_TOKEN. They aren't in your environment, so `env` won't show them. To run a command that needs them, use `bwn run -- <command>` (for example `bwn run -- gh pr create \u2026`). It gives that one command every granted secret under these names, and its output shows them as \u2022\u2022\u2022\u2022NAME. Never write a secret's value to a file, message or commit.",
+  );
 });
 
 const many = Array.from({ length: 27 }, (_, i) => ({

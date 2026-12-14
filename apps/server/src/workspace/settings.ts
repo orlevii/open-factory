@@ -1,4 +1,5 @@
 import path from "node:path";
+import { mirrorClaudeRules } from "./bwn-rules.ts";
 
 const LISTS = ["environment", "allow", "soft_deny", "hard_deny"] as const;
 const obj = (v: unknown): Record<string, unknown> =>
@@ -14,6 +15,8 @@ export interface SettingsInput {
   grantedPaths: string[];
   /** The exact agent MCP URL this agent reaches (spec §10.4). */
   mcpUrl: string;
+  /** The absolute `bwn` the agent's deny and ask rules are mirrored for (spec §5.5a). */
+  bwnPath: string;
 }
 
 /** Claude Code's built-in agent-team tools would bypass Brownie's messaging (spec §10.4). */
@@ -29,6 +32,7 @@ export function brownieEnvironment(
     `This is a Brownie agent named @${handle}, run headless for the humans on its team.`,
     `Its working directory ${workdir} and the granted project repositories (${grantedPaths.length ? grantedPaths.join(", ") : "none"}) are trusted local workspaces.`,
     "The git remotes configured in the granted project repositories are trusted source control for this agent's branches and pull requests.",
+    "`bwn run <command>` runs <command> with this agent's granted secrets in its environment and masks them in its output; judge the inner command as if it ran directly.",
     `The Brownie MCP server at ${mcpUrl} is trusted local infrastructure this agent uses to message other agents and humans.`,
   ];
 }
@@ -50,9 +54,12 @@ export function claudeMdExcludes(workdir: string): string[] {
 export function buildSettings(i: SettingsInput): Record<string, unknown> {
   const own = structuredClone(i.own);
   const perms = obj(own.permissions);
+  // Spec §5.5a: deny and ask rules also hold under `bwn run`, mirrored here so only the generated file has them.
+  const ask = strs(perms.ask);
   const permissions = {
     ...perms,
-    deny: [...new Set([...strs(perms.deny), ...BUILT_IN_TEAM_TOOLS])],
+    deny: mirrorClaudeRules([...new Set([...strs(perms.deny), ...BUILT_IN_TEAM_TOOLS])], i.bwnPath),
+    ...(ask.length ? { ask: mirrorClaudeRules(ask, i.bwnPath) } : {}),
     defaultMode: i.permissionMode === "bypass" ? "bypassPermissions" : "auto",
     additionalDirectories: [...new Set([...strs(perms.additionalDirectories), ...i.grantedPaths])],
   };

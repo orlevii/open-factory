@@ -339,6 +339,76 @@ describe("secrets: ENV: key assignments through the one validator", () => {
       issues: [{ path: "secrets.GH_TOKEN", message: "No such secret." }],
     });
   });
+
+  // Spec 5.5: a secret that can't reach an MCP server is a warning; it never blocks a save.
+  describe("a secret that can't reach an MCP server (warning only)", () => {
+    const REFUSED_MCP = '{"mcpServers":{"gh":{"command":"gh-mcp","args":["${GH}"]}}}\n';
+    const SECRET_YAML = `${YAML}secrets:\n  GH: github-token\n`;
+    const saveBoth = async (yaml: string, mcp: string) =>
+      cfg.save(
+        ref,
+        {
+          "agent.yaml": { content: yaml, baseHash: (await store.read(ref))["agent.yaml"].hash },
+          "mcp.json": { content: mcp, baseHash: (await store.read(ref))["mcp.json"].hash },
+        },
+        human,
+      );
+    afterEach(async () => {
+      await saveBoth(YAML, '{ "mcpServers": {} }\n');
+    });
+
+    test("the save succeeds, the files are written, and a later read carries the warning", async () => {
+      await saveBoth(SECRET_YAML, REFUSED_MCP);
+      expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(SECRET_YAML);
+      expect(readFileSync(configFile("mcp.json"), "utf8")).toBe(REFUSED_MCP);
+      const issues = (await cfg.getConfig(ref, SYSTEM)).issues;
+      expect(issues).toEqual([
+        expect.objectContaining({
+          severity: "warning",
+          file: "mcp.json",
+          path: "mcpServers.gh.args.0",
+        }),
+      ]);
+    });
+
+    test("a server a kit supplies, left out because the agent grants the secret, is warned about on the kit's header", async () => {
+      mkdirSync(path.join(home, "kits", "remote"), { recursive: true });
+      writeFileSync(
+        path.join(home, "kits", "remote", "kit.yaml"),
+        "description: The remote kit.\n",
+      );
+      writeFileSync(
+        path.join(home, "kits", "remote", "mcp.json"),
+        '{"mcpServers":{"hub":{"url":"https://hub.example/mcp","headers":{"Authorization":"Bearer ${GH}"}}}}\n',
+      );
+      await saveYaml(`${SECRET_YAML}kits: [remote]\n`, human);
+      const issues = (await cfg.getConfig(ref, SYSTEM)).issues;
+      expect(issues).toEqual([
+        expect.objectContaining({
+          severity: "warning",
+          path: "mcpServers.hub.headers.Authorization",
+          message: expect.stringContaining("remote server's headers"),
+        }),
+      ]);
+    });
+
+    test("no secret granted, nothing refused: no such warning", async () => {
+      mkdirSync(path.join(home, "kits", "remote"), { recursive: true });
+      await saveYaml(`${YAML}kits: [remote]\n`, human);
+      expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
+    });
+
+    test("an error and a warning in one save refuse it, with the error alone in the payload", async () => {
+      const err = await refusal(
+        saveBoth(`${SECRET_YAML}env:\n  CLAUDE_CONFIG_DIR: /x\n`, REFUSED_MCP),
+      );
+      expect(err).toMatchObject({ status: 400, code: "config_invalid" });
+      const issues = (err.extra as { issues: { severity: string; file: string }[] }).issues;
+      expect(issues.length).toBeGreaterThan(0);
+      expect(issues.every((i) => i.severity === "error")).toBe(true);
+      expect(readFileSync(configFile("agent.yaml"), "utf8")).toBe(YAML);
+    });
+  });
 });
 
 test("a human changing the runtime (docker → local) writes it, records the change line and requests a restart when a process runs (Task 27)", async () => {

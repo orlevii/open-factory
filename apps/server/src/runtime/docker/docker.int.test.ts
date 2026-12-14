@@ -36,7 +36,7 @@ import { harnessPidFile } from "./exec-transport.ts";
  * production wiring: buildApp (or the real server entry), the dockerode adapter, ContainerManager, the exec transport,
  * the Claude driver, AgentRuntimes and the Supervisor. The fake claude reaches the container through the real paths
  * only: it is copied into the agent's workdir (a checked mount at path parity), `BROWNIE_DOCKER_CLAUDE_BIN` points at
- * it, and its settings are secrets listed in the profile. Gated: `BROWNIE_DOCKER_TESTS=1`.
+ * it, and its settings are literals in the agent's `env:`. Gated: `BROWNIE_DOCKER_TESTS=1`.
  */
 
 const enabled = process.env.BROWNIE_DOCKER_TESTS === "1";
@@ -185,11 +185,7 @@ async function setup(o: {
   const t = await makeTestApp({ env });
   // Signing up makes the human `or` (principal and user); seeding one as well would take the handle twice.
   const cookie = (await t.signUpUser({ handle: "or" })).cookie;
-  writeProfile(
-    home,
-    "dock",
-    "runtime: docker\nsecrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n",
-  );
+  writeProfile(home, "dock", "runtime: docker\n");
   const credId = crypto.randomUUID();
   await t.db.insert(schema.credentials).values({
     id: credId,
@@ -199,24 +195,6 @@ async function setup(o: {
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });
   if (o.grant) await t.app.projects.create({ name: "app", hostPath: gitRepo() }, SYSTEM, A_HUMAN);
-  // Creating checks that every secret the profile lists is set; the real values name the workdir, known only once the
-  // agent exists, so placeholders hold the names until then.
-  await t.app.secrets.create(
-    {
-      key: "fake-claude-scenario",
-      displayName: "FAKE_CLAUDE_SCENARIO",
-      value: "placeholder",
-    },
-    SYSTEM,
-  );
-  await t.app.secrets.create(
-    {
-      key: "fake-claude-dir",
-      displayName: "FAKE_CLAUDE_DIR",
-      value: "placeholder",
-    },
-    SYSTEM,
-  );
   await t.app.agents.create(
     {
       profile: "dock",
@@ -233,11 +211,21 @@ async function setup(o: {
   agentIds.add(agentId);
   const ref = await refOfAgent(t.db, agentId);
   const workdir = agentWorkdir(home, ref);
-  const settings = fakeClaudeIn(workdir);
-  // The fake's settings are ordinary secrets: they reach the exec env through buildAgentEnv.
-  await t.app.secrets.replaceValue("fake-claude-scenario", settings.scenario, SYSTEM);
-  await t.app.secrets.replaceValue("fake-claude-dir", settings.dir, SYSTEM);
+  // The fake's settings name the workdir, known only once the agent exists: they go into its agent.yaml `env:` as
+  // literals, and reach the exec env through buildAgentEnv (secret values never do).
   const fake = installFakeClaude({ workdir, scenario: o.scenario });
+  const { files } = await t.app.configs.getConfig(ref, SYSTEM);
+  const yaml = parseYaml(files["agent.yaml"].content ?? "") as Record<string, unknown>;
+  await t.app.configs.save(
+    ref,
+    {
+      "agent.yaml": {
+        content: stringifyYaml({ ...yaml, env: fake.env }),
+        baseHash: files["agent.yaml"].hash,
+      },
+    },
+    { kind: "human", ref: "k7x2m9qd", handle: "or" },
+  );
   env.BROWNIE_DOCKER_CLAUDE_BIN = fake.bin;
   const app = (await t.reopen({ env })).app;
   const w: World = { t, app, env, home, handle, agentId, ref, workdir, fake, cookie };
@@ -249,8 +237,7 @@ async function setup(o: {
  * A Brownie server with a Docker spawner `lead` (may spawn `kid`, granted project `app`) and its spawned Docker agent
  * `kid-<suffix>`, started by its brief and idle. A spawned agent's workdir is created by the spawn and the brief starts
  * it at once, so the fake can't be copied there first: it lives in the project's repo instead, which the child inherits
- * as a checked read-write mount at path parity. Its settings are secrets both profiles list (a child holds nothing its
- * spawner lacks).
+ * as a checked read-write mount at path parity. Its settings are `env:` literals in both profiles.
  */
 async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   const home = tmp("bwn-dspawn-");
@@ -268,11 +255,10 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
   const cookie = (await t.signUpUser({ handle: "or" })).cookie;
   const fake = installFakeClaude({ workdir: repo, scenario });
   expect(fake.bin).toBe(env.BROWNIE_DOCKER_CLAUDE_BIN);
-  const secrets =
-    "secrets:\n  FAKE_CLAUDE_SCENARIO: fake-claude-scenario\n  FAKE_CLAUDE_DIR: fake-claude-dir\n";
-  writeProfile(home, "lead", `runtime: docker\n${secrets}`);
+  const fakeEnv = stringifyYaml({ env: fake.env });
+  writeProfile(home, "lead", `runtime: docker\n${fakeEnv}`);
   // The kid lists no projects: a spawned agent takes its spawner's.
-  writeProfile(home, "kid", `runtime: docker\n${secrets}`);
+  writeProfile(home, "kid", `runtime: docker\n${fakeEnv}`);
   // may_spawn names only profiles the index holds as valid, and the index reads the folder on a scan.
   await t.app.profiles.scan();
   const credId = crypto.randomUUID();
@@ -283,22 +269,6 @@ async function setupSpawned(scenario: string | FakeScenario, suffix = "a1") {
     kind: "oauth_token",
     valueEnc: t.app.vault.seal("tok-docker", `credentials:${credId}`),
   });
-  await t.app.secrets.create(
-    {
-      key: "fake-claude-scenario",
-      displayName: "FAKE_CLAUDE_SCENARIO",
-      value: fake.secrets.FAKE_CLAUDE_SCENARIO,
-    },
-    SYSTEM,
-  );
-  await t.app.secrets.create(
-    {
-      key: "fake-claude-dir",
-      displayName: "FAKE_CLAUDE_DIR",
-      value: fake.secrets.FAKE_CLAUDE_DIR,
-    },
-    SYSTEM,
-  );
   await t.app.projects.create({ name: "app", hostPath: repo }, SYSTEM, A_HUMAN);
   await t.app.agents.create(
     {
@@ -463,7 +433,7 @@ docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, (
     expect((await exec(w, ["stat", "-c", "%U", `/proc/${pid}`])).stdout.trim()).toBe("agent");
     expect((await exec(w, ["readlink", `/proc/${pid}/cwd`])).stdout.trim()).toBe(w.workdir);
 
-    // Its env is buildAgentEnv's: the credential, the secrets, no server env.
+    // Its env is buildAgentEnv's: the credential, the yaml env literals, no server env.
     const [start] = starts(w.fake.log());
     expect(start?.env).toMatchObject({
       CLAUDE_CODE_OAUTH_TOKEN: "tok-docker",
@@ -718,7 +688,7 @@ docker("Docker runtime (brownie-base:dev, fake claude)", { timeout: 120_000 }, (
     await until(async () =>
       expect((await exec(w, ["test", "-f", READY_MARKER], "root")).code).toBe(0),
     );
-    const env = `FAKE_CLAUDE_SCENARIO='${w.fake.secrets.FAKE_CLAUDE_SCENARIO}' FAKE_CLAUDE_DIR='${w.fake.dir}'`;
+    const env = `FAKE_CLAUDE_SCENARIO='${w.fake.env.FAKE_CLAUDE_SCENARIO}' FAKE_CLAUDE_DIR='${w.fake.dir}'`;
     await exec(w, [
       "sh",
       "-c",

@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { Entry } from "@brownie/shared";
+import { type Entry, MCP_SECRET_MSG } from "@brownie/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Effective } from "../../agents/config-resolver.ts";
 import { SafeFs, WorkspaceError } from "../../workspace/safe-fs.ts";
@@ -43,6 +43,7 @@ function ctx(
   o: {
     settings?: Record<string, unknown>;
     mcp?: Entry<unknown>[];
+    env?: Entry<unknown>[];
     checkOnly?: boolean;
     runtime?: "docker" | "local";
     credentialFiles?: CredentialFile[];
@@ -62,11 +63,12 @@ function ctx(
     handle: "dev",
     grants: [],
     mcpUrl: "http://host/mcp",
+    bwnPath: "/opt/brownie/bin/bwn",
     credentialFiles: o.credentialFiles ?? [],
     effective: {
       doc: { settings: o.settings ?? {}, mcp: {} },
       config: { harness: "codex", runtime: o.runtime ?? "docker" },
-      capabilities: { mcpServers: o.mcp ?? [] },
+      capabilities: { mcpServers: o.mcp ?? [], env: o.env ?? [] },
     } as unknown as Effective,
   };
 }
@@ -86,13 +88,13 @@ describe("prepareCodexWorkspace", () => {
     const toml = readFileSync(path.join(home(), "config.toml"), "utf8");
     expect(toml).toContain('web_search = "disabled"');
     expect(toml).toContain("[mcp_servers.brownie]");
-    expect(readFileSync(path.join(home(), "rules", "brownie.rules"), "utf8")).toBe(
+    expect(readFileSync(path.join(home(), "rules", "brownie.rules"), "utf8")).toContain(
       'prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")\n',
     );
     expect(readFileSync(path.join(workdir, "AGENTS.md"), "utf8")).toBe("my notes");
   });
 
-  it("local and Docker get the same config.toml and rules (spec §13.1: the same settings in both)", async () => {
+  it("local and Docker get the same config.toml and rules for the same settings and bwn path (spec §13.1)", async () => {
     const settings = { web_search: "disabled", forbidden_commands: [["rm", "-rf"], ["sudo"]] };
     const read = () => ({
       toml: readFileSync(path.join(home(), "config.toml"), "utf8"),
@@ -104,9 +106,29 @@ describe("prepareCodexWorkspace", () => {
     expect(read()).toEqual(docker);
     expect(docker.toml).toContain('sandbox_mode = "danger-full-access"');
     expect(docker.toml).toContain('approval_policy = "never"');
-    expect(docker.rules).toBe(
-      'prefix_rule(pattern=["rm", "-rf"], decision="forbidden")\nprefix_rule(pattern=["sudo"], decision="forbidden")\n',
+    expect(docker.rules).toContain('prefix_rule(pattern=["rm", "-rf"], decision="forbidden")\n');
+    expect(docker.rules).toContain('prefix_rule(pattern=["sudo"], decision="forbidden")\n');
+  });
+
+  it("Codex forbidden prefixes gain bwn run twins in brownie.rules; codex.toml is not rewritten", async () => {
+    const settings = { forbidden_commands: [["git", "push", "--force"]] };
+    const c = ctx({ settings });
+    await prepareCodexWorkspace(c);
+    const rule = (p: string[]) =>
+      `prefix_rule(pattern=[${p.map((t) => JSON.stringify(t)).join(", ")}], decision="forbidden")\n`;
+    const g = ["git", "push", "--force"];
+    expect(readFileSync(path.join(home(), "rules", "brownie.rules"), "utf8")).toBe(
+      [
+        g,
+        ["bwn", "run", ...g],
+        ["bwn", "run", "--", ...g],
+        ["/opt/brownie/bin/bwn", "run", ...g],
+        ["/opt/brownie/bin/bwn", "run", "--", ...g],
+      ]
+        .map(rule)
+        .join(""),
     );
+    expect(settings).toEqual({ forbidden_commands: [["git", "push", "--force"]] });
   });
 
   it("a local start never touches the host user's home (no $HOME/.agents/skills scrub)", async () => {
@@ -186,6 +208,31 @@ describe("prepareCodexWorkspace", () => {
     const toml = readFileSync(path.join(home(), "config.toml"), "utf8");
     expect(toml).toContain('env_vars = [ "GH_TOKEN" ]');
     expect(toml).not.toMatch(/sk-/);
+  });
+
+  it("config.toml holds no secret value and the left-out server's notice reaches PreparedWorkspace", async () => {
+    const p = await prepareCodexWorkspace(
+      ctx({
+        env: [entry("GH_TOKEN", { kind: "secret", key: "gh-key" })],
+        mcp: [
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
+          entry("gh", { command: "gh-mcp", env: { GITHUB_TOKEN: "${GH_TOKEN}" } }),
+          entry("remote", {
+            type: "http",
+            url: "https://gh",
+            // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
+            headers: { Authorization: "Bearer ${GH_TOKEN}" },
+          }),
+        ],
+      }),
+    );
+    const toml = readFileSync(path.join(home(), "config.toml"), "utf8");
+    expect(toml).toContain('command = "/opt/brownie/bin/bwn"');
+    expect(toml).toContain('env_vars = [ "BROWNIE_AGENT_TOKEN", "BROWNIE_URL" ]');
+    expect(toml).not.toContain("GH_TOKEN}");
+    expect(toml).not.toContain("[mcp_servers.remote]");
+    expect(toml).not.toContain('bearer_token_env_var = "GH_TOKEN"');
+    expect(p.mcpLeftOut).toEqual([{ server: "remote", message: MCP_SECRET_MSG.remote }]);
   });
 
   it("with checkOnly checks the skill links and writes nothing", async () => {

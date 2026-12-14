@@ -11,10 +11,12 @@ import {
   harnessIdSchema,
   isReservedEnvName,
   KIT_MSG,
+  MCP_SECRET_MSG,
   MSG,
   type ProfileConfig,
   type ProfileFile,
   type ProfileIssue,
+  planMcpSecrets,
   profileYamlSchema,
   schemaIssueMessage,
   settingsEnvRefused,
@@ -226,7 +228,12 @@ export async function validateEffective(
     ...Object.keys(isObj(doc.yaml.secrets) ? doc.yaml.secrets : {}),
     ...Object.keys(env),
   ]);
+  // A secret that can't reach a server (spec 5.5): a warning, the save still succeeds.
+  const secretNames = new Set(Object.keys(named(doc.yaml.secrets)));
   for (const [name, server] of Object.entries(servers)) {
+    const plan = planMcpSecrets(server, secretNames);
+    if (plan.kind === "refused")
+      add("warning", "mcp", ["mcpServers", name, ...plan.path], MCP_SECRET_MSG[plan.reason]);
     if (!isObj(server)) continue;
     for (const part of ["env", "headers"] as const) {
       const values = server[part];

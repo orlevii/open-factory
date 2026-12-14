@@ -94,15 +94,15 @@ export interface WorkdirFakeClaude {
   bin: string;
   /** `FAKE_CLAUDE_DIR`: the fake's log and session state. */
   dir: string;
-  /** The fake's settings, to define as factory secrets and list in the agent's `secrets`. */
-  secrets: { FAKE_CLAUDE_SCENARIO: string; FAKE_CLAUDE_DIR: string };
+  /** The fake's settings, to set as literals in the agent's `env:`. */
+  env: { FAKE_CLAUDE_SCENARIO: string; FAKE_CLAUDE_DIR: string };
   log(): FakeLogEntry[];
 }
 
 /**
  * Copies the fake claude and the fixtures it replays into a Docker agent's workdir. The workdir is already a checked
  * read-write mount at path parity, so the fake reaches the container through the real mounts, and its settings
- * travel as secrets through `buildAgentEnv` (no wrapper with baked-in host paths). It runs on the image's Node.
+ * travel as `env:` literals through `buildAgentEnv` (no wrapper with baked-in host paths). It runs on the image's Node.
  */
 export function installFakeClaude(opts: {
   workdir: string;
@@ -123,7 +123,7 @@ export function installFakeClaude(opts: {
   return {
     bin: p.bin,
     dir: p.dir,
-    secrets: { FAKE_CLAUDE_SCENARIO: p.scenario, FAKE_CLAUDE_DIR: p.dir },
+    env: { FAKE_CLAUDE_SCENARIO: p.scenario, FAKE_CLAUDE_DIR: p.dir },
     log: () => readLog(p.dir),
   };
 }

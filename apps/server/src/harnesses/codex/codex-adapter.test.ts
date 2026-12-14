@@ -118,3 +118,29 @@ test("the adapter's instruction lines: Codex gets its notes and no CLAUDE.md lin
   expect(claude).toContain("A CLAUDE.md you create there is not loaded.");
   expect(claude).not.toContain("blocked by policy");
 });
+
+test("Configure's refusals match the start's: a granted secret's MCP reference is no error", () => {
+  const own = { kind: "own" } as const;
+  const mcpServers = [
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
+    { key: "gh", value: { command: "gh-mcp", env: { GITHUB_TOKEN: "${GH_TOKEN}" } }, source: own },
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
+    { key: "r", value: { url: "https://r", headers: { A: "x-${GH_TOKEN}" } }, source: own },
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional ${VAR} literal in a test fixture, not a template
+    { key: "bad", value: { command: "x", env: { FOO: "${BAR}" } }, source: own },
+  ].map((e) => ({ ...e, overridden: [] }));
+  const env = [
+    { key: "GH_TOKEN", value: { kind: "secret", key: "gh" }, source: own, overridden: [] },
+  ];
+  expect(
+    adapter().configIssues?.({ mcpServers, env } as unknown as Parameters<
+      NonNullable<HarnessAdapter["configIssues"]>
+    >[0]),
+  ).toEqual([
+    {
+      severity: "error",
+      file: "mcp.json",
+      message: "MCP server bad in the agent's own mcp.json uses a header Codex can't express.",
+    },
+  ]);
+});

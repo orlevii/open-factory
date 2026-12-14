@@ -1,11 +1,12 @@
 import { chmod, rm } from "node:fs/promises";
 import path from "node:path";
 import { codexPermissions } from "@brownie/shared";
+import { mirrorCodexPrefixes } from "../../workspace/bwn-rules.ts";
 import { linkSkills } from "../../workspace/links.ts";
 import { WorkspaceError } from "../../workspace/safe-fs.ts";
 import type { CredentialFile, PreparedWorkspace, WorkspaceContext } from "../types.ts";
 import { renderConfigToml } from "./config-toml.ts";
-import { toCodexMcp } from "./mcp.ts";
+import { secretNamesOf, toCodexMcp } from "./mcp.ts";
 import { renderRules } from "./rules.ts";
 
 const SKILLS = path.join(".agents", "skills");
@@ -110,6 +111,7 @@ export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<Prep
     env: { CODEX_HOME: home },
     skillsDir: path.join(workdir, SKILLS),
     configDir: home,
+    mcpLeftOut: [],
   };
   const linked = [
     ...ctx.skills.map((s) => ({ ...s, kind: "library" as const })),
@@ -122,8 +124,13 @@ export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<Prep
   }
   await checkProjectConfig(ctx);
   const { doc, capabilities } = ctx.effective;
-  // Translated before anything is written: a refused server leaves no config.toml.
-  const mcp = toCodexMcp(capabilities.mcpServers, { url: ctx.mcpUrl });
+  // Translated before anything is written: a refused server leaves no config.toml. Spec §5.5: one referencing a
+  // granted secret (the effective env's secret entries) runs under `bwn run`, or is left out and posted by the start.
+  const mcp = toCodexMcp(
+    capabilities.mcpServers,
+    { url: ctx.mcpUrl },
+    { bwnPath: ctx.bwnPath, secretNames: secretNamesOf(capabilities.env) },
+  );
   if (!mcp.ok) throw new WorkspaceError(mcp.issues.map((i) => i.message).join(" "), "config");
   const perms = codexPermissions.read(doc);
   await safe.mkdirp(homeRel);
@@ -138,7 +145,11 @@ export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<Prep
     path.join(homeRel, "config.toml"),
     renderConfigToml({ webSearch: perms.webSearch, mcp: mcp.tables }),
   );
-  await safe.writeFile(path.join(homeRel, "rules", "brownie.rules"), renderRules(perms.forbidden));
+  // Spec §5.5a: a forbidden prefix also holds under `bwn run`; the twins exist only in the generated rules.
+  await safe.writeFile(
+    path.join(homeRel, "rules", "brownie.rules"),
+    renderRules(mirrorCodexPrefixes(perms.forbidden, ctx.bwnPath)),
+  );
   await placeCredentialFiles(ctx, ctx.effective.config.runtime === "local");
-  return prepared;
+  return { ...prepared, mcpLeftOut: mcp.leftOut };
 }

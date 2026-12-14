@@ -140,6 +140,25 @@ test("an agent whose agent.yaml can't be parsed summarizes with no harness (neve
   expect(s.harnessCapabilities).toBeNull();
 });
 
+// Spec 5.5: a secret that can't reach an MCP server is a warning; a create is never refused for it.
+test("create from a profile whose MCP server has a secret in a remote header succeeds", async () => {
+  await h.db
+    .insert(schema.secrets)
+    .values({ id: randomUUID(), key: "github-token", displayName: "g", valueEnc: Buffer.from("x") })
+    .onConflictDoNothing();
+  h.writeProfile(
+    "remote-secret",
+    "harness: claude\ndescription: Remote.\nruntime: docker\nsecrets:\n  GH: github-token\n",
+    {
+      "mcp.json":
+        '{"mcpServers":{"r":{"url":"https://mcp.example.com","headers":{"A":"${GH}"}}}}\n',
+    },
+  );
+  await h.profiles.scan();
+  await h.svc.create(body("remote-a", { profile: "remote-secret" }), human);
+  expect(await configOf("remote-a", "mcp.json")).toContain("${GH}");
+});
+
 test("create from profile designer: the description is the profile's; editing its AGENTS.md afterwards changes nothing", async () => {
   h.writeProfile("designer", "harness: claude\ndescription: Reviews UI.\n");
   await h.profiles.scan();

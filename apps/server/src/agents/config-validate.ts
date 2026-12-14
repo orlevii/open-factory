@@ -16,8 +16,10 @@ import {
   LOCAL_RUNTIME_REFUSAL,
   localRiskHumanOnly,
   localRiskUnacknowledged,
+  MCP_SECRET_MSG,
   MSG,
   type ProfileIssue,
+  planMcpSecrets,
   profileYamlSchema,
   runtimeChangeIssue,
   schemaIssueMessage,
@@ -238,6 +240,19 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   const secrets = isRec(yaml.secrets) ? Object.entries(yaml.secrets) : [];
   for (const t of tier1EnvIssues({ ...yaml, mcpServers: i.after.mcp.mcpServers }))
     issue(t.file === "mcp" ? "mcp.json" : yamlFile, t.message, t.path.join("."));
+
+  // 3b. A secret that can't reach an MCP server (spec 5.5): a warning, never an error.
+  const secretNames = new Set(secrets.map(([name]) => name));
+  for (const [name, server] of Object.entries(i.after.mcp.mcpServers)) {
+    const plan = planMcpSecrets(server, secretNames);
+    if (plan.kind === "refused")
+      out.push({
+        severity: "warning",
+        file: "mcp.json",
+        path: redactOutput(["mcpServers", name, ...plan.path].join(".")),
+        message: MCP_SECRET_MSG[plan.reason],
+      });
+  }
 
   // 4. References.
   for (const [n, p] of strs(yaml.projects).entries())

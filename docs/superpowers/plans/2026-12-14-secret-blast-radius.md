@@ -37,6 +37,12 @@ Note: on this branch the home variable in rule 4 is `BROWNIE_HOME` (the product 
   - Every server test command is prefixed `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5508/postgres`, written `$DB` below.
 - **Scoped checks per task:** `pnpm vitest run <files>`, then `pnpm --filter <pkg> exec tsc --noEmit`, then `pnpm biome check <files>`.
 
+## Rollout (spec §6a)
+
+The stack merges together and deploys as one normal server deploy; no image rebuild (Docker agents get `bwn` from the host bundle mount). The deploy's server restart stops every agent process, so no agent keeps secrets in its env afterwards; before that restart, already-running agents still have them. Rollback is a plain revert (no data changes unless B1 is taken). Task 14b is the acceptance gate.
+
+When Or rules on D1 and D3, delete the appendix he didn't pick (A1, B1) so the plan holds no dead branches.
+
 ## Spec deltas (found while reading the code; applied to the spec in the same commit)
 
 1. **The autoMode deny lists are prose.** `autoMode.soft_deny` and `autoMode.hard_deny` are prose rules for the classifier, not `Bash(…)` patterns, so §5.5a mirroring applies only to `permissions.deny` and `permissions.ask`. The new `autoMode.environment` line covers the classifier.
@@ -60,7 +66,7 @@ Note: on this branch the home variable in rule 4 is `BROWNIE_HOME` (the product 
   - not executable: 126;
   - not found: 127.
 - **Env names:**
-  - `BROWNIE_LISTENER_URL` (new; not `BROWNIE_AGENT_URL`, which is server config);
+  - `BROWNIE_URL` (reused, now set on both runtimes; not `BROWNIE_AGENT_URL`, which is server config);
   - `BROWNIE_AGENT_TOKEN`;
   - the child never gets `BROWNIE_AGENT_TOKEN` or `AGENT_BROWSER_CDP_HEADERS`.
 - **bwn paths:** Docker `/opt/brownie/bin/bwn` (`CLI_BUNDLE_TARGET`); host `<brownieHome>/bin/bwn`.
@@ -143,7 +149,7 @@ Note: on this branch the home variable in rule 4 is `BROWNIE_HOME` (the product 
 - [ ] **Step 5: Run the tests;** they pass. Scoped typecheck: `pnpm --filter @brownie/server exec tsc --noEmit`.
 - [ ] **Step 6: Commit** `feat(secrets): agent-listener secrets endpoint`.
 
-### Task 3: `BROWNIE_LISTENER_URL` and `bwn` on a host agent's PATH
+### Task 3: `BROWNIE_URL` on both runtimes and `bwn` on a host agent's PATH
 
 Root commands in agent containers use absolute paths and the fixed system PATH, never the agent's PATH (hardening #362, keep it). This task adds no root exec. Docker is unchanged: `/opt/brownie/bin/bwn` is already first on the image's PATH.
 
@@ -155,19 +161,17 @@ Root commands in agent containers use absolute paths and the fixed system PATH, 
 **Interfaces:**
 - Produces:
   - `hostBinDir(brownieHome: string): string` → `<brownieHome>/bin`
-  - `ensureHostBin(brownieHome: string, cliBundle: string): Promise<string>`, which returns the bwn path and keeps `<brownieHome>/bin/bwn` a symlink to `cliBundle`. It refuses (throws) when `bin` is a symlink or `bin/bwn` is a non-link file. It replaces a stale link atomically (link to a temp name, then rename).
-  - `buildAgentEnv(…, { …, listenerUrl, hostBinDir? }, runtime)` sets `BROWNIE_LISTENER_URL` on both runtimes. On `local` with `hostBinDir`, it sets `PATH = hostBinDir + ":" + serverPATH`.
+  - `ensureHostBin(brownieHome: string, cliBundle: string): Promise<string>`, which returns the bwn path and, at boot, creates `<brownieHome>/bin/bwn` as a symlink to `cliBundle` or atomically re-points it (link to a temp name, then rename). No refuse cases: a host agent runs as the server's OS user and could rewrite the directory anyway (proxy review).
+  - `buildAgentEnv(…, { …, listenerUrl, hostBinDir? }, runtime)` sets `BROWNIE_URL` on both runtimes (today Docker only; the Docker-only `delete env.BROWNIE_URL` / set block becomes unconditional). On `local` with `hostBinDir`, it sets `PATH = hostBinDir + ":" + serverPATH`.
 
 - [ ] **Step 1: Write the failing tests.**
   - `runtime-spec.test.ts`:
-    - `sets BROWNIE_LISTENER_URL on docker and local`;
+    - `sets BROWNIE_URL to the listener on docker and local`;
     - `prepends the host bin dir to a local agent's PATH and leaves docker's PATH unset`;
-    - `a yaml env named BROWNIE_LISTENER_URL never reaches the env`, since the reserved-name filter holds.
+    - `a yaml env named BROWNIE_URL never reaches the env`, since the reserved-name filter holds.
   - `host-bin.test.ts` (in `/tmp`-style temp dirs from `mkdtemp`):
     - `creates bin/bwn as a link to the bundle`;
-    - `re-points a stale link`;
-    - `refuses a bin that is a symlink`;
-    - `refuses a regular file at bin/bwn`.
+    - `re-points a stale link`.
 - [ ] **Step 2: Run and verify they fail.** `$DB pnpm vitest run apps/server/src/agents/runtime-spec.test.ts apps/server/src/workspace/host-bin.test.ts`.
 - [ ] **Step 3: Implement.** In `start.ts`, `listenerUrl = docker ? d.config.agentUrl : \`http://127.0.0.1:${d.config.agentPort}\``. `hostBinDir` is passed for local starts only.
 - [ ] **Step 4: Run the tests;** they pass. Also run `apps/server/src/agents/start.test.ts`.
@@ -249,7 +253,7 @@ All files are under `apps/cli/src/run/` unless named otherwise. Tests run with `
 **Interfaces:**
 - Produces:
   - `class RunError extends Error { constructor(message: string, readonly code: 125 | 126 | 127) }`
-  - `fetchSecrets(env: Record<string, string | undefined>, fetchFn: typeof fetch): Promise<Secret[]>`. It reads only `BROWNIE_LISTENER_URL` and `BROWNIE_AGENT_TOKEN`, POSTs to `${url}/api/secrets` with `Authorization: Bearer <token>` and a 10 s `AbortSignal.timeout`, and maps `{env,value}` to `{name,value}`.
+  - `fetchSecrets(env: Record<string, string | undefined>, fetchFn: typeof fetch): Promise<Secret[]>`. It reads only `BROWNIE_URL` and `BROWNIE_AGENT_TOKEN`, POSTs to `${url}/api/secrets` with `Authorization: Bearer <token>` and a 10 s `AbortSignal.timeout`, and maps `{env,value}` to `{name,value}`.
 
 - [ ] **Step 1: Write the failing tests** against a local `node:http` server on port 0:
   - `outside an agent`: either variable missing → `RunError("bwn run works only inside a Brownie agent.", 125)`.
@@ -286,7 +290,7 @@ All files are under `apps/cli/src/run/` unless named otherwise. Tests run with `
   - **Errors:** printed to stderr with the `bwn run:` prefix. The `run` function in `commands.ts` returns `RunError.code` for a `RunError` instead of 1.
 
 - [ ] **Step 1: Write the failing tests.**
-  - **Setup:** a stub listener on port 0 returns `[{env:"GH_TOKEN",value:"synthetic-gh-0123456789"}]`. `io.env` is exactly `{ PATH: process.env.PATH, BROWNIE_LISTENER_URL, BROWNIE_AGENT_TOKEN: "synthetic-token-abcdefgh" }`, plus `AGENT_BROWSER_CDP_HEADERS` where noted. `io.proc` captures Buffers. Children are `process.execPath` with `-e`.
+  - **Setup:** a stub listener on port 0 returns `[{env:"GH_TOKEN",value:"synthetic-gh-0123456789"}]`. `io.env` is exactly `{ PATH: process.env.PATH, BROWNIE_URL, BROWNIE_AGENT_TOKEN: "synthetic-token-abcdefgh" }`, plus `AGENT_BROWSER_CDP_HEADERS` where noted. `io.proc` captures Buffers. Children are `process.execPath` with `-e`.
   - `injects the secret under its name`: the child prints `process.env.GH_TOKEN.length`, and the output is `23\n`.
   - `the child's output is scrubbed`: the child prints the value → `••••GH_TOKEN`.
   - `bwn run env shows no values`: the child is `/usr/bin/env` with the synthetic env. The output contains `GH_TOKEN=••••GH_TOKEN`, and the token isn't there.
@@ -399,7 +403,7 @@ Root commands in agent containers use absolute paths and the fixed system PATH, 
 - Produces: `toCodexMcp(servers, brownie, o: { bwnPath: string; secretNames: ReadonlySet<string> }): { ok: true; tables: Record<string, CodexMcpServer>; leftOut: {server; message}[] } | { ok: false; issues: CodexMcpIssue[] }`.
   - The classifier runs before the existing translation.
   - `refused` → left out (not a start failure).
-  - `wrap` → `command = bwnPath`, `args` as in Task 10, the env minus `dropEnv`, and `env_vars` gets `"BROWNIE_AGENT_TOKEN", "BROWNIE_LISTENER_URL"` (plus any remaining non-secret same-name vars).
+  - `wrap` → `command = bwnPath`, `args` as in Task 10, the env minus `dropEnv`, and `env_vars` gets `"BROWNIE_AGENT_TOKEN", "BROWNIE_URL"` (plus any remaining non-secret same-name vars).
   - The existing non-secret refusals still fail the start (spec delta 3).
 
 - [ ] **Step 1: Write the failing tests:**
@@ -493,6 +497,21 @@ React tasks follow react-best-practices and composition-patterns:
 - **No component defined inside a component.**
 - **Hoist static JSX.**
 
+### Task 14b: Manual end-to-end acceptance (after PR 3, before marking the stack ready)
+
+Run on a test instance only: Postgres on 5508, app `PORT=3208`, its own `BROWNIE_HOME` under `/tmp/tl-secrets`; never the live server (:3000/:3001/:5432). Use a synthetic grant (e.g. a throwaway scratch-repo token created for this test, or synthetic values where no real call is needed), never a live credential. Root commands in agent containers use absolute paths and the fixed system PATH, never the agent's PATH (hardening #362, keep it).
+
+For Claude and Codex, each on Docker and on the host:
+- [ ] `env` (run by the agent, its output read only for names) shows no granted value.
+- [ ] `bwn run env` shows each granted name as `••••NAME`.
+- [ ] `bwn run gh auth status` succeeds.
+- [ ] `bwn run git push` to a scratch repo succeeds. Note: nothing in the image or server configures a git credential helper, so check what makes push work (e.g. `gh auth setup-git`'s helper reading `GH_TOKEN` from the `bwn run` env), and that a plain `git push` fails clearly. If the instructions' example should show `bwn run git push`, tell the tech lead (the copy is the CPO's).
+- [ ] A stdio MCP server whose env references a secret is wrapped and its tools work.
+- [ ] A `permissions.deny` / Codex forbidden rule fires through `bwn run`.
+- [ ] Record the results (a table, no values) in the PR 3 body.
+
+---
+
 ### Task 15: Settings copy and "Insert secret" only on env rows
 
 **Files:**
@@ -520,7 +539,7 @@ React tasks follow react-best-practices and composition-patterns:
   - `self-hosting/kits.md`, `self-hosting/profiles.md`, `concepts/kits.md` (secrets aren't env vars);
   - `concepts/form-requests.md:26` ("granted to the agent as an en…");
   - `self-hosting/docker-inside.md:56` (`bwn run docker login …`);
-  - `self-hosting/configuration.mdx` (add `BROWNIE_LISTENER_URL` as agent-set, not server config);
+  - `self-hosting/configuration.mdx` (note `BROWNIE_URL` is set for agents on both runtimes);
   - `self-hosting/agent-listener.md` (the new `POST /api/secrets` route and its auth).
 - Test: `pnpm vitest run apps/docs/src` (the docs' own tests, if any touch these pages), and `pnpm --filter @brownie/docs build` to /tmp output if the build supports an out dir; otherwise the default.
 

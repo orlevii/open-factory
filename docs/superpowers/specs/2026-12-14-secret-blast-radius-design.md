@@ -101,7 +101,7 @@ The Codex shell policy stays `inherit = "all"`: the only remaining sensitive var
 
 - `buildAgentEnv` loses its `secrets` input. Secret values never reach `AgentRuntimeSpec.env`.
 - `start.ts` keeps the start-time check: it still looks up and opens every granted secret, so a missing or undecryptable one fails the start with today's message, and then **discards the values** (proxy Q5, certainty 4). The decrypted values must not be held beyond the check.
-- New env name `BROWNIE_LISTENER_URL`, set on **both runtimes** to the URL `bwn` uses to reach the agent listener (Docker: `config.agentUrl`, as `BROWNIE_URL` today; host: `http://127.0.0.1:<agent port>`, the base a local agent's MCP URL already uses). Not `BROWNIE_AGENT_URL`: the server already reads that from its own env as its config (`config.ts`), and an agent developing Brownie that starts a dev server from its shell would hand the server its own value. Every `BROWNIE_*` name is already reserved by prefix (`isBrownieEnvName`), so configs can't set it; the `buildAgentEnv` assertion covers it. `bwn run` reads `BROWNIE_LISTENER_URL` and `BROWNIE_AGENT_TOKEN` only.
+- `BROWNIE_URL`, today set only for Docker agents (to `config.agentUrl`), is set on **both runtimes** to the agent listener URL (host: `http://127.0.0.1:<agent port>`, the base a local agent's MCP URL already uses). It already means "where `bwn` reaches Brownie from inside an agent" (`bwn`'s config-store reads it), and the server never reads it as its own config, so one variable keeps one meaning (proxy review; not `BROWNIE_AGENT_URL`, which the server does read as config). Every `BROWNIE_*` name is reserved by prefix (`isBrownieEnvName`), so configs can't set it. `bwn run` reads `BROWNIE_URL` and `BROWNIE_AGENT_TOKEN` only.
 - Host runtime: `bwn` on PATH. The server keeps a Brownie-owned directory `<BROWNIE_HOME>/bin` holding `bwn` (a symlink to `config.cliBundle`), and `buildAgentEnv` prepends it to a local agent's `PATH` (tech-lead call, certainty 3: placement may change). Docker is unchanged: the read-only mount at `/opt/brownie/bin/bwn` is already first on PATH. (#362: no root exec is added; any change to the image, the entrypoint or how `bwn` reaches PATH keeps root commands on absolute paths and the fixed system PATH, never the agent's PATH.)
 - A literal `env:` entry (not a secret) stays a plain env var, as today.
 
@@ -114,8 +114,8 @@ bwn run [--env TARGET=NAME]... [--] <command> [args...]
 - Takes no secret names: it always injects **every** granted secret under its env name. `--env TARGET=NAME` adds an alias (the child also gets `TARGET` set to granted secret `NAME`'s value); Brownie writes it when wrapping MCP servers (§5.5); agents don't need it. An unknown `NAME` is an error.
 - Runs `<command>` directly (no shell), resolved on the child's `PATH`. For shell syntax: `bwn run sh -c '…'`.
 - Child env: bwn's own env, **minus `BROWNIE_AGENT_TOKEN` and `AGENT_BROWSER_CDP_HEADERS`** (the latter embeds the token; tech-lead call, proxy 5/5 on the token), plus every secret (overriding a same-named variable), plus the aliases.
-- Outside an agent (no `BROWNIE_AGENT_TOKEN` or `BROWNIE_LISTENER_URL`): error "bwn run works only inside a Brownie agent." The human subcommands (`login`, `logout`, `status`) are unchanged.
-- Fetch: `POST $BROWNIE_LISTENER_URL/api/secrets`, `Authorization: Bearer $BROWNIE_AGENT_TOKEN`, 10 s timeout. Values are held in memory only; nothing is written to disk.
+- Outside an agent (no `BROWNIE_AGENT_TOKEN` or `BROWNIE_URL`): error "bwn run works only inside a Brownie agent." The human subcommands (`login`, `logout`, `status`) are unchanged.
+- Fetch: `POST $BROWNIE_URL/api/secrets`, `Authorization: Bearer $BROWNIE_AGENT_TOKEN`, 10 s timeout. Values are held in memory only; nothing is written to disk.
 - stdin: passed straight to the child (inherited fd), so pipes and interactive input behave as without bwn.
 - stdout and stderr: each a pipe through its own scrubber (§5.4) into bwn's matching stream. Binary-safe (Buffers, never decoded as text).
 - Signals: SIGTERM and SIGHUP received by bwn are forwarded to the child; SIGINT and SIGQUIT are forwarded only when bwn's stdin is not a TTY (on a terminal, Ctrl-C already reaches the child, which shares bwn's process group). bwn stays alive until the child exits and its streams drain.
@@ -140,7 +140,7 @@ Matching: all patterns at once, longest first at each position (a small Aho-Cora
 Effective MCP servers are rewritten when Brownie generates the harness config (`.mcp.json` for Claude in `workspace/mcp.ts`; `config.toml` tables in `harnesses/codex/mcp.ts`). The user keeps writing `${GH_TOKEN}` exactly as today (CPO ruling 3a).
 
 - **stdio server whose `env` references a granted secret** as a whole value `TARGET: "${NAME}"`: the entry's command becomes the absolute bwn path (Docker `/opt/brownie/bin/bwn`, host `<BROWNIE_HOME>/bin/bwn`), its args `["run", "--env", "TARGET=NAME", …, "--", <command>, …<args>]`, and the `TARGET` env entry is removed. A same-name reference (`GH_TOKEN: "${GH_TOKEN}"`) needs no `--env`; every granted secret is injected anyway. Literal env entries and non-secret references (a yaml `env:` literal) stay as they are. A same-name entry (`GH_TOKEN: "${GH_TOKEN}"`) is **removed** from the server's env too: the variable no longer exists in the harness's env, so leaving it would be a missing-variable error (Claude) or an empty `env_vars` passthrough (Codex).
-- **Codex only:** Codex starts an MCP server with a small default env (HOME, PATH, USER and the like) plus the table's `env`/`env_vars`, not its own full env. Verified 2026-12-14 against the installed Codex 0.172.0 binary, which carries rmcp's default MCP env list; PR 3 re-checks it end to end with a smoke run. A wrapped server's table therefore gets `env_vars = ["BROWNIE_AGENT_TOKEN", "BROWNIE_LISTENER_URL"]` so `bwn` can authenticate. Claude starts stdio servers with its own env, which already holds both.
+- **Codex only:** Codex starts an MCP server with a small default env (HOME, PATH, USER and the like) plus the table's `env`/`env_vars`, not its own full env. Verified 2026-12-14 against the installed Codex 0.172.0 binary, which carries rmcp's default MCP env list; PR 3 re-checks it end to end with a smoke run. A wrapped server's table therefore gets `env_vars = ["BROWNIE_AGENT_TOKEN", "BROWNIE_URL"]` so `bwn` can authenticate. Claude starts stdio servers with its own env, which already holds both.
 - **A secret referenced anywhere else in a stdio server** (inside `args`, or mixed with text in an env value): a config issue, and the server is left out of the generated config. Copy (tech-lead draft, CPO may edit): "Secrets can only be a whole env value of a local server: set `NAME: \"${SECRET}\"` in its env." This was already a start failure on Codex.
 - **A remote (HTTP) server whose header or `url` references a secret:** a config issue, and the server is left out (CPO ruling 3b; copy: "Secrets can't go in a remote server's headers: the agent would be able to read them. Run the server locally (stdio) instead."). Codex's `bearer_token_env_var` / `env_http_headers` translation is used only for non-secret variables after this.
 - The `brownie` server is unchanged (`Bearer ${BROWNIE_AGENT_TOKEN}`, expanded by the harness).
@@ -172,21 +172,29 @@ There is no new UI. `••••NAME` is plain text wherever it appears. The CT
 
 ## 6. PR split (stacked; each independently reviewable)
 
-1. **PR 1: spec, plan and the server endpoint.** `POST /api/secrets` (auth, grant check, log line, errors), `BROWNIE_LISTENER_URL` on both runtimes, `<BROWNIE_HOME>/bin/bwn` on a host agent's PATH. Additive: secrets are still in the env.
+1. **PR 1: spec, plan and the server endpoint.** `POST /api/secrets` (auth, grant check, log line, errors), `BROWNIE_URL` on both runtimes, `<BROWNIE_HOME>/bin/bwn` on a host agent's PATH. Additive: secrets are still in the env.
 2. **PR 2: `bwn run`.** The CLI subcommand: fetch, child env, `--env` aliases, the scrubber with overlap buffer, signals, exit codes, the launch seam. Additive.
 3. **PR 3: the cutover.** Secrets out of `buildAgentEnv`; the validate-and-discard start check; MCP wrapping and the two new config issues (Claude and Codex); permission-rule mirroring; the agent instructions; test fixtures off secrets-as-env. After this, no agent has a secret in its env.
 4. **PR 4: web copy and docs.** Settings copy, "Insert secret" off header rows, the docs and the threat model.
 
+## 6a. Rollout
+
+- **Deploy order:** the stack merges together; deploying it is a normal server deploy (build, restart). No image rebuild is needed: Docker agents get `bwn` from the host's CLI bundle through the read-only mount at `/opt/brownie/bin/bwn`, which is first on PATH and shadows the image's copy.
+- **Restart:** a server restart stops every agent process (shutdown waits for every process to exit and revokes its token; boot reconciliation stops leftover containers), so after the deploy no running agent still holds secrets in its env. Until that restart, agents started before the deploy keep the old env: "no agent has a secret in its env" is true only once the server has restarted.
+- **Rollback:** a plain revert and redeploy. No data changes (unless Appendix B1 is taken).
+- **Acceptance:** after PR 3, a manual end-to-end pass on a test instance (never the live one), recorded in the PR body (plan Task 14b).
+
 ## 7. Testing
 
 - **Synthetic secret values only**, never real ones (e.g. `synthetic-gh-0123456789`).
-- Server: endpoint auth (no token, ended process, other agent's token), grant check (kits, profile, spawned agent, revoked grant), shared keys, 409 on missing/undecryptable, the log line has names and no values; `LISTENER_ROUTES` classification; `buildAgentEnv` never contains a secret value (both runtimes) and contains `BROWNIE_LISTENER_URL`; start still fails on a missing secret.
+- Server: endpoint auth (no token, ended process, other agent's token), grant check (kits, profile, spawned agent, revoked grant), shared keys, 409 on missing/undecryptable, the log line has names and no values; `LISTENER_ROUTES` classification; `buildAgentEnv` never contains a secret value (both runtimes) and contains `BROWNIE_URL`; start still fails on a missing secret.
 - Scrubber (pure unit tests): raw, base64 (both alphabets, all 3 alignments, embedded in Basic auth), URL variants; splits at every byte offset across two writes; the idle flush; binary passthrough; short values unscrubbed; longest-match; the agent token.
 - `bwn run` (spawning real child processes, fetch stubbed with a local test server): env injection, no `BROWNIE_AGENT_TOKEN` in the child, `bwn run env` shows `••••NAME`, stdin passthrough, a JSON-RPC echo round-trip unchanged, exit code and `128+n` on SIGTERM, 125/127 paths, outside-an-agent error.
 - MCP generation: stdio wrap with and without `--env`, same-name entries removed, Codex `env_vars` for the token and listener URL, secrets in args / mixed values refused, HTTP header refused, Codex tables, `brownie` server untouched.
 - Permission mirroring: Claude deny/ask/autoMode rules and Codex forbidden prefixes get their `bwn run` variants.
 - Existing fixtures that rely on secrets reaching the process env move to literal `env:` (e.g. `runtime/docker/docker.int.test.ts` configures the fake Claude through secrets).
 - Instructions text; web copy (component tests).
+- Manual acceptance after PR 3 (test instance; Claude and Codex; Docker and host): `env` shows no value; `bwn run env` shows only `••••NAME`; `bwn run gh auth status` works; `bwn run git push` to a scratch repo works; a wrapped stdio MCP server works; a deny rule fires through `bwn run`.
 - Integration: an assembled start (existing `assembled.test.ts` patterns) on Docker and local runtimes, asserting the spec env holds no secret value.
 
 ## 8. Decisions
@@ -202,7 +210,7 @@ There is no new UI. `••••NAME` is plain text wherever it appears. The CT
 | D7 | Host `bwn` via `<BROWNIE_HOME>/bin` prepended to PATH | tech-lead | 3 |
 | D8 | Grant check against the current effective config at fetch time | tech-lead | 4 |
 | D9 | stdio MCP auto-wrapped with `--env TARGET=NAME` aliases; secret in args/mixed refused | CPO (wrap), tech-lead (mechanism) | 4 |
-| D10 | `BROWNIE_LISTENER_URL` set on both runtimes for bwn (not `BROWNIE_AGENT_URL`, a server config name) | tech-lead | 4 |
+| D10 | Reuse `BROWNIE_URL` (listener URL) on both runtimes; no new variable | proxy review, tech-lead | 4 |
 | D11 | Overlap buffer holds a pattern-prefix tail, flushed after 100 ms idle | tech-lead | 4 |
 | D12 | Codex shell policy stays `inherit = "all"` | tech-lead | 4 |
 | D13 | Instructions, Settings and docs copy | CPO | 5 |

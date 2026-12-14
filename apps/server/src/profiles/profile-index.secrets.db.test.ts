@@ -270,7 +270,7 @@ describe("a secret that can't reach an MCP server never blocks an agent's write 
   });
 
   test("an agent writing an error and a warning together is refused, with the error alone in the payload", async () => {
-    h.write("warn-e", { "profile.yaml": SECRET_YAML, "mcp.json": '{"mcpServers":{}}\n' });
+    h.write("warn-e", { "profile.yaml": SECRET_YAML, "mcp.json": REFUSED_MCP });
     await h.idx.scan();
     const e = await refused(
       h.idx.writeFile(

@@ -94,7 +94,7 @@ describe("prepareCodexWorkspace", () => {
     expect(readFileSync(path.join(workdir, "AGENTS.md"), "utf8")).toBe("my notes");
   });
 
-  it("local and Docker get the same config.toml and rules (spec §13.1: the same settings in both)", async () => {
+  it("local and Docker get the same config.toml and rules for the same settings and bwn path (spec §13.1)", async () => {
     const settings = { web_search: "disabled", forbidden_commands: [["rm", "-rf"], ["sudo"]] };
     const read = () => ({
       toml: readFileSync(path.join(home(), "config.toml"), "utf8"),

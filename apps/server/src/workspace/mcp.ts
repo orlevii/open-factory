@@ -19,6 +19,8 @@ export function buildMcpJson(
   const mcpServers: Record<string, unknown> = {};
   const leftOut: McpLeftOut[] = [];
   for (const [server, entry] of Object.entries(agentMcp.mcpServers)) {
+    // The built-in `brownie` entry below replaces a user's of that name: never classified, never reported.
+    if (server === "brownie") continue;
     const plan = planMcpSecrets(entry, o.secretNames);
     if (plan.kind === "plain") mcpServers[server] = entry;
     else if (plan.kind === "refused")

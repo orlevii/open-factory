@@ -324,6 +324,7 @@ export class ConfigService {
     );
     const refusedIssues: typeof issues = [];
     for (const { key: name, value: server } of current?.capabilities.mcpServers ?? []) {
+      if (name === "brownie") continue; // replaced by the built-in entry on every start
       const plan = planMcpSecrets(server, secretNames);
       if (plan.kind !== "refused") continue;
       const path = redactOutput(["mcpServers", name, ...plan.path].join("."));

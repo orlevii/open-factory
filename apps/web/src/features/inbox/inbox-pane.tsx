@@ -21,10 +21,10 @@ import { AgentName } from "@/features/agents/agent-tree";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { useAgentSummary } from "@/features/agents/use-agent-summary";
 import { ViewSwitch } from "@/features/agents/view-switch";
-import { DeletedName } from "@/features/branches/deleted-name";
 import { ChatBody, type PaneOptions } from "@/features/chat/chat-view";
 import { formatInboxTime } from "@/features/session/format";
 import { StatusBadge } from "@/features/session/status-badge";
+import { DeletedName } from "@/features/sessions/deleted-name";
 import { formatExpiryDate } from "@/features/settings/sign-in/expiry";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
@@ -114,7 +114,7 @@ function Sender({ item }: { item: InboxItem }) {
 
 /** The exact target, as the row links it. */
 function OpenLink({ item }: { item: InboxItem }) {
-  // B4 Q132: a deleted branch's item opens its parent's Chat, or has nothing to open.
+  // B4 Q132: a deleted session's item opens its parent's Chat, or has nothing to open.
   const link = targetOf(item);
   if (!link) return null;
   return (
@@ -359,7 +359,7 @@ function MentionReply({
   useEffect(() => {
     if (mention) replyRef.current?.prefill(mention);
   }, [mention, replyRef]);
-  // A deleted branch is no one to message: no "Goes to" line.
+  // A deleted session is no one to message: no "Goes to" line.
   const assignee =
     task.assignee?.handle && !task.assignee.ended && !task.assignee.deleted
       ? task.assignee.handle

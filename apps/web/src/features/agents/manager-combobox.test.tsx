@@ -207,14 +207,14 @@ test("a saved manager who has since been disabled stays shown, named as disabled
 });
 
 test.each(["New agent", "Configure"] as const)(
-  "%s: the picker offers no branch as a manager",
+  "%s: the picker offers no session as a manager",
   async (where) => {
     const agents = [
       ...AGENTS,
       agentSummary({
         handle: "lead-pricing",
         displayName: "Lead · pricing",
-        kind: "branch",
+        kind: "session",
         reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
       }),
     ];

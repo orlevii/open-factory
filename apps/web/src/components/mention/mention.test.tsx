@@ -123,8 +123,8 @@ test("a terminated agent's chip says terminated to a screen reader", async () =>
   ).toBeInTheDocument();
 });
 
-// B4 Q117: a deleted branch (the principals list flags it, its handle its stored name): marked, no "@", no link.
-test("a deleted branch's mention reads 'Factory CPO · pricing (deleted)', muted, with no @ and no link", async () => {
+// B4 Q117: a deleted session (the principals list flags it, its handle its stored name): marked, no "@", no link.
+test("a deleted session's mention reads 'Factory CPO · pricing (deleted)', muted, with no @ and no link", async () => {
   const GONE = principal({
     ref: "g6g6g6g6",
     handle: "Factory CPO · pricing",
@@ -140,18 +140,18 @@ test("a deleted branch's mention reads 'Factory CPO · pricing (deleted)', muted
   expect(container).not.toHaveTextContent("@");
 });
 
-// B5 Task 0 (Q134): no agent list or detail holds the branch; its principal item alone names the parent.
-test("the mention chip of an ended branch that no cache holds shows the parent's avatar", async () => {
+// B5 Task 0 (Q134): no agent list or detail holds the session; its principal item alone names the parent.
+test("the mention chip of an ended session that no cache holds shows the parent's avatar", async () => {
   const CPO = principal({ ref: "p1p1p1p1", handle: "of-cpo", name: "Factory CPO" });
-  const BRANCH = principal({
+  const SESSION = principal({
     ref: "b2b2b2b2",
     handle: "of-cpo-pricing",
     name: "Factory CPO · pricing",
     state: "archived",
     parentRef: CPO.ref,
   });
-  setup([CPO, BRANCH]);
-  await renderMd(<Markdown source={`<@${CPO.ref}> and <@${BRANCH.ref}>`} />);
+  setup([CPO, SESSION]);
+  await renderMd(<Markdown source={`<@${CPO.ref}> and <@${SESSION.ref}>`} />);
   const face = async (name: RegExp) =>
     (await screen.findByRole("link", { name })).querySelector("svg")?.outerHTML;
   const parentFace = await face(/^@of-cpo, /);

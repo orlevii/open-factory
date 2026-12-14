@@ -967,7 +967,7 @@ function LinksSection({ task, save }: { task: Detail; save: Save }) {
 }
 
 /**
- * A link to a Chief of Staff the viewer can't see (vis §5.1), or to a deleted branch: neither has a name to type
+ * A link to a Chief of Staff the viewer can't see (vis §5.1), or to a deleted session: neither has a name to type
  * (no "@" form), so each stays a read-only row, sent back by ref.
  */
 const isHiddenLink = (l: Detail["links"][number]) =>

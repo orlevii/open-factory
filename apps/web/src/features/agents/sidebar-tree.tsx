@@ -35,13 +35,13 @@ import {
   workingCounts,
 } from "@/features/agents/tree-model";
 import { agentIndex, useAgent } from "@/features/agents/use-agent-index";
-import { BranchGlyph, isBranch } from "@/features/branches/branch-glyph";
-import { branchOfSr, quotedBrief } from "@/features/branches/copy";
 import { CHIEF_LABEL, MEET_CHIEF } from "@/features/chief-of-staff/chief";
 import { ChiefStar } from "@/features/chief-of-staff/chief-star";
 import { type Unread, unreadCountQueryOptions, useUnreadByAgent } from "@/features/inbox/api";
 import { agentsListQueryOptions } from "@/features/session/api";
 import { statusLabel } from "@/features/session/status-badge";
+import { quotedBrief, sessionOfSr } from "@/features/sessions/copy";
+import { isSession, SessionGlyph } from "@/features/sessions/session-glyph";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 import { useLongPress } from "@/hooks/use-long-press";
@@ -76,7 +76,7 @@ const shapeKeyOf = (list: AgentSummary[]) =>
       a.reportsTo,
       a.chiefOfStaff,
       a.kind,
-      a.branch?.startedAt,
+      a.session?.startedAt,
     ]),
   );
 
@@ -196,7 +196,7 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
   menuOpen: boolean;
   /** Set past the indent cap, where the tooltip names the manager. */
   managerName: string | null;
-  /** A branch's parent display name, for its screen-reader text. */
+  /** A session's parent display name, for its screen-reader text. */
   parentName: string | null;
   onToggle: (agentRef: string, via: Via) => void;
   /** Opens the tree's one AgentMenu on this row; a long-press names the point it hangs from. */
@@ -209,23 +209,23 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
   const unread = useUnreadByAgent(agentRef);
   if (!agent) return null;
   const name = agent.displayName;
-  const branch = isBranch(agent) ? agent.branch : undefined;
+  const session = isSession(agent) ? agent.session : undefined;
   const facts = [
     name,
     // The role, unless the name already says it (the default name is "Chief of Staff").
     agent.chiefOfStaff && name !== CHIEF_LABEL ? CHIEF_LABEL : null,
     rowFacts(agent),
-    // A branch's parent is its row's context; the brief takes the place of "reports to".
-    branch ? null : managerName ? `reports to ${managerName}` : null,
+    // A session's parent is its row's context; the brief takes the place of "reports to".
+    session ? null : managerName ? `reports to ${managerName}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
   // The brief's first line, as the server cut it: never cut again, never given a second ellipsis.
-  const tip = branch ? (
+  const tip = session ? (
     <>
       {facts}
       <br />
-      <span className="text-muted-foreground">{quotedBrief(branch.briefLine)}</span>
+      <span className="text-muted-foreground">{quotedBrief(session.firstLine)}</span>
     </>
   ) : (
     facts
@@ -270,12 +270,12 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
           >
             <ChevronRight className={cn("size-3.5", expanded && "rotate-90")} />
           </span>
-        ) : isBranch(agent) ? (
-          <BranchGlyph className="group-data-[active]/row:text-sidebar-muted-selected" />
+        ) : isSession(agent) ? (
+          <SessionGlyph className="group-data-[active]/row:text-sidebar-muted-selected" />
         ) : (
           <span aria-hidden="true" className="size-4 shrink-0" />
         )}
-        {/* A branch wears its parent's face: the server mirrors the image and colour, AgentAvatar the generated face. */}
+        {/* A session wears its parent's face: the server mirrors the image and colour, AgentAvatar the generated face. */}
         <AgentAvatar
           agentRef={agentRef}
           avatarVersion={agent.avatarVersion}
@@ -294,16 +294,16 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
             {agent.chiefOfStaff ? (
               <ChiefStar className="ml-1 self-center group-data-[active]/row:text-sidebar-muted-selected" />
             ) : null}
-            {/* A branch that spawned a worker has children, so its slot holds the chevron (the toggle keeps its x on
+            {/* A session that spawned a worker has children, so its slot holds the chevron (the toggle keeps its x on
                 every row). Its glyph then follows the name, as in the page header (design §2.5) and like the Chief of
-                Staff's star: the avatar and name keep their siblings' x, and the row still reads as a branch. */}
-            {hasChildren && isBranch(agent) ? (
-              <BranchGlyph className="ml-1 self-center group-data-[active]/row:text-sidebar-muted-selected" />
+                Staff's star: the avatar and name keep their siblings' x, and the row still reads as a session. */}
+            {hasChildren && isSession(agent) ? (
+              <SessionGlyph className="ml-1 self-center group-data-[active]/row:text-sidebar-muted-selected" />
             ) : null}
           </TruncTooltip>
           <span className="sr-only">
             , {rowFacts(agent)}, {statusLabel(agent.status, "short")}
-            {branch ? branchOfSr(parentName ?? `@${agent.reportsTo.handle}`) : null}
+            {session ? sessionOfSr(parentName ?? `@${agent.reportsTo.handle}`) : null}
           </span>
           {working > 0 ? (
             <HoverTip

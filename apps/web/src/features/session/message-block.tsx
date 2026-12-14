@@ -9,9 +9,9 @@ import { clampSource, longestFence } from "@/components/markdown/split-blocks";
 import { Spinner } from "@/components/ui/spinner";
 import { SystemMark } from "@/components/wordmark";
 import { useHandle } from "@/features/agents/use-agent-index";
-import { RedirectMark } from "@/features/branches/redirect-mark";
 import { useOwnerLabel } from "@/features/principals/use-principal";
 import { ScheduleBadge } from "@/features/schedules/schedule-badge";
+import { RedirectMark } from "@/features/sessions/redirect-mark";
 import { agentsListQueryOptions, agentsQueryOptions, endedMoreQueryOptions } from "./api";
 import { AttachmentList } from "./attachment-list";
 import { formatTime } from "./format";
@@ -52,7 +52,7 @@ const toEnded = (agents: { ref: string; displayName: string; terminatedAt?: stri
 const ENDED_LOOKUP_STALE_MS = 30_000;
 function useAgentLinkTarget(agentRef: string, known: boolean): { link: boolean; display?: string } {
   const active = useAgentName(agentRef);
-  // `known`: the caller has the agent from the principals cache (a branch is in no agents list), so it is a link.
+  // `known`: the caller has the agent from the principals cache (a session is in no agents list), so it is a link.
   const needEnded = active === null && !known;
   // Many links share this lookup as a timeline fills: one fetch serves them for a while, and a
   // terminated frame invalidates it anyway (status-frames.ts).
@@ -81,7 +81,7 @@ export function AgentLink({
 }: {
   agentRef: string;
   name?: boolean;
-  /** The principals cache has this agent (a live branch, which the agents lists leave out): a link with no lookup. */
+  /** The principals cache has this agent (a live session, which the agents lists leave out): a link with no lookup. */
   known?: boolean;
 }) {
   const { link, display } = useAgentLinkTarget(agentRef, known);
@@ -180,7 +180,7 @@ export function MessageBlock(props: {
    *  `[attached: …]` lines are hidden. Needs `agentRef` for the previews. */
   attachments?: readonly MessageAttachment[] | undefined;
   agentRef?: string;
-  /** B3 §8.3: the archived branch this was meant for (the envelope's `redirectedFrom`, a mention), delivered here. */
+  /** B3 §8.3: the archived session this was meant for (the envelope's `redirectedFrom`, a mention), delivered here. */
   redirectedFrom?: string | undefined;
 }) {
   const region = useLongPressRegion();
@@ -306,7 +306,7 @@ export function MessageBlock(props: {
           Not delivered
         </p>
       )}
-      {redirectRef && <RedirectMark branchRef={redirectRef} />}
+      {redirectRef && <RedirectMark sessionRef={redirectRef} />}
       {/* One wrapper either way, so a send becoming its queued item keeps the parsed body. The prose
           reads --foreground, so muting it means pointing that at the muted token. */}
       <div

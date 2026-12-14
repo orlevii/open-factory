@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatModified } from "@/features/files/format";
 import { ClampedMarkdown } from "@/features/session/message-block";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { branchInfoQueryOptions } from "./api";
+import { sessionInfoQueryOptions } from "./api";
 import { LEAD_ROW } from "./copy";
 import { startedByLine } from "./started-by";
 
@@ -18,8 +18,8 @@ const CHAT_LINES = 40;
  * that asks for the brief (the toggle's prefetch aside). No transition: it is there or it is not (N5). While the brief
  * loads, one muted line the height of the meta line is reserved, so nothing below jumps when it arrives.
  */
-export function BriefPanel({ agentRef }: { agentRef: string }) {
-  const q = useQuery(branchInfoQueryOptions(agentRef));
+export function FirstMessagePanel({ agentRef }: { agentRef: string }) {
+  const q = useQuery(sessionInfoQueryOptions(agentRef));
   const mobile = useIsMobile();
   // A retry of a brief that never loaded puts the query back to pending: the line stays, its button held and busy
   // (it keeps focus; a disabled one would drop it), until the answer comes.

@@ -82,7 +82,7 @@ export function openPalette(returnFocus?: () => HTMLElement | null) {
  *  cache's staleTime, so repeated hovers fetch nothing. */
 export function prefetchPaletteData(qc: QueryClient) {
   void qc.prefetchQuery(agentsListQueryOptions("only"));
-  void qc.prefetchQuery(agentsListQueryOptions("branches"));
+  void qc.prefetchQuery(agentsListQueryOptions("sessions"));
   void qc.prefetchQuery(libraryQueryOptions);
 }
 
@@ -124,7 +124,7 @@ const treeOrders = new WeakMap<AgentSummary[], string[]>();
 function treeOrderOf(live: AgentSummary[]): string[] {
   let order = treeOrders.get(live);
   if (!order) {
-    order = treeOrder(live.map((a) => ({ ...a, startedAt: a.branch?.startedAt }))).map(
+    order = treeOrder(live.map((a) => ({ ...a, startedAt: a.session?.startedAt }))).map(
       (r) => r.ref,
     );
     treeOrders.set(live, order);
@@ -142,27 +142,27 @@ function rankFromCache(qc: QueryClient, query: string, recent: string[]): AgentR
   const cached = qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("exclude").queryKey) ?? [];
   const live = cached.filter(isLive);
   const ended = qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("only").queryKey) ?? [];
-  const branches =
-    qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("branches").queryKey) ?? [];
-  const ranked = rankAgents(query, live, ended, recent, treeOrderOf(cached), branches);
+  const sessions =
+    qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("sessions").queryKey) ?? [];
+  const ranked = rankAgents(query, live, ended, recent, treeOrderOf(cached), sessions);
   if (ranked.length <= AGENT_ROWS) return { rows: ranked, cut: false };
   let room = AGENT_ROWS - ranked.filter((r) => r.strong).length;
   const rows = ranked.filter((r) => r.strong || room-- > 0);
   return { rows, cut: true };
 }
 
-/** The parent's display name for an archived branch's subtitle: from the caches, else the head of the branch's own
+/** The parent's display name for an archived session's subtitle: from the caches, else the head of the session's own
  *  "<parent> · <name>" display name. */
-function parentNameOf(qc: QueryClient, branch: AgentSummary): string {
-  const parentRef = branch.branch?.parentRef;
+function parentNameOf(qc: QueryClient, session: AgentSummary): string {
+  const parentRef = session.session?.parentRef;
   for (const ended of ["exclude", "only"] as const) {
     const hit = qc
       .getQueryData<AgentSummary[]>(agentsListQueryOptions(ended).queryKey)
       ?.find((a) => a.ref === parentRef);
     if (hit) return hit.displayName;
   }
-  const at = branch.displayName.lastIndexOf(" · ");
-  return at > 0 ? branch.displayName.slice(0, at) : branch.displayName;
+  const at = session.displayName.lastIndexOf(" · ");
+  return at > 0 ? session.displayName.slice(0, at) : session.displayName;
 }
 
 const matches = (label: string, q: string) => q === "" || label.toLowerCase().includes(q);
@@ -246,9 +246,9 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
         .getQueryData<AgentSummary[]>(agentsListQueryOptions("exclude").queryKey)
         ?.find((a) => a.ref === pageRef))
     : undefined;
-  // A branch has no Configure of its own: the action is its parent's (N8), named for it.
-  const parentRef = pageAgent?.branch?.parentRef;
-  // The live list, else the ended one (an archived parent), as BranchTag does.
+  // A session has no Configure of its own: the action is its parent's (N8), named for it.
+  const parentRef = pageAgent?.session?.parentRef;
+  // The live list, else the ended one (an archived parent), as SessionTag does.
   const parentAgent = parentRef
     ? (qc
         .getQueryData<AgentSummary[]>(agentsListQueryOptions("exclude").queryKey)
@@ -260,18 +260,18 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
   const configurable =
     pageAgent !== undefined &&
     !isTerminated(pageAgent) &&
-    (pageAgent.kind !== "branch" || parentAgent !== undefined);
-  const brancheable =
-    pageAgent?.branching === "offered" &&
+    (pageAgent.kind !== "session" || parentAgent !== undefined);
+  const sessioneable =
+    pageAgent?.sessions === "offered" &&
     pageAgent.archivedAt === null &&
-    (pageAgent.kind !== "branch" || parentAgent !== undefined);
+    (pageAgent.kind !== "session" || parentAgent !== undefined);
   // A Chief of Staff's role is built in: it can't be saved as a profile (the server refuses it with 409).
-  const savable = configurable && !pageAgent.chiefOfStaff && pageAgent.kind !== "branch";
+  const savable = configurable && !pageAgent.chiefOfStaff && pageAgent.kind !== "session";
   const labelOf = (a: ActionItem) =>
     pageAgent && a.kind === "configure"
       ? `Configure @${(parentAgent ?? pageAgent).handle}`
-      : pageAgent && a.kind === "branch"
-        ? `Branch @${pageAgent.handle}…`
+      : pageAgent && a.kind === "session"
+        ? `Session @${pageAgent.handle}…`
         : pageAgent && a.kind === "save-as-profile"
           ? `Save @${pageAgent.handle} as profile`
           : a.label;
@@ -286,11 +286,11 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
   const shift = useRef(false);
 
   useEffect(() => () => clearTimeout(timer.current), []);
-  // The ended and archived-branch lists are usually warm (prefetched on ⌘K or the Search row); if one wasn't, rank
+  // The ended and archived-session lists are usually warm (prefetched on ⌘K or the Search row); if one wasn't, rank
   // again once when it lands.
   useEffect(() => {
     let live = true;
-    for (const opts of [agentsListQueryOptions("only"), agentsListQueryOptions("branches")]) {
+    for (const opts of [agentsListQueryOptions("only"), agentsListQueryOptions("sessions")]) {
       if (qc.getQueryData(opts.queryKey)) continue;
       qc.ensureQueryData(opts).then(
         () => live && setAgents(rankFromCache(qc, latestQuery.current, recent)),
@@ -350,8 +350,8 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
     [library, q],
   );
 
-  const agentRows = agents.filter((a) => !a.archivedBranch);
-  const archivedRows = agents.filter((a) => a.archivedBranch);
+  const agentRows = agents.filter((a) => !a.archivedSession);
+  const archivedRows = agents.filter((a) => a.archivedSession);
   const endedMore = agentRows.some((a) => a.ended) && qc.getQueryData<boolean>(endedMoreQueryKey);
   const goTo = GO_TO.filter((g) => matches(g.label, lower));
   // The human's own Chief of Staff heads Go to, as its row heads the Agents tree; with none it offers step 2.
@@ -362,7 +362,7 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
     (a) =>
       offeredOn(a, view) &&
       (a.kind !== "configure" || configurable) &&
-      (a.kind !== "branch" || brancheable) &&
+      (a.kind !== "session" || sessioneable) &&
       (a.kind !== "save-as-profile" || savable) &&
       matches(labelOf(a), lower),
   );
@@ -411,12 +411,12 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
               params: { ref: parentRef ?? pageRef },
             }),
         );
-      case "branch":
+      case "session":
         if (!pageAgent) return;
         // Opened after the close hand-off, like the other sheets: the palette dialog traps focus until then.
         return commit(NOTHING, () =>
           openSheet({
-            kind: "new-branch",
+            kind: "new-session",
             sourceRef: pageAgent.ref,
             sourceHandle: pageAgent.handle,
             parentRef: parentRef ?? pageAgent.ref,

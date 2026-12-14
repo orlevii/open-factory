@@ -1,8 +1,8 @@
 import type { TaskLink } from "@brownie/shared";
 import { ArrowUpRight } from "lucide-react";
 import { AttributedSender } from "@/components/attributed-sender";
-import { DeletedName } from "@/features/branches/deleted-name";
 import { AgentLink, LINK_CLASS } from "@/features/session/message-block";
+import { DeletedName } from "@/features/sessions/deleted-name";
 
 const KIND = { url: "URL", pr: "PR", file: "File", agent: "Agent" } as const;
 

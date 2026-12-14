@@ -490,15 +490,15 @@ test("a mouse press on an Agents row opens nothing", async () => {
 });
 
 const idxParent = () => agentSummary({ handle: "cpo", displayName: "Factory CPO" });
-const idxBranch = () =>
+const idxSession = () =>
   agentSummary({
     handle: "cpo-pricing",
     displayName: "Factory CPO · pricing",
-    kind: "branch",
+    kind: "session",
     reportsTo: { kind: "agent", ref: refFor("cpo"), handle: "cpo" },
-    branch: {
+    session: {
       name: "pricing",
-      briefLine: "Look into pricing",
+      firstLine: "Look into pricing",
       parentRef: refFor("cpo"),
       startedAt: "2026-12-10T10:00:00.000Z",
       parentArchived: false,
@@ -512,44 +512,44 @@ const idxSpawned = () =>
     reportsTo: { kind: "agent", ref: refFor("cpo"), handle: "cpo" },
   });
 
-test("the index shows the glyph on a branch row and none on a spawned agent's row", async () => {
+test("the index shows the glyph on a session row and none on a spawned agent's row", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => json({})),
   );
-  renderTree([idxParent(), idxSpawned(), idxBranch()]);
+  renderTree([idxParent(), idxSpawned(), idxSession()]);
   const list = await screen.findByRole("list", { name: "Agents" });
   const rows = [...list.querySelectorAll("li")];
   const of = (h: string) => rows.find((r) => r.querySelector(`[data-agent-link="${refFor(h)}"]`));
-  expect(of("cpo-pricing")?.querySelector("[data-branch-glyph]")).toHaveAttribute(
+  expect(of("cpo-pricing")?.querySelector("[data-session-glyph]")).toHaveAttribute(
     "aria-hidden",
     "true",
   );
-  expect(of("cpo-ab12")?.querySelector("[data-branch-glyph]")).toBeNull();
+  expect(of("cpo-ab12")?.querySelector("[data-session-glyph]")).toBeNull();
   expect(of("cpo-pricing")?.querySelector("[data-tree-elbow], .before\\:border-l")).toBeNull();
 });
 
-test("the index row of a branch reads branch of Factory CPO, not reports to", async () => {
+test("the index row of a session reads session of Factory CPO, not reports to", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => json({})),
   );
-  renderTree([idxParent(), idxSpawned(), idxBranch()]);
+  renderTree([idxParent(), idxSpawned(), idxSession()]);
   const link = await screen.findByRole("link", { name: /Factory CPO · pricing/ });
-  expect(link.textContent).toContain("branch of Factory CPO");
+  expect(link.textContent).toContain("session of Factory CPO");
   expect(link.textContent).not.toContain("reports to");
   const spawned = screen.getByRole("link", { name: /Factory CPO · ab12/ });
   expect(spawned.textContent).toContain("reports to Factory CPO");
 });
 
-test("the index row of a branch at the top level (its parent not listed) still shows the glyph", async () => {
+test("the index row of a session at the top level (its parent not listed) still shows the glyph", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => json({})),
   );
-  renderTree([idxBranch()]);
+  renderTree([idxSession()]);
   const link = await screen.findByRole("link", { name: /Factory CPO · pricing/ });
-  expect(link.closest("li")?.querySelector("[data-branch-glyph]")).toHaveAttribute(
+  expect(link.closest("li")?.querySelector("[data-session-glyph]")).toHaveAttribute(
     "aria-hidden",
     "true",
   );

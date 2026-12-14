@@ -1,6 +1,6 @@
 /**
  * "Focus moves to the Restore button in the notice" after End (design §5.2). The End button (or the menu that ended
- * the branch) is gone by the time the notice mounts, so ending leaves a short-lived claim that the Restore button for
+ * the session) is gone by the time the notice mounts, so ending leaves a short-lived claim that the Restore button for
  * that agent takes when it mounts. A module store, as the confirm hosts are: the claimant has unmounted.
  */
 const CLAIM_MS = 5000;

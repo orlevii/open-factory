@@ -12,9 +12,9 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AgentArchivedNotice } from "@/features/agents/archived-notice";
-import { BranchArchivedNotice } from "@/features/branches/branch-archived-notice";
-import { claimRestoreFocus } from "@/features/branches/restore-focus";
 import { agentsListQueryOptions } from "@/features/session/api";
+import { claimRestoreFocus } from "@/features/sessions/restore-focus";
+import { SessionEndedNotice } from "@/features/sessions/session-ended-notice";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
@@ -36,17 +36,17 @@ afterEach(() => {
 
 const cpo = agentSummary({ ref: refFor("of-cpo"), handle: "of-cpo", displayName: "Factory CPO" });
 const ended = (
-  over: Partial<NonNullable<AgentSummary["branch"]>> = {},
+  over: Partial<NonNullable<AgentSummary["session"]>> = {},
   agent: Partial<AgentSummary> = {},
 ) =>
   agentSummary({
     ref: refFor("of-cpo-pricing"),
     handle: "of-cpo-pricing",
-    kind: "branch",
+    kind: "session",
     archivedAt: "2026-12-03T14:02:00",
-    branch: {
+    session: {
       name: "pricing",
-      briefLine: "look at pricing",
+      firstLine: "look at pricing",
       parentRef: cpo.ref,
       startedAt: "2026-12-01T10:00:00",
       parentArchived: false,
@@ -82,7 +82,7 @@ function setup(ui: React.ReactElement, composer = false) {
 const notice = async () => (await screen.findByText(/^Ended /)).closest("div") as HTMLElement;
 
 test.each([
-  [{ endedHow: "handed_back" as const }, "Ended 3 Dec, 14:02 · handed back to @of-cpo."],
+  [{ endedHow: "handed_back" as const }, "Ended 3 Dec, 14:02 · handed back."],
   [
     { endedHow: "human" as const, endedByName: "Or Levi" },
     "Ended 3 Dec, 14:02 · ended by Or Levi.",
@@ -90,25 +90,25 @@ test.each([
   [{ endedHow: "parent" as const }, "Ended 3 Dec, 14:02 · ended by @of-cpo."],
   [{ endedHow: "idle" as const }, "Ended 3 Dec, 14:02 · ended after 24 hours idle."],
 ])(
-  "an ended branch shows how it ended (%j) and that messages go to the parent",
+  "an ended session shows how it ended (%j) and that messages go to the parent",
   async (b, first) => {
-    setup(<BranchArchivedNotice agent={ended(b)} />);
+    setup(<SessionEndedNotice agent={ended(b)} />);
     const el = await notice();
     expect(el).toHaveTextContent(`${first} Messages sent to it go to @of-cpo.`);
     expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute("aria-disabled");
   },
 );
 
-test("a branch archived with its parent reads Ended 3 Dec, 14:02 · archived with @of-cpo. Messages sent to it aren't delivered while @of-cpo is archived., with Restore blocked by Restore @of-cpo first.", async () => {
+test("a session archived with its parent reads Ended 3 Dec, 14:02 · ended with @of-cpo. Messages sent to it aren't delivered while @of-cpo is archived., with Restore blocked by Restore @of-cpo first.", async () => {
   const api = mockApi({});
   setup(
-    <BranchArchivedNotice
+    <SessionEndedNotice
       agent={ended({ endedHow: "with_parent", parentArchived: true, endedByName: "Or" })}
     />,
   );
   const el = await notice();
   expect(el).toHaveTextContent(
-    "Ended 3 Dec, 14:02 · archived with @of-cpo. Messages sent to it aren't delivered while @of-cpo is archived.",
+    "Ended 3 Dec, 14:02 · ended with @of-cpo. Messages sent to it aren't delivered while @of-cpo is archived.",
   );
   expect(el).not.toHaveTextContent("ended by");
   expect(el).not.toHaveTextContent("go to @of-cpo");
@@ -123,9 +123,9 @@ test("a branch archived with its parent reads Ended 3 Dec, 14:02 · archived wit
   expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
 });
 
-test("a branch that ended before its parent was archived keeps its own how and says messages aren't delivered", async () => {
+test("a session that ended before its parent was archived keeps its own how and says messages aren't delivered", async () => {
   setup(
-    <BranchArchivedNotice
+    <SessionEndedNotice
       agent={ended({ endedHow: "human", endedByName: "Or", parentArchived: true })}
     />,
   );
@@ -137,7 +137,7 @@ test("a branch that ended before its parent was archived keeps its own how and s
 
 test("with the parent archived, Restore is disabled with Restore @of-cpo first. linking to it, and a click sends nothing", async () => {
   const api = mockApi({});
-  setup(<BranchArchivedNotice agent={ended({ parentArchived: true })} />);
+  setup(<SessionEndedNotice agent={ended({ parentArchived: true })} />);
   await screen.findByRole("link", { name: "Restore @of-cpo first." });
   await userEvent.click(screen.getByRole("button", { name: "Restore" }));
   expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
@@ -145,7 +145,7 @@ test("with the parent archived, Restore is disabled with Restore @of-cpo first. 
 
 test("Restore's label lines up with the notice's text when it starts a line (S9)", async () => {
   mockApi({});
-  setup(<BranchArchivedNotice agent={ended({ parentArchived: true })} />);
+  setup(<SessionEndedNotice agent={ended({ parentArchived: true })} />);
   await screen.findByRole("link", { name: "Restore @of-cpo first." });
   expect(screen.getByRole("button", { name: "Restore" })).toHaveClass("-ml-2.5");
   // The text gives the pulled-out padding back when the two share a line.
@@ -153,9 +153,9 @@ test("Restore's label lines up with the notice's text when it starts a line (S9)
 });
 
 test("a 409 parent_archived from a race shows the same line inline", async () => {
-  const branch = ended();
+  const session = ended();
   mockApi({
-    [`POST /api/agents/${branch.ref}/unarchive`]: () =>
+    [`POST /api/agents/${session.ref}/unarchive`]: () =>
       json(
         {
           error: {
@@ -167,7 +167,7 @@ test("a 409 parent_archived from a race shows the same line inline", async () =>
         409,
       ),
   });
-  setup(<BranchArchivedNotice agent={branch} />);
+  setup(<SessionEndedNotice agent={session} />);
   await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
   const link = await screen.findByRole("link", { name: "Restore @of-cpo first." });
   expect(link).toHaveAttribute("href", `/agents/${cpo.ref}/chat`);
@@ -176,15 +176,15 @@ test("a 409 parent_archived from a race shows the same line inline", async () =>
 });
 
 test("Restore says Restoring @of-cpo-pricing… while in flight", async () => {
-  const branch = ended();
+  const session = ended();
   let release = () => {};
   mockApi({
-    [`POST /api/agents/${branch.ref}/unarchive`]: () =>
+    [`POST /api/agents/${session.ref}/unarchive`]: () =>
       new Promise((r) => {
-        release = () => r(json({ agent: { ...branch, archivedAt: null } }));
+        release = () => r(json({ agent: { ...session, archivedAt: null } }));
       }),
   });
-  setup(<BranchArchivedNotice agent={branch} />);
+  setup(<SessionEndedNotice agent={session} />);
   await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
   expect(await screen.findByText("Restoring @of-cpo-pricing…")).toBeInTheDocument();
   release();
@@ -192,12 +192,12 @@ test("Restore says Restoring @of-cpo-pricing… while in flight", async () => {
 });
 
 test("Restore swaps the notice for the composer and moves focus into it", async () => {
-  const branch = ended();
+  const session = ended();
   const calls = mockApi({
-    [`POST /api/agents/${branch.ref}/unarchive`]: () =>
-      json({ agent: { ...branch, archivedAt: null } }),
+    [`POST /api/agents/${session.ref}/unarchive`]: () =>
+      json({ agent: { ...session, archivedAt: null } }),
   });
-  const qc = setup(<BranchArchivedNotice agent={branch} />, true);
+  const qc = setup(<SessionEndedNotice agent={session} />, true);
   await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
   await waitFor(() => expect(calls.calls.filter((c) => c.method === "POST")).toHaveLength(1));
   // The composer replaces the notice after the refetch; here it mounts a moment later.
@@ -216,37 +216,37 @@ test("a regular archived agent's notice is unchanged", async () => {
 });
 
 test("after End, focus lands on the notice's Restore button", async () => {
-  const branch = ended();
-  claimRestoreFocus(branch.ref);
-  setup(<BranchArchivedNotice agent={branch} />);
+  const session = ended();
+  claimRestoreFocus(session.ref);
+  setup(<SessionEndedNotice agent={session} />);
   expect(await screen.findByRole("button", { name: "Restore" })).toHaveFocus();
 });
 
 test("an end in a past year names the year", async () => {
-  setup(<BranchArchivedNotice agent={ended({}, { archivedAt: "2025-12-03T14:02:00" })} />);
-  expect(await notice()).toHaveTextContent("Ended 3 Dec 2025, 14:02 · handed back to @of-cpo.");
+  setup(<SessionEndedNotice agent={ended({}, { archivedAt: "2025-12-03T14:02:00" })} />);
+  expect(await notice()).toHaveTextContent("Ended 3 Dec 2025, 14:02 · handed back.");
 });
 
-/** A page holding its own copy of the branch, whose parent's state a test flips from outside. */
+/** A page holding its own copy of the session, whose parent's state a test flips from outside. */
 let setParentArchived: (v: boolean) => void = () => {};
-function PageWithBranch({ branch }: { branch: AgentSummary }) {
+function PageWithSession({ session }: { session: AgentSummary }) {
   const [parentArchived, set] = useState(false);
   setParentArchived = set;
-  const b = branch.branch;
+  const b = session.session;
   return (
-    <BranchArchivedNotice
-      agent={{ ...branch, ...(b ? { branch: { ...b, parentArchived } } : {}) }}
+    <SessionEndedNotice
+      agent={{ ...session, ...(b ? { session: { ...b, parentArchived } } : {}) }}
     />
   );
 }
 
 test("a refusal by an archived parent holds until the parent's state changes, then Restore is live again", async () => {
-  const branch = ended();
+  const session = ended();
   mockApi({
-    [`POST /api/agents/${branch.ref}/unarchive`]: () =>
+    [`POST /api/agents/${session.ref}/unarchive`]: () =>
       json({ error: { code: "parent_archived", message: "x", parentRef: cpo.ref } }, 409),
   });
-  setup(<PageWithBranch branch={branch} />);
+  setup(<PageWithSession session={session} />);
   await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
   await screen.findByRole("link", { name: "Restore @of-cpo first." });
   // The page learns the parent is archived, then that it was restored: the old refusal is stale.

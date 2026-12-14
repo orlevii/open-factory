@@ -1,10 +1,10 @@
 import type { TaskActivity as Activity, TaskPrincipal } from "@brownie/shared";
 import { memo } from "react";
 import { AttributedSender } from "@/components/attributed-sender";
-import { DeletedName } from "@/features/branches/deleted-name";
 import { formatInboxTime } from "@/features/session/format";
 import { AgentLink } from "@/features/session/message-block";
 import { QuietLine } from "@/features/session/quiet-line";
+import { DeletedName } from "@/features/sessions/deleted-name";
 import { CommentBlock } from "./comment-block";
 import { STATUS } from "./status-label";
 

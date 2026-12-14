@@ -7,13 +7,13 @@ import { MiddleTruncate } from "@/components/middle-truncate";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AgentName } from "@/features/agents/agent-tree";
 import { useAgent, useEndedAgent } from "@/features/agents/use-agent-index";
-import { DeletedName } from "@/features/branches/deleted-name";
 import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
+import { DeletedName } from "@/features/sessions/deleted-name";
 import { cn } from "@/lib/utils";
 
 export type AgentChipAgent = Pick<
   AgentSummary,
-  "ref" | "handle" | "displayName" | "status" | "kind" | "avatarVersion" | "color" | "branch"
+  "ref" | "handle" | "displayName" | "status" | "kind" | "avatarVersion" | "color" | "session"
 >;
 
 type Size = 16 | 20 | 24;
@@ -36,7 +36,7 @@ export function TruncTooltip({
   always,
   children,
 }: {
-  /** A string, or lines (a branch row's brief). */
+  /** A string, or lines (a session row's brief). */
   text: ReactNode;
   className?: string;
   /** "auto" for names: a right-to-left name sets its own direction (bidi). */
@@ -90,8 +90,8 @@ export type ChipAgent = {
   status?: AgentSummary["status"];
   /** The name is the `@handle` stand-in: never repeat it as the handle. */
   stub?: boolean;
-  /** A branch's parent: its face is the parent's, with no cache read (a list no cache holds: archived branches). */
-  branch?: { parentRef: string };
+  /** A session's parent: its face is the parent's, with no cache read (a list no cache holds: archived sessions). */
+  session?: { parentRef: string };
 };
 
 /** The chip's handle is hidden (a narrow speaker line hides it below 20rem): the name's tooltip
@@ -141,7 +141,7 @@ function ChipView({
       <span className="flex min-w-0 max-w-full items-center gap-1.5">
         <AgentAvatar
           agentRef={a.ref}
-          parentRef={a.branch?.parentRef}
+          parentRef={a.session?.parentRef}
           avatarVersion={a.avatarVersion}
           color={a.color ?? null}
           size={size}
@@ -224,7 +224,7 @@ function UnlistedChip({
         className={view.className}
       />
     );
-  // B4 Q117: a deleted branch has no page: its stored name, marked, with no "@" and no link.
+  // B4 Q117: a deleted session has no page: its stored name, marked, with no "@" and no link.
   if (p?.deleted) return <DeletedName name={p.name} className={view.className} />;
   const handle = p?.handle ?? "…";
   const a: ChipAgent = {
@@ -321,7 +321,7 @@ export function PrincipalChip({
         size={size === 16 ? "row" : "sender"}
       />
     );
-  // B4 Q117: a deleted branch's handle is its stored name: marked, with no "@" and no link.
+  // B4 Q117: a deleted session's handle is its stored name: marked, with no "@" and no link.
   if (principal.deleted) return <DeletedName name={principal.handle} />;
   if (principal.kind === "agent")
     return <AgentChip agentRef={principal.ref} size={size} link={link} />;

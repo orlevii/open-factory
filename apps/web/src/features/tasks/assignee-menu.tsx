@@ -2,7 +2,7 @@ import type { TaskAgent } from "@brownie/shared";
 import { AttributedSender } from "@/components/attributed-sender";
 import type { ComboOption } from "@/components/ui/combobox";
 import { AgentCombobox } from "@/features/agents/agent-combobox";
-import { DeletedName } from "@/features/branches/deleted-name";
+import { DeletedName } from "@/features/sessions/deleted-name";
 
 /** Never an agent's ref (refs are 8 base32 characters), so it matches no option: nothing is checked. */
 const ENDED = "\u0000ended";
@@ -27,7 +27,7 @@ export function AssigneeMenu({
   /** The last pick is saving: the picker won't open again yet, but keeps focus. */
   pending?: boolean;
 }) {
-  // A deleted branch is as gone as a terminated one: nothing to keep as the live value.
+  // A deleted session is as gone as a terminated one: nothing to keep as the live value.
   const gone = !!value && !("private" in value) && !!value.deleted;
   const ended = value?.ended ?? (gone ? "deleted" : undefined);
   const current = value && !ended ? value.ref : null;

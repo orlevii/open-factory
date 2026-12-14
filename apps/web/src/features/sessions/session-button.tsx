@@ -5,31 +5,31 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useKnownHandle } from "@/features/agents/use-agent-index";
-import { BRANCH_LABEL, BRANCHING_UNAVAILABLE, END_LABEL } from "@/features/branches/copy";
-import { endBranch } from "@/features/branches/lifecycle";
+import { END_LABEL, SESSION_LABEL, UNAVAILABLE_REASON } from "@/features/sessions/copy";
+import { endSession } from "@/features/sessions/lifecycle";
 import { openSheet } from "@/features/sheets/sheet-store";
 import { cn } from "@/lib/utils";
 
 /**
- * The header's Branch button (design §2.5): a ghost button, the glyph and "Branch", the size of Configure. On a branch
- * it starts a sibling, so the parent is the branch's own. "unavailable" (a harness that can't branch) keeps the button,
+ * The header's Session button (design §2.5): a ghost button, the glyph and "Session", the size of Configure. On a session
+ * it starts a sibling, so the parent is the session's own. "unavailable" (a harness that can't start sessions) keeps the button,
  * `aria-disabled`, with the reason on hover, focus and tap (a tap opens it: touch has no hover).
  */
-export function BranchButton({ agent, giveWay }: { agent: AgentSummary; giveWay: string }) {
-  const parentRef = agent.branch?.parentRef ?? agent.ref;
+export function SessionButton({ agent, giveWay }: { agent: AgentSummary; giveWay: string }) {
+  const parentRef = agent.session?.parentRef ?? agent.ref;
   const knownParent = useKnownHandle(parentRef);
-  // On an agent the parent is itself; on a branch its parent, once a cache knows it. Never "…": a cold cache would
+  // On an agent the parent is itself; on a session its parent, once a cache knows it. Never "…": a cold cache would
   // open the sheet with "@…-pricing" (the menu waits the same way).
-  const parentHandle = agent.branch ? knownParent : agent.handle;
+  const parentHandle = agent.session ? knownParent : agent.handle;
   const [open, setOpen] = useState(false);
   const reasonId = useId();
-  if (!agent.branching || parentHandle === undefined) return null;
-  const unavailable = agent.branching === "unavailable";
+  if (!agent.sessions || parentHandle === undefined) return null;
+  const unavailable = agent.sessions === "unavailable";
   const button = (
     <Button
       variant="ghost"
       size="default"
-      data-branch-button=""
+      data-session-button=""
       className={cn(unavailable && "opacity-50", giveWay)}
       aria-disabled={unavailable || undefined}
       aria-describedby={unavailable ? reasonId : undefined}
@@ -41,7 +41,7 @@ export function BranchButton({ agent, giveWay }: { agent: AgentSummary; giveWay:
           return;
         }
         openSheet({
-          kind: "new-branch",
+          kind: "new-session",
           sourceRef: agent.ref,
           sourceHandle: agent.handle,
           parentRef,
@@ -50,7 +50,7 @@ export function BranchButton({ agent, giveWay }: { agent: AgentSummary; giveWay:
       }}
     >
       <GitBranch aria-hidden="true" />
-      {BRANCH_LABEL}
+      {SESSION_LABEL}
     </Button>
   );
   if (!unavailable) return button;
@@ -58,16 +58,16 @@ export function BranchButton({ agent, giveWay }: { agent: AgentSummary; giveWay:
     <>
       <Tooltip open={open} onOpenChange={setOpen}>
         <TooltipTrigger asChild>{button}</TooltipTrigger>
-        <TooltipContent>{BRANCHING_UNAVAILABLE}</TooltipContent>
+        <TooltipContent>{UNAVAILABLE_REASON}</TooltipContent>
       </Tooltip>
       <span id={reasonId} className="sr-only">
-        {BRANCHING_UNAVAILABLE}
+        {UNAVAILABLE_REASON}
       </span>
     </>
   );
 }
 
-/** A live branch's End, in Configure's slot (a branch has no Configure of its own): the same ghost and `giveWay`. */
+/** A live session's End, in Configure's slot (a session has no Configure of its own): the same ghost and `giveWay`. */
 export function EndButton({
   agent,
   giveWay,
@@ -83,9 +83,9 @@ export function EndButton({
     <Button
       variant="ghost"
       size="default"
-      data-end-branch=""
+      data-end-session=""
       className={giveWay}
-      onClick={() => void endBranch(agent, qc, { onChanged })}
+      onClick={() => void endSession(agent, qc, { onChanged })}
     >
       <Archive aria-hidden="true" />
       {END_LABEL}

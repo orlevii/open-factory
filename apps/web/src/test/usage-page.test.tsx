@@ -92,12 +92,12 @@ const leadFamily = (): AgentUsageRow[] => [
   ...Array.from({ length: 8 }, (_, i) => usageRow({ handle: `idle-${i}` })),
 ];
 
-test("Usage: a branch sits under its parent like a spawned agent, not at the top level", async () => {
+test("Usage: a session sits under its parent like a spawned agent, not at the top level", async () => {
   const agents = [
     ...leadFamily(),
     usageRow({
       handle: "lead-pricing",
-      kind: "branch",
+      kind: "session",
       spawner: { ref: refFor("lead"), handle: "lead" },
       own: totals({ costUsd: 0.7, turns: 3 }),
       total: totals({ costUsd: 0.7, turns: 3 }),

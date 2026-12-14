@@ -80,7 +80,7 @@ export function statusAnnouncement(
   return `${name} is ${status}`;
 }
 
-/** The badge's 12px slot and its shape: the one glyph a status has everywhere (a row of the Branches section draws it too). */
+/** The badge's 12px slot and its shape: the one glyph a status has everywhere (a row of the Sessions section draws it too). */
 export function StatusGlyph({ status }: { status: AgentStatus }) {
   return (
     <span aria-hidden="true" className="inline-flex size-3 shrink-0 items-center justify-center">
@@ -133,7 +133,14 @@ export function StatusBadge({
 
 /** An archived agent's end state in place of its status: no dot (its empty slot keeps the label in line with the live
  *  statuses), like `terminated`. */
-export function ArchivedBadge({ labelClassName }: { labelClassName?: string }) {
+export function ArchivedBadge({
+  labelClassName,
+  label = ARCHIVED_LABEL,
+}: {
+  labelClassName?: string;
+  /** An ended session says "Ended" (the UI never says "archived" for a session). */
+  label?: string;
+}) {
   return (
     <span
       data-archived-badge
@@ -143,11 +150,12 @@ export function ArchivedBadge({ labelClassName }: { labelClassName?: string }) {
       <span aria-hidden="true" className="inline-flex size-3 items-center justify-center">
         <span className="size-1.5" />
       </span>
-      {labelClassName ? <span className={labelClassName}>{ARCHIVED_LABEL}</span> : ARCHIVED_LABEL}
+      {labelClassName ? <span className={labelClassName}>{label}</span> : label}
     </span>
   );
 }
 export const ARCHIVED_LABEL = "Archived";
+export const ENDED_LABEL = "Ended";
 
 /** The background tasks trigger (spec §5.2): ONE button, one tab stop and one hit area. It holds the badge
  *  and, when the header line shows the tasks fact (from 640px), that line too. It has no aria-label: the

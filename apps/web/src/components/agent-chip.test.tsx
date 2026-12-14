@@ -164,7 +164,7 @@ test("with the handle shown, the name's tooltip carries it too (kept when the ha
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Team Lead @lead");
 });
 
-test("PrincipalChip draws a deleted branch as its marked name: no @, no link", () => {
+test("PrincipalChip draws a deleted session as its marked name: no @, no link", () => {
   const { container } = wrap(
     <PrincipalChip
       principal={{

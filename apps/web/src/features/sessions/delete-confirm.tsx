@@ -4,13 +4,13 @@ import { useRouter } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { notify } from "@/components/ui/toaster";
-import { deleteBranch } from "@/features/agents/api";
+import { deleteSession } from "@/features/agents/api";
 import { useHandle } from "@/features/agents/use-agent-index";
-import { branchesQueryKey } from "./api";
-import { DELETE_BRANCH } from "./copy";
+import { sessionsQueryKey } from "./api";
+import { DELETE_SESSION } from "./copy";
 
 /**
- * The confirm of Delete branch… (design §5.5): an archived branch's conversation is deleted for good. Its state is a
+ * The confirm of Delete session… (design §5.5): an archived session's conversation is deleted for good. Its state is a
  * module store set from the menu, which is gone by the time the request answers (the pattern of `archive-confirm.tsx`).
  */
 
@@ -32,22 +32,22 @@ const subscribe = (l: () => void) => {
 };
 const getState = () => state;
 
-/** Opens the confirm for the branch. Focus returns to what has it now (the menu's trigger), if it's still there.
- *  `onDeleted` runs once the branch is gone (a list that holds its rows lets the deleted one leave). */
+/** Opens the confirm for the session. Focus returns to what has it now (the menu's trigger), if it's still there.
+ *  `onDeleted` runs once the session is gone (a list that holds its rows lets the deleted one leave). */
 export function showDeleteConfirm(
   agent: Pick<AgentSummary, "ref" | "displayName"> & {
-    branch?: { name: string | null; parentRef: string };
+    session?: { name: string | null; parentRef: string };
   },
   { onDeleted }: { onDeleted?: () => void } = {},
 ): void {
-  if (!agent.branch) return;
+  if (!agent.session) return;
   const at = document.activeElement;
   set({
     open: true,
     shown: {
       ref: agent.ref,
-      name: agent.branch.name ?? agent.displayName,
-      parentRef: agent.branch.parentRef,
+      name: agent.session.name ?? agent.displayName,
+      parentRef: agent.session.parentRef,
       onDeleted,
     },
     returnTo: at instanceof HTMLElement ? at : null,
@@ -62,9 +62,9 @@ export function DeleteConfirmHost() {
   const parentHandle = useHandle(shown?.parentRef ?? "");
   if (!shown) return null;
   async function confirm(target: Open) {
-    await deleteBranch(target.ref);
-    // From the branch's own page, to the parent first: it would refetch a 404 once its caches are gone. A reader
-    // anywhere else (the parent's Branches section) stays where they are.
+    await deleteSession(target.ref);
+    // From the session's own page, to the parent first: it would refetch a 404 once its caches are gone. A reader
+    // anywhere else (the parent's Sessions section) stays where they are.
     // The router's matches, with the ref as the agent routes read it (a URL in another case is the same agent).
     // The Inbox's selected chat (`/inbox?item=…`) is left as it is: its item id doesn't name the agent.
     const onOwnPage = router.state.matches.some((m) => {
@@ -79,19 +79,19 @@ export function DeleteConfirmHost() {
     );
     qc.removeQueries({ queryKey: ["agent", target.ref] });
     void qc.invalidateQueries({ queryKey: ["agents"] });
-    // The parent's Branches section lists it among the archived.
-    void qc.invalidateQueries({ queryKey: branchesQueryKey(target.parentRef) });
+    // The parent's Sessions section lists it among the archived.
+    void qc.invalidateQueries({ queryKey: sessionsQueryKey(target.parentRef) });
     target.onDeleted?.();
-    notify({ text: DELETE_BRANCH.toast(target.name) });
+    notify({ text: DELETE_SESSION.toast(target.name) });
   }
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={(o) => set({ ...state, open: o })}
-      title={DELETE_BRANCH.title(shown.name)}
-      body={DELETE_BRANCH.body(parentHandle)}
-      confirmLabel={DELETE_BRANCH.action}
-      pendingLabel={DELETE_BRANCH.pending}
+      title={DELETE_SESSION.title(shown.name)}
+      body={DELETE_SESSION.body(parentHandle)}
+      confirmLabel={DELETE_SESSION.action}
+      pendingLabel={DELETE_SESSION.pending}
       onConfirm={() => confirm(shown)}
       onCloseAutoFocus={(e) => {
         // Deleted: the trigger went with the page; otherwise (Cancel) focus goes back to it.

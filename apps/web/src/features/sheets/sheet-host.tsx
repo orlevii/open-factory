@@ -162,7 +162,7 @@ function SheetLayer({
       >
         <SheetHeader>
           {/* The title first, its description under it: side by side in the header's row, a long description (New
-              branch's intro) took the whole width and the flexible title shrank to nothing. */}
+              session's intro) took the whole width and the flexible title shrank to nothing. */}
           <div data-sheet-heading className="flex min-w-0 flex-1 flex-col gap-1">
             <SheetTitle className={cn("flex-none", sheetTitleClass(shown.kind))}>
               {title}

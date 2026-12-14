@@ -1,4 +1,4 @@
-import type { AgentSummary, BranchRow } from "@brownie/shared";
+import type { AgentSummary, SessionRow } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
@@ -11,8 +11,8 @@ import { type Hold, useHeldList, useHold } from "@/features/inbox/use-held-list"
 import { StatusGlyph, statusLabel } from "@/features/session/status-badge";
 import { ago } from "@/features/settings/shared";
 import { cn } from "@/lib/utils";
-import { branchesQueryOptions } from "./api";
-import { BRANCHES_SECTION, branchName, ENDED_NOTICE, shortAgo, shortDay, shortHow } from "./copy";
+import { sessionsQueryOptions } from "./api";
+import { ENDED_NOTICE, SESSIONS_SECTION, sessionName, shortAgo, shortDay, shortHow } from "./copy";
 
 /** Live rows shown before "Show N more" (design §6.2). */
 export const LIVE_VISIBLE = 5;
@@ -36,11 +36,12 @@ function writeOpen(parentRef: string, open: boolean) {
   }
 }
 
-const keyOf = (r: BranchRow) => r.ref;
+const keyOf = (r: SessionRow) => r.ref;
 // A row the list dropped while it was held stays as it was last read; the next release removes it.
-const stay = (r: BranchRow) => r;
-const byActivity = (a: BranchRow, b: BranchRow) => b.lastActivityAt.localeCompare(a.lastActivityAt);
-const byEnded = (a: BranchRow, b: BranchRow) =>
+const stay = (r: SessionRow) => r;
+const byActivity = (a: SessionRow, b: SessionRow) =>
+  b.lastActivityAt.localeCompare(a.lastActivityAt);
+const byEnded = (a: SessionRow, b: SessionRow) =>
   (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "");
 
 /**
@@ -63,14 +64,14 @@ function ShowMore({
       className={cn("justify-self-start", className)}
       onClick={onClick}
     >
-      {BRANCHES_SECTION.showMore(count)}
+      {SESSIONS_SECTION.showMore(count)}
     </Button>
   );
 }
 
-/** One live branch: a link to its Chat. Presentational: the row's data comes by props. */
-export function LiveBranchRow({ row, parentHandle }: { row: BranchRow; parentHandle: string }) {
-  const name = branchName(row);
+/** One live session: a link to its Chat. Presentational: the row's data comes by props. */
+export function LiveSessionRow({ row, parentHandle }: { row: SessionRow; parentHandle: string }) {
+  const name = sessionName(row);
   const status = statusLabel(row.status, "short").toLowerCase();
   const message = row.lastMessage?.body;
   return (
@@ -78,9 +79,9 @@ export function LiveBranchRow({ row, parentHandle }: { row: BranchRow; parentHan
       <Link
         to="/agents/$ref/chat"
         params={{ ref: row.ref }}
-        data-branch-link={row.ref}
+        data-session-link={row.ref}
         aria-label={`${name}, ${status}, ${ago(row.lastActivityAt)}: ${
-          message ? visibleControls(message) : BRANCHES_SECTION.noMessage(parentHandle)
+          message ? visibleControls(message) : SESSIONS_SECTION.noMessage(parentHandle)
         }`}
         // A row's ring (DESIGN.md → Rows): inset, inside 6px of padding that the negative margin keeps off the text's x.
         className="-mx-1.5 grid min-h-8 gap-0.5 rounded-md px-1.5 py-1 hover:bg-muted/50 focus-visible:outline-offset-[-2px] pointer-coarse:min-h-12"
@@ -103,7 +104,7 @@ export function LiveBranchRow({ row, parentHandle }: { row: BranchRow; parentHan
               “<Isolated>{visibleControls(message)}</Isolated>”
             </>
           ) : (
-            BRANCHES_SECTION.noMessage(parentHandle)
+            SESSIONS_SECTION.noMessage(parentHandle)
           )}
         </span>
       </Link>
@@ -112,8 +113,8 @@ export function LiveBranchRow({ row, parentHandle }: { row: BranchRow; parentHan
 }
 
 /** The summary `AgentMenu` and `restoreAgent` read, built from a row and its parent: the list returns no more of it. */
-function branchAgent(row: BranchRow, parent: AgentSummary): AgentSummary {
-  const name = branchName(row);
+function sessionAgent(row: SessionRow, parent: AgentSummary): AgentSummary {
+  const name = sessionName(row);
   return {
     ref: row.ref,
     handle: row.handle,
@@ -124,16 +125,16 @@ function branchAgent(row: BranchRow, parent: AgentSummary): AgentSummary {
     runtime: parent.runtime,
     harness: parent.harness,
     harnessCapabilities: parent.harnessCapabilities,
-    kind: "branch",
+    kind: "session",
     chiefOfStaff: false,
     reportsTo: { kind: "agent", ref: parent.ref, handle: parent.handle },
     model: null,
     effort: null,
     reports: 0,
-    branchCount: 0,
-    branch: {
+    sessionCount: 0,
+    session: {
       name: row.name,
-      briefLine: "",
+      firstLine: "",
       parentRef: parent.ref,
       startedAt: row.lastActivityAt,
       parentArchived: parent.archivedAt !== null,
@@ -161,10 +162,10 @@ function branchAgent(row: BranchRow, parent: AgentSummary): AgentSummary {
 type RestoreState = "restoring" | "failed" | undefined;
 
 /**
- * One archived branch: the name, how it ended, Restore and the menu. Presentational: the group owns the request and
+ * One archived session: the name, how it ended, Restore and the menu. Presentational: the group owns the request and
  * says what state it is in. `blocked` is the parent's own archive (Restore is disabled-shaped, with the reason).
  */
-export function ArchivedBranchRow({
+export function ArchivedSessionRow({
   row,
   parent,
   state,
@@ -172,17 +173,17 @@ export function ArchivedBranchRow({
   onRestore,
   onLifecycle,
 }: {
-  row: BranchRow;
+  row: SessionRow;
   parent: AgentSummary;
   state: RestoreState;
   blocked: boolean;
   onRestore: () => void;
   onLifecycle: () => void;
 }) {
-  const name = branchName(row);
+  const name = sessionName(row);
   const reasonId = useId();
   const restoring = state === "restoring";
-  const label = restoring ? BRANCHES_SECTION.restoring : BRANCHES_SECTION.restore;
+  const label = restoring ? SESSIONS_SECTION.restoring : SESSIONS_SECTION.restore;
   return (
     <li className="group/row grid min-h-8 gap-0.5 py-1 pointer-coarse:min-h-12">
       <div className="flex min-w-0 items-center gap-1.5">
@@ -211,12 +212,12 @@ export function ArchivedBranchRow({
           <span className="grid">
             <span className="col-start-1 row-start-1">{label}</span>
             <span aria-hidden="true" className="invisible col-start-1 row-start-1">
-              {restoring ? BRANCHES_SECTION.restore : BRANCHES_SECTION.restoring}
+              {restoring ? SESSIONS_SECTION.restore : SESSIONS_SECTION.restoring}
             </span>
           </span>
         </Button>
         <AgentMenu
-          agent={branchAgent(row, parent)}
+          agent={sessionAgent(row, parent)}
           context="list"
           onLifecycle={onLifecycle}
           triggerClassName="opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
@@ -224,7 +225,7 @@ export function ArchivedBranchRow({
       </div>
       <p className="text-[0.8125rem] text-muted-foreground">
         {row.archivedAt
-          ? BRANCHES_SECTION.ended(shortDay(row.archivedAt), shortHow(row, parent.handle))
+          ? SESSIONS_SECTION.ended(shortDay(row.archivedAt), shortHow(row, parent.handle))
           : null}
       </p>
       {blocked && (
@@ -234,14 +235,14 @@ export function ArchivedBranchRow({
       )}
       {state === "failed" && (
         <p role="status" className="text-[0.8125rem] text-muted-foreground">
-          {BRANCHES_SECTION.restoreFailed}
+          {SESSIONS_SECTION.restoreFailed}
         </p>
       )}
     </li>
   );
 }
 
-/** "Archived branches · N": collapsed by default, remembered per parent, ten rows at a time. */
+/** "Ended sessions · N": collapsed by default, remembered per parent, ten rows at a time. */
 function ArchivedGroup({
   rows,
   parent,
@@ -250,7 +251,7 @@ function ArchivedGroup({
   toggleRef,
 }: {
   /** Newest end first, as the section's hold shows them. */
-  rows: readonly BranchRow[];
+  rows: readonly SessionRow[];
   parent: AgentSummary;
   onPress: (ref: string, on: boolean) => void;
   /** A Restore or Delete went through: its row is about to leave, taking the focus it had. */
@@ -268,10 +269,10 @@ function ArchivedGroup({
   const blocked = parent.archivedAt !== null;
   const listId = useId();
 
-  const restore = async (row: BranchRow) => {
+  const restore = async (row: SessionRow) => {
     onPress(row.ref, true);
     setState((s) => ({ ...s, [row.ref]: "restoring" }));
-    const failure = await restoreAgent(branchAgent(row, parent), qc, { inline: true });
+    const failure = await restoreAgent(sessionAgent(row, parent), qc, { inline: true });
     if (failure) onPress(row.ref, false);
     setState((s) => ({ ...s, [row.ref]: failure ? "failed" : undefined }));
     if (!failure) onMoved(row.ref);
@@ -300,13 +301,13 @@ function ArchivedGroup({
             open && "rotate-90",
           )}
         />
-        {BRANCHES_SECTION.archived(rows.length)}
+        {SESSIONS_SECTION.archived(rows.length)}
       </button>
       {open && (
         <>
           <ul id={listId} className="grid gap-1">
             {shown.map((r) => (
-              <ArchivedBranchRow
+              <ArchivedSessionRow
                 key={r.ref}
                 row={r}
                 parent={parent}
@@ -333,24 +334,24 @@ function ArchivedGroup({
 }
 
 /**
- * A parent's branches in Agent details (design §6): live by latest activity, then the archived count. It exists only
- * when the parent has a branch (no empty state), so a parent with none fetches nothing.
+ * A parent's sessions in Agent details (design §6): live by latest activity, then the archived count. It exists only
+ * when the parent has a session (no empty state), so a parent with none fetches nothing.
  */
-export function BranchesSection({ agent }: { agent: AgentSummary }) {
-  if (agent.branchCount <= 0) return null;
-  return <BranchesBody agent={agent} />;
+export function SessionsSection({ agent }: { agent: AgentSummary }) {
+  if (agent.sessionCount <= 0) return null;
+  return <SessionsBody agent={agent} />;
 }
 
 function Title({ children }: { children: string }) {
   return <h3 className="text-xs font-medium text-muted-foreground">{children}</h3>;
 }
 
-function BranchesBody({ agent }: { agent: AgentSummary }) {
-  const q = useQuery(branchesQueryOptions(agent.ref));
+function SessionsBody({ agent }: { agent: AgentSummary }) {
+  const q = useQuery(sessionsQueryOptions(agent.ref));
   // One hold for the whole section (S8): while the pointer or focus is anywhere in it, neither list moves.
   const hold = useHold();
   // A retry puts the query back to fetching: the line stays, its button held and busy (it keeps focus; a disabled
-  // one would drop it), until the answer comes (as B4's BriefPanel).
+  // one would drop it), until the answer comes (as B4's FirstMessagePanel).
   const [retrying, setRetrying] = useState(false);
   return (
     <section
@@ -367,10 +368,10 @@ function BranchesBody({ agent }: { agent: AgentSummary }) {
         />
       ) : (
         <>
-          <Title>{BRANCHES_SECTION.title(0)}</Title>
+          <Title>{SESSIONS_SECTION.title(0)}</Title>
           {q.isError || retrying ? (
             <p className="flex flex-wrap items-center gap-x-1 text-muted-foreground">
-              {BRANCHES_SECTION.loadFailed}{" "}
+              {SESSIONS_SECTION.loadFailed}{" "}
               <Button
                 variant="ghost"
                 size="sm"
@@ -382,11 +383,11 @@ function BranchesBody({ agent }: { agent: AgentSummary }) {
                   void q.refetch().finally(() => setRetrying(false));
                 }}
               >
-                {BRANCHES_SECTION.retry}
+                {SESSIONS_SECTION.retry}
               </Button>
             </p>
           ) : (
-            <p data-testid="branches-loading" className="min-h-4.5 text-muted-foreground" />
+            <p data-testid="sessions-loading" className="min-h-4.5 text-muted-foreground" />
           )}
         </>
       )}
@@ -401,8 +402,8 @@ function Loaded({
   hold,
   readFailed,
 }: {
-  live: readonly BranchRow[];
-  archived: readonly BranchRow[];
+  live: readonly SessionRow[];
+  archived: readonly SessionRow[];
   parent: AgentSummary;
   hold: Hold;
   /** The read that would move the row failed: no focus is left to place. */
@@ -427,7 +428,7 @@ function Loaded({
   const shown = expanded ? rows : rows.slice(0, LIVE_VISIBLE);
   const hidden = rows.length - shown.length;
 
-  // A restored (or deleted) row leaves with the focus it had: it goes to the branch's live row once the read that
+  // A restored (or deleted) row leaves with the focus it had: it goes to the session's live row once the read that
   // moves it is in, else (a row the live list doesn't show) to the Archived disclosure, never to the page. Only
   // while focus is still where the row left it (the body, or inside the section): a person who moved on, or a read
   // that failed, drops it, so it never fires on some later read. An open menu or dialog is waited out.
@@ -445,8 +446,8 @@ function Loaded({
       if (!root?.contains(at)) return setFocusTo(null);
     }
     const link = [
-      ...(listRef.current?.querySelectorAll<HTMLElement>("[data-branch-link]") ?? []),
-    ].find((el) => el.dataset.branchLink === focusTo);
+      ...(listRef.current?.querySelectorAll<HTMLElement>("[data-session-link]") ?? []),
+    ].find((el) => el.dataset.sessionLink === focusTo);
     if (link) link.focus();
     else if (archived.some((r) => r.ref === focusTo)) return;
     else toggleRef.current?.focus();
@@ -456,11 +457,11 @@ function Loaded({
   return (
     <>
       {/* The count is the rows shown: a held list's, while the section holds. */}
-      <Title>{BRANCHES_SECTION.title(rows.length)}</Title>
+      <Title>{SESSIONS_SECTION.title(rows.length)}</Title>
       {rows.length > 0 && (
         <ul ref={listRef} className="grid gap-1">
           {shown.map((r) => (
-            <LiveBranchRow key={r.ref} row={r} parentHandle={parentHandle} />
+            <LiveSessionRow key={r.ref} row={r} parentHandle={parentHandle} />
           ))}
         </ul>
       )}

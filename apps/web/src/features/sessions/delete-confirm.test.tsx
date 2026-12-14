@@ -10,9 +10,9 @@ import {
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { branchesQueryKey } from "@/features/branches/api";
-import { DeleteConfirmHost, showDeleteConfirm } from "@/features/branches/delete-confirm";
 import { agentsListQueryOptions } from "@/features/session/api";
+import { sessionsQueryKey } from "@/features/sessions/api";
+import { DeleteConfirmHost, showDeleteConfirm } from "@/features/sessions/delete-confirm";
 import { mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
@@ -29,24 +29,24 @@ afterEach(() => {
 });
 
 const cpo = agentSummary({ ref: refFor("of-cpo"), handle: "of-cpo", displayName: "Factory CPO" });
-const branch = {
+const session = {
   ...agentSummary({
     ref: refFor("of-cpo-pricing"),
     handle: "of-cpo-pricing",
     displayName: "Factory CPO · pricing",
     archivedAt: "2026-12-03T14:02:00",
   }),
-  kind: "branch",
-  branch: {
+  kind: "session",
+  session: {
     name: "pricing",
-    briefLine: "",
+    firstLine: "",
     parentRef: cpo.ref,
     startedAt: "2026-12-01T10:00:00",
     parentArchived: false,
   },
 } satisfies AgentSummary;
 
-function setup(at = `/agents/${branch.ref}/chat`) {
+function setup(at = `/agents/${session.ref}/chat`) {
   const root = createRootRoute({ component: () => <DeleteConfirmHost /> });
   const chat = createRoute({
     getParentRoute: () => root,
@@ -59,7 +59,7 @@ function setup(at = `/agents/${branch.ref}/chat`) {
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   qc.setQueryData(agentsListQueryOptions("exclude").queryKey, [cpo]);
-  qc.setQueryData(agentsListQueryOptions("only").queryKey, [branch]);
+  qc.setQueryData(agentsListQueryOptions("only").queryKey, [session]);
   render(
     <QueryClientProvider client={qc}>
       <RouterProvider router={router} />
@@ -68,59 +68,59 @@ function setup(at = `/agents/${branch.ref}/chat`) {
   return { qc, router };
 }
 
-test("Delete branch… on the branch's own page confirms, deletes, goes to the parent's Chat and toasts Deleted pricing", async () => {
+test("Delete session… on the session's own page confirms, deletes, goes to the parent's Chat and toasts Deleted pricing", async () => {
   const api = mockApi({
-    [`DELETE /api/agents/${branch.ref}`]: () => new Response(null, { status: 204 }),
+    [`DELETE /api/agents/${session.ref}`]: () => new Response(null, { status: 204 }),
   });
   const { qc, router } = setup();
-  showDeleteConfirm(branch);
+  showDeleteConfirm(session);
   const dialog = await screen.findByRole("alertdialog", { name: "Delete pricing?" });
   expect(dialog).toHaveTextContent(
     "Its conversation is deleted for good. @of-cpo and the shared workspace aren't affected.",
   );
   expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
-  await userEvent.click(within(dialog).getByRole("button", { name: "Delete branch" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete session" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/agents/${cpo.ref}/chat`));
   expect(api.calls.map((c) => `${c.method} ${c.url}`)).toContain(
-    `DELETE /api/agents/${branch.ref}`,
+    `DELETE /api/agents/${session.ref}`,
   );
   expect(notify).toHaveBeenCalledWith({ text: "Deleted pricing" });
   expect(qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("only").queryKey)).toEqual([]);
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
 
-test("Delete branch… from the branch's own page in another case of its ref goes to the parent's Chat", async () => {
+test("Delete session… from the session's own page in another case of its ref goes to the parent's Chat", async () => {
   mockApi({
-    [`DELETE /api/agents/${branch.ref}`]: () => new Response(null, { status: 204 }),
+    [`DELETE /api/agents/${session.ref}`]: () => new Response(null, { status: 204 }),
   });
-  const { router } = setup(`/agents/${branch.ref.toUpperCase()}/chat`);
-  showDeleteConfirm(branch);
+  const { router } = setup(`/agents/${session.ref.toUpperCase()}/chat`);
+  showDeleteConfirm(session);
   const dialog = await screen.findByRole("alertdialog", { name: "Delete pricing?" });
-  await userEvent.click(within(dialog).getByRole("button", { name: "Delete branch" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete session" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/agents/${cpo.ref}/chat`));
 });
 
 test("Cancel deletes nothing", async () => {
   const api = mockApi({});
   setup();
-  showDeleteConfirm(branch);
+  showDeleteConfirm(session);
   const dialog = await screen.findByRole("alertdialog", { name: "Delete pricing?" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
 });
 
-test("Delete branch… from another page (the parent's Branches section) stays there and reads the parent's branches again", async () => {
+test("Delete session… from another page (the parent's Sessions section) stays there and reads the parent's sessions again", async () => {
   mockApi({
-    [`DELETE /api/agents/${branch.ref}`]: () => new Response(null, { status: 204 }),
+    [`DELETE /api/agents/${session.ref}`]: () => new Response(null, { status: 204 }),
   });
   const { qc, router } = setup(`/agents/${cpo.ref}/chat`);
-  qc.setQueryData(branchesQueryKey(cpo.ref), { live: [], archived: [] });
+  qc.setQueryData(sessionsQueryKey(cpo.ref), { live: [], archived: [] });
   const onDeleted = vi.fn();
-  showDeleteConfirm(branch, { onDeleted });
+  showDeleteConfirm(session, { onDeleted });
   const dialog = await screen.findByRole("alertdialog", { name: "Delete pricing?" });
-  await userEvent.click(within(dialog).getByRole("button", { name: "Delete branch" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete session" }));
   await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
-  expect(qc.getQueryState(branchesQueryKey(cpo.ref))?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(sessionsQueryKey(cpo.ref))?.isInvalidated).toBe(true);
   expect(router.state.location.pathname).toBe(`/agents/${cpo.ref}/chat`);
   expect(notify).toHaveBeenCalledWith({ text: "Deleted pricing" });
 });

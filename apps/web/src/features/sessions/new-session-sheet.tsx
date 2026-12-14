@@ -21,22 +21,22 @@ import { useFocusOnOpen } from "@/features/sheets/focus-on-open";
 import { SheetFormFooter } from "@/features/sheets/form-footer";
 import type { BodyProps } from "@/features/sheets/sheet-bodies";
 import { getSheetState } from "@/features/sheets/sheet-store";
-import { checkBranchHandle, startBranch } from "./api";
+import { checkSessionHandle, startSession } from "./api";
 import {
   archivedConflict,
-  branchHandlePreview,
   handleTaken,
   liveConflict,
   NAME_MAX,
-  NEW_BRANCH,
+  NEW_SESSION,
   nameTooLong,
   noCompletedTurn,
+  sessionHandlePreview,
   slug,
   startLabel,
 } from "./copy";
 
 type Spec = {
-  kind: "new-branch";
+  kind: "new-session";
   sourceRef: string;
   sourceHandle: string;
   parentRef: string;
@@ -59,21 +59,21 @@ const COUNTER_FROM = 6;
 const HANDLE_MAX = 40;
 
 /**
- * The longest name that fits after `<parent handle>-`, at most 24 and never below 0: the server's `branchNameLimit`
- * (apps/server/src/branching/handle.ts, spec §447), so the counter is right from the first keystroke. A handle check's
+ * The longest name that fits after `<parent handle>-`, at most 24 and never below 0: the server's `sessionNameLimit`
+ * (apps/server/src/sessions/handle.ts, spec §447), so the counter is right from the first keystroke. A handle check's
  * `nameLimit` replaces it once one answers.
  */
 export const localNameLimit = (parentHandle: string): number =>
   Math.max(0, Math.min(NAME_MAX, HANDLE_MAX - parentHandle.length - 1));
 
 /**
- * The New branch sheet (design §2.3-2.5). Values live in the draft, keyed by the source: closing never asks, and the
+ * The New session sheet (design §2.3-2.5). Values live in the draft, keyed by the source: closing never asks, and the
  * brief and name come back on the next open from the same source. Checks run on leave and on submit, never while
  * typing; the name's limit is computed from the parent's handle as the server does, then the server's `nameLimit` from
  * the last handle check; never `maxLength`.
  */
-export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>) {
-  const draftKey = `new-branch:${spec.sourceRef}` as const;
+export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec>) {
+  const draftKey = `new-session:${spec.sourceRef}` as const;
   const draft = useSheetDraft<Values>(draftKey, BLANK);
   const qc = useQueryClient();
   const router = useRouter();
@@ -102,15 +102,15 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
   const answer = checked?.name === name ? checked : undefined;
   const usable = slug(name) !== "";
   // The handle the sheet shows: the server's answer for this name, else computed here from the original parent.
-  const handle = answer?.handle ?? branchHandlePreview(spec.parentHandle, name);
+  const handle = answer?.handle ?? sessionHandlePreview(spec.parentHandle, name);
   const named = trimmed !== "" && usable;
 
   const checks = {
-    brief: () => (brief.trim() === "" ? NEW_BRANCH.brief.empty : undefined),
+    brief: () => (brief.trim() === "" ? NEW_SESSION.brief.empty : undefined),
     name: () => {
       if (trimmed === "") return undefined;
       if (trimmed.length > limit) return nameTooLong(limit, spec.parentHandle);
-      if (!usable) return NEW_BRANCH.name.unusable;
+      if (!usable) return NEW_SESSION.name.unusable;
       return undefined;
     },
   };
@@ -119,7 +119,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
   async function checkName(text: string) {
     const seq = ++checkSeq.current;
     try {
-      const r = await checkBranchHandle(spec.parentRef, text);
+      const r = await checkSessionHandle(spec.parentRef, text);
       if (seq !== checkSeq.current) return;
       setServerLimit(r.nameLimit);
       setChecked({
@@ -155,13 +155,13 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
       const generation = draftGeneration();
       const body = { brief, ...(trimmed ? { name: trimmed } : {}) };
       try {
-        const agent = await startBranch(spec.sourceRef, body);
+        const agent = await startSession(spec.sourceRef, body);
         if (draftGeneration() !== generation) return;
         void qc.invalidateQueries({ queryKey: ["agents"] });
         if (stillOpen()) {
           clearDraft(draftKey);
           close();
-          // The new branch's page reveals its parent in the sidebar by itself.
+          // The new session's page reveals its parent in the sidebar by itself.
           void router.navigate({ to: "/agents/$ref/chat", params: { ref: agent.ref } });
         } else clearDraftIf(draftKey, snapshot);
       } catch (err) {
@@ -183,11 +183,11 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
             { focus: true },
           );
         } else if (code === "name_unusable")
-          f.set("name", NEW_BRANCH.name.unusable, { focus: true });
+          f.set("name", NEW_SESSION.name.unusable, { focus: true });
         else if (code === "no_completed_turn") o.fail(noCompletedTurn(spec.sourceHandle));
-        // The server's sentence names why (CPO, 2026-12-10): "@x has ended, so it can't have branches."
-        else if (code === "branching_unavailable") o.fail((err as ApiError).message);
-        else o.fail(NEW_BRANCH.failed);
+        // The server's sentence names why (CPO, 2026-12-10): "@x has ended, so it can't have sessions."
+        else if (code === "sessions_unavailable") o.fail((err as ApiError).message);
+        else o.fail(NEW_SESSION.failed);
       }
     } finally {
       inFlight.current = false;
@@ -204,7 +204,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
 
   const over = trimmed.length - limit;
   // From six characters before the limit; under a limit of 6 or less, from the first character (an empty name is fine:
-  // the branch is unnamed, so nothing is counted).
+  // the session is unnamed, so nothing is counted).
   const counter =
     trimmed.length > 0 && trimmed.length >= limit - COUNTER_FROM ? (
       over > 0 ? (
@@ -229,12 +229,12 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
       data-skip-validate
       className="whitespace-nowrap text-foreground underline decoration-muted-foreground underline-offset-4 hover:decoration-ring"
     >
-      {NEW_BRANCH.restoreIt}
+      {NEW_SESSION.restoreIt}
     </Link>
   ) : undefined;
   const handleLine = named
     ? `Handle @${handle}`
-    : `Handle @${branchHandlePreview(spec.parentHandle, "")} · ${NEW_BRANCH.handleShortCode}`;
+    : `Handle @${sessionHandlePreview(spec.parentHandle, "")} · ${NEW_SESSION.handleShortCode}`;
 
   return (
     <form ref={form} onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
@@ -242,9 +242,9 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
         <fieldset disabled={pending} className="field-stack">
           <FieldShell
             name="brief"
-            label={NEW_BRANCH.brief.label}
+            label={NEW_SESSION.brief.label}
             error={f.errors.brief}
-            help={NEW_BRANCH.brief.note}
+            help={NEW_SESSION.brief.note}
           >
             {(a) => (
               <Textarea
@@ -252,7 +252,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
                 name="brief"
                 rows={5}
                 value={brief}
-                placeholder={NEW_BRANCH.brief.placeholder}
+                placeholder={NEW_SESSION.brief.placeholder}
                 // It grows with its text up to 40svh, then scrolls: no resize handle (N1).
                 className="max-h-[40svh] min-h-[7.5rem] resize-none"
                 aria-invalid={a.invalid || undefined}
@@ -270,9 +270,9 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
             name="name"
             label={
               <>
-                {NEW_BRANCH.name.label}{" "}
+                {NEW_SESSION.name.label}{" "}
                 <span className="font-normal text-muted-foreground">
-                  {NEW_BRANCH.name.optional}
+                  {NEW_SESSION.name.optional}
                 </span>
               </>
             }
@@ -288,7 +288,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
                 name="name"
                 value={name}
                 autoComplete="off"
-                placeholder={NEW_BRANCH.name.placeholder}
+                placeholder={NEW_SESSION.name.placeholder}
                 aria-invalid={a.invalid || undefined}
                 aria-describedby={a.describedBy}
                 onChange={(e) => {
@@ -309,7 +309,7 @@ export default function NewBranchSheet({ spec, sheetId, close }: BodyProps<Spec>
       <SheetFormFooter
         outcome={o.outcome}
         submitLabel={startLabel(named ? handle : undefined)}
-        pendingLabel={NEW_BRANCH.pending}
+        pendingLabel={NEW_SESSION.pending}
         pending={pending}
         restored={restored}
         onDiscard={() => {

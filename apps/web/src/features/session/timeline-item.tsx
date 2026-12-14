@@ -109,7 +109,7 @@ export function isCard(row: Row): boolean {
   if (
     row.kind === "outgoing" ||
     row.kind === "spawn" ||
-    row.kind === "branch" ||
+    row.kind === "session" ||
     row.kind === "command"
   )
     return true;

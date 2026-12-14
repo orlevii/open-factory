@@ -2,9 +2,9 @@ import { render } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { AgentName } from "./agent-tree";
 
-test("a branch's head is trimmed and a doubled space before ' · ' collapses, so the ellipsis sits one space from it; the text reads whole", () => {
+test("a session's head is trimmed and a doubled space before ' · ' collapses, so the ellipsis sits one space from it; the text reads whole", () => {
   const { container } = render(
-    <AgentName agent={{ displayName: "Factory Chief  · pricing", kind: "branch" }} />,
+    <AgentName agent={{ displayName: "Factory Chief  · pricing", kind: "session" }} />,
   );
   const [head, tail] = container.querySelectorAll("[aria-hidden=true]");
   expect(head?.textContent).toBe("Factory Chief");

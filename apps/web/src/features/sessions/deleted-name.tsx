@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import { deletedName } from "./copy";
 
-/** The separator a branch's display name puts before its own name ("Factory CPO · pricing"). */
+/** The separator a session's display name puts before its own name ("Factory CPO · pricing"). */
 const SEP = " · ";
 /** Inline, so in running prose a deleted name wraps like text. Directly in a flex row (a caller's own container) it
  *  becomes a flex box that cuts the head and keeps the tail whole; `pre`, not `nowrap`, as the cut falls at a space. */
@@ -9,7 +9,7 @@ const ROOT = "[.flex>&]:flex";
 const CUT = "[.flex>*>&]:overflow-hidden [.flex>*>&]:text-ellipsis [.flex>*>&]:whitespace-pre";
 
 /**
- * B4 Q117: a deleted branch wherever a DTO flags it `deleted`: "<name> (deleted)" in muted text, with no "@" and no
+ * B4 Q117: a deleted session wherever a DTO flags it `deleted`: "<name> (deleted)" in muted text, with no "@" and no
  * link (it has no page). `name` is the stored display name the DTO carries in its `handle` (or `name`). Short of room it
  * cuts the head (the parent's name) and keeps the tail whole, " · pricing (deleted)" (S7), as a chip keeps a handle's
  * last segment.

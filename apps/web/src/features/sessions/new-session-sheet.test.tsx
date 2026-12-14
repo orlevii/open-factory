@@ -17,28 +17,28 @@ import { sheetBodies } from "@/features/sheets/sheet-bodies";
 import { closeSheet, getSheetState, openSheet, useSheet } from "@/features/sheets/sheet-store";
 import { createQueryClient } from "@/lib/query-client";
 import { fakeMatchMedia } from "@/test/fake-match-media";
-import { checkBranchHandle, startBranch } from "./api";
+import { checkSessionHandle, startSession } from "./api";
 import { slug } from "./copy";
-import NewBranchSheet from "./new-branch-sheet";
+import NewSessionSheet from "./new-session-sheet";
 
-vi.mock("./api", () => ({ checkBranchHandle: vi.fn(), startBranch: vi.fn() }));
+vi.mock("./api", () => ({ checkSessionHandle: vi.fn(), startSession: vi.fn() }));
 
 type Spec = {
-  kind: "new-branch";
+  kind: "new-session";
   sourceRef: string;
   sourceHandle: string;
   parentRef: string;
   parentHandle: string;
 };
 const AGENT: Spec = {
-  kind: "new-branch",
+  kind: "new-session",
   sourceRef: "A-cpo",
   sourceHandle: "of-cpo",
   parentRef: "A-cpo",
   parentHandle: "of-cpo",
 };
-const FROM_BRANCH: Spec = {
-  kind: "new-branch",
+const FROM_SESSION: Spec = {
+  kind: "new-session",
   sourceRef: "A-pricing",
   sourceHandle: "of-cpo-pricing",
   parentRef: "A-cpo",
@@ -52,8 +52,8 @@ const OTHER: Spec = {
   parentHandle: "of-other",
 };
 
-const check = vi.mocked(checkBranchHandle);
-const start = vi.mocked(startBranch);
+const check = vi.mocked(checkSessionHandle);
+const start = vi.mocked(startSession);
 let router: ReturnType<typeof makeRouter>;
 
 function makeRouter(ui: ReactNode) {
@@ -69,14 +69,14 @@ function makeRouter(ui: ReactNode) {
 /** The host's job, in miniature: the sheet is open while the store says so, and `close` closes it. */
 function Host() {
   const { parent } = useSheet();
-  if (!parent || parent.kind !== "new-branch") return null;
+  if (!parent || parent.kind !== "new-session") return null;
   return (
     <Sheet open onOpenChange={(o) => !o && closeSheet()}>
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>New branch</SheetTitle>
+          <SheetTitle>New session</SheetTitle>
         </SheetHeader>
-        <NewBranchSheet key={parent.id} spec={parent} sheetId={parent.id} close={closeSheet} />
+        <NewSessionSheet key={parent.id} spec={parent} sheetId={parent.id} close={closeSheet} />
       </SheetContent>
     </Sheet>
   );
@@ -96,7 +96,7 @@ async function open(spec: Spec = AGENT) {
     });
   }
   act(() => openSheet(spec));
-  return screen.findByRole("dialog", { name: "New branch" });
+  return screen.findByRole("dialog", { name: "New session" });
 }
 
 beforeEach(() => {
@@ -121,7 +121,7 @@ const user = () => userEvent.setup();
 const leave = (u: ReturnType<typeof user>, d: HTMLElement) => u.click(briefBox(d));
 
 it("the intro names the parent as a chip at once, before any query resolves", () => {
-  const intro = sheetBodies["new-branch"]!.description!(AGENT);
+  const intro = sheetBodies["new-session"]!.description!(AGENT);
   render(
     <RouterProvider
       router={makeRouter(
@@ -134,13 +134,13 @@ it("the intro names the parent as a chip at once, before any query resolves", ()
   return waitFor(() => {
     const p = document.querySelector("p")!;
     expect(p.textContent).toBe(
-      "A branch of @of-cpo for one topic. It starts with everything @of-cpo knows and shares its workspace and settings.",
+      "A session of @of-cpo for one topic. It starts with everything @of-cpo knows and shares its workspace and settings.",
     );
   });
 });
 
-it("from a branch, the intro is the sibling intro", () => {
-  const intro = sheetBodies["new-branch"]!.description!(FROM_BRANCH);
+it("from a session, the intro is the sibling intro", () => {
+  const intro = sheetBodies["new-session"]!.description!(FROM_SESSION);
   render(
     <RouterProvider
       router={makeRouter(
@@ -152,7 +152,7 @@ it("from a branch, the intro is the sibling intro", () => {
   );
   return waitFor(() =>
     expect(document.querySelector("p")!.textContent).toBe(
-      "A branch of @of-cpo-pricing for one topic. It starts with everything @of-cpo-pricing knows and appears next to it under @of-cpo.",
+      "A session of @of-cpo-pricing for one topic. It starts with everything @of-cpo-pricing knows and appears next to it under @of-cpo.",
     ),
   );
 });
@@ -164,8 +164,8 @@ it("the handle line follows the name; an empty name gives the short-code line", 
   expect(d).toHaveTextContent("Handle @of-cpo-pricing-strategy");
 });
 
-it("from a branch, the handle is built from the original parent", async () => {
-  const d = await open(FROM_BRANCH);
+it("from a session, the handle is built from the original parent", async () => {
+  const d = await open(FROM_SESSION);
   await user().type(nameBox(d), "Pricing");
   expect(d).toHaveTextContent("Handle @of-cpo-pricing");
   expect(d).not.toHaveTextContent("of-cpo-pricing-pricing");
@@ -227,7 +227,7 @@ it("a name with no letters or numbers reads Use letters or numbers in the name."
   expect(d).toHaveTextContent("Use letters or numbers in the name.");
 });
 
-it("blur on a name held by a live branch shows its line", async () => {
+it("blur on a name held by a live session shows its line", async () => {
   check.mockResolvedValue({
     handle: "of-cpo-pricing",
     nameLimit: 24,
@@ -238,11 +238,11 @@ it("blur on a name held by a live branch shows its line", async () => {
   await u.type(nameBox(d), "pricing");
   await leave(u, d);
   expect(
-    await within(d).findByText("There's already a branch called pricing. Pick another name."),
+    await within(d).findByText("There's already a session called pricing. Pick another name."),
   ).toBeVisible();
 });
 
-it("blur on a name taken by an archived branch shows its line with Restore it, linking to that branch", async () => {
+it("blur on a name taken by an archived session shows its line with Restore it, linking to that session", async () => {
   check.mockResolvedValue({
     handle: "of-cpo-pricing",
     nameLimit: 24,
@@ -257,7 +257,7 @@ it("blur on a name taken by an archived branch shows its line with Restore it, l
   // Inline at the end of the note line, right after the message; not in the label row.
   const line = link.closest("p");
   expect(line?.id).toBe("field-name-error");
-  expect(line).toHaveTextContent(/^There's an archived branch called pricing\. Restore it$/);
+  expect(line).toHaveTextContent(/^There's an ended session called pricing\. Restore it$/);
   expect(link).toHaveClass("underline");
   expect(link.closest(".justify-between")).toBeNull();
 });
@@ -267,10 +267,10 @@ it("the brief grows by itself and has no resize handle", async () => {
   expect(within(d).getByRole("textbox", { name: "Brief" })).toHaveClass("resize-none");
 });
 
-it("submit with an empty brief shows Write a brief to start the branch. and sends nothing", async () => {
+it("submit with an empty brief shows Write a brief to start the session. and sends nothing", async () => {
   const d = await open();
   await user().click(primary(d));
-  expect(await within(d).findByText("Write a brief to start the branch.")).toBeVisible();
+  expect(await within(d).findByText("Write a brief to start the session.")).toBeVisible();
   expect(start).not.toHaveBeenCalled();
 });
 
@@ -292,16 +292,18 @@ it("a source with no completed turn shows the line above the buttons", async () 
   const d = await open();
   await user().type(briefBox(d), "Look");
   await user().click(primary(d));
-  expect(await within(d).findByText("@of-cpo can branch once it finishes a turn.")).toBeVisible();
+  expect(
+    await within(d).findByText("@of-cpo can start a session once it finishes a turn."),
+  ).toBeVisible();
 });
 
-it("from a branch, the no-turn line names the branch", async () => {
+it("from a session, the no-turn line names the session", async () => {
   start.mockRejectedValue(new ApiError(409, "no_completed_turn", "x"));
-  const d = await open(FROM_BRANCH);
+  const d = await open(FROM_SESSION);
   await user().type(briefBox(d), "Look");
   await user().click(primary(d));
   expect(
-    await within(d).findByText("@of-cpo-pricing can branch once it finishes a turn."),
+    await within(d).findByText("@of-cpo-pricing can start a session once it finishes a turn."),
   ).toBeVisible();
 });
 
@@ -312,7 +314,7 @@ it("a failure keeps the brief and the name", async () => {
   await u.type(briefBox(d), "Look at pricing");
   await u.type(nameBox(d), "pricing");
   await u.click(primary(d));
-  expect(await within(d).findByText("Couldn't start the branch. Try again.")).toBeVisible();
+  expect(await within(d).findByText("Couldn't start the session. Try again.")).toBeVisible();
   expect(briefBox(d)).toHaveValue("Look at pricing");
   expect(nameBox(d)).toHaveValue("pricing");
   expect(primary(d)).not.toBeDisabled();
@@ -337,15 +339,15 @@ it("the primary reads Start @<handle> up to 28 characters", async () => {
   expect(primary(d)).toHaveTextContent("Start @of-cpo-abcdefghijklmn");
 });
 
-it("the primary reads Start branch past 28 characters", async () => {
+it("the primary reads Start session past 28 characters", async () => {
   const d = await open();
   await user().type(nameBox(d), "pricing strategy");
-  expect(primary(d)).toHaveTextContent(/^Start branch$/);
+  expect(primary(d)).toHaveTextContent(/^Start session$/);
 });
 
-it("the primary reads Start branch with an empty name", async () => {
+it("the primary reads Start session with an empty name", async () => {
   const d = await open();
-  expect(primary(d)).toHaveTextContent(/^Start branch$/);
+  expect(primary(d)).toHaveTextContent(/^Start session$/);
 });
 
 it("closing with a typed brief keeps it: reopening from the same source restores it", async () => {
@@ -368,7 +370,7 @@ it("a draft from one source doesn't appear for another", async () => {
   expect(briefBox(other)).toHaveValue("");
 });
 
-it("success clears the draft, closes the sheet and opens the branch's Chat", async () => {
+it("success clears the draft, closes the sheet and opens the session's Chat", async () => {
   start.mockResolvedValue({ ref: "A-new" } as never);
   const d = await open();
   const u = user();
@@ -382,9 +384,9 @@ it("success clears the draft, closes the sheet and opens the branch's Chat", asy
   expect(briefBox(again)).toHaveValue("");
 });
 
-it("an empty name sends no name; a branch sends from itself", async () => {
+it("an empty name sends no name; a session sends from itself", async () => {
   start.mockResolvedValue({ ref: "A-new" } as never);
-  const d = await open(FROM_BRANCH);
+  const d = await open(FROM_SESSION);
   await user().type(briefBox(d), "Split it");
   await user().click(primary(d));
   expect(start).toHaveBeenCalledWith("A-pricing", { brief: "Split it" });
@@ -397,7 +399,7 @@ it("pending reads Starting… and the sheet stays open", async () => {
   await user().type(briefBox(d), "Go");
   await user().click(primary(d));
   expect(await within(d).findByText("Starting…", { selector: "button" })).toBeVisible();
-  expect(getSheetState().parent?.kind).toBe("new-branch");
+  expect(getSheetState().parent?.kind).toBe("new-session");
   await act(async () => release({ ref: "A-new" } as never));
 });
 
@@ -423,14 +425,14 @@ it("a still-shown conflict blocks submit", async () => {
   await u.type(briefBox(d), "Look");
   await u.type(nameBox(d), "pricing");
   await leave(u, d);
-  await within(d).findByText("There's already a branch called pricing. Pick another name.");
+  await within(d).findByText("There's already a session called pricing. Pick another name.");
   await u.click(primary(d));
   expect(start).not.toHaveBeenCalled();
-  expect(d).toHaveTextContent("There's already a branch called pricing. Pick another name.");
+  expect(d).toHaveTextContent("There's already a session called pricing. Pick another name.");
 });
 
 it("a name edited while its check is in flight is not given the old name's conflict", async () => {
-  let release!: (v: Awaited<ReturnType<typeof checkBranchHandle>>) => void;
+  let release!: (v: Awaited<ReturnType<typeof checkSessionHandle>>) => void;
   check.mockReturnValueOnce(new Promise((r) => (release = r)));
   const d = await open();
   const u = user();
@@ -441,7 +443,7 @@ it("a name edited while its check is in flight is not given the old name's confl
   await act(async () =>
     release({ handle: "of-cpo-pricing", nameLimit: 24, conflict: { state: "live", ref: "A-p" } }),
   );
-  expect(d).not.toHaveTextContent("There's already a branch");
+  expect(d).not.toHaveTextContent("There's already a session");
   expect(d).toHaveTextContent("Handle @of-cpo-pricing-two");
 });
 
@@ -482,7 +484,7 @@ it("a nameLimit of 0 says there is no room for a name and offers the short code"
   expect(d).not.toHaveTextContent("Use 0 characters");
 });
 
-// A 25-character parent handle leaves 40 - 25 - 1 = 14 characters for the name (the server's branchNameLimit).
+// A 25-character parent handle leaves 40 - 25 - 1 = 14 characters for the name (the server's sessionNameLimit).
 const LONG_PARENT: Spec = {
   ...AGENT,
   sourceRef: "A-long",
@@ -524,13 +526,13 @@ it("a parent handle that leaves no room counts from the first character too", as
   expect(d).toHaveTextContent("−2");
 });
 
-it("a branching_unavailable failure shows the server's message", async () => {
+it("a sessions_unavailable failure shows the server's message", async () => {
   start.mockRejectedValue(
-    new ApiError(409, "branching_unavailable", "@cpo has ended, so it can't have branches."),
+    new ApiError(409, "sessions_unavailable", "@cpo has ended, so it can't have sessions."),
   );
   const d = await open();
   const u = user();
   await u.type(briefBox(d), "Look");
   await u.click(primary(d));
-  expect(await within(d).findByText("@cpo has ended, so it can't have branches.")).toBeVisible();
+  expect(await within(d).findByText("@cpo has ended, so it can't have sessions.")).toBeVisible();
 });

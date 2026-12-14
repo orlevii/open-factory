@@ -8,27 +8,27 @@ import { CHIP, HOVER } from "@/components/mention/mention";
 import { Button } from "@/components/ui/button";
 import { usePrincipal } from "@/features/principals/use-principal";
 import { cn } from "@/lib/utils";
-import { branchInfoQueryOptions } from "./api";
-import { BriefPanel } from "./brief-panel";
+import { sessionInfoQueryOptions } from "./api";
 import { LEAD_ROW } from "./copy";
 import { DeletedName } from "./deleted-name";
+import { FirstMessagePanel } from "./first-message-panel";
 
 /**
- * A branch page's lead row (design §4.1): "Branch of @of-cpo · Show brief" on one 13px line with a hairline under it.
- * The brief opens in place under the line and is not remembered. Pressing Show brief is usually instant: the pointer or
+ * A session page's lead row (design §4.1): "Session of @of-cpo · Show first message" on one 13px line with a hairline under it.
+ * The brief opens in place under the line and is not remembered. Pressing Show first message is usually instant: the pointer or
  * focus arriving on it has already asked for the brief.
  */
-export function BranchLeadRow({ agent }: { agent: AgentSummary }) {
+export function SessionLeadRow({ agent }: { agent: AgentSummary }) {
   const [open, setOpen] = useState(false);
   const qc = useQueryClient();
   const panelId = useId();
-  const parentRef = agent.branch?.parentRef;
+  const parentRef = agent.session?.parentRef;
   if (!parentRef) return null;
-  const prefetch = () => void qc.prefetchQuery(branchInfoQueryOptions(agent.ref));
+  const prefetch = () => void qc.prefetchQuery(sessionInfoQueryOptions(agent.ref));
   return (
-    <div data-branch-lead className="shrink-0 border-b border-border px-4 md:px-6">
+    <div data-session-lead className="shrink-0 border-b border-border px-4 md:px-6">
       <div className="flex min-h-9 flex-nowrap items-center gap-1 whitespace-nowrap text-[0.8125rem] leading-[1.125rem]">
-        <span className="shrink-0">{LEAD_ROW.branchOf} </span>
+        <span className="shrink-0">{LEAD_ROW.sessionOf} </span>
         <MiddleMention principalRef={parentRef} />
         <span aria-hidden="true" className="shrink-0 text-muted-foreground">
           {" · "}
@@ -49,8 +49,8 @@ export function BranchLeadRow({ agent }: { agent: AgentSummary }) {
         </Button>
       </div>
       {open && (
-        <div id={panelId} data-testid="brief-panel" className="pb-3">
-          <BriefPanel agentRef={agent.ref} />
+        <div id={panelId} data-testid="first-message-panel" className="pb-3">
+          <FirstMessagePanel agentRef={agent.ref} />
         </div>
       )}
     </div>

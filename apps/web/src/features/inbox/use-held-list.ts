@@ -20,7 +20,7 @@ export type Hold = {
   recheck(): void;
 };
 
-/** One hold, to share between the lists inside one element (a parent's Branches section: its live and archived). */
+/** One hold, to share between the lists inside one element (a parent's Sessions section: its live and archived). */
 export function useHold(): Hold {
   const [held, setHeld] = useState(false);
   const [epoch, setEpoch] = useState(0);

@@ -20,6 +20,6 @@ export const createAgent = (body: CreateAgentBody) =>
 export const archiveAgent = (ref: string, body?: { confirm: true }) => post(ref, "archive", body);
 export const unarchiveAgent = (ref: string) => post(ref, "unarchive");
 
-/** A human deletes an archived branch (204, no body). */
-export const deleteBranch = (ref: string) =>
+/** A human deletes an archived session (204, no body). */
+export const deleteSession = (ref: string) =>
   apiFetch(path(ref), { method: "DELETE", schema: z.undefined() });

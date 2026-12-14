@@ -1,9 +1,9 @@
 import type { AgentUsage, Totals } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
-import { DeletedName } from "@/features/branches/deleted-name";
 import { formatTokens } from "@/features/session/format";
 import { LINK_CLASS } from "@/features/session/message-block";
+import { DeletedName } from "@/features/sessions/deleted-name";
 import { formatCostTotal } from "./format";
 
 /** The shared link underline, with a focus ring for links inside table cells. */

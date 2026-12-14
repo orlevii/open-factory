@@ -74,11 +74,11 @@ export const ACTION_COPY: Readonly<Record<ActionVerb, ActionCopy>> = {
     "Loosened permissions for",
     "loosen permissions for",
   ),
-  // The verb's own icon, never the branch glyph in Chat (design §2.6, §1.2). `did` is the agent's form; a human's
+  // The verb's own icon, never the session glyph in Chat (design §2.6, §1.2). `did` is the agent's form; a human's
   // is the human's name (else "A person") + lowerFirst(did), and the idle end has its own sentence (`ActionRow`).
-  branch_started: copy(Plus, "Started branch", "start branch"),
-  branch_ended: copy(Archive, "Ended branch", "end branch"),
-  branch_restored: copy(ArchiveRestore, "Restored branch", "restore branch"),
+  session_started: copy(Plus, "Started session", "start session"),
+  session_ended: copy(Archive, "Ended session", "end session"),
+  session_restored: copy(ArchiveRestore, "Restored session", "restore session"),
 };
 
 /** The glyph of a row that names a secret or a credential (a kit's grant keeps `kit_updated` but is a key). */

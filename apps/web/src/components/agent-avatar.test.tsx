@@ -146,14 +146,14 @@ test("its avatar.svg still lies over the colour", () => {
   expect(container.querySelector("img")).not.toBeNull();
 });
 
-test("a branch draws its parent's face wherever it is drawn: the cached lists resolve its seed, live or ended", () => {
-  const branch = agentSummary({
+test("a session draws its parent's face wherever it is drawn: the cached lists resolve its seed, live or ended", () => {
+  const session = agentSummary({
     ref: refFor("p-pricing"),
     handle: "p-pricing",
-    kind: "branch",
-    branch: {
+    kind: "session",
+    session: {
       name: "pricing",
-      briefLine: "x",
+      firstLine: "x",
       parentRef: refFor("p"),
       startedAt: "2026-12-10T10:00:00.000Z",
       parentArchived: false,
@@ -171,9 +171,9 @@ test("a branch draws its parent's face wherever it is drawn: the cached lists re
     return html;
   };
   const parentFace = face(refFor("p"));
-  // Not cached yet: the branch is itself.
+  // Not cached yet: the session is itself.
   expect(face(refFor("p-pricing"))).not.toBe(parentFace);
-  qc.setQueryData(["agents", "only"], [branch]);
+  qc.setQueryData(["agents", "only"], [session]);
   expect(face(refFor("p-pricing"))).toBe(parentFace);
   // It follows the cache: a list arriving after the first draw re-seeds it.
   const qc2 = new QueryClient();
@@ -183,19 +183,19 @@ test("a branch draws its parent's face wherever it is drawn: the cached lists re
     </QueryClientProvider>,
   );
   expect(container.querySelector("svg")?.outerHTML).not.toBe(parentFace);
-  act(() => qc2.setQueryData(["agents", "exclude"], [branch]));
+  act(() => qc2.setQueryData(["agents", "exclude"], [session]));
   expect(container.querySelector("svg")?.outerHTML).toBe(parentFace);
 });
 
-test("an ended branch known only by its own detail (its page) wears its parent's face too", () => {
-  const branch = agentSummary({
+test("an ended session known only by its own detail (its page) wears its parent's face too", () => {
+  const session = agentSummary({
     ref: refFor("p-launch"),
     handle: "p-launch",
-    kind: "branch",
+    kind: "session",
     archivedAt: "2026-12-10T10:00:00.000Z",
-    branch: {
+    session: {
       name: "launch",
-      briefLine: "x",
+      firstLine: "x",
       parentRef: refFor("p"),
       startedAt: "2026-12-10T09:00:00.000Z",
       parentArchived: true,
@@ -209,8 +209,8 @@ test("an ended branch known only by its own detail (its page) wears its parent's
       </QueryClientProvider>,
     ).container.querySelector("svg")?.outerHTML;
   const parentFace = draw(refFor("p"));
-  qc.setQueryData(["agent", branch.ref], { agent: branch, queue: [], lastSeq: 0 });
-  expect(draw(branch.ref)).toBe(parentFace);
+  qc.setQueryData(["agent", session.ref], { agent: session, queue: [], lastSeq: 0 });
+  expect(draw(session.ref)).toBe(parentFace);
 });
 
 test("N avatars share one cache subscription, and an unrelated cache event does no seed work", () => {

@@ -5,17 +5,17 @@ import { formatModified } from "@/features/files/format";
 import { ENDED_NOTICE, endedHow } from "./copy";
 
 /**
- * An ended branch's notice (design §5.4): how and when it ended, where messages sent to it go (to a live parent only),
+ * An ended session's notice (design §5.4): how and when it ended, where messages sent to it go (to a live parent only),
  * and Restore, which waits for an archived parent.
  */
-export function BranchArchivedNotice({
+export function SessionEndedNotice({
   agent,
   onRestored,
 }: {
   agent: AgentSummary;
   onRestored?: () => void;
 }) {
-  const b = agent.branch;
+  const b = agent.session;
   const parentHandle = useHandle(b?.parentRef ?? "");
   if (!b || !agent.archivedAt) return null;
   return (

@@ -6,7 +6,6 @@ import { Markdown } from "@/components/markdown/markdown";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useHandle } from "@/features/agents/use-agent-index";
-import { RedirectMark } from "@/features/branches/redirect-mark";
 import { handleText, principalsQueryOptions } from "@/features/principals/api";
 import { usePrincipal } from "@/features/principals/use-principal";
 import { AttachmentList } from "@/features/session/attachment-list";
@@ -18,6 +17,7 @@ import { useSendPhase } from "@/features/session/send-phase";
 import { SpeakerLine } from "@/features/session/speaker-line";
 import { ROW_GUTTER } from "@/features/session/timeline-item";
 import { stripAttachedLines } from "@/features/session/uploads";
+import { RedirectMark } from "@/features/sessions/redirect-mark";
 import type { Arrival } from "@/lib/use-arrival";
 import { AlsoTo } from "./also-to";
 import { ChatRowMenu, type MessageEntry } from "./chat-row-menu";
@@ -223,7 +223,7 @@ export const ChatRow = memo(function ChatRow(p: ChatRowProps) {
                 </span>
               </p>
             )}
-            {entry.redirectedFrom && <RedirectMark branchRef={entry.redirectedFrom.ref} />}
+            {entry.redirectedFrom && <RedirectMark sessionRef={entry.redirectedFrom.ref} />}
             <div
               dir="auto"
               className={

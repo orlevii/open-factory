@@ -9,13 +9,13 @@ import {
   chipsMore,
   endConfirm,
   MAX_CHIPS,
-  workerBranches,
-} from "@/features/branches/copy";
-import { hasRestoreClaim } from "@/features/branches/restore-focus";
+  workerSessions,
+} from "@/features/sessions/copy";
+import { hasRestoreClaim } from "@/features/sessions/restore-focus";
 
 /**
- * The confirm of an archive that would end more than the agent (design §5.3, Q6): a branch's working workers (End),
- * or a parent's live branches and their working workers. Its state is a module store read with `useSyncExternalStore`
+ * The confirm of an archive that would end more than the agent (design §5.3, Q6): a session's working workers (End),
+ * or a parent's live sessions and their working workers. Its state is a module store read with `useSyncExternalStore`
  * and set from the async 409, never from props, so it opens for the original agent wherever the asking menu has gone
  * (the pattern of `features/agents/restart-confirm.tsx`).
  */
@@ -23,11 +23,11 @@ import { hasRestoreClaim } from "@/features/branches/restore-focus";
 type Open = {
   ref: string;
   handle: string;
-  /** What the title names: the branch's name, or the parent's display name. */
+  /** What the title names: the session's name, or the parent's display name. */
   name: string;
-  kind: "branch" | "parent";
+  kind: "session" | "parent";
   /** Handles, as the server listed them (start order). */
-  branches: string[];
+  sessions: string[];
   working: string[];
   /** The confirm button: re-posts the archive with `confirm: true`. A failure throws to the dialog. */
   confirm(): Promise<void>;
@@ -100,7 +100,7 @@ function Chips({
 
 type BodyProps = DialogProps & { shown: Open; working: string[]; lookup: Lookup };
 
-function EndBranchConfirm({ shown, working, lookup, ...dialog }: BodyProps) {
+function EndSessionConfirm({ shown, working, lookup, ...dialog }: BodyProps) {
   const follow = () => dialog.onOpenChange(false);
   return (
     <ConfirmDialog
@@ -121,18 +121,18 @@ function EndBranchConfirm({ shown, working, lookup, ...dialog }: BodyProps) {
 }
 
 function ArchiveParentConfirm({ shown, working, lookup, ...dialog }: BodyProps) {
-  const { branches } = shown;
+  const { sessions } = shown;
   const follow = () => dialog.onOpenChange(false);
-  const owners = workerBranches(working, branches, lookup.reportsTo);
+  const owners = workerSessions(working, sessions, lookup.reportsTo);
   return (
     <ConfirmDialog
       {...dialog}
       title={archiveParentConfirm.title(shown.name)}
       body={
         <>
-          {archiveParentConfirm.branchesLead(branches.length)}{" "}
-          <Chips handles={branches} lookup={lookup} onFollow={follow} />
-          {archiveParentConfirm.branchesTail(branches.length)}
+          {archiveParentConfirm.sessionsLead(sessions.length)}{" "}
+          <Chips handles={sessions} lookup={lookup} onFollow={follow} />
+          {archiveParentConfirm.sessionsTail(sessions.length)}
           {working.length > 0 && (
             <>
               {" "}
@@ -143,7 +143,7 @@ function ArchiveParentConfirm({ shown, working, lookup, ...dialog }: BodyProps) 
           )}
         </>
       }
-      confirmLabel={archiveParentConfirm.action(shown.name, branches.length)}
+      confirmLabel={archiveParentConfirm.action(shown.name, sessions.length)}
       pendingLabel="Archiving…"
       onConfirm={shown.confirm}
     />
@@ -177,7 +177,7 @@ export function ArchiveConfirmHost() {
       reportsTo: (h) => byHandle.get(h)?.reportsTo.handle,
     };
   }, [agents]);
-  const done = open && shown?.kind === "branch" && working.length === 0;
+  const done = open && shown?.kind === "session" && working.length === 0;
   useEffect(() => {
     // Nothing is left to lose: close and run the plain End.
     if (!done || !shown) return;
@@ -190,15 +190,15 @@ export function ArchiveConfirmHost() {
     // A confirm that asked again replaced `shown`: the old dialog's close must not close the new one.
     onOpenChange: (o) => state.shown === shown && set({ ...state, open: o }),
     onCloseAutoFocus: (e) => {
-      // The ended branch's Restore button takes focus when its notice mounts; don't take it back to the trigger.
+      // The ended session's Restore button takes focus when its notice mounts; don't take it back to the trigger.
       if (hasRestoreClaim(shown.ref)) return e.preventDefault();
       if (!returnTo?.isConnected) return;
       e.preventDefault();
       returnTo.focus();
     },
   };
-  return shown.kind === "branch" ? (
-    <EndBranchConfirm shown={shown} working={working} lookup={lookup} {...dialog} />
+  return shown.kind === "session" ? (
+    <EndSessionConfirm shown={shown} working={working} lookup={lookup} {...dialog} />
   ) : (
     <ArchiveParentConfirm shown={shown} working={working} lookup={lookup} {...dialog} />
   );

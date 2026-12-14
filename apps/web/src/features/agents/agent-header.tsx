@@ -19,9 +19,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { AgentMenu } from "@/features/agents/agent-menu";
 import { AgentName } from "@/features/agents/agent-tree";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "@/features/agents/local-risk";
-import { BranchButton, EndButton } from "@/features/branches/branch-button";
-import { BranchMark } from "@/features/branches/branch-glyph";
-import { branchOf, branchTooltip } from "@/features/branches/copy";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import {
   AGENT_DETAILS_ID,
@@ -44,8 +41,8 @@ import {
 import { RecoveryActions } from "@/features/session/recovery-actions";
 import { RestartNowButton } from "@/features/session/restart-now-button";
 import {
-  ARCHIVED_LABEL,
   ArchivedBadge,
+  ENDED_LABEL,
   type Holder,
   holderOf,
   StatusBadge,
@@ -53,6 +50,9 @@ import {
   statusLabel,
 } from "@/features/session/status-badge";
 import type { StopCrons } from "@/features/session/stop-crons";
+import { sessionOf, sessionTooltip } from "@/features/sessions/copy";
+import { EndButton, SessionButton } from "@/features/sessions/session-button";
+import { SessionMark } from "@/features/sessions/session-glyph";
 import { useViewportOptional } from "@/features/viewport/viewport-context";
 import { sessionQueryOptions } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -128,10 +128,10 @@ export const AgentHeader = memo(function AgentHeader({
   // shows only from a 60rem header (1280px with Agent details closed), and even there it may truncate,
   // its full text in a title, rather than paint over the view switch.
   const threeViews = hasThreeViews(agent, view);
-  // An ended branch is archived, and its badge says so (design §5.4); a plain archived agent keeps its status.
-  const endedBranch = agent.kind === "branch" && archived && !terminated;
-  const badges = endedBranch ? (
-    <ArchivedBadge />
+  // An ended session is archived, and its badge says so (design §5.4); a plain archived agent keeps its status.
+  const endedSession = agent.kind === "session" && archived && !terminated;
+  const badges = endedSession ? (
+    <ArchivedBadge label={ENDED_LABEL} />
   ) : sameLabel ? (
     <StatusBadge status={agent.status} size="short" />
   ) : (
@@ -193,12 +193,12 @@ export const AgentHeader = memo(function AgentHeader({
         ownChief && agent.displayName.length < 12 ? "min-w-0 shrink-0" : "min-w-[12ch]",
       )}
       headerRef={headerRef}
-      documentTitle={`${endedBranch ? ARCHIVED_LABEL : statusLabel(agent.status, "short")} · ${agent.displayName} · ${VIEW_TITLE[view]}`}
+      documentTitle={`${endedSession ? ENDED_LABEL : statusLabel(agent.status, "short")} · ${agent.displayName} · ${VIEW_TITLE[view]}`}
       meta={
         <>
           {ownChief && <ChiefLock />}
-          {agent.kind === "branch" && agent.branch && (
-            <BranchTag parentRef={agent.branch.parentRef} />
+          {agent.kind === "session" && agent.session && (
+            <SessionTag parentRef={agent.session.parentRef} />
           )}
           {triggered ? (
             <StatusBadgeTrigger
@@ -246,8 +246,8 @@ export const AgentHeader = memo(function AgentHeader({
         </>
       }
       actions={
-        agent.kind === "branch" ? (
-          <BranchActions
+        agent.kind === "session" ? (
+          <SessionActions
             agent={agent}
             archived={archived}
             panel={panel}
@@ -318,10 +318,10 @@ function ChiefLock() {
 }
 
 /**
- * A branch's glyph right after its name (design §2.5): an image named "Branch of <parent>", the tooltip "Branch of
+ * A session's glyph right after its name (design §2.5): an image named "Session of <parent>", the tooltip "Session of
  * @<handle>". On hover on fine pointers or keyboard focus; on touch a tap shows it, as ChiefLock does.
  */
-function BranchTag({ parentRef }: { parentRef: string }) {
+function SessionTag({ parentRef }: { parentRef: string }) {
   const { open, setOpen, trigger } = useTagTip();
   const handle = useHandle(parentRef);
   const live = useAgent(parentRef);
@@ -334,17 +334,17 @@ function BranchTag({ parentRef }: { parentRef: string }) {
             in an image). */}
         <span
           role="img"
-          aria-label={branchOf(parentName)}
-          data-branch-tag
+          aria-label={sessionOf(parentName)}
+          data-session-tag
           className="hit-40 relative ml-1.5 mr-1.5 inline-flex shrink-0 items-center rounded-sm"
           {...trigger}
         >
           <span aria-hidden="true" className="contents">
-            <BranchMark parentName={parentName} />
+            <SessionMark parentName={parentName} />
           </span>
         </span>
       </TooltipTrigger>
-      <TooltipContent>{branchTooltip(handle)}</TooltipContent>
+      <TooltipContent>{sessionTooltip(handle)}</TooltipContent>
     </Tooltip>
   );
 }
@@ -366,27 +366,27 @@ function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {
  * header's padding (32px, 48px from 768px). So 1280px with details open is 672px (42rem), 768px is 480px (30rem).
  *
  * Measured: the leading group (sidebar button 28, avatar 24, the name at its 12ch floor 108, the short badge 83, a
- * branch's glyph 16, 8px gaps) is 275px, 299px on a branch. Actions: the 2-view switch 97, the 3-view nav 100 as icons
- * (below 52rem, its own) and 270 labelled, Branch 91, Configure 109 (32 as an icon, below 36rem), End 70, Agent details
+ * session's glyph 16, 8px gaps) is 275px, 299px on a session. Actions: the 2-view switch 97, the 3-view nav 100 as icons
+ * (below 52rem, its own) and 270 labelled, Session 91, Configure 109 (32 as an icon, below 36rem), End 70, Agent details
  * and ⋯ 32 and 28 (40 each on touch), with 8px gaps (4px on touch). The literals below are the smallest rem that fits
  * the sum on both pointers:
- * - Branch on an agent gives way first, and below it everything is as it was before Branch: 664px (668 on touch) with
+ * - Session on an agent gives way first, and below it everything is as it was before Session: 664px (668 on touch) with
  *   the switch or the nav's icons, so 42rem. With the nav labelled (from 52rem) it needs 837px (841): it also gives way
  *   from 52rem to 53rem, where the labels alone would push the row past its width.
- * - Branch on a live branch: 649px (653), the icons 652 (656), the labelled nav 822 (826, under 52rem): 41rem.
- * - End on a live branch goes next: 550px (558), with the icons 553 (561): 35.5rem.
+ * - Session on a live session: 649px (653), the icons 652 (656), the labelled nav 822 (826, under 52rem): 41rem.
+ * - End on a live session goes next: 550px (558), with the icons 553 (561): 35.5rem.
  * - Configure and Agent details, and the views, keep their thresholds (30rem, 36rem with three views; Configure is an
- *   icon below 36rem), on every header: an agent's, a live branch's and an ended branch's (which has only the toggle).
+ *   icon below 36rem), on every header: an agent's, a live session's and an ended session's (which has only the toggle).
  * Below them the controls give way and the ⋯ menu carries them, so the name keeps its 12ch and the row never pushes the
  * page sideways. A literal per case, for Tailwind.
  */
 const GIVE_WAY = {
   details: { two: "@max-[30rem]:hidden", three: "@max-[36rem]:hidden" },
-  agentBranch: {
+  agentSession: {
     two: "@max-[42rem]:hidden",
     three: "@max-[42rem]:hidden @min-[52rem]:@max-[53rem]:hidden",
   },
-  siblingBranch: { two: "@max-[41rem]:hidden", three: "@max-[41rem]:hidden" },
+  siblingSession: { two: "@max-[41rem]:hidden", three: "@max-[41rem]:hidden" },
   end: { two: "@max-[35.5rem]:hidden", three: "@max-[35.5rem]:hidden" },
 } as const;
 const giveWayOf = (threeViews: boolean, control: keyof typeof GIVE_WAY) =>
@@ -426,8 +426,8 @@ function AgentActions({
       ) : (
         <ViewSwitch agentRef={agent.ref} view={view} inMenu />
       )}
-      {live && agent.branching && (
-        <BranchButton agent={agent} giveWay={giveWayOf(threeViews, "agentBranch")} />
+      {live && agent.sessions && (
+        <SessionButton agent={agent} giveWay={giveWayOf(threeViews, "agentSession")} />
       )}
       {!isTerminated(agent) && <ConfigureButton agent={agent} giveWay={giveWay} />}
       <DetailsToggle panel={panel} giveWay={giveWay} />
@@ -437,11 +437,11 @@ function AgentActions({
 }
 
 /**
- * A branch's actions (a variant of AgentActions, not a flag on it): the views, then Branch (a sibling, design §2.5) and
- * End in Configure's slot on a live branch (it has no Configure: its parent's is the one). An ended branch has neither;
+ * A session's actions (a variant of AgentActions, not a flag on it): the views, then Session (a sibling, design §2.5) and
+ * End in Configure's slot on a live session (it has no Configure: its parent's is the one). An ended session has neither;
  * its notice carries Restore.
  */
-function BranchActions({
+function SessionActions({
   agent,
   archived,
   panel,
@@ -468,11 +468,11 @@ function BranchActions({
       )}
       {live && (
         <>
-          <BranchButton agent={agent} giveWay={giveWayOf(threeViews, "siblingBranch")} />
+          <SessionButton agent={agent} giveWay={giveWayOf(threeViews, "siblingSession")} />
           <EndButton agent={agent} giveWay={giveWayOf(threeViews, "end")} onChanged={onLifecycle} />
         </>
       )}
-      {/* An ended branch has only this: the agent's thresholds, like every header's toggle. */}
+      {/* An ended session has only this: the agent's thresholds, like every header's toggle. */}
       <DetailsToggle panel={panel} giveWay={giveWayOf(threeViews, "details")} />
       {actionsMenu}
     </>

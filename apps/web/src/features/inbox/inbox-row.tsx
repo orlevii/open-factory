@@ -7,9 +7,9 @@ import { AttributedSender } from "@/components/attributed-sender";
 import { usePlainMentions } from "@/components/mention/plain-mentions";
 import { ROW_GRID } from "@/components/row-grid";
 import { SystemMark } from "@/components/wordmark";
-import { deletedName } from "@/features/branches/copy";
-import { DeletedName } from "@/features/branches/deleted-name";
 import { formatInboxTime } from "@/features/session/format";
+import { deletedName } from "@/features/sessions/copy";
+import { DeletedName } from "@/features/sessions/deleted-name";
 import { StatusLabel } from "@/features/tasks/status-label";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { skipFocusPreload } from "@/lib/row-nav";
@@ -155,7 +155,7 @@ function ContextLine({
   return null;
 }
 
-/** A sender as a screen reader hears it: `@handle`, a deleted branch's marked name, or a hidden Chief of Staff's
+/** A sender as a screen reader hears it: `@handle`, a deleted session's marked name, or a hidden Chief of Staff's
  *  owner label. */
 const whoOf = (from: InboxItem["from"]) =>
   "private" in from
@@ -312,7 +312,7 @@ function RowLink({
   common,
   children,
 }: {
-  /** Null for a deleted branch's item with no parent to open (B4 Q132): the row is no link. */
+  /** Null for a deleted session's item with no parent to open (B4 Q132): the row is no link. */
   link: InboxItem["link"] | null;
   /** A notice whose action lives only in the Inbox: the row opens its pane, at every width. */
   fullWidth: boolean;
@@ -368,7 +368,7 @@ function RowLink({
 }
 
 /**
- * B4 Q132: a row with nothing to open (a deleted branch whose parent the viewer can't see): a button, not a link. Row
+ * B4 Q132: a row with nothing to open (a deleted session whose parent the viewer can't see): a button, not a link. Row
  * navigation reaches it like the links; a click or Enter reads it and, at 1024px and up, selects it; it never navigates.
  */
 function NoLinkRow({ common, children }: { common: RowCommon; children: ReactNode }) {

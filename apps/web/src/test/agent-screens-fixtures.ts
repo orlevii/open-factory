@@ -125,7 +125,7 @@ export interface World {
   projects?: ReturnType<typeof project>[];
   secrets?: SecretSummary[];
   users?: unknown[];
-  /** Deleted branches the principals cache still names (B4 Q117): the stored name as handle, flagged `deleted`. */
+  /** Deleted sessions the principals cache still names (B4 Q117): the stored name as handle, flagged `deleted`. */
   deleted?: { ref: string; name: string }[];
   /** Team settings over `teamSettings()`: local refused. */
   team?: Partial<TeamSettingsDto>;

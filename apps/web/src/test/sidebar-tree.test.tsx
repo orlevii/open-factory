@@ -664,16 +664,16 @@ test("phone: closing a long-pressed row's drawer returns focus to that row, not 
   }
 });
 
-// Branch rows.
-const branchOf = (parent: string, name: string, over: Partial<AgentSummary> = {}) =>
+// Session rows.
+const sessionOf = (parent: string, name: string, over: Partial<AgentSummary> = {}) =>
   agentSummary({
     handle: `${parent}-${name}`,
     displayName: `Alpha · ${name}`,
-    kind: "branch",
+    kind: "session",
     reportsTo: { kind: "agent", ref: refFor(parent), handle: parent },
-    branch: {
+    session: {
       name,
-      briefLine: `Look into ${name}…`,
+      firstLine: `Look into ${name}…`,
       parentRef: refFor(parent),
       startedAt: "2026-12-10T10:00:00.000Z",
       parentArchived: false,
@@ -681,22 +681,22 @@ const branchOf = (parent: string, name: string, over: Partial<AgentSummary> = {}
     ...over,
   });
 
-test("a branch row shows the branch glyph in the chevron slot, hidden from screen readers", async () => {
-  setup({ list: [...agents(), branchOf("a", "pricing")] });
+test("a session row shows the session glyph in the chevron slot, hidden from screen readers", async () => {
+  setup({ list: [...agents(), sessionOf("a", "pricing")] });
   await screen.findByRole("tree");
   const el = rowEl("a-pricing") as HTMLElement;
-  const glyph = el.querySelector("[data-branch-glyph]");
+  const glyph = el.querySelector("[data-session-glyph]");
   expect(glyph).toHaveAttribute("aria-hidden", "true");
   expect(el.querySelector('[role="img"]')).toBeNull();
-  expect(rowEl("b")?.querySelector("[data-branch-glyph]")).toBeNull();
+  expect(rowEl("b")?.querySelector("[data-session-glyph]")).toBeNull();
 });
 
-test("a branch row wears its parent's face; its own summary carries the colour and image the server mirrors", async () => {
+test("a session row wears its parent's face; its own summary carries the colour and image the server mirrors", async () => {
   const [a, ...rest] = agents();
   // Auto colour and no image on both: the face alone is seeded from a ref, so equal faces mean the parent's seed.
   const parent = { ...a, color: null, avatarVersion: null } as AgentSummary;
   setup({
-    list: [parent, ...rest, branchOf("a", "pricing", { color: null, avatarVersion: null })],
+    list: [parent, ...rest, sessionOf("a", "pricing", { color: null, avatarVersion: null })],
   });
   await screen.findByRole("tree");
   const faceOf = (r: string) => rowEl(r)?.querySelector("[data-agent-avatar] svg")?.outerHTML;
@@ -706,45 +706,45 @@ test("a branch row wears its parent's face; its own summary carries the colour a
   expect(faceOf("b")).not.toBe(faceOf("a"));
 });
 
-test("a branch row's image is its own URL (the server serves the parent's file there)", async () => {
-  setup({ list: [...agents(), branchOf("a", "pricing", { color: 5, avatarVersion: "v7" })] });
+test("a session row's image is its own URL (the server serves the parent's file there)", async () => {
+  setup({ list: [...agents(), sessionOf("a", "pricing", { color: 5, avatarVersion: "v7" })] });
   await screen.findByRole("tree");
   expect(rowEl("a-pricing")?.querySelector("[data-agent-avatar] img")?.getAttribute("src")).toBe(
     `/api/agents/${encodeURIComponent(refFor("a-pricing"))}/avatar.svg?v=v7`,
   );
 });
 
-test("a branch with a spawned worker keeps its glyph: the chevron takes the slot, the glyph follows the name", async () => {
+test("a session with a spawned worker keeps its glyph: the chevron takes the slot, the glyph follows the name", async () => {
   const worker = agentSummary({
     handle: "worker-ab12c",
     displayName: "worker-ab12c",
     kind: "ephemeral",
     reportsTo: { kind: "agent", ref: refFor("a-pricing"), handle: "a-pricing" },
   });
-  setup({ list: [...agents(), branchOf("a", "pricing"), worker] });
+  setup({ list: [...agents(), sessionOf("a", "pricing"), worker] });
   await screen.findByRole("tree");
   const el = rowEl("a-pricing") as HTMLElement;
   expect(el).toHaveAttribute("aria-expanded");
   expect(el.querySelector("[data-chevron]")).not.toBeNull();
-  const glyph = el.querySelector("[data-branch-glyph]");
+  const glyph = el.querySelector("[data-session-glyph]");
   expect(glyph).toHaveAttribute("aria-hidden", "true");
   // after the name, not in the slot: the avatar stays the row's second item, as on its siblings
   expect(el.querySelector("[data-name-line]")?.contains(glyph)).toBe(true);
   // a parent with children has a chevron and no glyph
-  expect(rowEl("a")?.querySelector("[data-branch-glyph]")).toBeNull();
+  expect(rowEl("a")?.querySelector("[data-session-glyph]")).toBeNull();
 });
 
-test("a branch row's screen-reader text says branch of Alpha once", async () => {
-  setup({ list: [...agents(), branchOf("a", "pricing")] });
+test("a session row's screen-reader text says session of Alpha once", async () => {
+  setup({ list: [...agents(), sessionOf("a", "pricing")] });
   await screen.findByRole("tree");
   const el = rowEl("a-pricing") as HTMLElement;
-  expect(el.textContent?.match(/branch of Alpha/g)).toHaveLength(1);
+  expect(el.textContent?.match(/session of Alpha/g)).toHaveLength(1);
 });
 
-test("a parent's branches come after its reports, oldest first, whatever their names", async () => {
+test("a parent's sessions come after its reports, oldest first, whatever their names", async () => {
   const at = (name: string, startedAt: string) => {
-    const b = branchOf("a", name);
-    return { ...b, branch: b.branch && { ...b.branch, startedAt } };
+    const b = sessionOf("a", name);
+    return { ...b, session: b.session && { ...b.session, startedAt } };
   };
   const late = at("aaa", "2026-12-10T12:00:00.000Z");
   const early = at("zzz", "2026-12-10T09:00:00.000Z");
@@ -757,8 +757,8 @@ test("a parent's branches come after its reports, oldest first, whatever their n
   expect(order.indexOf(refFor("a-zzz"))).toBeLessThan(order.indexOf(refFor("a-aaa")));
 });
 
-test("a branch's tooltip drops reports-to and adds the brief line as the server sent it", async () => {
-  setup({ list: [...agents(), branchOf("a", "pricing", { handle: "a-pricing" })] });
+test("a session's tooltip drops reports-to and adds the brief line as the server sent it", async () => {
+  setup({ list: [...agents(), sessionOf("a", "pricing", { handle: "a-pricing" })] });
   await screen.findByRole("tree");
   await userEvent.hover(
     within(rowEl("a-pricing") as HTMLElement).getByText("Alpha", {
@@ -772,8 +772,8 @@ test("a branch's tooltip drops reports-to and adds the brief line as the server 
   expect(tip.textContent).not.toMatch(/…”…|……/);
 });
 
-test("a branch's name keeps its tail: the head truncates", async () => {
-  setup({ list: [...agents(), branchOf("a", "pricing")] });
+test("a session's name keeps its tail: the head truncates", async () => {
+  setup({ list: [...agents(), sessionOf("a", "pricing")] });
   await screen.findByRole("tree");
   const name = within(rowEl("a-pricing") as HTMLElement).getByText("Alpha", {
     selector: "span.truncate",
@@ -786,8 +786,8 @@ test("a branch's name keeps its tail: the head truncates", async () => {
   ).toBeInTheDocument();
 });
 
-test("a branch with unread shows in the rail as an avatar with no glyph", async () => {
-  const b = branchOf("a", "pricing");
+test("a session with unread shows in the rail as an avatar with no glyph", async () => {
+  const b = sessionOf("a", "pricing");
   setup({
     list: [...agents(), b],
     byAgent: { [b.ref]: 1 },
@@ -796,6 +796,6 @@ test("a branch with unread shows in the rail as an avatar with no glyph", async 
   const rail = await screen.findByRole("navigation", { name: "Agents" });
   const link = within(rail).getByRole("link", { name: /Alpha · pricing/ });
   expect(link).toHaveAttribute("href", `/agents/${b.ref}/chat`);
-  expect(link.querySelector("[data-branch-glyph]")).toBeNull();
+  expect(link.querySelector("[data-session-glyph]")).toBeNull();
   expect(link.querySelector("img, svg, [data-avatar]")).not.toBeNull();
 });

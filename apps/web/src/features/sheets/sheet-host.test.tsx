@@ -409,7 +409,8 @@ test.each([
     await shell();
     sheetBodies["new-task"] = {
       ...sheetBodies["new-task"]!,
-      description: () => "A branch of @of-cpo for one topic, long enough to fill the header's row.",
+      description: () =>
+        "A session of @of-cpo for one topic, long enough to fill the header's row.",
     };
     act(() => openSheet({ kind: "new-task" }));
     const panel = await screen.findByRole("dialog", { name: "New task" });

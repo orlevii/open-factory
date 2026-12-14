@@ -1,4 +1,4 @@
-import { GitBranch } from "lucide-react";
+import { MessageSquarePlus } from "lucide-react";
 import { z } from "zod";
 import { InlineMentions } from "@/components/mention/inline-mentions";
 import { usePrincipal } from "@/features/principals/use-principal";
@@ -34,7 +34,7 @@ function SessionName({ sessionRef }: { sessionRef: string }) {
 }
 
 /**
- * The agent's own `start_session` call (B5, design §2.6), on the outgoing-block shell like `SpawnBlock`: a GitBranch
+ * The agent's own `start_session` call (B5, design §2.6), on the outgoing-block shell like `SpawnBlock`: a MessageSquarePlus
  * sender line "Started session @of-cpo-pricing" and the brief as Markdown under the usual 40-line clamp. Before the
  * result arrives, and when the call failed, it is the call as `SpawnBlock` shows its own: the session's name as given,
  * the failure's sentence, no new copy.
@@ -64,7 +64,7 @@ export function SessionBlock({
       rowProps={rowProps}
       sender={
         <>
-          <GitBranch aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          <MessageSquarePlus aria-hidden="true" className="size-3.5 text-muted-foreground" />
           <span>
             {done ? (
               <>

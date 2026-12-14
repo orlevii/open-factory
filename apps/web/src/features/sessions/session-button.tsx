@@ -1,6 +1,6 @@
 import type { AgentSummary } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, GitBranch } from "lucide-react";
+import { Archive, Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -49,7 +49,7 @@ export function SessionButton({ agent, giveWay }: { agent: AgentSummary; giveWay
         });
       }}
     >
-      <GitBranch aria-hidden="true" />
+      <Plus aria-hidden="true" />
       {SESSION_LABEL}
     </Button>
   );

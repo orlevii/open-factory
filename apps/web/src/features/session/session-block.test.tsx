@@ -92,15 +92,18 @@ const textOf = (el: Element) => {
   return copy.textContent?.replace(/\s+/g, " ").trim();
 };
 
-test("the session block reads Started session @of-cpo-pricing with the GitBranch glyph", async () => {
+test("the session block reads Started session @of-cpo-pricing with the MessageSquarePlus glyph", async () => {
   await open([{ type: "turn_started" }, startSession(), result(ok())], /Work out/);
   const block = screen.getByRole("article", { name: "Started session @of-cpo-pricing" });
   const sender = block.firstElementChild as HTMLElement;
   expect(textOf(sender.querySelector(":scope > span") as Element)).toBe(
     "Started session @of-cpo-pricing",
   );
-  expect(sender.querySelector("svg.lucide-git-branch")).toHaveAttribute("aria-hidden", "true");
-  expect(sender.querySelector("svg.lucide-git-fork")).toBeNull();
+  expect(sender.querySelector("svg.lucide-message-square-plus")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  expect(sender.querySelector("svg.lucide-git-branch")).toBeNull();
   expect(within(block).getByRole("link", { name: "Open @of-cpo-pricing's chat" })).toHaveAttribute(
     "href",
     `/agents/${SESSION_REF}/chat`,

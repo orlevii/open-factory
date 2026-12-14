@@ -282,7 +282,7 @@ test("Ended sessions · 12 starts collapsed and remembers being opened for this 
   expect(screen.queryByRole("link")).toBeNull();
   await userEvent.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "true");
-  expect(localStorage.getItem(`bwn.branches.archived.v1:${a.ref}`)).toBe("1");
+  expect(localStorage.getItem(`bwn.sessions.ended.v1:${a.ref}`)).toBe("1");
   first.unmount();
   setup(a, list([], archivedList(12)));
   expect(await screen.findByRole("button", { name: "Ended sessions · 12" })).toHaveAttribute(

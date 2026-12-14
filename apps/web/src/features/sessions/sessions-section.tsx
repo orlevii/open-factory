@@ -20,7 +20,7 @@ export const LIVE_VISIBLE = 5;
 export const ARCHIVED_PAGE = 10;
 
 /** The per-browser, per-parent state of the Archived disclosure. Versioned: a later shape gets a new key. */
-const archivedKey = (parentRef: string) => `bwn.branches.archived.v1:${parentRef}`;
+const archivedKey = (parentRef: string) => `bwn.sessions.ended.v1:${parentRef}`;
 function readOpen(parentRef: string): boolean {
   try {
     return localStorage.getItem(archivedKey(parentRef)) === "1";

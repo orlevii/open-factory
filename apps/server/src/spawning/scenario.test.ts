@@ -23,12 +23,14 @@ import { SYSTEM } from "../principals/viewer.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { agentRefOf, agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { A_HUMAN, seedTestUser } from "../test/principals.ts";
+import { grantedNames } from "../test/secrets-line.ts";
 import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
 
-/** The secret env names a process's instructions name (its Claude config dir's CLAUDE.md): none is `[]`. */
+/** The secret names a process's instructions name (its Claude config dir's CLAUDE.md): none is `[]`. */
 const namedIn = (p: FakeProcess): string[] => {
   const md = readFileSync(path.join(p.spec.env.CLAUDE_CONFIG_DIR ?? "", "CLAUDE.md"), "utf8");
-  return /Environment variables provided to you: ([^\n]*?)\. /.exec(md)?.[1]?.split(", ") ?? [];
+  expect(md).not.toContain("Environment variables provided to you");
+  return grantedNames(md) ?? [];
 };
 
 let t: Awaited<ReturnType<typeof makeTestApp>> | undefined;

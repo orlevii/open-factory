@@ -24,6 +24,7 @@ import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principals.ts";
+import { secretsLine } from "../test/secrets-line.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import { agentConfigDir, claudeConfigDir, dockerDataDir, toolsDir } from "../workspace/paths.ts";
 import { Workspace } from "../workspace/workspace.ts";
@@ -260,7 +261,8 @@ test("assembles the spec: env has the decrypted credential, a secret only by nam
   expect(spec.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-1");
   expect(spec.credentialId).toBe("c1");
   expect(spec.env).not.toHaveProperty("GH_TOKEN");
-  expect(md(agent)).toContain("Environment variables provided to you: GH_TOKEN.");
+  expect(md(agent)).toContain(secretsLine(["GH_TOKEN"]));
+  expect(md(agent)).not.toContain("Environment variables provided to you");
   expect(spec.cwd).toBe(workspace.workdir(testRef(agent.id)));
   expect(spec.runtime).toBe("local");
   expect(md(agent)).toContain("# Persona");
@@ -280,9 +282,17 @@ test.each(["local", "docker"] as const)(
     expect(Object.values(spec.env)).not.toContain(SYNTHETIC);
     expect(spec.env.GH_TOKEN).toBeUndefined();
     // The name still reaches the instructions.
-    expect(md(a)).toContain("Environment variables provided to you: GH_TOKEN.");
+    expect(md(a)).toContain(secretsLine(["GH_TOKEN"]));
   },
 );
+
+test("an agent with no grants gets no secrets line", async () => {
+  const a = await seedAgent({ yaml: "harness: claude\nruntime: local\n" });
+  await prepareStart(a, { agentToken: "tok" });
+  expect(md(a)).toContain("## Your workspace");
+  expect(md(a)).not.toContain("Secrets granted to you");
+  expect(md(a)).not.toContain("Environment variables provided to you");
+});
 
 test("a missing secret still fails the start with today's sentence", async () => {
   await t.sql`delete from secrets where key = 'gh-work'`;
@@ -449,7 +459,7 @@ test("a kit's secret is named to the agent but not in its env, and a later kit's
   expect(spec.env).not.toHaveProperty("NPM_TOKEN");
   expect(Object.values(spec.env)).not.toContain("npm-1");
   expect(spec.env.GH_TOKEN).toBe("plain");
-  expect(md(a)).toContain("Environment variables provided to you: NPM_TOKEN.");
+  expect(md(a)).toContain(secretsLine(["NPM_TOKEN"]));
   // The own layer is last: its secret wins over the kit's literal, so the literal leaves the env.
   writeConfig(
     a,
@@ -458,7 +468,7 @@ test("a kit's secret is named to the agent but not in its env, and a later kit's
   );
   const own = await prepareStart(a, { agentToken: "tok" });
   expect(own.env).not.toHaveProperty("GH_TOKEN");
-  expect(md(a)).toMatch(/Environment variables provided to you: .*GH_TOKEN/);
+  expect(md(a)).toMatch(/Secrets granted to you: .*GH_TOKEN/);
 });
 
 test("the default kit's env reaches every agent; its MCP servers and projects too", async () => {
@@ -567,7 +577,7 @@ test("a deleted kits/default is re-created and the agent starts", async () => {
   await kits.scan();
   rmSync(path.join(home, "kits", "default"), { recursive: true });
   await prepareStart(agent, { agentToken: "tok" });
-  expect(md(agent)).toContain("Environment variables provided to you: GH_TOKEN.");
+  expect(md(agent)).toContain(secretsLine(["GH_TOKEN"]));
   expect(readFileSync(path.join(home, "kits", "default", "kit.yaml"), "utf8")).toContain(
     "Every agent carries this kit first.",
   );
@@ -767,7 +777,7 @@ test("two env names assigned the same key are both named, and neither value is i
   );
   const spec = await prepareStart(agent, { agentToken: "tok" });
   expect(Object.values(spec.env)).not.toContain("gh-1");
-  expect(md(agent)).toContain("Environment variables provided to you: GH_TOKEN, GITHUB_TOKEN.");
+  expect(md(agent)).toContain(secretsLine(["GH_TOKEN", "GITHUB_TOKEN"]));
 });
 
 test("two keys under two env names: both are checked and named, neither value is in the env", async () => {
@@ -779,9 +789,7 @@ test("two keys under two env names: both are checked and named, neither value is
   const spec = await prepareStart(agent, { agentToken: "tok" });
   expect(Object.values(spec.env)).not.toContain("gh-1");
   expect(Object.values(spec.env)).not.toContain("npm-1");
-  expect(md(agent)).toContain(
-    "Environment variables provided to you: GH_TOKEN, GH_TOKEN_PERSONAL.",
-  );
+  expect(md(agent)).toContain(secretsLine(["GH_TOKEN", "GH_TOKEN_PERSONAL"]));
 });
 
 /** Every string an AgentStartError carries outward: its message, diagnosis and detail. */
@@ -993,7 +1001,7 @@ test("a child's start: its own secrets (the spawner holds only GH_TOKEN), only i
   expect(settings.permissions.deny).not.toContain("Bash(rm:*)");
   expect(settings.permissions.deny).toContain("Bash(curl:*)");
   expect(JSON.stringify(settings.autoMode)).not.toContain("Never push to main");
-  expect(md(child)).toContain("Environment variables provided to you: GH_TOKEN, NPM_TOKEN.");
+  expect(md(child)).toContain(secretsLine(["GH_TOKEN", "NPM_TOKEN"]));
   expect(projectLink(child)).not.toBeNull();
   // The spawner's agent.yaml drops the project: the child's next start drops it too.
   writeConfig(
@@ -1168,7 +1176,7 @@ test("a loaded spawner's config moving on never narrows the child's secrets", as
   // The spawner's config moved on: it dropped its secrets.
   writeConfig(agent, "agent.yaml", "harness: claude\nruntime: local\n");
   await prepareStart(child, { agentToken: "tok" });
-  expect(md(child)).toContain("Environment variables provided to you: GH_TOKEN, NPM_TOKEN.");
+  expect(md(child)).toContain(secretsLine(["GH_TOKEN", "NPM_TOKEN"]));
 });
 
 test("spawning is computed from the effective config being prepared, not from started", async () => {
@@ -1187,7 +1195,7 @@ test("a spawned agent reads its own secrets, never its spawner's", async () => {
   );
   const child = await seedChild("harness: claude\nruntime: local\nsecrets:\n  GH_TOKEN: gh-work\n");
   const spec = await prepareStart(child, { agentToken: "tok" });
-  expect(md(child)).toContain("Environment variables provided to you: GH_TOKEN.");
+  expect(md(child)).toContain(secretsLine(["GH_TOKEN"]));
   expect(spec.env).not.toHaveProperty("NPM_TOKEN");
   expect(spec.env).not.toHaveProperty("EXTRA");
   expect(Object.values(spec.env)).not.toContain("npm-1");

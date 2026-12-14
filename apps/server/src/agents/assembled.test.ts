@@ -9,6 +9,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import WebSocket from "ws";
 import { listenOrClose } from "../shutdown.ts";
 import { agentRefOf, makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
+import { grantedNames } from "../test/secrets-line.ts";
 import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
 import { TURN_CUT_OFF } from "./notices.ts";
 
@@ -353,11 +354,12 @@ test("assembled: a listen that fails after the boot woke an agent closes the app
 
 const GH_ACME = "fake-acme-bot-value";
 const GH_PERSONAL = "fake-personal-value";
-/** The env names a start told its agent about: the instructions' line, read from the start's Claude config dir. */
-const namedIn = (env: Record<string, string | undefined>) =>
-  /Environment variables provided to you: ([^\n]*?)\. /.exec(
-    readFileSync(path.join(env.CLAUDE_CONFIG_DIR ?? "", "CLAUDE.md"), "utf8"),
-  )?.[1];
+/** The secret names a start told its agent about, joined by ", ": the instructions' line, read from the start's Claude config dir. `undefined` is "no line"; a positive test must `toBe` a string, so it can't pass vacuously. */
+const namedIn = (env: Record<string, string | undefined>) => {
+  const md = readFileSync(path.join(env.CLAUDE_CONFIG_DIR ?? "", "CLAUDE.md"), "utf8");
+  expect(md).not.toContain("Environment variables provided to you");
+  return grantedNames(md)?.join(", ");
+};
 
 test("assembled secrets: two GitHub tokens are named to the process under their own env names, their values never in its env; a display-name edit restarts nothing", async () => {
   const f = createFakeClaude({ scenario: "reply" });

@@ -71,7 +71,7 @@ Shared workspace and configuration; per-session process dir, instruction file an
 1. Checks as today: a live persistent agent that isn't a Chief of Staff, the harness can start one, the name usable.
 2. Insert the principal and row (3.2) with `started_from`, under the agent's row lock as today.
 3. **From main:** the snapshot, exactly PR 1's cut of **main's** current session file (never the caller's: Or B leaves no "from this session", so a session started by an agent in a session still forks main) (TL). A fork that can't be cut fails the start: for an agent the tool refuses with the CPO's text (5.1); for a person the sheet offers "Start empty instead". The refusal "can branch once it finishes a turn" stays for a main with no completed turn, renamed.
-   **Empty:** no snapshot and no cut. The session's process dir and instruction file are written as for a fork, and on Claude the memory link to main's memory is made (ADR 0051).
+   **Empty:** no snapshot and no cut. The session's process dir and instruction file are written as for a fork, and on Claude the memory link to main's memory is made (ADR 0051). The runtime's refusal to start a session with no session of its own and no fork to take (B2 Q90, the `fork_failed` path) applies to From-main sessions only: an Empty session's first start is a fresh conversation.
 4. The parent hears of it as today (`peer_joined`, renamed copy).
 5. With a first message, it is delivered as the starter's message, as the brief is today, and the session starts working. With none, nothing is delivered and **no process starts**: the session is hibernated until someone writes to it (P, 4). A From-main session's fork is still cut at Start, so it holds main's context as of then.
 
@@ -164,11 +164,13 @@ End, restore and delete stay the agent archive, unarchive and delete routes.
 
 ## 9. Stack
 
-1. `fix/sessions-compact-anchor` (#422): the fork cut at the file's last clean point.
-2. `refactor/sessions-rename`: this spec, then the rename end to end with no behaviour change (kind, columns, modules, routes, tools, instructions, strings, the ↳ mark, docs, DESIGN.md §10).
-3. `feat/sessions-server`: 3.1's columns (`started_by`, `started_from`, the brief columns gone, the derived first message), 3.2 handles, 4 (Empty, optional first message, `from`), 5, 7.1, the end_entry_id deletion.
-4. `feat/sessions-start-over`: 6.
-5. `feat/sessions-web-sheet`: New session sheet, header, ⌘K, labels.
-6. `feat/sessions-web-page`: Sessions page, Agent details panel, Start over UI.
+Numbered as the stack is tracked (PR 2 was folded into PR 3: the spec sits at its bottom).
 
-Each branch is stacked on the one below.
+1. #422 `fix/sessions-compact-anchor`: the fork cut at the file's last clean point.
+3. #423 `refactor/sessions-rename`: this spec, then the rename end to end with no behaviour change (kind, columns but the brief ones, modules, routes, tools, instructions, strings, the ↳ mark, docs, DESIGN.md §10).
+4. `feat/sessions-server`: 3.1's columns (`started_by`, `started_from`, the brief columns gone, the derived first message), 3.2 handles, 4 (Empty, optional first message and name, `from`), 5, 7.1, the end_entry_id deletion.
+5. `feat/sessions-start-over`: 6.
+6. `feat/sessions-web-sheet`: New session sheet, header, ⌘K, labels.
+7. `feat/sessions-web-page`: Sessions page, Agent details panel, Start over UI.
+
+Each branch is stacked on the one below. The plan: `docs/superpowers/plans/2026-12-14-sessions.md`.

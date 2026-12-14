@@ -255,15 +255,42 @@ test("a start takes the workspace lock by the owner's ref", async () => {
 
 // ---------- What a start assembles ----------
 
-test("assembles the spec: env has the decrypted credential and secret; files prepared; projects from agent.yaml", async () => {
+test("assembles the spec: env has the decrypted credential, a secret only by name; files prepared; projects from agent.yaml", async () => {
   const spec = await prepareStart(agent, { agentToken: "tok" });
   expect(spec.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-1");
   expect(spec.credentialId).toBe("c1");
-  expect(spec.env.GH_TOKEN).toBe("gh-1");
+  expect(spec.env).not.toHaveProperty("GH_TOKEN");
+  expect(md(agent)).toContain("Environment variables provided to you: GH_TOKEN.");
   expect(spec.cwd).toBe(workspace.workdir(testRef(agent.id)));
   expect(spec.runtime).toBe("local");
   expect(md(agent)).toContain("# Persona");
   expect(projectLink(agent)).not.toBeNull();
+});
+
+test.each(["local", "docker"] as const)(
+  "a started agent's spec env holds no secret value, on %s",
+  async (runtime) => {
+    const SYNTHETIC = "synthetic-gh-0123456789";
+    await t.sql`update secrets set value_enc = ${vault.seal(SYNTHETIC, "secrets:s1")} where id = 's1'`;
+    const a = await seedAgent({
+      yaml: `harness: claude\nruntime: ${runtime}\nsecrets:\n  GH_TOKEN: gh-work\n`,
+    });
+    const start = runtime === "docker" ? prepareDockerStart : prepareStart;
+    const spec = await start(a, { agentToken: "tok" });
+    expect(Object.values(spec.env)).not.toContain(SYNTHETIC);
+    expect(spec.env.GH_TOKEN).toBeUndefined();
+    // The name still reaches the instructions.
+    expect(md(a)).toContain("Environment variables provided to you: GH_TOKEN.");
+  },
+);
+
+test("a missing secret still fails the start with today's sentence", async () => {
+  await t.sql`delete from secrets where key = 'gh-work'`;
+  await expect(prepareStart(agent, { agentToken: "tok" })).rejects.toMatchObject({
+    name: "AgentStartError",
+    message: "Secret for GH_TOKEN isn't set. Add it in Settings → Secrets.",
+    fix: "secrets",
+  });
 });
 
 test("an agent's own projects list decides its project links", async () => {
@@ -301,11 +328,11 @@ test("an api_key credential sets ANTHROPIC_API_KEY only", async () => {
   expect(env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
 });
 
-test("yaml env entries are in the process env beside the secrets", async () => {
+test("yaml env entries are in the process env; the secrets beside them are not", async () => {
   writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  LOG_LEVEL: debug\n`);
   const spec = await prepareStart(agent, { agentToken: "tok" });
   expect(spec.env.LOG_LEVEL).toBe("debug");
-  expect(spec.env.GH_TOKEN).toBe("gh-1");
+  expect(spec.env).not.toHaveProperty("GH_TOKEN");
 });
 
 test("a name set in both env: and secrets: of one agent.yaml fails with the invalid-config copy", async () => {
@@ -377,21 +404,24 @@ function writeKit(name: string, yaml: string, mcp?: unknown) {
 const MISSING_KIT = "A kit this agent carries is missing. Fix it in Configure.";
 const KIT_ERRORS = "A kit this agent carries has errors. Fix it in Kits.";
 
-test("the start env has a kit secret's value, and a later kit's literal overrides another", async () => {
+test("a kit's secret is named to the agent but not in its env, and a later kit's literal overrides another", async () => {
   writeKit("one", "secrets:\n  NPM_TOKEN: npm\n  GH_TOKEN: gh-work\n");
   writeKit("two", "env:\n  GH_TOKEN: plain\n");
   const a = await seedAgent({ yaml: "harness: claude\nruntime: local\nkits: [one, two]\n" });
   const spec = await prepareStart(a, { agentToken: "tok" });
-  expect(spec.env.NPM_TOKEN).toBe("npm-1");
+  expect(spec.env).not.toHaveProperty("NPM_TOKEN");
+  expect(Object.values(spec.env)).not.toContain("npm-1");
   expect(spec.env.GH_TOKEN).toBe("plain");
   expect(md(a)).toContain("Environment variables provided to you: NPM_TOKEN.");
-  // The own layer is last: its secret wins over the kit's literal.
+  // The own layer is last: its secret wins over the kit's literal, so the literal leaves the env.
   writeConfig(
     a,
     "agent.yaml",
     "harness: claude\nruntime: local\nkits: [one, two]\nsecrets:\n  GH_TOKEN: gh-work\n",
   );
-  expect((await prepareStart(a, { agentToken: "tok" })).env.GH_TOKEN).toBe("gh-1");
+  const own = await prepareStart(a, { agentToken: "tok" });
+  expect(own.env).not.toHaveProperty("GH_TOKEN");
+  expect(md(a)).toMatch(/Environment variables provided to you: .*GH_TOKEN/);
 });
 
 test("the default kit's env reaches every agent; its MCP servers and projects too", async () => {
@@ -499,8 +529,8 @@ test("a deleted kits/default is re-created and the agent starts", async () => {
   rmSync(path.join(home, "kits", "default"), { recursive: true });
   await kits.scan();
   rmSync(path.join(home, "kits", "default"), { recursive: true });
-  const spec = await prepareStart(agent, { agentToken: "tok" });
-  expect(spec.env.GH_TOKEN).toBe("gh-1");
+  await prepareStart(agent, { agentToken: "tok" });
+  expect(md(agent)).toContain("Environment variables provided to you: GH_TOKEN.");
   expect(readFileSync(path.join(home, "kits", "default", "kit.yaml"), "utf8")).toContain(
     "Every agent carries this kit first.",
   );
@@ -526,8 +556,7 @@ test("effectiveHash never holds a secret value: a kit's and the agent's own vaul
     yaml: "harness: claude\nruntime: local\nkits: [one]\nsecrets:\n  OWN_TOKEN: deploy\n",
   });
   const spec = await prepareStart(a, { agentToken: "tok" });
-  expect(spec.env.DEPLOY_TOKEN).toBe(VALUE);
-  expect(spec.env.OWN_TOKEN).toBe(VALUE);
+  expect(Object.values(spec.env)).not.toContain(VALUE);
   expect(effectiveHashInput(spec.effective)).toContain("deploy");
   expect(effectiveHashInput(spec.effective)).not.toContain(VALUE);
   expect(canonicalJson(spec.effective)).not.toContain(VALUE);
@@ -693,27 +722,29 @@ test.each([
 
 // ---------- Secrets by key (spec §5.5, §6) ----------
 
-test("two env names assigned the same key both get its value", async () => {
+test("two env names assigned the same key are both named, and neither value is in the env", async () => {
   writeConfig(
     agent,
     "agent.yaml",
     "harness: claude\nruntime: local\nsecrets:\n  GH_TOKEN: gh-work\n  GITHUB_TOKEN: gh-work\n",
   );
   const spec = await prepareStart(agent, { agentToken: "tok" });
-  expect(spec.env.GH_TOKEN).toBe("gh-1");
-  expect(spec.env.GITHUB_TOKEN).toBe("gh-1");
+  expect(Object.values(spec.env)).not.toContain("gh-1");
   expect(md(agent)).toContain("Environment variables provided to you: GH_TOKEN, GITHUB_TOKEN.");
 });
 
-test("two keys under two env names: each env var gets its own secret's value", async () => {
+test("two keys under two env names: both are checked and named, neither value is in the env", async () => {
   writeConfig(
     agent,
     "agent.yaml",
     "harness: claude\nruntime: local\nsecrets:\n  GH_TOKEN: gh-work\n  GH_TOKEN_PERSONAL: npm\n",
   );
   const spec = await prepareStart(agent, { agentToken: "tok" });
-  expect(spec.env.GH_TOKEN).toBe("gh-1");
-  expect(spec.env.GH_TOKEN_PERSONAL).toBe("npm-1");
+  expect(Object.values(spec.env)).not.toContain("gh-1");
+  expect(Object.values(spec.env)).not.toContain("npm-1");
+  expect(md(agent)).toContain(
+    "Environment variables provided to you: GH_TOKEN, GH_TOKEN_PERSONAL.",
+  );
 });
 
 /** Every string an AgentStartError carries outward: its message, diagnosis and detail. */
@@ -919,8 +950,8 @@ async function seedChild(yaml = CHILD_YAML) {
 test("a child's start: its own secrets (the spawner holds only GH_TOKEN), only its own rules in settings.json, projects = spawner's current", async () => {
   const child = await seedChild();
   const spec = await prepareStart(child, { agentToken: "tok" });
-  expect(spec.env.GH_TOKEN).toBe("gh-1");
-  expect(spec.env.NPM_TOKEN).toBe("npm-1");
+  expect(spec.env).not.toHaveProperty("GH_TOKEN");
+  expect(spec.env).not.toHaveProperty("NPM_TOKEN");
   const settings = settingsOf(child);
   expect(settings.permissions.deny).not.toContain("Bash(rm:*)");
   expect(settings.permissions.deny).toContain("Bash(curl:*)");
@@ -1099,9 +1130,8 @@ test("a loaded spawner's config moving on never narrows the child's secrets", as
   loaded.set(agent.id, await resolver.effective(agent)); // secrets { GH_TOKEN }
   // The spawner's config moved on: it dropped its secrets.
   writeConfig(agent, "agent.yaml", "harness: claude\nruntime: local\n");
-  const spec = await prepareStart(child, { agentToken: "tok" });
-  expect(spec.env.GH_TOKEN).toBe("gh-1");
-  expect(spec.env.NPM_TOKEN).toBe("npm-1");
+  await prepareStart(child, { agentToken: "tok" });
+  expect(md(child)).toContain("Environment variables provided to you: GH_TOKEN, NPM_TOKEN.");
 });
 
 test("spawning is computed from the effective config being prepared, not from started", async () => {
@@ -1120,7 +1150,7 @@ test("a spawned agent reads its own secrets, never its spawner's", async () => {
   );
   const child = await seedChild("harness: claude\nruntime: local\nsecrets:\n  GH_TOKEN: gh-work\n");
   const spec = await prepareStart(child, { agentToken: "tok" });
-  expect(spec.env.GH_TOKEN).toBe("gh-1");
+  expect(md(child)).toContain("Environment variables provided to you: GH_TOKEN.");
   expect(spec.env).not.toHaveProperty("NPM_TOKEN");
   expect(spec.env).not.toHaveProperty("EXTRA");
   expect(Object.values(spec.env)).not.toContain("npm-1");

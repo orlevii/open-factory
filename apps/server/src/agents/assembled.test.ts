@@ -353,8 +353,13 @@ test("assembled: a listen that fails after the boot woke an agent closes the app
 
 const GH_ACME = "fake-acme-bot-value";
 const GH_PERSONAL = "fake-personal-value";
+/** The env names a start told its agent about: the instructions' line, read from the start's Claude config dir. */
+const namedIn = (env: Record<string, string | undefined>) =>
+  /Environment variables provided to you: ([^\n]*?)\. /.exec(
+    readFileSync(path.join(env.CLAUDE_CONFIG_DIR ?? "", "CLAUDE.md"), "utf8"),
+  )?.[1];
 
-test("assembled secrets: two GitHub tokens reach the process under their own env names; a display-name edit restarts nothing and changes no env", async () => {
+test("assembled secrets: two GitHub tokens are named to the process under their own env names, their values never in its env; a display-name edit restarts nothing", async () => {
   const f = createFakeClaude({ scenario: "reply" });
   const env = { BROWNIE_CLAUDE_BIN: f.bin };
   const w = await makeTestApp({ env });
@@ -381,8 +386,11 @@ test("assembled secrets: two GitHub tokens reach the process under their own env
     const first = startsOf(f);
     expect(first).toHaveLength(1);
     const e1 = first[0]?.env ?? {};
-    expect(e1.GH_TOKEN).toBe(GH_ACME);
-    expect(e1.GH_TOKEN_PERSONAL).toBe(GH_PERSONAL);
+    expect(e1).not.toHaveProperty("GH_TOKEN");
+    expect(e1).not.toHaveProperty("GH_TOKEN_PERSONAL");
+    expect(Object.values(e1)).not.toContain(GH_ACME);
+    expect(Object.values(e1)).not.toContain(GH_PERSONAL);
+    expect(namedIn(e1)).toBe("GH_TOKEN, GH_TOKEN_PERSONAL");
     const pid = first[0]?.pid ?? 0;
 
     // A display-name edit: the value is the same, so nothing is restarted.
@@ -399,14 +407,15 @@ test("assembled secrets: two GitHub tokens reach the process under their own env
     expect(alive(pid)).toBe(true);
     expect(await statusOf(w.app, c)).toBe("idle");
 
-    // The next start (after a server restart) sees the same env.
+    // The next start (after a server restart) is the same: names only.
     await w.app.close();
     const next = await w.reopen({ env });
     expect((await post(next.app, c, "again")).statusCode).toBe(202);
     await until(async () => startsOf(f).length === 2);
     const e2 = startsOf(f)[1]?.env ?? {};
-    expect(e2.GH_TOKEN).toBe(GH_ACME);
-    expect(e2.GH_TOKEN_PERSONAL).toBe(GH_PERSONAL);
+    expect(Object.values(e2)).not.toContain(GH_ACME);
+    expect(Object.values(e2)).not.toContain(GH_PERSONAL);
+    expect(namedIn(e2)).toBe("GH_TOKEN, GH_TOKEN_PERSONAL");
   } finally {
     await w.close();
   }
@@ -453,7 +462,7 @@ const createSecret = async (app: FastifyInstance, c: string, key: string, value:
   expect(r.statusCode).toBe(201);
 };
 
-test("assembled kits: kit secret reaches carriers: a human adds NEW_TOKEN to kit github; the live carriers restart when idle and start with it, the archived one never starts", async () => {
+test("assembled kits: kit secret reaches carriers by name: a human adds NEW_TOKEN to kit github; the live carriers restart when idle and start told of it, the archived one never starts", async () => {
   const f = createFakeClaude({ scenario: "reply" });
   const env = { BROWNIE_CLAUDE_BIN: f.bin };
   const w = await makeTestApp({ env });
@@ -498,7 +507,7 @@ test("assembled kits: kit secret reaches carriers: a human adds NEW_TOKEN to kit
     );
     for (const handle of ["dev", "ops"]) {
       expect(startsFor(handle)).toHaveLength(1);
-      expect(startsFor(handle)[0]?.env.NEW_TOKEN).toBeUndefined();
+      expect(namedIn(startsFor(handle)[0]?.env ?? {})).toBeUndefined();
     }
 
     // The human's edit: the carriers are idle, so each restarts (hibernates to apply) without a message.
@@ -514,8 +523,12 @@ test("assembled kits: kit secret reaches carriers: a human adds NEW_TOKEN to kit
     );
     for (const handle of ["dev", "ops"]) await message(handle, "again");
     await until(() => startsFor("dev").length === 2 && startsFor("ops").length === 2);
-    for (const handle of ["dev", "ops"])
-      expect(startsFor(handle)[1]?.env.NEW_TOKEN === NEW_TOKEN_VALUE).toBe(true);
+    for (const handle of ["dev", "ops"]) {
+      const started = startsFor(handle)[1]?.env ?? {};
+      expect(started).not.toHaveProperty("NEW_TOKEN");
+      expect(Object.values(started).includes(NEW_TOKEN_VALUE)).toBe(false);
+      expect(namedIn(started)).toBe("NEW_TOKEN");
+    }
     // The archived carrier is never started.
     expect(startsFor("old")).toEqual([]);
     expect(await statusFor("old")).not.toBe("idle");
@@ -708,7 +721,9 @@ test("save as profile and re-create: the copy keeps persona, settings, kits and 
     const dir2 = path.join(agentWorkdir(w.brownieHome, ref2), ".claude-config");
     const start2 = () => startsOf(f).find((s) => s.env.CLAUDE_CONFIG_DIR === dir2);
     await until(async () => start2() !== undefined);
-    expect(start2()?.env.GH_TOKEN).toBe("fake-bot-token-value-q9");
+    expect(start2()?.env).not.toHaveProperty("GH_TOKEN");
+    expect(Object.values(start2()?.env ?? {}).includes("fake-bot-token-value-q9")).toBe(false);
+    expect(namedIn(start2()?.env ?? {})).toBe("GH_TOKEN");
   } finally {
     await w.close();
   }

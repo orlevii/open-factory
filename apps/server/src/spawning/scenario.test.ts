@@ -25,6 +25,12 @@ import { agentRefOf, agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.
 import { A_HUMAN, seedTestUser } from "../test/principals.ts";
 import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
 
+/** The secret env names a process's instructions name (its Claude config dir's CLAUDE.md): none is `[]`. */
+const namedIn = (p: FakeProcess): string[] => {
+  const md = readFileSync(path.join(p.spec.env.CLAUDE_CONFIG_DIR ?? "", "CLAUDE.md"), "utf8");
+  return /Environment variables provided to you: ([^\n]*?)\. /.exec(md)?.[1]?.split(", ") ?? [];
+};
+
 let t: Awaited<ReturnType<typeof makeTestApp>> | undefined;
 /** Temp dirs the cross-harness helpers make; removed after each test. */
 const tmpDirs: string[] = [];
@@ -283,7 +289,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
   ).toEqual([["@lead", "manager"]]);
 });
 
-test("spawn grants kit and default secrets and lists the profile's kits: the child has them, the spawner none", async () => {
+test("spawn grants kit and default secrets and lists the profile's kits: the child is told of them by name, the spawner of none", async () => {
   const driver = new FakeDriver();
   t = await makeTestApp({ harnesses: { claude: { driver } } });
   const h = t;
@@ -376,10 +382,11 @@ test("spawn grants kit and default secrets and lists the profile's kits: the chi
   await (await runtimeOf(h.app, out.handle))?.settled();
   const child = driver.startsOf(out.handle).at(-1);
   if (!child) throw new Error("child not started");
-  expect(child.spec.env.FIGMA_TOKEN).toBe(FIGMA);
-  expect(child.spec.env.KIT_TOKEN).toBe("kit-value");
-  expect(ctoProc.spec.env.FIGMA_TOKEN).toBeUndefined();
-  expect(ctoProc.spec.env.KIT_TOKEN).toBeUndefined();
+  // Secret values never reach a process env: the child is told the names, and fetches the values through `bwn run`.
+  expect(Object.values(child.spec.env)).not.toContain(FIGMA);
+  expect(Object.values(child.spec.env)).not.toContain("kit-value");
+  expect(namedIn(child)).toEqual(expect.arrayContaining(["FIGMA_TOKEN", "KIT_TOKEN"]));
+  expect(namedIn(ctoProc)).toEqual([]);
 });
 
 // ---------- kits (T-4 PR 4 done-whens 3 and 4): the real KitIndex, resolver, spawn service and start ----------
@@ -448,7 +455,7 @@ const spawnDesigner = async (h: NonNullable<typeof t>, driver: FakeDriver, cto: 
   return { out, child };
 };
 
-test("designer gets FIGMA_TOKEN: the kit design maps it, the CTO has none in its chain; a default kit secret reaches both", async () => {
+test("designer is told of FIGMA_TOKEN: the kit design maps it, the CTO has none in its chain; a default kit secret is named to both, no value in either env", async () => {
   const driver = new FakeDriver();
   t = await makeTestApp({ harnesses: { claude: { driver } } });
   const h = t;
@@ -473,10 +480,12 @@ test("designer gets FIGMA_TOKEN: the kit design maps it, the CTO has none in its
   const cto = await startCto(h, driver, []);
   const { child } = await spawnDesigner(h, driver, cto);
 
-  expect(child.spec.env.FIGMA_TOKEN === FIGMA).toBe(true);
-  expect(cto.spec.env.FIGMA_TOKEN).toBeUndefined();
-  expect(child.spec.env.EVERYONE_TOKEN === EVERYONE).toBe(true);
-  expect(cto.spec.env.EVERYONE_TOKEN === EVERYONE).toBe(true);
+  for (const p of [child, cto]) {
+    expect(Object.values(p.spec.env).includes(FIGMA)).toBe(false);
+    expect(Object.values(p.spec.env).includes(EVERYONE)).toBe(false);
+  }
+  expect([...namedIn(child)].sort()).toEqual(["EVERYONE_TOKEN", "FIGMA_TOKEN"]);
+  expect(namedIn(cto)).toEqual(["EVERYONE_TOKEN"]);
 });
 
 test("kit projects stay with the spawner: kit design lists acme-web; the CTO holds acme-api only; the child gets acme-api, and the note names acme-web", async () => {

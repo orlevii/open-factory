@@ -219,7 +219,7 @@ export async function deriveInheritance(
 /**
  * Builds the spec for one process start. Holds the agent's workspace lock (keyed by ref)
  * around the whole thing, since Workspace methods take no lock themselves.
- * Never log the spec or its env: it carries decrypted credentials and secrets.
+ * Never log the spec or its env: it carries the decrypted credential and the agent token.
  */
 export function createPrepareStart(d: {
   db: Db;
@@ -329,15 +329,16 @@ export function createPrepareStart(d: {
 
       // Spec §5.5, §7.2, §9: the effective env (the default kit, the kits in order, the agent's own; the last layer
       // wins), a spawned agent's included (its own kits and copied profile map; the spawner's secrets are never read).
-      // A literal goes as it is; an `ENV: key` is looked up, and two names may share a key. A failure names the env var
-      // (only when it is plain enough to show), never the key.
+      // A literal goes into the env as it is. An `ENV: key` is opened only to check it (a missing or undecryptable one
+      // fails the start, naming the env var, never the key): its value is dropped here and never reaches the agent's
+      // env; the agent fetches it through `bwn run`. Only the names go on, to the instructions.
       const literals: Record<string, string> = {};
       for (const { key: env, value } of effective.capabilities.env) {
         if (value.kind === "literal") literals[env] = value.value;
       }
-      const secrets: Record<string, string> = {};
-      for (const g of await openGrantedSecrets(d, effective.capabilities.env))
-        secrets[g.env] = g.value;
+      const secretNames = (await openGrantedSecrets(d, effective.capabilities.env)).map(
+        (g) => g.env,
+      );
 
       // "Your org" is what the agent itself sees (vis §6.2): its own viewer, so no hidden Chief of Staff is a peer.
       const viewer = await viewerOfAgent(d.db, agent.id);
@@ -496,7 +497,7 @@ export function createPrepareStart(d: {
                 maxSchedules: MAX_AGENT_SCHEDULES,
                 minGapMinutes: MIN_AGENT_GAP_MINUTES,
               },
-          secretNames: Object.keys(secrets),
+          secretNames,
           descriptionWrittenBy: writtenBy(agent) ?? null,
           browser: browserOn,
           dockerRuntime: config.runtime === "docker",
@@ -542,7 +543,6 @@ export function createPrepareStart(d: {
             handle: self.handle,
             ref,
             credential,
-            secrets,
             env: literals,
             listenerUrl: docker ? d.config.agentUrl : `http://127.0.0.1:${d.config.agentPort}`,
             ...(docker ? {} : { hostBinDir: hostBinDir(d.config.brownieHome) }),

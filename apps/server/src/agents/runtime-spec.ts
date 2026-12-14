@@ -27,11 +27,10 @@ export function buildAgentEnv(
     ref: string;
     /** What the adapter turns the credential into: env variables to set and names to unset. */
     credential: CredentialDelivery;
-    /** The resolved secret values by env name. Tier-1 names are dropped here too, never passed on. */
-    secrets: Record<string, string>;
     /**
-     * The agent.yaml `env:` (effective config). Lowest precedence: a secret of the same name wins over it, and what
-     * Brownie sets wins over both. Tier-1 names (Brownie-owned, process-critical) are dropped, never passed on.
+     * The agent.yaml `env:` literals (effective config). Lowest precedence: what Brownie sets wins over them. Tier-1
+     * names (Brownie-owned, process-critical) are dropped, never passed on. Secret values never come here: an agent
+     * fetches them through `bwn run` (secret blast radius spec).
      */
     env: Record<string, string>;
     /** Where this agent reaches the agent listener: `BROWNIE_URL`, on both runtimes. */
@@ -44,16 +43,15 @@ export function buildAgentEnv(
   },
   runtime: "local" | "docker",
 ): Record<string, string> {
-  // The resolver already refuses a yaml env or secrets entry with a tier-1 name; dropping them here too keeps a name
-  // Brownie owns (BROWNIE_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
-  const allowed = (m: Record<string, string>) =>
-    Object.fromEntries(Object.entries(m).filter(([k]) => !isReservedEnvName(k)));
+  // The resolver already refuses a yaml env entry with a tier-1 name; dropping them here too keeps a name Brownie
+  // owns (BROWNIE_URL on a local start, LD_PRELOAD) from reaching a process if that check is ever bypassed.
   // Env only here: a credential's files were written by its adapter and are mounted (Docker) or linked (local) by
   // the workspace prepare, so they never reach the process env.
-  const yamlEnv = allowed(extra.env);
-  const secretEnv = allowed(extra.secrets);
-  // The yaml env, then secrets, go in first so nothing a user names can override what Brownie sets below.
-  const env: Record<string, string> = { ...yamlEnv, ...secretEnv };
+  const yamlEnv = Object.fromEntries(
+    Object.entries(extra.env).filter(([k]) => !isReservedEnvName(k)),
+  );
+  // The yaml env goes in first so nothing a user names can override what Brownie sets below.
+  const env: Record<string, string> = { ...yamlEnv };
   // A container gets none of the host's env: the image supplies its own PATH and HOME.
   for (const k of ENV_ALLOWLIST) {
     const v = runtime === "local" ? serverEnv[k] : undefined;
@@ -61,7 +59,7 @@ export function buildAgentEnv(
     else delete env[k];
   }
   Object.assign(env, extra.harnessEnv);
-  for (const k of extra.credential.unset ?? []) delete env[k]; // exactly one credential var, whatever a secret is called
+  for (const k of extra.credential.unset ?? []) delete env[k]; // exactly one credential var
   Object.assign(env, extra.credential.env);
   env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = extra.handle;
   env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = `${extra.ref}@brownie.local`;
@@ -77,12 +75,11 @@ export function buildAgentEnv(
     // The process's MCP token (T2). Never log it.
     env.AGENT_BROWSER_CDP_HEADERS = JSON.stringify({ Authorization: `Bearer ${extra.agentToken}` });
   }
-  // Last, so no secret can override it. Never log it.
+  // Last, so nothing a user names can override it. Never log it.
   env.BROWNIE_AGENT_TOKEN = extra.agentToken;
   // The list in shared is what agent configs and profiles may never set; it must name everything set here.
   for (const k of Object.keys(env))
     if (
-      !(k in secretEnv) &&
       !(k in yamlEnv) &&
       !(ENV_ALLOWLIST as readonly string[]).includes(k) &&
       !isBrownieEnvName(k)

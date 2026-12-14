@@ -322,6 +322,17 @@ test("an MCP reference to a secret or env var raises nothing", async () => {
   expect((await validateProfile(dirWith(files), "tech-lead", ctx)).issues).toEqual([]);
 });
 
+test("a remote server's header naming a non-secret env var raises nothing", async () => {
+  const files = {
+    ...base,
+    "profile.yaml":
+      "harness: claude\ndescription: Leads.\ndisplay_name: X\nsecrets:\n  GH_TOKEN: github-token\nenv:\n  REGION: eu\n",
+    "mcp.json":
+      '{"mcpServers":{"r":{"url":"https://mcp.example.com","headers":{"A":"${REGION}"}}}}',
+  };
+  expect((await validateProfile(dirWith(files), "tech-lead", ctx)).issues).toEqual([]);
+});
+
 test("validateProfile returns the parsed profile.yaml object", async () => {
   const r = await validateProfile(dirWith(base), "tech-lead", ctx);
   expect(r.yaml).toEqual({

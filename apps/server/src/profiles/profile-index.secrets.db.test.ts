@@ -233,6 +233,71 @@ describe("secrets: ENV: key assignments on profile writes", () => {
   });
 });
 
+// Spec 5.5: a secret that can't reach an MCP server is a warning; an agent actor's write or copy is not refused for it.
+describe("a secret that can't reach an MCP server never blocks an agent's write or copy", () => {
+  const REFUSED_MCP = '{"mcpServers":{"gh":{"command":"gh-mcp","args":["${GH}"]}}}\n';
+  const SECRET_YAML =
+    "description: Uses a secret.\nharness: claude\nruntime: docker\nsecrets:\n  GH: github-token\n";
+  beforeAll(async () => {
+    await h.db
+      .insert(schema.secrets)
+      .values({
+        id: randomUUID(),
+        key: "github-token",
+        displayName: "g",
+        valueEnc: Buffer.from("x"),
+      })
+      .onConflictDoNothing();
+  });
+  const refused = (p: Promise<unknown>) =>
+    p.then(
+      () => undefined,
+      (e: unknown) => e as { code: string; extra: { issues: { severity: string }[] } },
+    );
+
+  test("an agent writing the refused mcp.json is saved, and the warning shows on read", async () => {
+    h.write("warn-w", { "profile.yaml": SECRET_YAML, "mcp.json": '{"mcpServers":{}}\n' });
+    await h.idx.scan();
+    const r = await h.idx.writeFile(
+      "warn-w",
+      "mcp.json",
+      REFUSED_MCP,
+      h.hashOf("warn-w", "mcp.json"),
+      agent,
+    );
+    expect(h.read("warn-w", "mcp.json")).toBe(REFUSED_MCP);
+    expect(r.issues.map((i) => i.severity)).toEqual(["warning"]);
+  });
+
+  test("an agent writing an error and a warning together is refused, with the error alone in the payload", async () => {
+    h.write("warn-e", { "profile.yaml": SECRET_YAML, "mcp.json": '{"mcpServers":{}}\n' });
+    await h.idx.scan();
+    const e = await refused(
+      h.idx.writeFile(
+        "warn-e",
+        "profile.yaml",
+        `${SECRET_YAML}env:\n  CLAUDE_CONFIG_DIR: /x\n`,
+        h.hashOf("warn-e", "profile.yaml"),
+        agent,
+      ),
+    );
+    expect(e?.code).toBe("invalid_config");
+    expect(e?.extra.issues.length).toBeGreaterThan(0);
+    expect(e?.extra.issues.every((i) => i.severity === "error")).toBe(true);
+  });
+
+  test("an agent copying a profile with the refused secret is not refused", async () => {
+    h.write("warn-src", { "profile.yaml": SECRET_YAML, "mcp.json": REFUSED_MCP });
+    await h.idx.scan();
+    const r = await h.idx.copyFrom(
+      { from: "warn-src", name: "warn-copy", displayName: "C", description: "A copy" },
+      agent,
+    );
+    expect(r.issues.every((i) => i.severity === "warning")).toBe(true);
+    expect(h.read("warn-copy", "mcp.json")).toBe(REFUSED_MCP);
+  });
+});
+
 describe("the browser proxy password on a profile's form save (browser spec §8.7)", () => {
   const me = human as Extract<Actor, { kind: "human" }>;
   beforeAll(async () => {

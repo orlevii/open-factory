@@ -88,7 +88,7 @@ describe("prepareCodexWorkspace", () => {
     const toml = readFileSync(path.join(home(), "config.toml"), "utf8");
     expect(toml).toContain('web_search = "disabled"');
     expect(toml).toContain("[mcp_servers.brownie]");
-    expect(readFileSync(path.join(home(), "rules", "brownie.rules"), "utf8")).toBe(
+    expect(readFileSync(path.join(home(), "rules", "brownie.rules"), "utf8")).toContain(
       'prefix_rule(pattern=["git", "push", "--force"], decision="forbidden")\n',
     );
     expect(readFileSync(path.join(workdir, "AGENTS.md"), "utf8")).toBe("my notes");
@@ -106,9 +106,29 @@ describe("prepareCodexWorkspace", () => {
     expect(read()).toEqual(docker);
     expect(docker.toml).toContain('sandbox_mode = "danger-full-access"');
     expect(docker.toml).toContain('approval_policy = "never"');
-    expect(docker.rules).toBe(
-      'prefix_rule(pattern=["rm", "-rf"], decision="forbidden")\nprefix_rule(pattern=["sudo"], decision="forbidden")\n',
+    expect(docker.rules).toContain('prefix_rule(pattern=["rm", "-rf"], decision="forbidden")\n');
+    expect(docker.rules).toContain('prefix_rule(pattern=["sudo"], decision="forbidden")\n');
+  });
+
+  it("Codex forbidden prefixes gain bwn run twins in brownie.rules; codex.toml is not rewritten", async () => {
+    const settings = { forbidden_commands: [["git", "push", "--force"]] };
+    const c = ctx({ settings });
+    await prepareCodexWorkspace(c);
+    const rule = (p: string[]) =>
+      `prefix_rule(pattern=[${p.map((t) => JSON.stringify(t)).join(", ")}], decision="forbidden")\n`;
+    const g = ["git", "push", "--force"];
+    expect(readFileSync(path.join(home(), "rules", "brownie.rules"), "utf8")).toBe(
+      [
+        g,
+        ["bwn", "run", ...g],
+        ["bwn", "run", "--", ...g],
+        ["/opt/brownie/bin/bwn", "run", ...g],
+        ["/opt/brownie/bin/bwn", "run", "--", ...g],
+      ]
+        .map(rule)
+        .join(""),
     );
+    expect(settings).toEqual({ forbidden_commands: [["git", "push", "--force"]] });
   });
 
   it("a local start never touches the host user's home (no $HOME/.agents/skills scrub)", async () => {

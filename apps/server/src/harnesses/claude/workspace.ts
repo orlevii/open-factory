@@ -49,6 +49,7 @@ export async function prepareClaudeWorkspace(ctx: WorkspaceContext): Promise<Pre
     permissionMode: config.permissionMode,
     grantedPaths: ctx.grants.map((g) => g.hostPath),
     mcpUrl: ctx.mcpUrl,
+    bwnPath: ctx.bwnPath,
   });
   await safe.writeFile(path.join(configRel, "settings.json"), JSON.stringify(settings, null, 2));
   // The effective MCP servers (spec §7.2): the default kit's, the kits', the agent's own; the last wins per name.

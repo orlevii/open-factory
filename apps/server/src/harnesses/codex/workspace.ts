@@ -1,6 +1,7 @@
 import { chmod, rm } from "node:fs/promises";
 import path from "node:path";
 import { codexPermissions } from "@brownie/shared";
+import { mirrorCodexPrefixes } from "../../workspace/bwn-rules.ts";
 import { linkSkills } from "../../workspace/links.ts";
 import { WorkspaceError } from "../../workspace/safe-fs.ts";
 import type { CredentialFile, PreparedWorkspace, WorkspaceContext } from "../types.ts";
@@ -144,7 +145,11 @@ export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<Prep
     path.join(homeRel, "config.toml"),
     renderConfigToml({ webSearch: perms.webSearch, mcp: mcp.tables }),
   );
-  await safe.writeFile(path.join(homeRel, "rules", "brownie.rules"), renderRules(perms.forbidden));
+  // Spec §5.5a: a forbidden prefix also holds under `bwn run`; the twins exist only in the generated rules.
+  await safe.writeFile(
+    path.join(homeRel, "rules", "brownie.rules"),
+    renderRules(mirrorCodexPrefixes(perms.forbidden, ctx.bwnPath)),
+  );
   await placeCredentialFiles(ctx, ctx.effective.config.runtime === "local");
   return { ...prepared, mcpLeftOut: mcp.leftOut };
 }

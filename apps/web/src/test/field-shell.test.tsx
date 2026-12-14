@@ -155,3 +155,31 @@ test("FormField puts its action in the label row and not on the input", () => {
   expect(input).not.toHaveAttribute("action");
   expect(screen.getByRole("button", { name: "Help" })).toBeInTheDocument();
 });
+
+test("a subgrid field spans its parent's three rows and renders exactly label row, control and note", () => {
+  const { container } = render(
+    <FieldShell
+      name="v"
+      label="Value"
+      subgrid
+      className="col-span-2"
+      action={<button type="button">Insert secret</button>}
+    >
+      {input}
+    </FieldShell>,
+  );
+  const field = container.querySelector("[data-field]") as HTMLElement;
+  expect(field).toHaveClass("grid-rows-subgrid", "row-span-3", "col-span-2");
+  expect(field.children).toHaveLength(3);
+  expect(field.children[1]).toBe(screen.getByLabelText("Value"));
+  expect(field.children[2]).toHaveClass("field-note");
+});
+
+test("a field that isn't a subgrid keeps its own rows", () => {
+  const { container } = render(
+    <FieldShell name="t" label="Title">
+      {input}
+    </FieldShell>,
+  );
+  expect(container.querySelector("[data-field]")).not.toHaveClass("grid-rows-subgrid");
+});

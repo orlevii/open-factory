@@ -285,7 +285,8 @@ function Pairs({
   return (
     <fieldset className="grid min-w-0 gap-2">
       <legend className="mb-1.5 text-[0.8125rem] font-medium">{GROUP[which]}</legend>
-      <div ref={rowsEl} className="grid gap-3">
+      {/* Stacked, a pair's two fields are 12px apart: pairs sit further apart so each reads as one unit. */}
+      <div ref={rowsEl} className="grid gap-5 @lg:gap-3">
         {pairs.map((p, i) => (
           <PairRow
             key={p.id}
@@ -316,7 +317,11 @@ function Pairs({
   );
 }
 
-/** One env or header row: name and value side by side from `md`, stacked below it. */
+/**
+ * One env or header row: name and value side by side from `@lg`, stacked below it with the remove button beside the
+ * value. Both fields are subgrids of this grid, so their label rows, inputs and notes share rows: Value's Insert secret
+ * can't push its input below Name's, and the remove button sits in the inputs' row, centred on them.
+ */
 const PairRow = memo(function PairRow({
   which,
   pair,
@@ -356,8 +361,14 @@ const PairRow = memo(function PairRow({
   };
 
   return (
-    <div className="grid min-w-0 gap-2 @lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] @lg:items-start">
-      <FieldShell name={`${base}-name`} label="Name" error={error}>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-3 @lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]">
+      <FieldShell
+        name={`${base}-name`}
+        label="Name"
+        error={error}
+        subgrid
+        className="col-span-2 @lg:col-span-1"
+      >
         {({ id, describedBy, invalid }) => (
           <Input
             id={id}
@@ -376,6 +387,7 @@ const PairRow = memo(function PairRow({
       <FieldShell
         name={`${base}-value`}
         label="Value"
+        subgrid
         action={
           secretEnvNames && (
             <InsertSecret
@@ -410,7 +422,7 @@ const PairRow = memo(function PairRow({
         type="button"
         variant="ghost"
         size="icon-sm"
-        className="justify-self-end @lg:mt-8"
+        className="col-start-2 row-start-5 self-center justify-self-end @lg:col-start-3 @lg:row-start-2"
         aria-label={`Remove ${n}`}
         onClick={() => onRemove(pair.id, index)}
       >

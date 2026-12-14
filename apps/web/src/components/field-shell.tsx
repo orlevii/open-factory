@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { FieldNote, noteDescribedBy } from "@/components/field-note";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 type Props = {
   name: string;
@@ -33,6 +34,14 @@ type Props = {
   hideLabel?: boolean;
   /** The control isn't labelable (an empty state's text in its place): the label is plain text, not a `<label for>`. */
   plainLabel?: boolean;
+  /**
+   * Side by side with other fields (an env row's Name and Value): the field spans three rows of its parent grid and
+   * shares them (label row, control, note) through subgrid, so a label row with an action (Insert secret, taller than a
+   * plain label) can't push this field's control out of line with its neighbours'. Single-input fields only, no `below`.
+   */
+  subgrid?: boolean;
+  /** Placement in the parent grid (a column span); for a `subgrid` field. */
+  className?: string;
   children: (a: { id: string; describedBy?: string; invalid: boolean }) => ReactNode;
 };
 
@@ -50,6 +59,8 @@ export function FieldShell({
   describedBy: extra,
   hideLabel,
   plainLabel,
+  subgrid,
+  className,
   children,
 }: Props) {
   const id = `field-${name}`;
@@ -102,7 +113,10 @@ export function FieldShell({
     </Label>
   );
   return (
-    <div data-field="" className="grid min-w-0 gap-1.5">
+    <div
+      data-field=""
+      className={cn("grid min-w-0 gap-1.5", subgrid && "row-span-3 grid-rows-subgrid", className)}
+    >
       {action ? (
         <div className="flex min-h-7 items-center justify-between gap-2">
           {labelEl}

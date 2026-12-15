@@ -192,6 +192,16 @@ test("start_session called from a session forks main's file, not the caller's", 
   expect(launch).toMatchObject({ reportsTo: lead.spec.agentId, startedBy: pricing?.id });
 });
 
+test("start_session from main with no completed turn tells the agent to start empty", async () => {
+  await t.sql`delete from turns where agent_id = ${lead.spec.agentId}`;
+  const refused = await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
+  expect(refused).toMatchObject({
+    err: true,
+    text: '@cpo can start sessions from main once it finishes a turn. Call start_session again with from: "empty" to start a fresh session.',
+  });
+  expect(await t.sql`select id from agents where kind = 'session'`).toEqual([]);
+});
+
 test("start_session with an unforkable main refuses, and from: empty starts a fresh session", async () => {
   const workdir = t.seededWorkdir("cpo");
   writeFile(

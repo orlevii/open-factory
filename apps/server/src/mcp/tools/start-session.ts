@@ -64,6 +64,10 @@ export function startSessionTool(d: {
               return toolError(
                 `${FORK_FAILED} Call start_session again with from: "empty" to start a fresh session.`,
               );
+            if (err.code === "no_completed_turn")
+              return toolError(
+                `${err.message} Call start_session again with from: "empty" to start a fresh session.`,
+              );
             return toolError(err.message);
           }
           const mention = await store.agentMention(session.id);

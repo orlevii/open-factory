@@ -361,41 +361,62 @@ function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {
 }
 
 /**
- * The width budget (T-13 S1), from the controls' rendered widths (Chromium, Geist, 2026-12-10). Container queries see
+ * The width budget (T-13 S1), from the controls' rendered widths (Chromium, Geist, 2026-12-15). Container queries see
  * the header's content box: the viewport less the sidebar (240px from 768px), Agent details when open (320px) and the
  * header's padding (32px, 48px from 768px). So 1280px with details open is 672px (42rem), 768px is 480px (30rem).
  *
- * Measured: the leading group (sidebar button 28, avatar 24, the name at its 12ch floor 108, the short badge 83, a
- * session's glyph 16, 8px gaps) is 275px, 299px on a session. Actions: the 2-view switch 97, the 3-view nav 100 as icons
- * (below 52rem, its own) and 270 labelled, New session 129 (91 when it said "Session": "New " is 38px more), Configure 109
- * (32 as an icon, below 36rem), End 70, Agent details and ⋯ 32 and 28 (40 each on touch), with 8px gaps (4px on touch).
- * The literals below are the smallest quarter-rem that fits the sum on both pointers:
- * - New session on an agent gives way first, and below it everything is as it was before it: 702px (706 on touch) with
- *   the switch or the nav's icons, so 44.25rem. With the nav labelled (from 52rem) it needs 875px (879): it also gives
- *   way from 52rem to 55rem, where the labels alone would push the row past its width.
- * - New session on a live session: 749px (753), the icons 752 (756), the labelled nav 919 (923: re-measured 2026-12-15 with
- *   the wider label, the sibling's own row needs more than an agent's by the glyph and the longer name): 47.25rem, and from
- *   52rem to 57.75rem with three views.
- * - End on a live session goes next: 550px (558), with the icons 553 (561): 35.5rem.
- * - Configure and Agent details, and the views, keep their thresholds (30rem, 36rem with three views; Configure is an
- *   icon below 36rem), on every header: an agent's, a live session's and an ended session's (which has only the toggle).
+ * Measured: the 2-view switch 97, the 3-view nav 100 as icons (below 52rem, its own) and 270 labelled, New session 129,
+ * Configure 109 (32 as an icon, below 36rem), End 70, Agent details and ⋯ 32 and 28 (40 each on touch), 8px gaps (4px on
+ * touch). Each literal is the smallest quarter-rem past the width where the row first has no overlap in a sweep of
+ * viewports (Playwright), with 4px for touch. New session is the control to keep: it is the way to start a session, and
+ * Configure is also in ⋯, the panel strip and the Runtime row, End in ⋯. So Configure (agent) and End (session) give way
+ * first, with room to spare for the name, and New session last, before only the toggle and the views:
+ * - An agent's New session fits from 528px (33.25rem); Configure goes with the old room for the name, 44.25rem, and with
+ *   three views, from 52rem to 55rem too, where the nav's labels come in. So 1280px with details open (672px) shows New
+ *   session, not Configure.
+ * - A session's New session fits from 564px (35.5rem); End goes at 47.25rem (57.75rem from 52rem, three views).
+ * - Configure, End and New session on a header that is Errored (Restart beside them, and a live line from 48rem) keep
+ *   the earlier, wider thresholds in `ERRORED`: New session 44.25rem on an agent and 47.25rem on a session (and from 52rem
+ *   to 55rem and 57.75rem with three views), End 35.5rem, Configure with the toggle's 30rem (36rem with three views).
+ * - Agent details and the views keep their thresholds (30rem, 36rem with three views; Configure is an icon below 36rem),
+ *   on every header: an agent's, a live session's and an ended session's (which has only the toggle).
  * Below them the controls give way and the ⋯ menu carries them, so the name keeps its 12ch and the row never pushes the
  * page sideways. A literal per case, for Tailwind.
  */
 const GIVE_WAY = {
   details: { two: "@max-[30rem]:hidden", three: "@max-[36rem]:hidden" },
+  agentSession: { two: "@max-[33.25rem]:hidden", three: "@max-[33.25rem]:hidden" },
+  agentConfigure: {
+    two: "@max-[44.25rem]:hidden",
+    three: "@max-[44.25rem]:hidden @min-[52rem]:@max-[55rem]:hidden",
+  },
+  siblingSession: { two: "@max-[35.5rem]:hidden", three: "@max-[35.5rem]:hidden" },
+  end: {
+    two: "@max-[47.25rem]:hidden",
+    three: "@max-[47.25rem]:hidden @min-[52rem]:@max-[57.75rem]:hidden",
+  },
+} as const;
+const ERRORED = {
   agentSession: {
     two: "@max-[44.25rem]:hidden",
     three: "@max-[44.25rem]:hidden @min-[52rem]:@max-[55rem]:hidden",
   },
+  agentConfigure: GIVE_WAY.details,
   siblingSession: {
     two: "@max-[47.25rem]:hidden",
     three: "@max-[47.25rem]:hidden @min-[52rem]:@max-[57.75rem]:hidden",
   },
   end: { two: "@max-[35.5rem]:hidden", three: "@max-[35.5rem]:hidden" },
 } as const;
-const giveWayOf = (threeViews: boolean, control: keyof typeof GIVE_WAY) =>
-  GIVE_WAY[control][threeViews ? "three" : "two"];
+const giveWayOf = (
+  threeViews: boolean,
+  control: keyof typeof GIVE_WAY,
+  errored = false,
+): string => {
+  const table: Record<string, { two: string; three: string }> =
+    errored && control in ERRORED ? ERRORED : GIVE_WAY;
+  return (table[control] as { two: string; three: string })[threeViews ? "three" : "two"];
+};
 
 function AgentActions({
   agent,
@@ -432,9 +453,21 @@ function AgentActions({
         <ViewSwitch agentRef={agent.ref} view={view} inMenu />
       )}
       {live && agent.sessions && (
-        <SessionButton agent={agent} giveWay={giveWayOf(threeViews, "agentSession")} />
+        <SessionButton
+          agent={agent}
+          giveWay={giveWayOf(threeViews, "agentSession", agent.status === "errored")}
+        />
       )}
-      {!isTerminated(agent) && <ConfigureButton agent={agent} giveWay={giveWay} />}
+      {!isTerminated(agent) && (
+        <ConfigureButton
+          agent={agent}
+          giveWay={
+            live && agent.sessions
+              ? giveWayOf(threeViews, "agentConfigure", agent.status === "errored")
+              : giveWay
+          }
+        />
+      )}
       <DetailsToggle panel={panel} giveWay={giveWay} />
       {actionsMenu}
     </>
@@ -473,8 +506,15 @@ function SessionActions({
       )}
       {live && (
         <>
-          <SessionButton agent={agent} giveWay={giveWayOf(threeViews, "siblingSession")} />
-          <EndButton agent={agent} giveWay={giveWayOf(threeViews, "end")} onChanged={onLifecycle} />
+          <SessionButton
+            agent={agent}
+            giveWay={giveWayOf(threeViews, "siblingSession", agent.status === "errored")}
+          />
+          <EndButton
+            agent={agent}
+            giveWay={giveWayOf(threeViews, "end", agent.status === "errored")}
+            onChanged={onLifecycle}
+          />
         </>
       )}
       {/* An ended session has only this: the agent's thresholds, like every header's toggle. */}

@@ -96,12 +96,18 @@ function said(text: string, more: number, fallback: string, who = ""): string {
   return more > 0 ? `${words} (+${NUM.format(more)} more)` : words;
 }
 
+/** The web's `displayLabel`: a session whose name repeats adds its id (the handle's last segment) after it. */
+const chatTitle = (a: NotifyChat["agent"]): string =>
+  a.kind === "session" && a.session?.name != null && a.session.nameRepeats
+    ? `${a.displayName}${NAME_TAIL}${a.handle.slice(a.handle.lastIndexOf("-") + 1)}`
+    : a.displayName;
+
 const chatBurst = (c: NotifyChat, handles: CopyText): Burst => {
   const agentRef = c.agent.ref;
   return {
     key: `chat:${agentRef}`,
     tag: `chat:${agentRef}:${c.firstUnreadId}`,
-    title: capTitle(c.agent.displayName, c.agent.kind === "session" ? "tail-name" : "name"),
+    title: capTitle(chatTitle(c.agent), c.agent.kind === "session" ? "tail-name" : "name"),
     body: said(
       notificationText(c.body ?? c.latest.preview, handles),
       c.unread - 1,

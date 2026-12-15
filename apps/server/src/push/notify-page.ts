@@ -35,6 +35,15 @@ export async function enrichChats(
         kind: a.kind,
         status: a.status,
         archivedAt: a.archivedAt,
+        ...(a.kind === "session" && a.session
+          ? {
+              session: {
+                name: a.session.name,
+                nameRepeats: a.session.nameRepeats,
+                parentRef: a.session.parentRef,
+              },
+            }
+          : {}),
       },
     };
   });

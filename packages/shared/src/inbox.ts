@@ -17,6 +17,14 @@ export const chatRowSchema = z.object({
     kind: z.enum(["persistent", "ephemeral", "session"]),
     status: agentStatusSchema,
     archivedAt: z.string().nullable(),
+    /** A session only: its name and whether it repeats, so a push title adds the id as the web's label does. */
+    session: z
+      .object({
+        name: z.string().nullable(),
+        nameRepeats: z.boolean().optional(),
+        parentRef: z.string(),
+      })
+      .optional(),
   }),
   unread: z.number().int().positive(),
   /** The oldest unread message from this agent: where the chat opens, and a notification burst's tag. */

@@ -658,20 +658,17 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     },
   );
 
-  app.post(
-    "/api/agents/:ref/reset-session",
-    { schema: { params: refParams } },
-    async (req, reply) => {
-      const rt = await app.runtimes.byRef(req.params.ref, req.viewer);
-      if (!rt) return notFound(reply);
-      try {
-        await rt.resetSession({ by: mentionOf(signedInUser(req).ref) });
-        return reply.code(202).send({});
-      } catch (e) {
-        return recoveryError(reply, e);
-      }
-    },
-  );
+  app.post("/api/agents/:ref/start-over", { schema: { params: refParams } }, async (req, reply) => {
+    const rt = await app.runtimes.byRef(req.params.ref, req.viewer);
+    if (!rt) return notFound(reply);
+    try {
+      const user = signedInUser(req);
+      const { endedSession } = await rt.startOver({ by: mentionOf(user.ref), byId: user.id });
+      return reply.code(202).send({ endedSession });
+    } catch (e) {
+      return recoveryError(reply, e);
+    }
+  });
 
   app.post("/api/agents/:ref/interrupt", { schema: { params: refParams } }, async (req, reply) => {
     const rt = await app.runtimes.byRef(req.params.ref, req.viewer);

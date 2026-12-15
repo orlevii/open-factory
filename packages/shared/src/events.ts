@@ -259,7 +259,12 @@ export const serverEventSchema = z.discriminatedUnion("type", [
     messageIds: z.array(z.string()),
     reason: z.string(),
   }),
-  z.object({ type: z.literal("session_reset"), by: z.string() }),
+  z.object({
+    type: z.literal("session_reset"),
+    by: z.string(),
+    /** Start over: the ref of the ended session that now holds the earlier conversation (the row's Open link). */
+    endedSession: z.string(),
+  }),
   /**
    * I2 §7.3: the agent's configuration changed (a save or a hand edit of its config files). `changes` are `describeChanges`
    * lines, which never carry a secret value.

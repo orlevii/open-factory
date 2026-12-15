@@ -127,7 +127,7 @@ export const postInterrupt = (ref: string) =>
   }).then(() => undefined);
 
 export const postResetSession = (ref: string) =>
-  apiFetch(`/api/agents/${encodeURIComponent(ref)}/reset-session`, {
+  apiFetch(`/api/agents/${encodeURIComponent(ref)}/start-over`, {
     method: "POST",
     body: {},
     schema: z.object({}),

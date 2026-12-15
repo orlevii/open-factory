@@ -132,6 +132,7 @@ import { Scheduler } from "./scheduling/scheduler.ts";
 import { createSecretsFetch } from "./secrets/agent-fetch.ts";
 import { SecretService, secretValue } from "./secrets/secret-service.ts";
 import { SessionService } from "./sessions/session-service.ts";
+import { moveToEndedSession } from "./sessions/start-over.ts";
 import { TeamSettings } from "./settings/team-settings.ts";
 import { maySpawn } from "./spawning/may-spawn.ts";
 import { Reaper } from "./spawning/reaper.ts";
@@ -561,6 +562,23 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     // B2 §7.5 step 5: the SessionService (built below) checks a fork's first turn.
     forkGuard: (i) => sessions.checkFork(i),
     keptFork: (id) => sessions.keptFork(id),
+    // Start over (spec §6.2): main's conversation moves to an ended session (built below with the workspace lock).
+    moveToEndedSession: (main, by, opts) =>
+      moveToEndedSession(
+        {
+          db: deps.db,
+          store,
+          workspace,
+          harnesses,
+          resolver,
+          runtimes,
+          brownieHome: config.brownieHome,
+          log: app.log,
+        },
+        main,
+        by,
+        opts,
+      ),
     localRuntimeAllowed: () => config.allowLocalRuntime,
     // The same ContainerManager the exec transport stops containers with.
     docker: {

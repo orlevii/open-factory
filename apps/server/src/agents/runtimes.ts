@@ -69,6 +69,8 @@ export interface RuntimesDeps {
   forkGuard?: RuntimeDeps["forkGuard"];
   /** A From-main session's kept-snapshot fork when a start finds none pending (the SessionService's). */
   keptFork?: RuntimeDeps["keptFork"];
+  /** Start over's move of main's conversation to an ended session (`moveToEndedSession`), passed to every runtime. */
+  moveToEndedSession?: RuntimeDeps["moveToEndedSession"];
   /** The server's own env; only its PATH and HOME reach the version check. */
   serverEnv?: NodeJS.ProcessEnv;
   /**
@@ -360,6 +362,7 @@ export class AgentRuntimes {
       forward: this.d.forward,
       ...(this.d.forkGuard ? { forkGuard: this.d.forkGuard } : {}),
       ...(this.d.keptFork ? { keptFork: this.d.keptFork } : {}),
+      ...(this.d.moveToEndedSession ? { moveToEndedSession: this.d.moveToEndedSession } : {}),
       slots: this.supervisor,
       ...(this.d.localRuntimeAllowed ? { localRuntimeAllowed: this.d.localRuntimeAllowed } : {}),
       ...(this.d.journal ? { journal: this.d.journal } : {}),

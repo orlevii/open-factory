@@ -102,7 +102,7 @@ test("restart while an attempt runs: 409 attempt_in_progress", async () => {
   const again = await post(`/api/agents/${await t.refOf(handle)}/restart`);
   expect(again.statusCode).toBe(409);
   expect(again.json().error.code).toBe("attempt_in_progress");
-  const reset = await post(`/api/agents/${await t.refOf(handle)}/reset-session`);
+  const reset = await post(`/api/agents/${await t.refOf(handle)}/start-over`);
   expect(reset.statusCode).toBe(409);
   expect(reset.json().error.code).toBe("attempt_in_progress");
   lastProc(rt).emit(ev.session(), ev.turn(), ev.end());
@@ -192,7 +192,7 @@ test("restart of stop_failed releases its slot and the restart's wake follows; a
   expect(rt.live().status).toBe("idle");
 });
 
-test("reset-session: clears session_id, appends session_reset, deletes pending notices, delivers pending human messages as the first turn without --resume", async () => {
+test("start-over: clears session_id, appends session_reset, deletes pending notices, delivers pending human messages as the first turn without --resume", async () => {
   const { handle, rt } = await agent();
   await send(handle, "hi");
   lastProc(rt).emit(...ev.fullTurn("sess-A"));
@@ -211,12 +211,16 @@ test("reset-session: clears session_id, appends session_reset, deletes pending n
   await rt.postNotice("restart", `Restarted by ${orMention} after an error.`);
   const before = procsOf(rt).length;
 
-  const r = await post(`/api/agents/${await t.refOf(handle)}/reset-session`);
+  const r = await post(`/api/agents/${await t.refOf(handle)}/start-over`);
   expect(r.statusCode).toBe(202);
   await rt.settled();
   expect(await row(rt)).toMatchObject({ session_id: null, status: "hibernated" });
   const evs = await events(rt);
-  expect(evs).toContainEqual({ type: "session_reset", by: orMention });
+  expect(evs).toContainEqual({
+    type: "session_reset",
+    by: orMention,
+    endedSession: expect.any(String),
+  });
   expect(procsOf(rt)).toHaveLength(before + 1);
   const p = lastProc(rt);
   expect(p.opts.resumeSessionId).toBeUndefined();
@@ -238,9 +242,9 @@ test("reset-session: clears session_id, appends session_reset, deletes pending n
   });
 });
 
-test("reset-session only for resume / resume_unrecoverable", async () => {
+test("start-over only for resume / resume_unrecoverable", async () => {
   const healthy = await agent();
-  const r0 = await post(`/api/agents/${await t.refOf(healthy.handle)}/reset-session`);
+  const r0 = await post(`/api/agents/${await t.refOf(healthy.handle)}/start-over`);
   expect(r0.statusCode).toBe(409);
   expect(r0.json().error.code).toBe("reset_not_allowed");
 
@@ -253,13 +257,13 @@ test("reset-session only for resume / resume_unrecoverable", async () => {
   lastProc(crashed.rt).exit(1); // the recovery attempt crashes too
   await crashed.rt.settled();
   expect(crashed.rt.live()).toMatchObject({ status: "errored", errorKind: "crash" });
-  const r1 = await post(`/api/agents/${await t.refOf(crashed.handle)}/reset-session`);
+  const r1 = await post(`/api/agents/${await t.refOf(crashed.handle)}/start-over`);
   expect(r1.statusCode).toBe(409);
   expect(r1.json().error.code).toBe("reset_not_allowed");
 
   // An ordinary resume failure: allowed.
   const { handle, rt } = await resumeErrored();
-  const r2 = await post(`/api/agents/${await t.refOf(handle)}/reset-session`);
+  const r2 = await post(`/api/agents/${await t.refOf(handle)}/start-over`);
   expect(r2.statusCode).toBe(202);
   await rt.settled();
   expect(rt.live().errorKind).toBeUndefined();
@@ -303,12 +307,12 @@ test("restart with the failed start's process left: force stop, and its exit mak
   expect(rt.live().status).toBe("idle");
 });
 
-test("reset-session with the failed start's process left: its exit starts the new session with the human messages", async () => {
+test("start-over with the failed start's process left: its exit starts the new session with the human messages", async () => {
   const { handle, rt, p } = await resumeErroredProcessLeft(
     "No conversation found with session ID sess-x",
   );
   await t.sql`update agents set session_id = 'sess-x' where id = ${rt.agent.id}`;
-  expect((await post(`/api/agents/${await t.refOf(handle)}/reset-session`)).statusCode).toBe(202);
+  expect((await post(`/api/agents/${await t.refOf(handle)}/start-over`)).statusCode).toBe(202);
   await rt.settled();
   expect(procsOf(rt)).toHaveLength(1);
   expect(await row(rt)).toMatchObject({ attempting: true, session_id: null });
@@ -323,7 +327,7 @@ test("reset-session with the failed start's process left: its exit starts the ne
   });
 });
 
-test("reset-session with the process left and no human message: its exit starts nothing", async () => {
+test("start-over with the process left and no human message: its exit starts nothing", async () => {
   // A compact started it (no human message pending); the resume failed and its process is still there.
   const { handle, rt } = await agent();
   expect((await post(`/api/agents/${await t.refOf(handle)}/compact`, {})).statusCode).toBe(202);
@@ -332,7 +336,7 @@ test("reset-session with the process left and no human message: its exit starts 
   p.emit({ type: "error", source: "resume", message: "API Error: 500 overloaded" });
   await rt.settled();
   expect(rt.live().errorKind).toBe("resume");
-  expect((await post(`/api/agents/${await t.refOf(handle)}/reset-session`)).statusCode).toBe(202);
+  expect((await post(`/api/agents/${await t.refOf(handle)}/start-over`)).statusCode).toBe(202);
   await rt.settled();
   expect(await row(rt)).toMatchObject({ attempting: false });
   p.exit(0);
@@ -360,10 +364,10 @@ test("restart during a stop in progress: 503 agent_start_failed", async () => {
   await stopping;
 });
 
-test("restart and reset-session of an archived agent: 409 agent_archived", async () => {
+test("restart and start-over of an archived agent: 409 agent_archived", async () => {
   const { handle } = await resumeErrored();
   expect((await post(`/api/agents/${await t.refOf(handle)}/archive`)).statusCode).toBe(200);
-  for (const action of ["restart", "reset-session"]) {
+  for (const action of ["restart", "start-over"]) {
     const r = await post(`/api/agents/${await t.refOf(handle)}/${action}`);
     expect(r.statusCode).toBe(409);
     expect(r.json().error.code).toBe("agent_archived");
@@ -447,7 +451,7 @@ test("restart with a force that isn't a boolean: 400", async () => {
 });
 
 // Chief of Staff spec §9: a form's outcome is the requester's only copy of the answer, so it outlives the session.
-test("reset-session keeps a pending form_answered notice and delivers it in the first turn", async () => {
+test("start-over keeps a pending form_answered notice and delivers it in the first turn", async () => {
   const { handle, rt } = await agent();
   await send(handle, "hi");
   lastProc(rt).emit(...ev.fullTurn("sess-F"));
@@ -465,7 +469,7 @@ test("reset-session keeps a pending form_answered notice and delivers it in the 
   await rt.postNotice("form_answered", "the answer");
   await rt.postNotice("restart", `Restarted by ${orMention} after an error.`);
 
-  const r = await post(`/api/agents/${await t.refOf(handle)}/reset-session`);
+  const r = await post(`/api/agents/${await t.refOf(handle)}/start-over`);
   expect(r.statusCode).toBe(202);
   await rt.settled();
   expect(lastProc(rt).sent[0]?.map((m) => m.body)).toEqual(["the answer", "again"]);
@@ -477,7 +481,7 @@ test("reset-session keeps a pending form_answered notice and delivers it in the 
 });
 
 // Viewport spec §5.6: Restart and Start a new session would stop the process under the human driving its browser.
-test.each(["restart", "reset-session"])(
+test.each(["restart", "start-over"])(
   "%s is refused 409 taken_over during a takeover",
   async (action) => {
     const { handle, rt } = await agent();

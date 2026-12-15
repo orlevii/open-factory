@@ -386,7 +386,9 @@ test("compact, interrupt, restart and reset-session are refused once terminated"
   await expect(
     h.rt.restartNow({ by: "@or", force: false, changes: [], runtimeAllowed: true }),
   ).rejects.toBeInstanceOf(AgentTerminatedError);
-  await expect(h.rt.resetSession({ by: "<@or>" })).rejects.toBeInstanceOf(AgentTerminatedError);
+  await expect(h.rt.startOver({ by: "<@or>", byId: "u1" })).rejects.toBeInstanceOf(
+    AgentTerminatedError,
+  );
   expect(h.driver.starts).toHaveLength(0);
 });
 

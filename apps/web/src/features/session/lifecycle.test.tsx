@@ -153,9 +153,7 @@ test("dialog copy names the agent and the loss; Cancel focused; confirm moves fo
     errorKind: "resume_unrecoverable",
     lastError: "No conversation found with session ID 1234",
   });
-  api.on(`POST /api/agents/${refFor("dev")}/reset-session`, () =>
-    json({ status: "restarting" }, 202),
-  );
+  api.on(`POST /api/agents/${refFor("dev")}/start-over`, () => json({ status: "restarting" }, 202));
   await open();
   const trigger = screen.getByRole("button", { name: "Start a new session" });
   await userEvent.click(trigger);
@@ -174,7 +172,7 @@ test("dialog copy names the agent and the loss; Cancel focused; confirm moves fo
   // Cancel returns focus to the button that opened it.
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await vi.waitFor(() => expect(trigger).toHaveFocus());
-  expect(api.calls.some((c) => c.url.endsWith("/reset-session"))).toBe(false);
+  expect(api.calls.some((c) => c.url.endsWith("/start-over"))).toBe(false);
 
   await userEvent.click(trigger);
   const again = await screen.findByRole("alertdialog");
@@ -182,7 +180,7 @@ test("dialog copy names the agent and the loss; Cancel focused; confirm moves fo
   await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   expect(
     api.calls.some(
-      (c) => c.method === "POST" && c.url === `/api/agents/${refFor("dev")}/reset-session`,
+      (c) => c.method === "POST" && c.url === `/api/agents/${refFor("dev")}/start-over`,
     ),
   ).toBe(true);
   await vi.waitFor(() => expect(composer()).toHaveFocus());
@@ -192,7 +190,7 @@ test("a confirmed reset whose status frame beats the response still closes the d
   world({ status: "errored", errorKind: "resume", lastError: "Resume failed" });
   let stillOpen = false;
   // The server publishes the new status inside the job, before it replies 202.
-  api.on(`POST /api/agents/${refFor("dev")}/reset-session`, async () => {
+  api.on(`POST /api/agents/${refFor("dev")}/start-over`, async () => {
     frame({ status: "queued" });
     // Let the frame render (the recovery buttons go) before the response lands. `hidden`: the modal
     // hides the page from the accessibility tree, which would make this pass before the frame lands.

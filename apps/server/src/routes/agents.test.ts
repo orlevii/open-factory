@@ -808,7 +808,7 @@ describe("S7: terminate, workspace pin, the ended list, summary fields", () => {
     expect(after?.terminated_by).toBeNull();
   });
 
-  test("a terminated agent answers 409 agent_terminated to compact, interrupt, restart, reset-session", async () => {
+  test("a terminated agent answers 409 agent_terminated to compact, interrupt, restart, start-over", async () => {
     await child("boss-bb22");
     expect(
       (await call("POST", `/api/agents/${await s.refOf("boss-bb22")}/terminate`)).statusCode,
@@ -817,7 +817,7 @@ describe("S7: terminate, workspace pin, the ended list, summary fields", () => {
       ["compact", {}],
       ["interrupt", undefined],
       ["restart", undefined],
-      ["reset-session", undefined],
+      ["start-over", undefined],
     ] as const) {
       const res = await call("POST", `/api/agents/${await s.refOf("boss-bb22")}/${url}`, payload);
       expect(res.statusCode, url).toBe(409);

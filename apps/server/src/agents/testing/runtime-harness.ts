@@ -206,6 +206,8 @@ export class RuntimeHarness {
       browser?: RuntimeDeps["browser"];
       /** The runtime's log (silent by default). */
       log?: RuntimeDeps["log"];
+      /** Start over's move to an ended session (default: a stub that moves nothing and names `ended-<ref>`). */
+      moveToEndedSession?: RuntimeDeps["moveToEndedSession"];
     } = {},
   ) {
     // The previous test's runtime stops first: a timer it left (an interrupt hold, a retry) must not write into the
@@ -274,6 +276,8 @@ export class RuntimeHarness {
         this.forwarded.push(f);
       },
       holdTimeoutMs: opts.holdTimeoutMs ?? 200,
+      moveToEndedSession:
+        opts.moveToEndedSession ?? (async (main) => ({ ...main, ref: `ended-${main.ref}` })),
       slots: opts.slots ?? new RecordingSlots(),
       ...(opts.cleanup ? { cleanup: opts.cleanup } : {}),
       ...(opts.journal ? { journal: opts.journal } : {}),

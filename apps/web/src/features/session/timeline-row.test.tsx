@@ -110,7 +110,7 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     { type: "process_started", resumed: true, reason: "auth_retry" },
     { type: "process_started", resumed: true, reason: "boot_resume" },
     { type: "process_started", resumed: false, reason: "message" },
-    { type: "session_reset", by: "@or" },
+    { type: "session_reset", by: "@or", endedSession: "k7x2m9qd" },
     { type: "process_started", resumed: false, reason: "reset" },
     {
       type: "container",

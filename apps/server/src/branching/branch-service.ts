@@ -11,7 +11,7 @@ import {
 } from "@brownie/harness";
 import { BRIEF_MAX, type HarnessId } from "@brownie/shared";
 import { mentionOf } from "@brownie/shared/mentions";
-import { and, desc, eq, inArray, isNotNull, max, or } from "drizzle-orm";
+import { and, eq, inArray, max } from "drizzle-orm";
 import { type AgentRuntime, FORK_LOST, type RuntimeLog } from "../agents/agent-runtime.ts";
 import type { ConfigResolver } from "../agents/config-resolver.ts";
 import { RecoveryRefusedError } from "../agents/errors.ts";
@@ -273,8 +273,9 @@ export class BranchService {
 
   /**
    * The snapshot a branch's first fork wrote (Claude: `<branch cfg>/projects/<encoded>/<branch id>.jsonl`), as a fork:
-   * its last entry is the anchor. Undefined when there is none, or for Codex, whose copied rollout is re-cut from the
-   * parent instead (its rollout dir also holds the fork's own thread, so the copy isn't told apart by name).
+   * its clean point is the anchor. Its source isn't known again, so the fork check compares with the parent's file.
+   * Undefined when there is none, or for Codex, whose copied rollout is re-cut from the parent instead (its rollout dir
+   * also holds the fork's own thread, so the copy isn't told apart by name).
    */
   private async keptSnapshot(
     parent: AgentRecord,
@@ -291,11 +292,11 @@ export class BranchService {
       `${branch.id}.jsonl`,
     );
     const text = (await new SafeFs(workdir).readIfRegular(rel(workdir, file)))?.toString("utf8");
-    const anchor = text ? lastEntryId(text) : undefined;
-    if (!text || !anchor) return undefined;
-    const cut = cutClaudeSession(text, anchor);
+    if (!text) return undefined;
+    // The snapshot ends at the clean point it was cut at, so cutting it again finds that same point.
+    const cut = cutClaudeSession(text);
     if ("error" in cut) return undefined;
-    return { ok: true, from: { snapshotId: branch.id, ...sizeOf(cut), anchor } };
+    return { ok: true, from: { snapshotId: branch.id, ...sizeOf(cut), anchor: cut.anchor } };
   }
 
   /**
@@ -307,6 +308,7 @@ export class BranchService {
     harness: HarnessId;
     sessionId: string;
     anchor: string;
+    sourceId?: string;
   }): Promise<ForkCheck> {
     if (i.harness !== "claude") return "clean";
     const parent = i.agent.reportsTo
@@ -325,7 +327,7 @@ export class BranchService {
     const text = await safe.readIfRegular(rel(workdir, file));
     if (text === undefined) return "unverifiable";
     // D61: the source's own session file, read once, for the uuids it wrote after the anchor.
-    const source = await this.sourceFile(parent, i.harness, i.anchor);
+    const source = await this.sourceFile(parent, i.harness, i.sourceId);
     const sourceText = source ? await safe.readIfRegular(rel(workdir, source)) : undefined;
     if (sourceText === undefined)
       this.d.log.warn({ agent: i.agent.handle }, "a branch's source session wasn't found to check");
@@ -338,29 +340,17 @@ export class BranchService {
   }
 
   /**
-   * The session file of the fork's source: the agent whose turn recorded `anchor` (the parent, or one of its branches
-   * for a sibling), at its current session. Undefined when none is found. Only the turns of the parent and its branches
-   * are looked at: they all run the parent's harness, so another harness's entry id can't match.
+   * The current session file of the fork's source: the agent the fork was cut from (the parent, or one of its branches
+   * for a sibling), else the parent. Undefined when it has no session, or is no longer the parent or one of its reports.
+   * Found by the agent, never by a recorded turn: a cut's anchor (a compaction's summary) needn't be any turn's.
    */
   private async sourceFile(
     parent: AgentRecord,
     harness: HarnessId,
-    anchor: string,
+    sourceId: string | undefined,
   ): Promise<string | undefined> {
-    const a = schema.agents;
-    const [turn] = await this.d.db
-      .select({ agentId: schema.turns.agentId })
-      .from(schema.turns)
-      .innerJoin(a, eq(a.id, schema.turns.agentId))
-      .where(
-        and(
-          eq(schema.turns.endEntryId, anchor),
-          or(eq(a.id, parent.id), and(eq(a.reportsTo, parent.id), eq(a.kind, "branch"))),
-        ),
-      )
-      .orderBy(desc(schema.turns.startedAt))
-      .limit(1);
-    const source = turn ? await this.d.store.agentByIdSystem(turn.agentId) : undefined;
+    const source =
+      sourceId && sourceId !== parent.id ? await this.d.store.agentByIdSystem(sourceId) : parent;
     if (!source?.sessionId || !(source.id === parent.id || source.reportsTo === parent.id))
       return undefined;
     const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
@@ -428,9 +418,9 @@ export class BranchService {
   }
 
   /**
-   * Steps 3–5: read the source's session file once, cut it at its last completed turn (by the recorded
-   * `end_entry_id`, never by time), and write the branch's copy and memory link. A missing or mismatched anchor fails
-   * the fork loudly, with no fallback (Review Focus 1).
+   * Steps 3–5: read the source's current session file once, cut it at its last clean point found in that file (never
+   * by a recorded turn id: a manual compact's turn records none, so a recorded id falls before the compaction), and
+   * write the branch's copy and memory link. A file with no clean point fails the fork loudly (Review Focus 1).
    */
   private async snapshot(
     parent: AgentRecord,
@@ -443,21 +433,8 @@ export class BranchService {
     const safe = new SafeFs(workdir);
     const sourceDir = adapter.processDir(workdir, source.ref, source.id === parent.id);
     const branchDir = adapter.processDir(workdir, branch.ref, false);
-    const [turn] = await this.d.db
-      .select({ anchor: schema.turns.endEntryId })
-      .from(schema.turns)
-      .where(
-        and(
-          eq(schema.turns.agentId, source.id),
-          isNotNull(schema.turns.endedAt),
-          isNotNull(schema.turns.endEntryId),
-        ),
-      )
-      .orderBy(desc(schema.turns.startedAt))
-      .limit(1);
-    const anchor = turn?.anchor;
     const missing = { ok: false as const, reason: ANCHOR_MISSING };
-    if (!anchor || !source.sessionId) return missing;
+    if (!source.sessionId) return missing;
     if (harness === "codex") {
       const found = await findRollout(
         safe,
@@ -468,13 +445,13 @@ export class BranchService {
       const text = await safe.readIfRegular(path.join(rel(workdir, sourceDir), "sessions", found));
       if (text === undefined) return missing;
       const last = lastCompletedTurn(text.toString("utf8"));
-      if (!last || last.turnId !== anchor) return missing;
+      if (!last) return missing;
       await safe.writeFile(rel(workdir, path.join(branchDir, "sessions", found)), text);
       // Memory: Brownie runs Codex with its memories feature off (`--disable memories`), so there is no folder to
       // share (spec §5, checked in B2).
       return {
         ok: true,
-        from: { threadId: source.sessionId, lastTurnId: anchor, ...sizeOf(last) },
+        from: { threadId: source.sessionId, lastTurnId: last.turnId, ...sizeOf(last) },
       };
     }
     const project = path.join("projects", claudeProjectDirName(workdir));
@@ -482,11 +459,11 @@ export class BranchService {
       rel(workdir, path.join(sourceDir, project, `${source.sessionId}.jsonl`)),
     );
     if (text === undefined) return missing;
-    const cut = cutClaudeSession(text.toString("utf8"), anchor);
+    const cut = cutClaudeSession(text.toString("utf8"));
     if ("error" in cut) {
       this.d.log.warn(
         { agent: branch.handle, error: cut.error },
-        "a branch's anchor wasn't usable",
+        "a branch's source had no clean point",
       );
       return missing;
     }
@@ -508,7 +485,10 @@ export class BranchService {
       rel(workdir, path.join(branchProject, "memory")),
       path.relative(branchProject, ownerMemory),
     );
-    return { ok: true, from: { snapshotId, ...sizeOf(cut), anchor } };
+    return {
+      ok: true,
+      from: { snapshotId, ...sizeOf(cut), anchor: cut.anchor, sourceId: source.id },
+    };
   }
 
   /** The parent's note names a human starter by name, a branch by mention; the parent itself goes unnamed. */
@@ -745,22 +725,6 @@ const sizeOf = (c: { contextTokens: number; contextWindow?: number }) => ({
   contextTokens: c.contextTokens,
   ...(c.contextWindow !== undefined ? { contextWindow: c.contextWindow } : {}),
 });
-
-/** The `uuid` of the last entry that has one: a snapshot's anchor. */
-function lastEntryId(jsonl: string): string | undefined {
-  const lines = jsonl.split("\n");
-  for (let n = lines.length - 1; n >= 0; n--) {
-    const raw = lines[n]?.trim();
-    if (!raw) continue;
-    try {
-      const uuid: unknown = (JSON.parse(raw) as { uuid?: unknown }).uuid;
-      if (typeof uuid === "string") return uuid;
-    } catch {
-      // not an entry
-    }
-  }
-  return undefined;
-}
 
 /**
  * `<sessions>/<Y>/<M>/<D>/rollout-*-<threadId>.jsonl` (Codex's fixed layout), relative to `sessions` (itself relative

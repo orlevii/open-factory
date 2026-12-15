@@ -6,6 +6,9 @@ import { lastCompletedTurn } from "./fork-cut.ts";
 // tool texts elided, reasoning content dropped. rollout-inflight is the parent's rollout as Brownie read it for a
 // fork: turn 1 completed (its last token_count has last_token_usage.total_tokens 14190), turn 2 still running in a
 // gated shell call with a second message (MANGO) steered into it. rollout-no-complete was copied while turn 1 ran.
+// rollout-compacted (T-18, same CLI and model): two turns, then `thread/compact/start` (its own turn, with a
+// `compacted` entry and a `task_complete`), reduced to the turn events, token counts and the compaction; a turn still
+// running is added after it.
 const fixture = (name: string) =>
   readFileSync(new URL(`./__fixtures__/${name}.jsonl`, import.meta.url), "utf8");
 
@@ -14,6 +17,14 @@ describe("lastCompletedTurn", () => {
     expect(lastCompletedTurn(fixture("rollout-inflight"))).toEqual({
       turnId: "01a26084-29a9-7c80-a983-0f7163584595",
       contextTokens: 14190,
+      contextWindow: 258400,
+    });
+  });
+
+  test("right after a compaction, the cut is the compaction's own turn; the running turn after it is ignored", () => {
+    expect(lastCompletedTurn(fixture("rollout-compacted"))).toEqual({
+      turnId: "01a276bb-d102-7d82-9f4e-d90f00af244c",
+      contextTokens: 15432,
       contextWindow: 258400,
     });
   });

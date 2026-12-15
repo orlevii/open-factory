@@ -1,0 +1,11 @@
+{"timestamp":"2026-12-14T22:45:48.256Z","type":"event_msg","payload":{"type":"task_started","turn_id":"01a276bb-ca55-7963-9d57-fa210611d89d"}}
+{"timestamp":"2026-12-14T22:45:49.543Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":12606},"model_context_window":258400}}}
+{"timestamp":"2026-12-14T22:45:49.547Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"01a276bb-ca55-7963-9d57-fa210611d89d"}}
+{"timestamp":"2026-12-14T22:45:49.555Z","type":"event_msg","payload":{"type":"task_started","turn_id":"01a276bb-cf72-7792-ac42-507c6e858c1d"}}
+{"timestamp":"2026-12-14T22:45:49.943Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":12630},"model_context_window":258400}}}
+{"timestamp":"2026-12-14T22:45:49.946Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"01a276bb-cf72-7792-ac42-507c6e858c1d"}}
+{"timestamp":"2026-12-14T22:45:49.956Z","type":"event_msg","payload":{"type":"task_started","turn_id":"01a276bb-d102-7d82-9f4e-d90f00af244c"}}
+{"timestamp":"2026-12-14T22:45:50.680Z","type":"compacted","payload":{"message":"[compaction summary]"}}
+{"timestamp":"2026-12-14T22:45:50.684Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":15432},"model_context_window":258400}}}
+{"timestamp":"2026-12-14T22:45:50.689Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"01a276bb-d102-7d82-9f4e-d90f00af244c"}}
+{"timestamp":"2026-12-14T22:46:30.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"01a276bb-ffff-7000-8000-000000000001"}}

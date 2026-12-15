@@ -531,20 +531,19 @@ The original gets the passive `peer_joined` note naming both (Q5a). A branch's `
 
 **Claude**
 1. Find the source JSONL: `<source cfg>/projects/<encoded workdir>/<source session_id>.jsonl`. Read it once into memory, and never truncate or touch the source file.
-2. **Cut point: one anchor, no timestamps (proxy R5; my call).**
-   - **Recording.** At each turn end the runtime records, on the turn row, a new `turns.end_entry_id`: for Claude, the stream-json `uuid` of the turn's last entry (its final assistant message); for Codex, the turn id. Built in B2.
-   - **The cut** keeps the JSONL entries up to and including the entry whose `uuid` equals the source's last closed turn's `end_entry_id`, then drops trailing bookkeeping lines (`queue-operation`, `api-request-route`, `atis-latch`, `cost-state`, `last-prompt`).
-   - **Fail loudly.** A missing anchor (no `end_entry_id`, or no entry with that uuid in the JSONL) fails the branch start: the branch is errored with a clear reason ("couldn't find the parent's last completed turn in its session file"). There is no fallback rule and no warning-and-continue.
-   - Why: the factory's own id for the turn's end is exact. Comparing timestamps written by two processes on two clocks is not, and envelopes the factory writes mid-turn look like user prompts.
-   - **Verified (2026-12-10, B2 step 0):** on the pinned Claude CLI (2.1.331), every stream-json `assistant` message carries a `uuid` equal to its JSONL entry's `uuid`, in order; the lines after the last one were only bookkeeping (`last-prompt`, `cost-state`).
+2. **Cut point: the last clean point in the file itself (T-18 fix, 2026-12-14).** No stored id and no timestamps.
+   - **A clean point** is the last main-thread line (not `isSidechain`) that is either a finished turn (a non-synthetic `assistant` line with `stop_reason: "end_turn"` and no tool call still open in its turn) or a **manual** compaction's summary (the `isCompactSummary` line after a `compact_boundary` whose `compactMetadata.trigger` is `manual`; its context size is the boundary's `postTokens`). The CLI writes one line per content block, and a text line before a tool call carries `stop_reason: "tool_use"`, so a running turn has no clean point yet and the source's in-flight turn is never carried. An **automatic** compaction is not a clean point: it can run inside a turn and carry it.
+   - **The cut** keeps the entries up to and including the clean point and drops the trailing bookkeeping (`queue-operation`, `api-request-route`, `atis-latch`, `cost-state`, `last-prompt`). Only the source's current session file is read.
+   - **Why not the recorded turn id** (the B2 rule): a manual `/compact`'s turn records no `turns.end_entry_id` (its stdout has no assistant line), so a branch started right after a compact was cut at the turn before the compaction and lost it and everything since (verified on CLI 2.1.340 and on live data, T-18).
+   - **Fail loudly.** A file with no clean point fails the branch start: the branch is errored with "Couldn't find the parent's last completed turn in its session file." There is no fallback rule.
    - **If the source has no completed turn,** `start_branch` is refused with "You can branch once this turn ends."
 3. **Write** the copy as `<branch cfg>/projects/<encoded workdir>/<snapshot uuid>.jsonl`. Copy the sidecar folder `<source sid>/` to `<snapshot uuid>/` if present. The spike didn't see one; B2 tests a session with subagents.
 4. **Start** with `--resume <snapshot uuid> --fork-session`. The `session_started` event gives the branch's own session id, which becomes `agents.session_id`. Keep the snapshot file until the branch is deleted.
-5. **Guard.** After the first turn, check that the branch's JSONL holds no entry after the anchor other than its own. If it does, fail the start loudly (errored, with "fork carried the parent's in-flight turn").
+5. **Guard.** After the first turn, check that the branch's JSONL holds no entry after the anchor (the clean point) other than its own. The source's file to compare with is the current session file of the agent the cut was taken from (carried with the fork), never found through a recorded turn. If it does, fail the start loudly (errored, with "fork carried the parent's in-flight turn").
 
 **Codex**
 1. Find the source rollout: `<source CODEX_HOME>/sessions/Y/M/D/rollout-*-<threadId>.jsonl`. Copy it as-is into the branch's `CODEX_HOME/sessions/…`.
-2. **Cut point:** the `turn_id` of the last `event_msg` `task_complete` in the rollout, which must equal the source's last closed turn's `end_entry_id`. A mismatch or a missing anchor fails the start loudly, as for Claude. The rollout is read because `thread/read` on a copied thread returns no turns (spike). If the source has no completed turn, the start is refused as for Claude.
+2. **Cut point:** the `turn_id` of the last `event_msg` `task_complete` in the source's current rollout (a compaction is its own turn with its own `task_complete`). No completed turn in the rollout fails the start loudly, as for Claude. The rollout is read because `thread/read` on a copied thread returns no turns (spike). If the source has no completed turn, the start is refused as for Claude.
 3. **Start** `codex app-server`, then call `thread/fork { threadId, lastTurnId, cwd, approvalPolicy, sandbox }`. The returned thread id becomes `agents.session_id`.
 4. `developerInstructions` are ignored on `thread/fork` (0.172.0), so the branch's identity comes from its own `CODEX_HOME/AGENTS.md`, written in step 4 of §7.3.
 

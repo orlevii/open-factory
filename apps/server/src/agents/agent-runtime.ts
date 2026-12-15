@@ -194,6 +194,7 @@ export interface RuntimeDeps {
     harness: HarnessId;
     sessionId: string;
     anchor: string;
+    sourceId?: string;
   }) => Promise<ForkCheck>;
 }
 
@@ -830,7 +831,7 @@ export class AgentRuntime {
    */
   private pendingFork: ForkFrom | undefined;
   /** Spec §7.5 step 5: the anchor a fork started from, checked once at the branch's first turn end on its own session. */
-  private forkCheck: { anchor: string } | undefined;
+  private forkCheck: { anchor: string; sourceId?: string } | undefined;
   /**
    * The branch's last fork carried the parent's turn (`FORK_CARRIED`), and no new fork was set since: a later
    * `FORK_LOST` keeps that reason, so the next Restart cuts again instead of reusing the snapshot that carried it.
@@ -3929,6 +3930,7 @@ export class AgentRuntime {
         harness: this.procHarness,
         sessionId: row.sessionId,
         anchor: check.anchor,
+        ...(check.sourceId ? { sourceId: check.sourceId } : {}),
       });
     } catch (err) {
       this.d.log.error({ err, agent: this.agent.handle }, "checking a branch's fork failed");
@@ -4695,7 +4697,11 @@ export class AgentRuntime {
         if (!row?.sessionId) {
           await this.d.store.setSessionId(this.agent.id, e.sessionId);
           // A branch's fork: every later start resumes its own session; its first turn end checks the copy (§7.5).
-          if (this.pendingFork?.anchor) this.forkCheck = { anchor: this.pendingFork.anchor };
+          if (this.pendingFork?.anchor)
+            this.forkCheck = {
+              anchor: this.pendingFork.anchor,
+              ...(this.pendingFork.sourceId ? { sourceId: this.pendingFork.sourceId } : {}),
+            };
           this.pendingFork = undefined;
         } else if (row.sessionId !== e.sessionId)
           this.d.log.error(

@@ -27,7 +27,7 @@ import {
 import { agentDetailQueryOptions } from "@/features/session/api";
 import type { PinOutcome } from "@/features/session/live-line";
 import { CronsStopLayer, useStopCrons } from "@/features/session/stop-crons";
-import { sessionsQueryOptions } from "@/features/sessions/api";
+import { PANEL_SESSIONS, sessionListQueryOptions } from "@/features/sessions/api";
 import { SessionLeadRow } from "@/features/sessions/lead-row";
 import { Viewport } from "@/features/viewport";
 import { AgentHeader } from "./agent-header";
@@ -95,7 +95,11 @@ export function AgentLayout({
   // A parent's sessions load with the page, under the key Agent details reads, so the panel opens on the cache.
   const hasSessions = (agent?.sessionCount ?? 0) > 0;
   useEffect(() => {
-    if (hasSessions) void qc.prefetchQuery(sessionsQueryOptions(agentRef));
+    if (hasSessions)
+      void qc.prefetchInfiniteQuery({
+        ...sessionListQueryOptions(agentRef, { show: "live", limit: PANEL_SESSIONS }),
+        pages: 1,
+      });
   }, [qc, agentRef, hasSessions]);
   // The header's actions report here, in a notice row under it: a Pin outcome.
   const [pinOutcome, setPinOutcome] = useState<PinOutcome>();

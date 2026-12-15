@@ -226,12 +226,12 @@ test("an agent that started the session reads Started by @of-cpo", async () => {
   expect(await screen.findByText("Started by @of-cpo · From main")).toBeInTheDocument();
 });
 
-test("an ex-main (nobody started it) shows no Started by in the first-message meta", async () => {
+test("an ex-main's first-message meta says Was @of-cpo's main until 4 Dec. in place of Started by", async () => {
   briefReply = () =>
     json(info({ startedBy: null, startedFrom: null, wasMainUntil: "2026-12-04T11:20:00.000Z" }));
   renderApp(`/agents/${DEV}/chat`, alice);
   await userEvent.click(await showBrief());
-  await screen.findByRole("button", { name: "Hide first message" });
+  expect(await screen.findByText("Was @of-cpo's main until 4 Dec.")).toBeInTheDocument();
   expect(screen.queryByText(/Started by/)).toBeNull();
 });
 

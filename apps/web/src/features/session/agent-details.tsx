@@ -31,7 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { closeInstantly, Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useHandle, useKnownHandle } from "@/features/agents/use-agent-index";
+import { useAgent, useHandle, useKnownHandle } from "@/features/agents/use-agent-index";
 import { toolsUsageQueryOptions } from "@/features/config/api";
 import { MEASURE_BUDGET_MS, useOverBudget } from "@/features/config/measure";
 import {
@@ -42,7 +42,7 @@ import {
 import { formatModified, formatSize } from "@/features/files/format";
 import { schedulesListOptions } from "@/features/schedules/api";
 import { ScheduleTime } from "@/features/schedules/schedule-time";
-import { SessionsSection } from "@/features/sessions/sessions-section";
+import { AllSessionsLink, SessionsSection } from "@/features/sessions/sessions-section";
 import { harnessesQueryOptions, usersQueryOptions } from "@/features/settings/api";
 import { preloadSheet } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
@@ -59,7 +59,7 @@ import { isTerminated } from "../agents/is-terminated";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "../agents/local-risk";
 import { sessionInfoQueryOptions } from "../sessions/api";
 import { ENDED_NOTICE, endedHow, SESSION_CONFIG, SESSION_DETAILS } from "../sessions/copy";
-import { startedByLine } from "../sessions/started-by";
+import { startedByLine, wasMainLine } from "../sessions/started-by";
 import { agentsListQueryOptions } from "./api";
 import { BackgroundTaskRow } from "./background-task-row";
 import { CronsSegment } from "./crons-popover";
@@ -386,9 +386,18 @@ function Org({ agent, canConfigure }: { agent: AgentSummary; canConfigure: boole
 function SessionBlock({ agent }: { agent: AgentSummary }) {
   const info = useQuery(sessionInfoQueryOptions(agent.ref));
   const parentHandle = useHandle(agent.session?.parentRef ?? "");
-  const started = info.data
-    ? startedByLine(info.data.startedBy, formatModified(info.data.startedAt, new Date()))
-    : undefined;
+  const parent = useAgent(agent.session?.parentRef ?? "");
+  // An ex-main has no starter (M5): "Was @agent's main until 14 Dec." stands in place of "Started by …".
+  const wasMainUntil = agent.session?.wasMainUntil ?? info.data?.wasMainUntil ?? undefined;
+  const started = wasMainUntil
+    ? wasMainLine(parentHandle, wasMainUntil)
+    : info.data
+      ? startedByLine(
+          info.data.startedBy,
+          formatModified(info.data.startedAt, new Date()),
+          info.data.startedFrom,
+        )
+      : undefined;
   const ended =
     agent.archivedAt && agent.session
       ? ENDED_NOTICE.line(
@@ -402,6 +411,10 @@ function SessionBlock({ agent }: { agent: AgentSummary }) {
       {/* The line's height is kept while the brief's facts load; a session nobody started (a refused brief) has none. */}
       {(info.isPending || started) && <p className="min-h-[1.125rem]">{started}</p>}
       <p>{ended ?? SESSION_DETAILS.idle}</p>
+      {/* Siblings are one click away: the main's Sessions page, as its own panel's link. */}
+      {parent && !parent.chiefOfStaff && parent.sessionCount > 0 && (
+        <AllSessionsLink parentRef={parent.ref} count={parent.sessionCount} />
+      )}
     </Section>
   );
 }

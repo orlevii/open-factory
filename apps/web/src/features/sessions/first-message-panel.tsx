@@ -2,12 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useHandle } from "@/features/agents/use-agent-index";
 import { formatModified } from "@/features/files/format";
 import { ClampedMarkdown } from "@/features/session/message-block";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { sessionInfoQueryOptions } from "./api";
 import { LEAD_ROW } from "./copy";
-import { startedByLine } from "./started-by";
+import { startedByLine, wasMainLine } from "./started-by";
 
 /** Messages clamp at 40 lines (the chat's rule); on a phone, six, with Show all (design §7). */
 const PHONE_LINES = 6;
@@ -18,7 +19,14 @@ const CHAT_LINES = 40;
  * that asks for the brief (the toggle's prefetch aside). No transition: it is there or it is not (N5). While the brief
  * loads, one muted line the height of the meta line is reserved, so nothing below jumps when it arrives.
  */
-export function FirstMessagePanel({ agentRef }: { agentRef: string }) {
+export function FirstMessagePanel({
+  agentRef,
+  parentRef,
+}: {
+  agentRef: string;
+  parentRef: string;
+}) {
+  const parentHandle = useHandle(parentRef);
   const q = useQuery(sessionInfoQueryOptions(agentRef));
   const mobile = useIsMobile();
   // A retry of a brief that never loaded puts the query back to pending: the line stays, its button held and busy
@@ -45,10 +53,13 @@ export function FirstMessagePanel({ agentRef }: { agentRef: string }) {
     );
   if (!q.data)
     return <p data-brief-loading className="h-[1.125rem] text-[0.8125rem] text-muted-foreground" />;
-  const { firstMessage, startedBy, startedAt, startedFrom } = q.data;
+  const { firstMessage, startedBy, startedAt, startedFrom, wasMainUntil } = q.data;
   const brief = firstMessage?.body ?? "";
   const firstMessageId = firstMessage?.id;
-  const started = startedByLine(startedBy, formatModified(startedAt, new Date()), startedFrom);
+  // An ex-main has no starter (M5): it says what it was instead.
+  const started = wasMainUntil
+    ? wasMainLine(parentHandle, wasMainUntil)
+    : startedByLine(startedBy, formatModified(startedAt, new Date()), startedFrom);
   return (
     <div className="grid justify-items-start gap-1.5">
       <div dir="auto" className="min-w-0 max-w-full">

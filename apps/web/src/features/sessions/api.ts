@@ -2,7 +2,6 @@ import {
   type AgentSummary,
   agentResponseSchema,
   apiFetch,
-  type SessionRow,
   sessionInfoSchema,
   sessionListSchema,
 } from "@brownie/shared";
@@ -33,21 +32,10 @@ export const sessionInfoQueryOptions = (ref: string) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-/** A parent's Sessions section: its live and its ended sessions (`GET /api/agents/:ref/sessions`, one page of each). */
-export type SessionLists = { live: SessionRow[]; archived: SessionRow[] };
 export const sessionsQueryKey = (parentRef: string) => ["sessions", parentRef] as const;
-export const sessionsQueryOptions = (parentRef: string) =>
-  queryOptions({
-    queryKey: sessionsQueryKey(parentRef),
-    queryFn: async (): Promise<SessionLists> => {
-      const get = (show: "live" | "ended") =>
-        apiFetch(`/api/agents/${encodeURIComponent(parentRef)}/sessions?show=${show}`, {
-          schema: sessionListSchema,
-        });
-      const [live, ended] = await Promise.all([get("live"), get("ended")]);
-      return { live: live.rows, archived: ended.rows };
-    },
-  });
+
+/** Live rows the panel shows (design §3.1): the latest by activity; the rest are on the Sessions page. */
+export const PANEL_SESSIONS = 5;
 
 /** The Sessions page's page size (design §2.2); the panel asks for five. */
 export const SESSION_PAGE = 50;

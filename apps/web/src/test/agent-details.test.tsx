@@ -128,6 +128,7 @@ function setup(props: Props = {}) {
       stub("/agents/$ref"),
       stub("/agents/$ref/usage"),
       stub("/agents/$ref/config"),
+      stub("/agents/$ref/sessions"),
       stub("/agents/$ref/browser"),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
@@ -1233,7 +1234,9 @@ test("Agent details on a session: Session of, Started by, Ends after 24 hours id
   const block = (await screen.findByRole("heading", { name: "Session" }))
     .parentElement as HTMLElement;
   expect(block.previousElementSibling).toBe((await section("Org")).closest("section"));
-  expect(await within(block).findByText("Started by Or · 10 Dec, 14:02")).toBeInTheDocument();
+  expect(
+    await within(block).findByText("Started by Or · 10 Dec, 14:02 · From main"),
+  ).toBeInTheDocument();
   expect(within(block).getByText("Ends after 24 hours idle")).toBeInTheDocument();
   const runtime = await section("Runtime");
   expect(await within(runtime).findByText("Shared with @of-cpo.")).toHaveClass(
@@ -1313,7 +1316,7 @@ test.each([
   },
 );
 
-test("an ex-main's Session block says only when it ended, never 'ended by' someone", async () => {
+test("an ex-main's panel says Was @of-cpo's main until 10 Dec. in place of Started by, and only when it ended, never 'ended by' someone", async () => {
   const live = sessionAgent();
   const session = {
     ...live,
@@ -1346,7 +1349,42 @@ test("an ex-main's Session block says only when it ended, never 'ended by' someo
   const block = (await screen.findByRole("heading", { name: "Session" }))
     .parentElement as HTMLElement;
   expect(await within(block).findByText("Ended 10 Dec, 19:18")).toBeInTheDocument();
+  expect(within(block).getByText("Was @of-cpo's main until 10 Dec.")).toBeInTheDocument();
+  expect(block).not.toHaveTextContent("Started by");
   expect(block).not.toHaveTextContent("ended by");
+  expect(block).not.toHaveTextContent("Ends after 24 hours idle");
+});
+
+test("a session's panel says From main or Empty, and links to All sessions", async () => {
+  const session = sessionAgent();
+  const parent = agentSummary({ handle: "of-cpo", displayName: "Factory CPO", sessionCount: 4 });
+  const info = (from: "main" | "empty") => ({
+    startedBy: { kind: "human", name: "Or" },
+    startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
+    startedFrom: from,
+    wasMainUntil: null,
+    firstMessage: null,
+  });
+  for (const [from, label] of [
+    ["main", "From main"],
+    ["empty", "Empty"],
+  ] as const) {
+    mockApi({ [`GET /api/agents/${session.ref}/session-info`]: () => json(info(from)) });
+    const view = setup({
+      agent: session,
+      seed: (qc) => qc.setQueryData(["agents", "exclude"], [session, parent]),
+    });
+    const block = (await screen.findByRole("heading", { name: "Session" }))
+      .parentElement as HTMLElement;
+    expect(
+      await within(block).findByText(`Started by Or · 10 Dec, 14:02 · ${label}`),
+    ).toBeVisible();
+    expect(within(block).getByRole("link", { name: "All sessions · 4" })).toHaveAttribute(
+      "href",
+      `/agents/${parent.ref}/sessions`,
+    );
+    view.unmount();
+  }
 });
 
 test("Agent details on a persistent agent keeps Configure and has no Session block", async () => {

@@ -99,6 +99,8 @@ export const SESSION_DETAILS = {
   orgLabel: "Session of",
   idle: "Ends after 24 hours idle",
   shared: (parentHandle: string) => `Shared with @${parentHandle}.`,
+  /** An ex-main's line in place of "Started by …" (M5); `day` is "14 Dec". */
+  wasMainUntil: (parentHandle: string, day: string) => `Was @${parentHandle}'s main until ${day}.`,
 } as const;
 export const SESSION_CONFIG = {
   heading: (parentHandle: string) => `A session uses @${parentHandle}'s settings`,
@@ -252,8 +254,9 @@ export const SESSIONS_SECTION = {
   noMessage: (parentHandle: string) => `No message to @${parentHandle} yet.`,
   loadFailed: "Couldn't load sessions.",
   retry: "Try again.",
-  showMore: (n: number) => `Show ${n} more`,
-  archived: (n: number) => `Ended sessions · ${n}`,
+  noLive: "No live sessions.",
+  /** The link to the Sessions page; N counts live and ended, main excluded. The arrow is drawn after it. */
+  all: (n: number) => `All sessions · ${n}`,
   restore: "Restore",
   restoring: "Restoring…",
   restoreFailed: "Couldn't restore. Try again.",

@@ -95,7 +95,7 @@ test("a parent's sessions are fetched once with the page, and opening Agent deta
       json({ rows: [], counts: { live: 0, ended: 0 }, nextCursor: null }),
     "GET /api/usage/agents?": () => json({ agents: [] }),
   });
-  const sessionCalls = () => api.calls.filter((c) => c.url.endsWith("/sessions?show=live"));
+  const sessionCalls = () => api.calls.filter((c) => c.url.includes("/sessions?show=live"));
   await visit(1100);
   expect(container()).toBeNull();
   await waitFor(() => expect(sessionCalls()).toHaveLength(1));

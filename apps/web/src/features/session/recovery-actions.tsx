@@ -18,13 +18,14 @@ import { START_OVER } from "@/features/sessions/copy";
 import { postStartOver } from "./api";
 import { focusComposer } from "./composer";
 
-/** The server's own sentence for a refusal; never its code or the bare status (`ApiError.message` falls back to those). */
-function startOverWhy(err: unknown): string {
+/** The server's own sentence for a refusal, or none; never its code or the bare status (`ApiError.message` falls back
+ *  to those). */
+function startOverWhy(err: unknown): string | undefined {
   if (!(err instanceof ApiError)) return errorReason(err);
   const sentence = err.body.message;
   return typeof sentence === "string" && sentence.trim() !== "" && sentence !== err.code
     ? sentence
-    : START_OVER.failedWhy;
+    : undefined;
 }
 
 /**

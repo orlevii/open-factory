@@ -227,7 +227,8 @@ test("a refused Start over toasts the server's sentence, never its code", async 
     await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
     const toast = notify.mock.calls[0]?.[0] as Toast;
     const text = toast.text;
-    expect(text).toBe("Couldn't start over @dev: Try again.");
+    // No reason sentence: a full stop, as "Couldn't restore. Try again." (CPO); the colon only before a reason.
+    expect(text).toBe("Couldn't start over @dev. Try again.");
     expect(text).not.toMatch(/attempt_in_progress|Conflict|HTTP|409/);
   }
 });

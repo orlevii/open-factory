@@ -196,9 +196,10 @@ export const START_OVER = {
     chief
       ? "Started over. The old conversation is kept."
       : "Started over. The old conversation is under Sessions.",
-  failed: (handle: string, why: string) => `Couldn't start over @${handle}: ${why}`,
-  /** After "Couldn't start over @x:" when a refusal carries no sentence of its own (the server's always does). */
-  failedWhy: "Try again.",
+  /** With the refusal's own sentence after a colon; without one, "Try again." after a full stop, as "Couldn't restore. Try
+   *  again." (CPO). */
+  failed: (handle: string, why?: string) =>
+    why ? `Couldn't start over @${handle}: ${why}` : `Couldn't start over @${handle}. Try again.`,
   waits: "Messages wait until you start over.",
   /**
    * The timeline row's tail after "Started over by <who>." `kind` is the agent's: a Chief of Staff's conversation is kept

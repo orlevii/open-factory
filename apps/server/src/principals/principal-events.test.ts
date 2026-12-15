@@ -44,7 +44,7 @@ test("the redacted Chief of Staff frames and the owner's full one are published 
 test("a session's principal item carries its parent's avatar version and colour", async () => {
   const parent = await t.seedAgent({ handle: "av-parent" });
   const session = await t.seedAgent({ handle: "av-session", reportsTo: parent.id });
-  await t.sql`update agents set kind = 'session' where id = ${session.id}`;
+  await t.sql`update agents set kind = 'session', started_by = ${parent.id} where id = ${session.id}`;
   await t.sql`update agents set color = 5 where id = ${parent.id}`;
   const items = await loadPrincipalItems(
     t.db,
@@ -65,7 +65,7 @@ test("a session's principal item carries its parent's avatar version and colour"
 test("the principal item of a session carries the parent's avatarVersion and color; a parent's change shows on the next read", async () => {
   const parent = await t.seedAgent({ handle: "rd-parent" });
   const session = await t.seedAgent({ handle: "rd-parent-pricing", reportsTo: parent.id });
-  await t.sql`update agents set kind = 'session' where id = ${session.id}`;
+  await t.sql`update agents set kind = 'session', started_by = ${parent.id} where id = ${session.id}`;
   await t.sql`update agents set color = 3 where id = ${parent.id}`;
   let version = "v1";
   const configs = { avatarVersion: async (ref: string) => (ref === parent.ref ? version : null) };

@@ -273,7 +273,7 @@ test("an agent a session spawned shows, and follows, the session's parent's cred
   };
   // A session of lead (it has no config of its own), and a child it spawned.
   const session = await spawn("b1");
-  await t.sql`update agents set kind = 'session' where id = ${session.id}`;
+  await t.sql`update agents set kind = 'session', started_by = ${lead.id} where id = ${session.id}`;
   const child = await spawn("c1");
   await t.sql`update agents set reports_to = ${session.id} where id = ${child.id}`;
   expect(await t.app.agents.summary(child.ref, SYSTEM)).toMatchObject({

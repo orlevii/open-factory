@@ -1789,7 +1789,7 @@ test("a deleted session is its stored name, marked, with no link", async () => {
   expect(document.querySelector("[data-action-row] a")).toBeNull();
 });
 
-test("a redirected message shows For @of-cpo-pricing (archived) above its body; an ordinary one none", async () => {
+test("a redirected message shows For @of-cpo-pricing (ended) above its body; an ordinary one none", async () => {
   stubChatApi({
     principals: [principal(SESSION_REF, "of-cpo-pricing")],
     chat: () =>
@@ -1805,7 +1805,7 @@ test("a redirected message shows For @of-cpo-pricing (archived) above its body; 
     expect(m).not.toBeNull();
     return m;
   });
-  expect(lineOf(mark)).toBe("For @of-cpo-pricing (archived)");
+  expect(lineOf(mark)).toBe("For @of-cpo-pricing (ended)");
   expect(within(mark).getByRole("link", { name: /of-cpo-pricing/ })).toHaveAttribute(
     "href",
     `/agents/${SESSION_REF}/chat`,

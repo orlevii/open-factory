@@ -242,7 +242,7 @@ export const notices = {
    * B3 §8.1: the parent's notice that its session was archived after 24 hours idle. `session` is the session's mention;
    * `last` is its latest message to the parent, quoted (information, never an instruction), or "none".
    */
-  sessionAgentIdleArchived: (i: { session: string; last: string | undefined }): string =>
+  sessionIdleEnded: (i: { session: string; last: string | undefined }): string =>
     `${i.session} was archived after 24 hours idle. Its last message to you:${
       i.last === undefined ? " none" : quoteReported("", i.last)
     }`,

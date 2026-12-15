@@ -160,7 +160,7 @@ export class Reaper {
       const notice = await this.d.store.createNotice({
         toAgentId: parentId,
         notice: "session_idle_archived",
-        body: notices.sessionAgentIdleArchived({
+        body: notices.sessionIdleEnded({
           session: mentionOf(await this.d.store.refOfAgent(sessionAgentId)),
           last: await this.d.store.lastMessageBody(sessionAgentId, parentId),
         }),

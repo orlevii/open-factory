@@ -1820,7 +1820,7 @@ export class AgentService {
           if (now.length) return "again" as const;
         } else {
           await this.refuseReports(row.id, now);
-          // Sessioned since the read: archive it too, then try again.
+          // A session was started since the read: archive it too, then try again.
           if (now.length) return "again" as const;
         }
         const snap = await this.snapshot(row.id, tx);

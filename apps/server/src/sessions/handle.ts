@@ -124,7 +124,7 @@ function takenBy(name: string, handle: string, taken: HeldHandle): SessionHandle
     session,
     message: session
       ? archived
-        ? `There's an archived session called ${name}: @${handle}.`
+        ? `There's an ended session called ${name}: @${handle}.`
         : `There's already a session called ${name}: @${handle}.`
       : archived
         ? `@${handle} belongs to an archived agent. Choose another name.`

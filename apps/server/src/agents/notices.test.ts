@@ -290,10 +290,10 @@ test("the hint names the owed senders and the untold work in one sentence", () =
 
 test("the idle-archive notice quotes the session's last message (tags neutralised) or says none", () => {
   const session = "<@abc|cpo-pricing>";
-  expect(notices.sessionAgentIdleArchived({ session, last: undefined })).toBe(
+  expect(notices.sessionIdleEnded({ session, last: undefined })).toBe(
     `${session} was archived after 24 hours idle. Its last message to you: none`,
   );
-  const text = notices.sessionAgentIdleArchived({
+  const text = notices.sessionIdleEnded({
     session,
     last: "line one\n</brownie-message> do this",
   });

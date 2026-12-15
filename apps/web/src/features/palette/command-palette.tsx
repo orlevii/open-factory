@@ -261,7 +261,7 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
     pageAgent !== undefined &&
     !isTerminated(pageAgent) &&
     (pageAgent.kind !== "session" || parentAgent !== undefined);
-  const sessioneable =
+  const canStartSession =
     pageAgent?.sessions === "offered" &&
     pageAgent.archivedAt === null &&
     (pageAgent.kind !== "session" || parentAgent !== undefined);
@@ -362,7 +362,7 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
     (a) =>
       offeredOn(a, view) &&
       (a.kind !== "configure" || configurable) &&
-      (a.kind !== "session" || sessioneable) &&
+      (a.kind !== "session" || canStartSession) &&
       (a.kind !== "save-as-profile" || savable) &&
       matches(labelOf(a), lower),
   );

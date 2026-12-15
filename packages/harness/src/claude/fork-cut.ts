@@ -98,17 +98,17 @@ export function cutClaudeSession(jsonl: string): ForkCut {
   };
 }
 
-/** What the §7.5 step 5 check found in a branch's own session file. */
+/** What the §7.5 step 5 check found in a session's own harness session file. */
 export type ForkCheck = "clean" | "foreign" | "unverifiable";
 
 /**
- * Spec §7.5 step 5: a branch's own session JSONL after its first turn holds, after the anchor (the snapshot's last
- * entry), nothing but its own session: each entry carries `sessionId`, or comes after the branch's own first user
+ * Spec §7.5 step 5: a session's own harness session JSONL after its first turn holds, after the anchor (the snapshot's last
+ * entry), nothing but its own harness session: each entry carries `sessionId`, or comes after the session's own first user
  * entry (a subagent's sidechain may carry another id). An entry of another session before that is `foreign`: the
  * fork carried the source's in-flight turn. No anchor in the file is `unverifiable` (nothing to check against).
  *
  * D61: the sessionId rule alone can't see a carried line whose `sessionId` the CLI rewrote, so `sourceJsonl` (the
- * source's own session file, read once) is compared too: no entry anywhere after the anchor in the branch's file may
+ * source's own session file, read once) is compared too: no entry anywhere after the anchor in the session's file may
  * have a `uuid` the source wrote after the anchor. A source file without the anchor gives no uuids to compare.
  */
 export function checkForkedSession(
@@ -119,7 +119,7 @@ export function checkForkedSession(
 ): ForkCheck {
   const sourceAfter = uuidsAfter(sourceJsonl ?? "", anchor);
   let after = false;
-  let own = false; // past the branch's own first prompt
+  let own = false; // past the session's own first prompt
   for (const raw of jsonl.split("\n")) {
     if (!raw.trim()) continue;
     const o = parse(raw);
@@ -132,7 +132,7 @@ export function checkForkedSession(
     const sid: unknown = o?.sessionId;
     if (sid === undefined) continue; // can't be attributed: no session's entry
     if (sid !== sessionId) return "foreign";
-    if (o?.type === "user") own = true; // the branch's own first prompt: its session ids are its own from here
+    if (o?.type === "user") own = true; // the session's own first prompt: its session ids are its own from here
   }
   return after ? "clean" : "unverifiable";
 }

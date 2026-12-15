@@ -259,7 +259,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       .send(avatar.body);
   });
 
-  // B2 §10: the Session sheet's blur check. A session's sessions go to its owner's handle, so the owner's is checked.
+  // B2 §10: the Session sheet's blur check. A session's own sessions go to its owner's handle, so the owner's is checked.
   app.get(
     "/api/agents/:ref/sessions/handle",
     {
@@ -280,7 +280,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
 
   /**
    * B2 §7.2: a human's Session request. The parent must be visible to them; asked of a session, the new one is its sibling
-   * (forked from that session's session, reporting to its parent). The brief becomes the human's message to the session.
+   * (forked from that session's conversation, reporting to its parent). The brief becomes the human's message to the session.
    */
   app.post(
     "/api/agents/:ref/sessions",

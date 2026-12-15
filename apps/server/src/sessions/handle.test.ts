@@ -136,7 +136,7 @@ describe("resolving a session handle", () => {
     });
     expect(await resolveSessionHandle("of-cpo", "pricing", held(true, "archived"))).toMatchObject({
       session: true,
-      message: "There's an archived session called pricing: @of-cpo-pricing.",
+      message: "There's an ended session called pricing: @of-cpo-pricing.",
     });
     expect(await resolveSessionHandle("of-cpo", "pricing", held(false))).toMatchObject({
       session: false,

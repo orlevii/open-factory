@@ -191,7 +191,7 @@ test("a deleted session is its stored name, marked, in the title", async () => {
   );
 });
 
-test("a redirected message shows For @of-cpo-pricing (archived) in Session; an ordinary one none", async () => {
+test("a redirected message shows For @of-cpo-pricing (ended) in Session; an ordinary one none", async () => {
   const m = (id: string, body: string, extra: Record<string, unknown> = {}) =>
     envelope({
       id,
@@ -219,6 +219,6 @@ test("a redirected message shows For @of-cpo-pricing (archived) in Session; an o
     expect(found).toHaveLength(1);
     return found;
   });
-  expect(textOf(marks[0] as Element)).toContain("For @of-cpo-pricing (archived)");
+  expect(textOf(marks[0] as Element)).toContain("For @of-cpo-pricing (ended)");
   expect(marks[0]?.closest("[data-message-block]")).toHaveTextContent("redirected one");
 });

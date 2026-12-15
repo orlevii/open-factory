@@ -294,7 +294,7 @@ export const FULL_WIDTH_NOTICES: readonly string[] = [
   "form_requested",
 ];
 /**
- * B4 Q132: where an item opens. A deleted session's session link opens its parent's Chat instead, or nothing (null) when
+ * B4 Q132: where an item opens. A deleted session's link opens its parent's Chat instead, or nothing (null) when
  * the item has no `parentRef`: never the session's own page, which is gone. Every other link is the item's own.
  */
 export function targetOf(item: InboxItem): InboxItem["link"] | null {

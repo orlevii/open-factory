@@ -13,7 +13,7 @@ export type PeerBodyEvent =
 
 /**
  * Who started a session, as its parent's note names them (B2 §7.3 step 5): a human by name, a session of the parent (a
- * sibling started from that session's session) by mention, or the parent itself (its own tool result told it).
+ * sibling started from that session's conversation) by mention, or the parent itself (its own tool result told it).
  */
 export type SessionStarter =
   | { kind: "human"; name: string }
@@ -41,7 +41,7 @@ export function peerBody(
 }
 
 /** The parent's `peer_joined` note about a new session (B2 §7.3 step 5, the CPO's copy); never read back. */
-export function sessionedBody(ref: string, by: SessionStarter): string {
+export function sessionStartedBody(ref: string, by: SessionStarter): string {
   const joined = `${mentionOf(ref)} joined as your session`;
   if (by.kind === "human") return `${joined}, started by ${by.name}.`;
   if (by.kind === "session") return `${joined}, started by ${by.mention} from its session.`;

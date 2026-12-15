@@ -209,7 +209,7 @@ export class SessionService {
       this.d.router.persistPeerEvents(
         tx,
         session.id,
-        { kind: "sessioned", startedBy },
+        { kind: "session_started", startedBy },
         { managerId: null, peerIds: [] },
       ),
     );
@@ -299,7 +299,7 @@ export class SessionService {
   }
 
   /**
-   * Spec §7.5 step 5 (D49): the runtime's one read, after a fork's first turn, of the session's own session file. Codex
+   * Spec §7.5 step 5 (D49): the runtime's one read, after a fork's first turn, of the session's own harness session file. Codex
    * is never checked: `thread/fork` at `lastTurnId` writes the new thread from that turn, so nothing after it is carried.
    */
   async checkFork(i: {

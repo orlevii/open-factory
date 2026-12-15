@@ -41,7 +41,7 @@ import {
   restoredBody,
   type SessionRestorer,
   type SessionStarter,
-  sessionedBody,
+  sessionStartedBody,
 } from "./peer-body.ts";
 
 export type Sender =
@@ -105,7 +105,7 @@ export type PeerChange =
   | { kind: "left"; reason: "terminated"; by: string }
   | { kind: "moved"; to: string; by?: string }
   /** B2 §7.3 step 5 (Q67): a new session. Its parent alone is told, never the parent's other reports. */
-  | { kind: "sessioned"; startedBy: SessionStarter }
+  | { kind: "session_started"; startedBy: SessionStarter }
   /** An ended session restored: its parent alone is told, in the session's own words. */
   | { kind: "restored"; restoredBy?: SessionRestorer };
 
@@ -935,12 +935,12 @@ export class Router {
     const subjectRef = (await principalById(tx, subjectId))?.ref;
     if (!subjectRef) throw new Error(`No principal for agent ${subjectId}`);
     const rows: PendingRow[] = [];
-    if (change.kind === "sessioned" || change.kind === "restored") {
+    if (change.kind === "session_started" || change.kind === "restored") {
       const parent = await this.d.store.agentByIdSystem(subject.reportsTo, tx);
       if (!parent || parent.archivedAt || parent.terminatedAt) return [];
       const body =
-        change.kind === "sessioned"
-          ? sessionedBody(subjectRef, change.startedBy)
+        change.kind === "session_started"
+          ? sessionStartedBody(subjectRef, change.startedBy)
           : restoredBody(subjectRef, change.restoredBy);
       // A passive `peer_joined` (never a fact row): it rides along with the parent's next batch.
       rows.push(

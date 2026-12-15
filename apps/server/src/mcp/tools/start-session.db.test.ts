@@ -172,7 +172,7 @@ test("handle_taken for an archived non-session has no Restore tail; for an archi
   await t.sql`update agents set archived_at = now() where kind = 'session'`;
   expect(await startSession(tokenOf(lead), { name: "pricing", brief: "Again." })).toMatchObject({
     err: true,
-    text: "There's an archived session called pricing: @cpo-pricing. Restore it with unarchive_agent, or pick another name.",
+    text: "There's an ended session called pricing: @cpo-pricing. Restore it with unarchive_agent, or pick another name.",
   });
 });
 

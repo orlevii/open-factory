@@ -826,8 +826,8 @@ export class AgentRuntime {
   private afterExit: AfterExit | undefined; // the intent of the stop in progress, consumed by the `exited` job
   private noStart = false; // the closing latch (spec §5.6): never launch again
   /**
-   * Spec §7.5: a session's fork, set by `forkOnStart` before its first wake. Each start of an agent with no session of
-   * its own forks from it; the `session_started` that stores the session's session id spends it.
+   * Spec §7.5: a session's fork, set by `forkOnStart` before its first wake. Each start of a session with no harness session
+   * id of its own forks from it; the `session_started` that stores the harness session id spends it.
    */
   private pendingFork: ForkFrom | undefined;
   /** Spec §7.5 step 5: the anchor a fork started from, checked once at the session's first turn end on its own session. */
@@ -2554,7 +2554,7 @@ export class AgentRuntime {
     return this.apiJob(async () => {
       this.refuseTerminated();
       if (this.archived) throw new AgentArchivedError(this.agent.handle);
-      // D60: a session's session is its fork of the parent's; a blank one would lose that context.
+      // D60: a session's harness session is its fork of the parent's; a blank one would lose that context.
       if (this.agent.kind === "session")
         throw new RecoveryRefusedError("reset_not_allowed", SESSION_RESET_REFUSED);
       this.refuseWhileTakenOver();
@@ -3913,8 +3913,8 @@ export class AgentRuntime {
   }
 
   /**
-   * Spec §7.5 step 5 (D49), once, at a fork's first turn end: one read of the session's own session file. Anything of
-   * another session after the anchor errors the session (`fork_failed`) and stops its process. A file the check can't
+   * Spec §7.5 step 5 (D49), once, at a fork's first turn end: one read of the session's own harness session file. Anything of
+   * another harness session after the anchor errors the session (`fork_failed`) and stops its process. A file the check can't
    * read, or one without the anchor, is logged and let through (Task 6 checks the live shape).
    */
   private async forkCarried(proc: HarnessProcess): Promise<boolean> {
@@ -3962,9 +3962,9 @@ export class AgentRuntime {
   }
 
   /**
-   * Q90, D62: whether a Restart of this session must fork again first: only when it has no session of its own
-   * (`sessionId`, read fresh) and no fork to take, which is where a failed fork leaves it. A session with a session
-   * resumes it, never forks again. Never while a process, a start or an attempt is under way.
+   * Q90, D62: whether a Restart of this session must fork again first: only when it has no harness session id of its own
+   * (`sessionId`, read fresh) and no fork to take, which is where a failed fork leaves it. A session with a harness session id of its own
+   * resumes it; it never forks again. Never while a process, a start or an attempt is under way.
    */
   needsFork(sessionId: string | null): boolean {
     if (this.agent.kind !== "session" || this.proc || this.starting || this.attempting)

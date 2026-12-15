@@ -159,6 +159,7 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
               variant="ghost"
               size="sm"
               inForm
+              className="h-auto min-h-0 -translate-y-px px-1 py-0 align-baseline text-foreground underline underline-offset-2"
               data-skip-validate
               onClick={() => {
                 update({ from: "empty" });

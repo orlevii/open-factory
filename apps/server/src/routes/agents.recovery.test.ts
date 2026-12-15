@@ -116,7 +116,7 @@ test("restart of resume_unrecoverable: 409 with the new-session hint", async () 
   expect(r.statusCode).toBe(409);
   expect(r.json().error).toEqual({
     code: "resume_unrecoverable",
-    message: `@${handle}'s conversation can't be resumed; a human must start over.`,
+    message: `@${handle}'s conversation can't be resumed. A person must start it over.`,
   });
 });
 
@@ -248,7 +248,7 @@ test("start-over only for resume / resume_unrecoverable", async () => {
   expect(r0.statusCode).toBe(409);
   expect(r0.json().error.code).toBe("reset_not_allowed");
   expect(r0.json().error.message).toBe(
-    "It can only start over while its conversation can't be resumed.",
+    `@${healthy.handle} can only start over while its conversation can't be resumed.`,
   );
 
   // Errored by a crash (the automatic attempt failed too): Restart, not a new session.

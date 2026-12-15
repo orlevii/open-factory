@@ -196,8 +196,8 @@ export const START_OVER = {
     chief
       ? "Started over. The old conversation is kept."
       : "Started over. The old conversation is under Sessions.",
-  failed: (handle: string, why: string) => `Couldn't start over @${handle}. ${why}`,
-  /** After "Couldn't start over @x." when a refusal carries no sentence of its own (the server's always does). */
+  failed: (handle: string, why: string) => `Couldn't start over @${handle}: ${why}`,
+  /** After "Couldn't start over @x:" when a refusal carries no sentence of its own (the server's always does). */
   failedWhy: "Try again.",
   waits: "Messages wait until you start over.",
   /**

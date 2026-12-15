@@ -40,3 +40,34 @@ for (const el of [...body.children]) {
     document.body.append(n);
   } else document.body.append(document.importNode(el, true));
 }
+
+// --- spike: notification bar (this server's own VAPID key, a worker and subscription per scope) ---
+const bar = document.createElement("div");
+bar.style.cssText = "position:fixed;right:8px;bottom:8px;z-index:99999;font:13px system-ui;background:#222;color:#fff;padding:8px;border-radius:8px;max-width:78vw;display:grid;gap:6px";
+bar.innerHTML = `<div id=nb-msg>${id} · ${build}</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button id=nb-on>Enable notifications</button><button id=nb-test>Server test push</button><a href="/servers.html" style="color:#9cf;align-self:center">Servers</a></div>`;
+document.body.append(bar);
+const say = (t) => { document.getElementById("nb-msg").textContent = `${id} · ${build} · ${t}`; };
+const hdr = { authorization: `Bearer ${s.token}`, "content-type": "application/json" };
+const b64 = (x) => Uint8Array.from(atob(x.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const reg = async () => { const r = await navigator.serviceWorker.register(`/s/${id}/sw.js`, { scope: `/s/${id}/` }); await navigator.serviceWorker.ready; return navigator.serviceWorker.getRegistration(`/s/${id}/`); };
+document.getElementById("nb-on").onclick = async () => {
+  try {
+    if ((await Notification.requestPermission()) !== "granted") return say("permission denied");
+    const r = await reg();
+    const { publicKey } = await (await fetch(`${s.url}/api/push/key`, { headers: hdr })).json();
+    let sub = await r.pushManager.getSubscription();
+    if (sub && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") !== publicKey) { await sub.unsubscribe(); sub = null; }
+    sub ||= await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(publicKey) });
+    const j = sub.toJSON();
+    const res = await fetch(`${s.url}/api/push/subscriptions`, { method: "POST", headers: hdr, body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, deviceName: `client ${id}`, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
+    say(res.ok ? `subscribed (${new URL(j.endpoint).host})` : `server refused subscription: ${res.status}`);
+  } catch (e) { say(`ERROR ${e.name}: ${e.message}`); }
+};
+document.getElementById("nb-test").onclick = async () => {
+  try {
+    const r = await reg(); const sub = await r.pushManager.getSubscription(); if (!sub) return say("enable notifications first");
+    const res = await fetch(`${s.url}/api/push/test`, { method: "POST", headers: hdr, body: JSON.stringify({ endpoint: sub.endpoint }) });
+    say(`server sent test push: HTTP ${res.status}`);
+  } catch (e) { say(`ERROR ${e.name}: ${e.message}`); }
+};
+navigator.serviceWorker.getRegistration(`/s/${id}/`).then((r) => r?.active && r.active.postMessage({ type: "clear" })); // opening the workspace clears its unread count

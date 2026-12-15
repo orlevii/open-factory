@@ -116,6 +116,7 @@ createServer(async (req, res) => {
       return res.end("not found");
     }
   }
+  if (/^\/s\/[^/]+\/sw\.js$/.test(url.pathname)) { res.setHeader("content-type", "text/javascript"); res.setHeader("cache-control", "no-cache"); return res.end(await readFile(path.join(root, "shell-sw.js"))); }
   // Every /s/<id>/... URL is the client shell (SPA fallback).
   if (/^\/s\/[^/]+\//.test(url.pathname)) {
     res.setHeader("content-type", "text/html");

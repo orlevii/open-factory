@@ -1,0 +1,22 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<link rel=manifest href="/manifest.webmanifest"><link rel=apple-touch-icon href="/icon-192.png"><meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes>
+<title>Servers</title>
+<style>body{font:16px system-ui;margin:16px;max-width:480px}input,button{font:inherit;padding:10px;margin:4px 0;width:100%;box-sizing:border-box}li{margin:8px 0}pre{white-space:pre-wrap;background:#eee;padding:8px}</style>
+<h2>Servers</h2><p><a href="/">Spike home</a></p><ul id=list></ul>
+<h3>Add server</h3>
+<form id=f><input name=url placeholder="Server URL (https://…)" autocapitalize=none inputmode=url required><input name=email placeholder=Email autocapitalize=none required><input name=password type=password placeholder=Password required><button>Sign in and add</button></form><pre id=out></pre>
+<script>
+const load = () => JSON.parse(localStorage.getItem("servers") ?? "{}");
+const draw = () => { list.innerHTML = Object.entries(load()).map(([id, s]) => `<li><b>${id}</b> ${s.url}<br><a href="/s/${id}/">Open workspace</a> · <a href="#" data-rm="${id}">remove</a></li>`).join("") || "<li>none yet</li>"; };
+list.onclick = (e) => { const id = e.target.dataset?.rm; if (id) { e.preventDefault(); const a = load(); delete a[id]; localStorage.setItem("servers", JSON.stringify(a)); draw(); } };
+f.onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(f)); const url = v.url.trim().replace(/\/$/, ""); out.textContent = "working…";
+  try {
+    const st = await (await fetch(url + "/api/status")).json();
+    const r = await fetch(url + "/api/auth/sign-in/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: v.email.trim(), password: v.password }) });
+    const token = r.headers.get("set-auth-token"); if (!token) { out.textContent = "Sign-in failed (" + r.status + ")"; return; }
+    const u = new URL(url); const id = (u.hostname.split(".")[0] + (u.port ? "-" + u.port : "")).replace(/[^a-z0-9-]/gi, "").toLowerCase();
+    const all = load(); all[id] = { url, token }; localStorage.setItem("servers", JSON.stringify(all));
+    out.innerHTML = `Added "${id}" (server version ${st.version}). <a href="/s/${id}/">Open it</a>`; draw();
+  } catch (err) { out.textContent = "Error: " + err.message; } };
+draw();
+</script>

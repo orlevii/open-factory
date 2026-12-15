@@ -842,13 +842,11 @@ test("Org: a spawned agent says 'Spawned by'; a human-managed agent names the hu
   expect(within(await section("Org")).getByText("@or")).toBeInTheDocument();
 });
 
-test("Configure is an outline button that navigates to the Configuration page, with no sheet opened", async () => {
+test("Configure is a ghost link in the strip that navigates to the Configuration page, with no sheet opened", async () => {
   const { router } = setup();
-  await screen.findByRole("heading", { name: "Agent details" });
-  const configure = screen
-    .getAllByRole("link", { name: "Configure" })
-    .find((l) => l.getAttribute("data-variant") === "outline") as HTMLElement;
-  expect(configure).toBeDefined();
+  const strip = (await screen.findByRole("heading", { name: "Agent details" })).parentElement;
+  const configure = within(strip as HTMLElement).getByRole("link", { name: "Configure" });
+  expect(configure).toHaveAttribute("data-variant", "ghost");
   expect(configure).toHaveAttribute("href", `/agents/${refFor("dev")}/config`);
   await userEvent.click(configure);
   await vi.waitFor(() =>
@@ -864,8 +862,11 @@ test.each([
 ])("Configure shows for %s too (the page is read-only there)", async (_n, agent) => {
   setup({ agent });
   await screen.findByRole("heading", { name: "Agent details" });
-  const links = screen.getAllByRole("link", { name: "Configure" });
-  expect(links.some((l) => l.getAttribute("data-variant") === "outline")).toBe(true);
+  const strip = screen.getByRole("heading", { name: "Agent details" }).parentElement;
+  expect(within(strip as HTMLElement).getByRole("link", { name: "Configure" })).toHaveAttribute(
+    "data-variant",
+    "ghost",
+  );
 });
 
 test("a terminated agent has no Configure, and its handle and manager rows are plain text", async () => {
@@ -1172,7 +1173,7 @@ test("Runtime: the Browser setting turned on is already true on the row: no hint
   expect(await rowOf("Browser")).toHaveTextContent(/^Sleeping$/);
 });
 
-const sessionAgent = () =>
+const sessionAgent = (over: Parameters<typeof agentSummary>[0] = {}) =>
   agentSummary({
     handle: "of-cpo-pricing",
     ref: refFor("of-cpo-pricing"),
@@ -1185,9 +1186,10 @@ const sessionAgent = () =>
       startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
       parentArchived: false,
     },
+    ...over,
   });
 
-test("Agent details on a session: Session of, Started by, Ends after 24 hours idle, Shared with @of-cpo., and no Configure", async () => {
+test("Agent details on a session: Session of, Started by, Ends after 24 hours idle, Shared with @of-cpo., and Configure @of-cpo in the strip", async () => {
   const session = sessionAgent();
   const parent = agentSummary({ handle: "of-cpo", displayName: "Factory CPO" });
   mockApi({
@@ -1237,7 +1239,11 @@ test("Agent details on a session: Session of, Started by, Ends after 24 hours id
   expect(await within(runtime).findByText("Shared with @of-cpo.")).toHaveClass(
     "text-muted-foreground",
   );
-  expect(screen.queryByRole("link", { name: /Configure/ })).toBeNull();
+  // The strip's link goes to main's configuration, named for it.
+  const strip = screen.getByRole("heading", { name: "Agent details" }).parentElement;
+  expect(
+    within(strip as HTMLElement).getByRole("link", { name: "Configure @of-cpo" }),
+  ).toHaveAttribute("href", `/agents/${parent.ref}/config`);
   // The handle at the top is plain text, not a link to Configure.
   expect(screen.getByText("@of-cpo-pricing").closest("a")).toBeNull();
 });
@@ -1348,4 +1354,15 @@ test("Agent details on a persistent agent keeps Configure and has no Session blo
   await screen.findByRole("heading", { name: "Agent details" });
   expect(screen.getAllByRole("link", { name: "Configure" }).length).toBeGreaterThan(0);
   expect(screen.queryByRole("heading", { name: "Session" })).toBeNull();
+});
+
+test("the strip shows no Configure link on an ended session, as the menu shows none", async () => {
+  const session = sessionAgent({ archivedAt: "2026-12-11T00:00:00.000Z" });
+  const parent = agentSummary({ handle: "of-cpo", displayName: "Factory CPO" });
+  setup({
+    agent: session,
+    seed: (qc) => qc.setQueryData(["agents", "exclude"], [session, parent]),
+  });
+  const strip = (await screen.findByRole("heading", { name: "Agent details" })).parentElement;
+  expect(within(strip as HTMLElement).queryByRole("link", { name: /Configure/ })).toBeNull();
 });

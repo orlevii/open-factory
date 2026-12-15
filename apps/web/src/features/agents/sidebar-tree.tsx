@@ -41,6 +41,7 @@ import { type Unread, unreadCountQueryOptions, useUnreadByAgent } from "@/featur
 import { agentsListQueryOptions } from "@/features/session/api";
 import { statusLabel } from "@/features/session/status-badge";
 import { quotedBrief, sessionOfSr } from "@/features/sessions/copy";
+import { displayLabel } from "@/features/sessions/label";
 import { isSession, SessionGlyph } from "@/features/sessions/session-glyph";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
@@ -208,7 +209,7 @@ export const SidebarAgentRow = memo(function SidebarAgentRow({
   const press = useLongPress(onLongPress);
   const unread = useUnreadByAgent(agentRef);
   if (!agent) return null;
-  const name = agent.displayName;
+  const name = displayLabel(agent);
   const session = isSession(agent) ? agent.session : undefined;
   const facts = [
     name,
@@ -389,7 +390,7 @@ const RailRow = memo(function RailRow({ agentRef, active }: { agentRef: string; 
           ) : null}
         </span>
         <span className="sr-only">
-          {agent.displayName}
+          {displayLabel(agent)}
           {agent.chiefOfStaff ? `, ${CHIEF_LABEL}` : ""}, {rowFacts(agent)}, {status}
           {unread > 0 ? `, ${unread} unread` : ""}
         </span>
@@ -399,7 +400,7 @@ const RailRow = memo(function RailRow({ agentRef, active }: { agentRef: string; 
             <TooltipTrigger asChild>
               <span aria-hidden="true" className="absolute inset-0" />
             </TooltipTrigger>
-            <TooltipContent side="right">{`${agent.displayName} · ${rowFacts(agent)} · ${status}`}</TooltipContent>
+            <TooltipContent side="right">{`${displayLabel(agent)} · ${rowFacts(agent)} · ${status}`}</TooltipContent>
           </Tooltip>
         ) : null}
       </Link>

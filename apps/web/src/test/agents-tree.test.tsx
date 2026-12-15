@@ -425,3 +425,33 @@ describe("Agents page identity and tree lines (U2 §7)", () => {
     expect(marker.textContent).not.toMatch(/[ \t\n]/);
   });
 });
+
+test("two live sessions with the same name get distinct titles and action labels, each with its id", async () => {
+  const session = (id: string) =>
+    agentSummary({
+      handle: `dev-pricing-${id}`,
+      displayName: "Dev agent · pricing",
+      kind: "session",
+      reportsTo: { kind: "agent", ref: refFor("dev"), handle: "dev" },
+      depth: 1,
+      session: {
+        name: "pricing",
+        nameRepeats: true,
+        firstLine: "",
+        parentRef: refFor("dev"),
+        startedAt: "2026-12-10T10:00:00.000Z",
+        parentArchived: false,
+      },
+    });
+  mockWorld({ agents: [agentSummary({ handle: "dev" }), session("k7x2m"), session("p3q9z")] });
+  renderApp("/agents", alice);
+  const list = within(await screen.findByRole("list", { name: "Agents" }));
+  expect(
+    list.getByRole("button", { name: "Actions for Dev agent · pricing · k7x2m" }),
+  ).toBeInTheDocument();
+  expect(
+    list.getByRole("button", { name: "Actions for Dev agent · pricing · p3q9z" }),
+  ).toBeInTheDocument();
+  expect(document.querySelector('[title="Dev agent · pricing · k7x2m"]')).not.toBeNull();
+  expect(document.querySelector('[title="Dev agent · pricing · p3q9z"]')).not.toBeNull();
+});

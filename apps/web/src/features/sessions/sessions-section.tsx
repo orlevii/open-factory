@@ -12,7 +12,8 @@ import { StatusGlyph, statusLabel } from "@/features/session/status-badge";
 import { ago } from "@/features/settings/shared";
 import { cn } from "@/lib/utils";
 import { sessionsQueryOptions } from "./api";
-import { ENDED_NOTICE, SESSIONS_SECTION, sessionName, shortAgo, shortDay, shortHow } from "./copy";
+import { ENDED_NOTICE, SESSIONS_SECTION, shortAgo, shortDay, shortHow } from "./copy";
+import { idOf, sessionLabel } from "./label";
 
 /** Live rows shown before "Show N more" (design §6.2). */
 export const LIVE_VISIBLE = 5;
@@ -70,7 +71,7 @@ function ShowMore({
 
 /** One live session: a link to its Chat. Presentational: the row's data comes by props. */
 export function LiveSessionRow({ row, parentHandle }: { row: SessionRow; parentHandle: string }) {
-  const name = sessionName(row);
+  const name = sessionLabel(row);
   const status = statusLabel(row.status, "short").toLowerCase();
   const message = row.latestToMain?.body;
   return (
@@ -88,7 +89,10 @@ export function LiveSessionRow({ row, parentHandle }: { row: SessionRow; parentH
         <span className="flex min-w-0 items-center gap-1.5">
           <StatusGlyph status={row.status} />
           <span className="min-w-0 flex-1 truncate font-medium">
-            <Isolated>{name}</Isolated>
+            <Isolated>{row.name ?? idOf(row.handle)}</Isolated>
+            {row.name !== null && row.nameRepeats && (
+              <span className="ml-1.5 font-normal text-muted-foreground">{idOf(row.handle)}</span>
+            )}
           </span>
           <time
             dateTime={row.lastActivityAt}
@@ -113,7 +117,7 @@ export function LiveSessionRow({ row, parentHandle }: { row: SessionRow; parentH
 
 /** The summary `AgentMenu` and `restoreAgent` read, built from a row and its parent: the list returns no more of it. */
 function sessionAgent(row: SessionRow, parent: AgentSummary): AgentSummary {
-  const name = sessionName(row);
+  const name = row.name ?? idOf(row.handle);
   return {
     ref: row.ref,
     handle: row.handle,
@@ -134,6 +138,7 @@ function sessionAgent(row: SessionRow, parent: AgentSummary): AgentSummary {
     canStartFromMain: false,
     session: {
       name: row.name,
+      nameRepeats: row.nameRepeats,
       firstLine: "",
       parentRef: parent.ref,
       startedAt: row.lastActivityAt,
@@ -180,7 +185,7 @@ export function ArchivedSessionRow({
   onRestore: () => void;
   onLifecycle: () => void;
 }) {
-  const name = sessionName(row);
+  const name = sessionLabel(row);
   const reasonId = useId();
   const restoring = state === "restoring";
   const label = restoring ? SESSIONS_SECTION.restoring : SESSIONS_SECTION.restore;
@@ -335,10 +340,11 @@ function ArchivedGroup({
 
 /**
  * A parent's sessions in Agent details (design §6): live by latest activity, then the archived count. It exists only
- * when the parent has a session (no empty state), so a parent with none fetches nothing.
+ * when the parent has a session (no empty state) and is not a Chief of Staff, so a parent with none fetches nothing.
  */
 export function SessionsSection({ agent }: { agent: AgentSummary }) {
-  if (agent.sessionCount <= 0) return null;
+  // No sessions UI for a Chief of Staff (CPO ruling), whatever its count: its ended conversations are kept elsewhere.
+  if (agent.chiefOfStaff || agent.sessionCount <= 0) return null;
   return <SessionsBody agent={agent} />;
 }
 

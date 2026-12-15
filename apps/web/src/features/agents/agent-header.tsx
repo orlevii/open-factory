@@ -1,8 +1,7 @@
 import { type AgentSummary, backgroundCounts } from "@brownie/shared";
 import { mentionOf } from "@brownie/shared/mentions";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Lock, PanelRight, SlidersHorizontal } from "lucide-react";
+import { Lock, PanelRight } from "lucide-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -19,7 +18,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { AgentMenu } from "@/features/agents/agent-menu";
 import { AgentName } from "@/features/agents/agent-tree";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "@/features/agents/local-risk";
-import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import {
   AGENT_DETAILS_ID,
   AGENT_DETAILS_TOGGLE_ID,
@@ -51,7 +49,8 @@ import {
 } from "@/features/session/status-badge";
 import type { StopCrons } from "@/features/session/stop-crons";
 import { sessionOf, sessionTooltip } from "@/features/sessions/copy";
-import { EndButton, SessionButton } from "@/features/sessions/session-button";
+import { displayLabel } from "@/features/sessions/label";
+import { EndButton, NewSessionButton } from "@/features/sessions/session-button";
 import { SessionMark } from "@/features/sessions/session-glyph";
 import { useViewportOptional } from "@/features/viewport/viewport-context";
 import { sessionQueryOptions } from "@/lib/session";
@@ -130,6 +129,14 @@ export const AgentHeader = memo(function AgentHeader({
   const threeViews = hasThreeViews(agent, view);
   // An ended session is archived, and its badge says so (design §5.4); a plain archived agent keeps its status.
   const endedSession = agent.kind === "session" && archived && !terminated;
+  // A session nobody has written to yet has no state worth a badge (M9): "Hibernated" would only puzzle. It has no first
+  // message and is asleep; the badge arrives with its first turn.
+  const neverStarted =
+    agent.kind === "session" &&
+    !archived &&
+    agent.status === "hibernated" &&
+    agent.session?.firstLine === "";
+  const label = displayLabel(agent);
   const badges = endedSession ? (
     <ArchivedBadge label={ENDED_LABEL} />
   ) : sameLabel ? (
@@ -173,7 +180,7 @@ export const AgentHeader = memo(function AgentHeader({
   );
   return (
     <PageHeader
-      title={agent.displayName}
+      title={label}
       titleFromData
       leading={
         <span data-header-avatar className={"contents @max-[22rem]:hidden"}>
@@ -193,14 +200,14 @@ export const AgentHeader = memo(function AgentHeader({
         ownChief && agent.displayName.length < 12 ? "min-w-0 shrink-0" : "min-w-[12ch]",
       )}
       headerRef={headerRef}
-      documentTitle={`${endedSession ? ENDED_LABEL : statusLabel(agent.status, "short")} · ${agent.displayName} · ${VIEW_TITLE[view]}`}
+      documentTitle={`${neverStarted ? "" : `${endedSession ? ENDED_LABEL : statusLabel(agent.status, "short")} · `}${label} · ${VIEW_TITLE[view]}`}
       meta={
         <>
           {ownChief && <ChiefLock />}
           {agent.kind === "session" && agent.session && (
             <SessionTag parentRef={agent.session.parentRef} />
           )}
-          {triggered ? (
+          {neverStarted ? null : triggered ? (
             <StatusBadgeTrigger
               ref={triggerRef}
               open={open}
@@ -366,41 +373,29 @@ function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {
  * header's padding (32px, 48px from 768px). So 1280px with details open is 672px (42rem), 768px is 480px (30rem).
  *
  * Measured: the 2-view switch 97, the 3-view nav 100 as icons (below 52rem, its own) and 270 labelled, New session 129,
- * Configure 109 (32 as an icon, below 36rem), End 70, Agent details and ⋯ 32 and 28 (40 each on touch), 8px gaps (4px on
- * touch). Each literal is the smallest quarter-rem past the width where the row first has no overlap in a sweep of
- * viewports (Playwright), with 4px for touch. On an agent's own header New session is the control to keep: it is the way
- * to start a session, and Configure is also in ⋯, the panel strip and the Runtime row. On a session's header End is the
- * header's own action (design §4.1, §5.3) and New session goes first.
- * - An agent's New session fits from 528px (33.25rem); Configure goes first, at 44.25rem, and with three views from 52rem
- *   to 55rem too, where the nav's labels come in. So 1280px with details open (672px) shows New session, not Configure.
- * - A session's New session goes at 47.25rem (57.75rem from 52rem, three views); End stays until 35.5rem.
- * - On an agent's header that is Errored (Restart beside them, and a live line from 48rem) New session keeps the earlier,
- *   wider thresholds in `ERRORED`: 44.25rem (and from 52rem to 55rem with three views), and Configure goes with the
- *   toggle's 30rem (36rem with three views).
- * - Agent details and the views keep their thresholds (30rem, 36rem with three views; Configure is an icon below 36rem),
- *   on every header: an agent's, a live session's and an ended session's (which has only the toggle).
+ * End 70, Agent details and ⋯ 32 and 28 (40 each on touch), 8px gaps (4px on touch). Each literal is the smallest
+ * quarter-rem past the width where the row first has no overlap in a sweep of viewports (Playwright), with 4px for touch.
+ * Configure is not in the bar (design §5.2): it is the ⋯ menu's first item and the Agent details strip's link. The slot
+ * holds New session on an agent's own header and End on a session's, and each gives way into ⋯ at its own width.
+ * - An agent's New session fits from 528px (33.25rem); with three views it keeps that.
+ * - On an agent's header that is Errored (Restart beside it, and a live line from 48rem) New session keeps the earlier,
+ *   wider thresholds in `ERRORED`: 44.25rem (and from 52rem to 55rem with three views).
+ * - A session's End stays until 35.5rem.
+ * - Agent details and the views keep their thresholds (30rem, 36rem with three views), on every header: an agent's, a live
+ *   session's and an ended session's (which has only the toggle).
  * Below them the controls give way and the ⋯ menu carries them, so the name keeps its 12ch and the row never pushes the
  * page sideways. A literal per case, for Tailwind.
  */
 const GIVE_WAY = {
   details: { two: "@max-[30rem]:hidden", three: "@max-[36rem]:hidden" },
-  agentSession: { two: "@max-[33.25rem]:hidden", three: "@max-[33.25rem]:hidden" },
-  agentConfigure: {
-    two: "@max-[44.25rem]:hidden",
-    three: "@max-[44.25rem]:hidden @min-[52rem]:@max-[55rem]:hidden",
-  },
-  siblingSession: {
-    two: "@max-[47.25rem]:hidden",
-    three: "@max-[47.25rem]:hidden @min-[52rem]:@max-[57.75rem]:hidden",
-  },
+  newSession: { two: "@max-[33.25rem]:hidden", three: "@max-[33.25rem]:hidden" },
   end: { two: "@max-[35.5rem]:hidden", three: "@max-[35.5rem]:hidden" },
 } as const;
 const ERRORED = {
-  agentSession: {
+  newSession: {
     two: "@max-[44.25rem]:hidden",
     three: "@max-[44.25rem]:hidden @min-[52rem]:@max-[55rem]:hidden",
   },
-  agentConfigure: GIVE_WAY.details,
 } as const;
 const giveWayOf = (
   threeViews: boolean,
@@ -429,8 +424,8 @@ function AgentActions({
   onPinOutcome(o: PinOutcome | undefined): void;
   onAgent(a: AgentSummary): void;
 }) {
-  // Compact, Stop crons and Terminate are in the ⋯ menu (U2 §8.2); the header keeps what
-  // can't wait (Pin, Restart) and Configure, the one way to change the agent. Stop sits in the composer, where the turn is (U3 §6.1, §14). A
+  // Compact, Stop crons and Terminate are in the ⋯ menu (U2 §8.2), and so is Configure (design §5.2); the header keeps
+  // what can't wait (Pin, Restart) and New session. Stop sits in the composer, where the turn is (U3 §6.1, §14). A
   // terminated agent's session is read-only for good.
   const live = !archived && agent.status !== "terminated";
   const threeViews = hasThreeViews(agent, view);
@@ -447,19 +442,9 @@ function AgentActions({
         <ViewSwitch agentRef={agent.ref} view={view} inMenu />
       )}
       {live && agent.sessions && (
-        <SessionButton
+        <NewSessionButton
           agent={agent}
-          giveWay={giveWayOf(threeViews, "agentSession", agent.status === "errored")}
-        />
-      )}
-      {!isTerminated(agent) && (
-        <ConfigureButton
-          agent={agent}
-          giveWay={
-            live && agent.sessions
-              ? giveWayOf(threeViews, "agentConfigure", agent.status === "errored")
-              : giveWay
-          }
+          giveWay={giveWayOf(threeViews, "newSession", agent.status === "errored")}
         />
       )}
       <DetailsToggle panel={panel} giveWay={giveWay} />
@@ -469,9 +454,8 @@ function AgentActions({
 }
 
 /**
- * A session's actions (a variant of AgentActions, not a flag on it): the views, then Session (a sibling, design §2.5) and
- * End in Configure's slot on a live session (it has no Configure: its parent's is the one). An ended session has neither;
- * its notice carries Restore.
+ * A session's actions (a variant of AgentActions, not a flag on it): the views, then End on a live session, in the slot
+ * New session has on main. An ended session has neither; its notice carries Restore.
  */
 function SessionActions({
   agent,
@@ -499,17 +483,11 @@ function SessionActions({
         <ViewSwitch agentRef={agent.ref} view={view} inMenu />
       )}
       {live && (
-        <>
-          <SessionButton
-            agent={agent}
-            giveWay={giveWayOf(threeViews, "siblingSession", agent.status === "errored")}
-          />
-          <EndButton
-            agent={agent}
-            giveWay={giveWayOf(threeViews, "end", agent.status === "errored")}
-            onChanged={onLifecycle}
-          />
-        </>
+        <EndButton
+          agent={agent}
+          giveWay={giveWayOf(threeViews, "end", agent.status === "errored")}
+          onChanged={onLifecycle}
+        />
       )}
       {/* An ended session has only this: the agent's thresholds, like every header's toggle. */}
       <DetailsToggle panel={panel} giveWay={giveWayOf(threeViews, "details")} />
@@ -536,39 +514,6 @@ function DetailsToggle({ panel, giveWay }: { panel: AgentDetailsPanel; giveWay: 
         </Button>
       </TooltipTrigger>
       <TooltipContent>Agent details</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/**
- * Configure (§13.3a, DA6): the same ghost in the same slot in the Chat and the Session header, since both share this
- * header. Icon and label; below a 36rem header only the icon shows (its name and tooltip say "Configure @dev"); below
- * `giveWay` it leaves and the ⋯ menu carries Configure. Spawned and archived agents open it read-only; a terminated
- * agent has none.
- */
-function ConfigureButton({ agent, giveWay }: { agent: AgentSummary; giveWay: string }) {
-  const name = `${CONFIG_PAGE_COPY.configure} @${agent.handle}`;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          asChild
-          variant="ghost"
-          size="default"
-          className={cn("@max-[36rem]:px-0 @max-[36rem]:w-8", giveWay)}
-        >
-          <Link
-            data-configure
-            to="/agents/$ref/config"
-            params={{ ref: agent.ref }}
-            aria-label={name}
-          >
-            <SlidersHorizontal aria-hidden="true" />
-            <span className="@max-[36rem]:sr-only">{CONFIG_PAGE_COPY.configure}</span>
-          </Link>
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{name}</TooltipContent>
     </Tooltip>
   );
 }

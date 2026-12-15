@@ -1,4 +1,4 @@
-import type { AgentSummary } from "@brownie/shared";
+import { type AgentSummary, ApiError } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { FilePlus2, Loader2, RefreshCcw } from "lucide-react";
@@ -17,6 +17,16 @@ import { replaceChat } from "@/features/chat/use-chat";
 import { START_OVER } from "@/features/sessions/copy";
 import { postStartOver } from "./api";
 import { focusComposer } from "./composer";
+
+/** The server's own sentence for a refusal, or none; never its code or the bare status (`ApiError.message` falls back
+ *  to those). */
+function startOverWhy(err: unknown): string | undefined {
+  if (!(err instanceof ApiError)) return errorReason(err);
+  const sentence = err.body.message;
+  return typeof sentence === "string" && sentence.trim() !== "" && sentence !== err.code
+    ? sentence
+    : undefined;
+}
 
 /**
  * Restart and Start over: the buttons show only while Errored, in place of Compact and Interrupt. Mounted for every
@@ -85,7 +95,7 @@ function StartOverButton({
       },
       (err) => {
         setPending(false);
-        notify({ text: START_OVER.failed(agent.handle, errorReason(err)) });
+        notify({ text: START_OVER.failed(agent.handle, startOverWhy(err)) });
       },
     );
   }

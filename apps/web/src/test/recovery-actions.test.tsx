@@ -202,3 +202,33 @@ test("a Chief of Staff's Start over says the old conversation is kept, and its n
   ).not.toHaveTextContent("Restore");
   expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
 });
+
+test("a refused Start over toasts the server's sentence, never its code", async () => {
+  const sentence = "@dev is already being recovered. Wait for that attempt to finish.";
+  let reply = () => json({ error: { code: "attempt_in_progress", message: sentence } }, 409);
+  mockApi({ [`POST ${startOverUrl}`]: () => reply() });
+  const u = userEvent.setup();
+  renderActions(
+    agentSummary({ handle: "dev", status: "errored", errorKind: "resume_unrecoverable" }),
+  );
+  await u.click(await screen.findByRole("button", { name: "Start over" }));
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+  const first = notify.mock.calls[0]?.[0] as Toast;
+  expect(first.text).toBe(`Couldn't start over @dev: ${sentence}`);
+
+  // A refusal that arrives with a code only (or as a bare status): a plain sentence, never the code or the status.
+  for (const body of [
+    () => json({ error: { code: "attempt_in_progress" } }, 409),
+    () => new Response("", { status: 409, statusText: "Conflict" }),
+  ]) {
+    notify.mockReset();
+    reply = body;
+    await u.click(await screen.findByRole("button", { name: "Start over" }));
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    const toast = notify.mock.calls[0]?.[0] as Toast;
+    const text = toast.text;
+    // No reason sentence: a full stop, as "Couldn't restore. Try again." (CPO); the colon only before a reason.
+    expect(text).toBe("Couldn't start over @dev. Try again.");
+    expect(text).not.toMatch(/attempt_in_progress|Conflict|HTTP|409/);
+  }
+});

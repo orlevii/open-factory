@@ -464,15 +464,16 @@ test("an errored spawned agent: the recovery actions in the header, Terminate…
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 });
 
-test("a spawned agent's header has Configure, which opens its Configuration page (read-only there)", async () => {
+test("a spawned agent's menu has Configure, which opens its Configuration page (read-only there)", async () => {
   mockApi({
     [`GET /api/agents/${REF}`]: () => json({ agent: spawned(), queue: [], lastSeq: 1 }),
     "GET /api/agents?ended=exclude": () => json({ agents: [spawned()], running: { count: 1 } }),
   });
   const { router } = renderApp(`/agents/${REF}/chat`, alice);
   const header = await screen.findByRole("banner");
-  const configure = await within(header).findByRole("link", { name: /^Configure @/ });
-  await userEvent.click(configure);
+  expect(within(header).queryByRole("link", { name: /^Configure/ })).toBeNull();
+  await userEvent.click(await within(header).findByRole("button", { name: /^Actions for / }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Configure" }));
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/agents/${REF}/config`));
   expect(screen.queryByRole("dialog")).toBeNull();
 });

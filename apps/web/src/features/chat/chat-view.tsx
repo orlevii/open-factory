@@ -185,7 +185,7 @@ function Thread({
   leaveWindow(): void;
   /** An ex-main's chat: the agent it was main of (see `ChatRow`). */
   mainRef: string | undefined;
-  /** The conversation's agent is a Chief of Staff (its Started over row names no place); undefined while unknown. */
+  /** The conversation's agent is a Chief of Staff (its Started over row says the earlier conversation is kept); undefined while unknown. */
   chiefOfStaff: boolean | undefined;
 }) {
   const chat = useChat(agentRef, { messageId });

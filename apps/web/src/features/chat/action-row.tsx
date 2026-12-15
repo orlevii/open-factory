@@ -354,7 +354,7 @@ function ReviewButton({ children }: { children: ReactNode }) {
 
 /**
  * The row that opens a conversation after Start over (design §6.2): who started over (a person by display name, an
- * agent as its chip), where the earlier conversation is and a ghost Open it. A Chief of Staff's names no place.
+ * agent as its chip), where the earlier conversation is and a ghost Open it. A Chief of Staff's says it is kept.
  */
 function StartedOverRow({
   entry,
@@ -365,7 +365,9 @@ function StartedOverRow({
   chiefOfStaff: boolean | undefined;
   gap: string;
 }) {
-  const tail = START_OVER.row(chiefOfStaff !== false);
+  const tail = START_OVER.row(
+    chiefOfStaff === undefined ? undefined : chiefOfStaff ? "chief" : "other",
+  );
   const by =
     entry.actor?.kind === "human" ? (
       <> by {entry.actor.name ? <UntrustedReason text={entry.actor.name} /> : "a person"}</>
@@ -414,7 +416,7 @@ export const ActionRow = memo(function ActionRow({
   entry: ActionEntry;
   live: boolean;
   gap: string;
-  /** The chat's agent is a Chief of Staff; undefined while unknown (the Started over row names no place yet). */
+  /** The chat's agent is a Chief of Staff; undefined while unknown (the Started over row stays neutral). */
   chiefOfStaff?: boolean | undefined;
 }) {
   const [fades] = useState(live);

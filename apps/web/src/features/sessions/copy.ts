@@ -1,4 +1,4 @@
-import type { AgentSummary, SessionEndedHow } from "@brownie/shared";
+import { type AgentSummary, type SessionEndedHow, sessionSlug } from "@brownie/shared";
 
 /**
  * Sessions UI copy (design §9), word for word. Every string is confirmed by the CPO (2026-12-10); a later rename comes
@@ -25,70 +25,57 @@ export const END_SESSION_LABEL = "End session";
 /** The reason a disabled session control gives while the harness can't start sessions (CPO ruling 3: no per-harness copy). */
 export const UNAVAILABLE_REASON = "New sessions aren't available for this agent yet.";
 
-/** The New session sheet (design §2.3-2.5, §9). */
+/** The New session sheet (design §4.2, §9). */
 export const NEW_SESSION = {
   title: "New session",
-  brief: {
-    label: "Brief",
+  start: {
+    legend: "Start",
+    main: "From main",
+    empty: "Empty",
+    /** The note under the control follows the choice. */
+    mainNote: (handle: string) => `Starts with everything @${handle} knows so far.`,
+    emptyNote: "A fresh conversation. Same workspace and settings.",
+    /** Shown on the From main segment only; Empty stays selectable and starts a session. */
+    mainDisabled: (handle: string) =>
+      `@${handle} can start sessions from main once it finishes a turn.`,
+  },
+  message: {
+    label: "First message",
+    optional: "Optional",
     placeholder: "What should this session work on?",
-    note: "Its first message. Any length.",
-    empty: "Write a brief to start the session.",
+    withText: "It starts working as soon as you start it.",
+    empty: "Leave it empty to write it in the session.",
   },
   name: {
     label: "Name",
     optional: "Optional",
     placeholder: "pricing",
-    unusable: "Use letters or numbers in the name.",
   },
-  handleShortCode: "a short code is added.",
+  handleShortCode: "ends in a short code.",
+  submit: "Start session",
   pending: "Starting…",
+  forkFailed: "Couldn't start from main.",
+  startEmptyInstead: "Start empty instead",
   failed: "Couldn't start the session. Try again.",
 } as const;
 
-/** "A session of @of-cpo for one topic…" (design §9), as the parts around the handles: `[before, mid, after]`. */
-export const introParts = (sibling: boolean): readonly string[] =>
-  sibling
-    ? ([
-        "A session of ",
-        " for one topic. It starts with everything ",
-        " knows and appears next to it under ",
-        ".",
-      ] as const)
-    : ([
-        "A session of ",
-        " for one topic. It starts with everything ",
-        " knows and shares its workspace and settings.",
-      ] as const);
-
-/** The handle a name gives: lowercase, runs of anything but letters and digits become "-", trimmed (the server's rule). */
-export const slug = (name: string) =>
-  name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-/** The handle the sheet shows before the server answers: `<parent>-<slug>`, or `<parent>-…` when the name gives none. */
-export const sessionHandlePreview = (parentHandle: string, name: string): string => {
-  const s = slug(name);
-  return s ? `${parentHandle}-${s}` : `${parentHandle}-…`;
-};
-
 export const NAME_MAX = 24;
-/** The longest handle the primary names: past it the label would take more than two lines (DESIGN "Buttons", N7). */
-const START_LABEL_MAX = 28;
-export const startLabel = (handle: string | undefined): string => {
-  const label = handle ? `Start @${handle}` : "";
-  return label === "" || label.length > START_LABEL_MAX ? "Start session" : label;
+/** The counter shows this many characters before the limit. */
+export const COUNTER_FROM = 6;
+
+/** The handle the sheet shows before the server adds the id: `<agent>-<slug>-…`, or `<agent>-…` when the name gives no slug. */
+export const sessionHandlePreview = (agentHandle: string, name: string): string => {
+  const s = sessionSlug(name);
+  return s ? `${agentHandle}-${s}-…` : `${agentHandle}-…`;
 };
 
-export const nameTooLong = (limit: number, parentHandle: string) =>
-  limit <= 0
-    ? `No room for a name after @${parentHandle}-. Leave it empty and a short code is added.`
-    : limit < NAME_MAX
-      ? `Use ${limit} characters or fewer with @${parentHandle}-`
-      : `Use ${NAME_MAX} characters or fewer.`;
-export const noCompletedTurn = (sourceHandle: string) =>
-  `@${sourceHandle} can start a session once it finishes a turn.`;
+export const nameTooLong = (limit: number, agentHandle: string) =>
+  limit < NAME_MAX
+    ? `Use ${limit} characters or fewer with @${agentHandle}-…-k7x2m`
+    : `Use ${NAME_MAX} characters or fewer.`;
+/** Where the Name field would be when the agent's handle leaves no room for a name. */
+export const noRoomForName = (agentHandle: string) =>
+  `No room for a name after @${agentHandle}. It ends in a short code.`;
 
 /** The session page's lead row and brief (design §4.1, §9). */
 export const LEAD_ROW = {
@@ -103,6 +90,9 @@ export const LEAD_ROW = {
 /** "Started by Or · 10 Dec, 14:02" for a person; "Started by @of-cpo" for an agent (design §9). */
 export const startedByHuman = (name: string, when: string) => `Started by ${name} · ${when}`;
 export const startedByAgent = (handle: string) => `Started by @${handle}`;
+
+/** How a session started, the meta's last part: "Started by Or · 10 Dec, 14:02 · From main". */
+export const startedFrom = { main: "From main", empty: "Empty" } as const;
 
 /** Agent details and the config route on a session (design §4.2, §9). */
 export const SESSION_DETAILS = {
@@ -206,10 +196,21 @@ export const START_OVER = {
     chief
       ? "Started over. The old conversation is kept."
       : "Started over. The old conversation is under Sessions.",
-  failed: (handle: string, why: string) => `Couldn't start over @${handle}: ${why}`,
+  /** With the refusal's own sentence after a colon; without one, "Try again." after a full stop, as "Couldn't restore. Try
+   *  again." (CPO). */
+  failed: (handle: string, why?: string) =>
+    why ? `Couldn't start over @${handle}: ${why}` : `Couldn't start over @${handle}. Try again.`,
   waits: "Messages wait until you start over.",
-  /** The timeline row's tail after "Started over by <who>." */
-  row: (chief: boolean) => (chief ? "" : "The earlier conversation is under Sessions."),
+  /**
+   * The timeline row's tail after "Started over by <who>." `kind` is the agent's: a Chief of Staff's conversation is kept
+   * (CPO), any other's is under Sessions, and while the kind is unknown the row stays neutral, with no tail.
+   */
+  row: (kind: "chief" | "other" | undefined) =>
+    kind === "chief"
+      ? "The earlier conversation is kept."
+      : kind === "other"
+        ? "The earlier conversation is under Sessions."
+        : "",
 } as const;
 /** How an ended session ended, in the notice's words ("handed back"); `parent` is the parent's handle. */
 export function endedHow(b: Pick<SessionInfo, "endedHow" | "endedByName">, parent: string): string {
@@ -281,10 +282,6 @@ export function shortHow(
       return "";
   }
 }
-
-/** A session's name, or for an unnamed one the handle's last segment ("of-cpo-k7x2m" is "k7x2m"). */
-export const sessionName = (b: { name: string | null; handle: string }): string =>
-  b.name ?? b.handle.slice(b.handle.lastIndexOf("-") + 1);
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "3 Dec": the day an archived row ended. */

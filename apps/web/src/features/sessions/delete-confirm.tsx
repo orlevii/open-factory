@@ -8,6 +8,7 @@ import { deleteSession } from "@/features/agents/api";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { sessionsQueryKey } from "./api";
 import { DELETE_SESSION } from "./copy";
+import { sessionLabel } from "./label";
 
 /**
  * The confirm of Delete session… (design §5.5): an archived session's conversation is deleted for good. Its state is a
@@ -35,8 +36,8 @@ const getState = () => state;
 /** Opens the confirm for the session. Focus returns to what has it now (the menu's trigger), if it's still there.
  *  `onDeleted` runs once the session is gone (a list that holds its rows lets the deleted one leave). */
 export function showDeleteConfirm(
-  agent: Pick<AgentSummary, "ref" | "displayName"> & {
-    session?: { name: string | null; parentRef: string };
+  agent: Pick<AgentSummary, "ref" | "handle" | "displayName"> & {
+    session?: { name: string | null; nameRepeats?: boolean; parentRef: string };
   },
   { onDeleted }: { onDeleted?: () => void } = {},
 ): void {
@@ -46,7 +47,7 @@ export function showDeleteConfirm(
     open: true,
     shown: {
       ref: agent.ref,
-      name: agent.session.name ?? agent.displayName,
+      name: sessionLabel({ ...agent.session, handle: agent.handle }),
       parentRef: agent.session.parentRef,
       onDeleted,
     },

@@ -4,26 +4,21 @@ import { Archive, Plus } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useKnownHandle } from "@/features/agents/use-agent-index";
 import { END_LABEL, SESSION_LABEL, UNAVAILABLE_REASON } from "@/features/sessions/copy";
 import { endSession } from "@/features/sessions/lifecycle";
 import { openSheet } from "@/features/sheets/sheet-store";
 import { cn } from "@/lib/utils";
 
 /**
- * The header's Session button (design §2.5): a ghost button, the glyph and "Session", the size of Configure. On a session
- * it starts a sibling, so the parent is the session's own. "unavailable" (a harness that can't start sessions) keeps the button,
- * `aria-disabled`, with the reason on hover, focus and tap (a tap opens it: touch has no hover).
+ * The header's New session button on an agent's main (design §5.1): a ghost button, the plus and "New session", in the slot
+ * Configure had. A session's header has End there instead (never a sibling button: a session is started from its agent).
+ * "unavailable" (a harness that can't start sessions) keeps the button, `aria-disabled`, with the reason on hover, focus
+ * and tap (a tap opens it: touch has no hover).
  */
-export function SessionButton({ agent, giveWay }: { agent: AgentSummary; giveWay: string }) {
-  const parentRef = agent.session?.parentRef ?? agent.ref;
-  const knownParent = useKnownHandle(parentRef);
-  // On an agent the parent is itself; on a session its parent, once a cache knows it. Never "…": a cold cache would
-  // open the sheet with "@…-pricing" (the menu waits the same way).
-  const parentHandle = agent.session ? knownParent : agent.handle;
+export function NewSessionButton({ agent, giveWay }: { agent: AgentSummary; giveWay: string }) {
   const [open, setOpen] = useState(false);
   const reasonId = useId();
-  if (!agent.sessions || parentHandle === undefined) return null;
+  if (!agent.sessions || agent.kind === "session") return null;
   const unavailable = agent.sessions === "unavailable";
   const button = (
     <Button
@@ -44,8 +39,8 @@ export function SessionButton({ agent, giveWay }: { agent: AgentSummary; giveWay
           kind: "new-session",
           sourceRef: agent.ref,
           sourceHandle: agent.handle,
-          parentRef,
-          parentHandle,
+          parentRef: agent.ref,
+          parentHandle: agent.handle,
         });
       }}
     >
@@ -67,7 +62,7 @@ export function SessionButton({ agent, giveWay }: { agent: AgentSummary; giveWay
   );
 }
 
-/** A live session's End, in Configure's slot (a session has no Configure of its own): the same ghost and `giveWay`. */
+/** A live session's End, in the slot New session has on main: the same ghost and `giveWay`. */
 export function EndButton({
   agent,
   giveWay,

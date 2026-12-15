@@ -874,7 +874,7 @@ test('"Start a new session" on a session is refused (D60)', async () => {
   expect(res.statusCode).toBe(409);
   expect(res.json().error).toMatchObject({
     code: "reset_not_allowed",
-    message: "A session can't start a new session. To start fresh, end it and start a new session.",
+    message: "A session can't start over. To start fresh, end it and start a new session.",
   });
 });
 

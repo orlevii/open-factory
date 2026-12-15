@@ -37,7 +37,9 @@ let kind: "session" | "persistent";
 let handle: string;
 let briefReply: () => Response | Promise<Response>;
 let briefCalls: number;
+let kindOverride: { firstLine?: string };
 beforeEach(() => {
+  kindOverride = {};
   kind = "session";
   handle = "of-cpo";
   briefCalls = 0;
@@ -51,7 +53,7 @@ beforeEach(() => {
         kind,
         session: {
           name: "pricing",
-          firstLine: "Look at pricing",
+          firstLine: kindOverride.firstLine ?? "Look at pricing",
           parentRef: CPO,
           startedAt: at,
           parentArchived: false,
@@ -114,6 +116,30 @@ test("the Session has it too; a persistent agent's page has none", async () => {
   expect(lead()).not.toBeNull();
 });
 
+test("no first message, no toggle", async () => {
+  kindOverride = { firstLine: "" };
+  renderApp(`/agents/${DEV}/chat`, alice);
+  await waitFor(() => expect(lead()).not.toBeNull());
+  await waitFor(() => expect(visibleText(lead() as HTMLElement)).toBe("Session of @of-cpo"));
+  expect(screen.queryByRole("button", { name: "Show first message" })).toBeNull();
+  expect(lead()?.textContent).not.toContain("·");
+});
+
+test("the first message's meta ends with From main, or Empty", async () => {
+  renderApp(`/agents/${DEV}/chat`, alice);
+  await userEvent.click(await showBrief());
+  const panel = await screen.findByTestId("first-message-panel");
+  await waitFor(() => expect(panel).toHaveTextContent("Started by Or · 10 Dec, 14:02 · From main"));
+});
+
+test("an Empty session's first message meta ends with Empty", async () => {
+  briefReply = () => json(info({ startedFrom: "empty" }));
+  renderApp(`/agents/${DEV}/chat`, alice);
+  await userEvent.click(await showBrief());
+  const panel = await screen.findByTestId("first-message-panel");
+  await waitFor(() => expect(panel).toHaveTextContent("Started by Or · 10 Dec, 14:02 · Empty"));
+});
+
 test("a persistent agent's Chat has no lead row", async () => {
   kind = "persistent";
   renderApp(`/agents/${DEV}/chat`, alice);
@@ -160,7 +186,7 @@ test("Show first message expands the brief with Started by Or · 10 Dec, 14:02 a
   await u.click(await showBrief());
   const panel = await screen.findByTestId("first-message-panel");
   expect(await within(panel).findByText("pricing")).toBeInTheDocument();
-  expect(panel).toHaveTextContent("Started by Or · 10 Dec, 14:02");
+  expect(panel).toHaveTextContent("Started by Or · 10 Dec, 14:02 · From main");
   const jump = within(panel).getByRole("link", { name: "Jump to first message" });
   expect(jump).toHaveAttribute("href", `/agents/${DEV}/chat?message=m-first`);
   const hide = screen.getByRole("button", { name: "Hide first message" });
@@ -197,7 +223,16 @@ test("an agent that started the session reads Started by @of-cpo", async () => {
   briefReply = () => json(info({ startedBy: { kind: "agent", ref: CPO, handle: "of-cpo" } }));
   renderApp(`/agents/${DEV}/chat`, alice);
   await userEvent.click(await showBrief());
-  expect(await screen.findByText("Started by @of-cpo")).toBeInTheDocument();
+  expect(await screen.findByText("Started by @of-cpo · From main")).toBeInTheDocument();
+});
+
+test("an ex-main (nobody started it) shows no Started by in the first-message meta", async () => {
+  briefReply = () =>
+    json(info({ startedBy: null, startedFrom: null, wasMainUntil: "2026-12-04T11:20:00.000Z" }));
+  renderApp(`/agents/${DEV}/chat`, alice);
+  await userEvent.click(await showBrief());
+  await screen.findByRole("button", { name: "Hide first message" });
+  expect(screen.queryByText(/Started by/)).toBeNull();
 });
 
 test("the brief is fetched only once expanded, or prefetched on pointer-enter or focus of Show first message", async () => {
@@ -210,7 +245,7 @@ test("the brief is fetched only once expanded, or prefetched on pointer-enter or
   await waitFor(() => expect(briefCalls).toBe(1));
   // The prefetch is the brief: pressing it fetches nothing more.
   await u.click(toggle);
-  await screen.findByText("Started by Or · 10 Dec, 14:02");
+  await screen.findByText("Started by Or · 10 Dec, 14:02 · From main");
   expect(briefCalls).toBe(1);
 });
 

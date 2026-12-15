@@ -632,6 +632,28 @@ describe("capTitle", () => {
     expect(capTitle(name, "tail-name")).toBe(b?.title);
   });
 
+  test("a session whose name repeats keeps its id in the push title, even capped", () => {
+    const sess = (name: string, nameRepeats: boolean) => {
+      const base = chat({ name });
+      return {
+        ...base,
+        agent: {
+          ...base.agent,
+          kind: "session" as const,
+          handle: "of-cpo-pricing-k7x2m",
+          session: { name: "pricing", nameRepeats, parentRef: "p" },
+        },
+      };
+    };
+    const title = (name: string, repeats: boolean) =>
+      burstsOf({ chats: [sess(name, repeats)], items: [] })[0]?.title;
+    expect(title("Factory CPO · pricing", true)).toBe("Factory CPO · pricing · k7x2m");
+    expect(title("Factory CPO · pricing", false)).toBe("Factory CPO · pricing");
+    const long = title(`Factory ${"C".repeat(27)} · pricing`, true);
+    expect(long).toHaveLength(40);
+    expect(long?.endsWith("… · k7x2m")).toBe(true);
+  });
+
   test("a 45-character agent name still end-truncates", () => {
     const name = `${"N".repeat(30)} · ${"x".repeat(12)}`;
     expect(name).toHaveLength(45);

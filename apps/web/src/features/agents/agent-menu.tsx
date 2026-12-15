@@ -24,6 +24,7 @@ import {
   UNAVAILABLE_REASON,
 } from "@/features/sessions/copy";
 import { showDeleteConfirm } from "@/features/sessions/delete-confirm";
+import { displayLabel } from "@/features/sessions/label";
 import { endSession } from "@/features/sessions/lifecycle";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
@@ -31,6 +32,7 @@ import { cn } from "@/lib/utils";
 import { CompactPopover } from "../session/compact-popover";
 import type { StopCrons } from "../session/stop-crons";
 import { TerminateButton } from "../session/terminate-button";
+import { canConfigureAgent } from "./can-configure";
 import { isTerminated } from "./is-terminated";
 import { useRestartHold } from "./restart-hold";
 import { isRunning, useAgent, useEndedAgent } from "./use-agent-index";
@@ -41,7 +43,7 @@ const newAgentIntent = sheetIntent("new-agent");
 
 /**
  * The one actions menu for an agent (U2 §8.4, U4 §6.5), in the session header, on a sidebar row and
- * on an Agents page row. Grouped: New task, New schedule · Configure, Usage, Open tasks, Agent details,
+ * on an Agents page row. Grouped: Configure, New session… · New task, New schedule · Usage, Open tasks, Agent details,
  * Compact…, Stop crons… · Archive…, Restore, Terminate….
  * Compact… and Terminate… open their own overlays from the menu's ⋯ button, so the menu hands
  * focus over instead of returning it. Stop crons state belongs to the session (`stop`), which
@@ -112,8 +114,13 @@ export function AgentMenu({
     session && live && agent.status !== "errored" && agent.harnessCapabilities?.compaction;
   // Configure is the one way to change an agent. Archived and spawned agents open it read-only;
   // a terminated agent has no entry point (its configuration is gone).
-  // A session has none: its parent's Configure is the one (palette and tree open it there).
-  const canConfigure = !terminated && !endedInList && !isSession;
+  // A live session's goes to its main's configuration, the one it uses (design §5.2).
+  const canConfigure = !endedInList && canConfigureAgent(agent);
+  const configureRef = isSession ? (agent.session?.parentRef ?? agentRef) : agentRef;
+  // On a session the item names the main it opens ("Configure @dev"), as the Agent details strip does.
+  const configureHandle = isSession
+    ? (parentHandle ?? (agent.reportsTo?.kind === "agent" ? agent.reportsTo.handle : undefined))
+    : undefined;
   // A live session to restart: not hibernated, queued or errored (an errored agent has the header's Restart).
   const canRestart = isRunning(agent) && !archived;
   // A taken-over agent can't restart until the browser is handed back: the item stays, held, with the reason.
@@ -145,42 +152,51 @@ export function AgentMenu({
     };
   };
 
+  // The menu's first group (design §5.2): Configure, then New session….
+  const head: ReactElement[] = [];
+  if (canConfigure)
+    head.push(
+      <AdaptiveMenuItem key="configure" asChild>
+        <Link to="/agents/$ref/config" params={{ ref: configureRef }}>
+          {configureHandle ? `Configure @${configureHandle}` : "Configure"}
+        </Link>
+      </AdaptiveMenuItem>,
+    );
+  if (live && agent.sessions && parentHandle !== undefined)
+    head.push(
+      <AdaptiveMenuItem
+        key="new-session"
+        opensOverlay
+        disabled={agent.sessions === "unavailable"}
+        onSelect={() =>
+          openAfterClose(() =>
+            openSheet({
+              kind: "new-session",
+              sourceRef: agentRef,
+              sourceHandle: agent.handle,
+              parentRef: agent.session?.parentRef ?? agentRef,
+              parentHandle,
+            }),
+          )
+        }
+      >
+        {/* The reason goes under the label, never beside it: on a phone's sheet a row beside it would squeeze
+                    the label into a column of its own. The space between them is for the accessible name only. */}
+        <span className="flex min-w-0 flex-col">
+          <span className="whitespace-nowrap">{NEW_SESSION_ITEM}</span>
+          {agent.sessions === "unavailable" && (
+            <>
+              {" "}
+              <span data-menu-reason="" className="text-[0.8125rem] text-muted-foreground">
+                {UNAVAILABLE_REASON}
+              </span>
+            </>
+          )}
+        </span>
+      </AdaptiveMenuItem>,
+    );
   const create: ReactElement[] = live
     ? [
-        ...(agent.sessions && parentHandle !== undefined
-          ? [
-              <AdaptiveMenuItem
-                key="new-session"
-                opensOverlay
-                disabled={agent.sessions === "unavailable"}
-                onSelect={() =>
-                  openAfterClose(() =>
-                    openSheet({
-                      kind: "new-session",
-                      sourceRef: agentRef,
-                      sourceHandle: agent.handle,
-                      parentRef: agent.session?.parentRef ?? agentRef,
-                      parentHandle,
-                    }),
-                  )
-                }
-              >
-                {/* The reason goes under the label, never beside it: on a phone's sheet a row beside it would squeeze
-                    the label into a column of its own. The space between them is for the accessible name only. */}
-                <span className="flex min-w-0 flex-col">
-                  <span className="whitespace-nowrap">{NEW_SESSION_ITEM}</span>
-                  {agent.sessions === "unavailable" && (
-                    <>
-                      {" "}
-                      <span data-menu-reason="" className="text-[0.8125rem] text-muted-foreground">
-                        {UNAVAILABLE_REASON}
-                      </span>
-                    </>
-                  )}
-                </span>
-              </AdaptiveMenuItem>,
-            ]
-          : []),
         <AdaptiveMenuItem
           key="new-task"
           opensOverlay
@@ -223,14 +239,6 @@ export function AgentMenu({
       <AdaptiveMenuItem key="open" asChild>
         <Link to="/agents/$ref/session" params={{ ref: agentRef }}>
           Open session
-        </Link>
-      </AdaptiveMenuItem>,
-    );
-  if (canConfigure)
-    views.push(
-      <AdaptiveMenuItem key="configure" asChild>
-        <Link to="/agents/$ref/config" params={{ ref: agentRef }}>
-          Configure
         </Link>
       </AdaptiveMenuItem>,
     );
@@ -381,7 +389,7 @@ export function AgentMenu({
           </Link>
         </AdaptiveMenuItem>,
       );
-  const groups = [nav, create, views, lifecycle].filter((g) => g.length > 0);
+  const groups = [head, nav, create, views, lifecycle].filter((g) => g.length > 0);
 
   // The row's box, measured when the menu opens and kept through the close, so the menu stays
   // over its row while it fades out (the page is scroll-locked while it is open).
@@ -398,7 +406,7 @@ export function AgentMenu({
       <AdaptiveMenu
         open={anchored?.open}
         onOpenChange={anchored?.onOpenChange}
-        title={agent.displayName}
+        title={displayLabel(agent)}
         anchor={anchored?.point}
       >
         <AdaptiveMenuTrigger asChild>
@@ -419,7 +427,7 @@ export function AgentMenu({
               ref={trigger}
               variant="ghost"
               size="icon-sm"
-              aria-label={`Actions for ${agent.displayName}`}
+              aria-label={`Actions for ${displayLabel(agent)}`}
               className={cn(triggerClassName)}
             >
               <MoreHorizontal aria-hidden="true" />

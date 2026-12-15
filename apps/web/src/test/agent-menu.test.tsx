@@ -119,11 +119,12 @@ test.each([
   [
     "session",
     [
+      "Configure",
+      "—",
       "New task",
       "New schedule",
       "New report",
       "—",
-      "Configure",
       "Usage",
       "Files",
       "Open tasks",
@@ -137,12 +138,13 @@ test.each([
   [
     "sidebar",
     [
+      "Configure",
+      "—",
       "New task",
       "New schedule",
       "New report",
       "—",
       "Open session",
-      "Configure",
       "Usage",
       "Files",
       "Open tasks",
@@ -154,11 +156,12 @@ test.each([
   [
     "list",
     [
+      "Configure",
+      "—",
       "New task",
       "New schedule",
       "New report",
       "—",
-      "Configure",
       "Usage",
       "Files",
       "Open tasks",
@@ -352,7 +355,7 @@ test.each([
   [
     "an archived persistent agent",
     archived(),
-    ["Configure", "Usage", "Files", "Open tasks", "—", "Restore"],
+    ["Configure", "—", "Usage", "Files", "Open tasks", "—", "Restore"],
   ],
   [
     "a terminated persistent agent",
@@ -367,6 +370,22 @@ test.each([
 ] as const)("list: %s", async (_n, agent, items) => {
   setup({ agent, context: "list" });
   expect(layout(await openMenu(userEvent.setup()))).toEqual(items);
+});
+
+test("on main the first item stays Configure", async () => {
+  setup({ agent: agentSummary({ sessions: "offered" }), context: "session" });
+  expect(itemNames(await openMenu(userEvent.setup()))[0]).toBe("Configure");
+});
+
+test("Configure is the first menu item", async () => {
+  for (const context of ["session", "sidebar", "list"] as const) {
+    setup({ agent: agentSummary({ sessions: "offered" }), context });
+    const menu = await openMenu(userEvent.setup());
+    expect(itemNames(menu)[0]).toBe("Configure");
+    // Then New session…, ahead of the create group.
+    expect(layout(menu).slice(0, 4)).toEqual(["Configure", "New session…", "—", "New task"]);
+    cleanup();
+  }
 });
 
 test("Configure opens the agent's Configuration page", async () => {
@@ -925,11 +944,11 @@ test("an archived agent's menu has no New session… even when sessions says off
   expect(itemNames(await openMenu(userEvent.setup()))).not.toContain("New session…");
 });
 
-test("a persistent agent's menu leads the create group with New session…; unavailable shows it disabled with the reason", async () => {
+test("a persistent agent's menu has New session… right after Configure; it opens the sheet", async () => {
   setup({ agent: agentSummary({ sessions: "offered" }), context: "session" });
   const u = userEvent.setup();
   const menu = await openMenu(u);
-  expect(layout(menu).slice(0, 3)).toEqual(["New session…", "New task", "New schedule"]);
+  expect(layout(menu).slice(0, 4)).toEqual(["Configure", "New session…", "—", "New task"]);
   await u.click(within(menu).getByRole("menuitem", { name: "New session…" }));
   await waitFor(() =>
     expect(getSheetState().parent).toMatchObject({
@@ -965,13 +984,16 @@ test("phone: the disabled New session… keeps its reason under the label on the
   expect(reason.previousElementSibling).toHaveTextContent(/^New session…$/);
 });
 
-test("a session's menu has New session… and End session, and no Configure, Archive… or New report", async () => {
+test("a session's menu has Configure (main's), New session… and End session, and no Archive… or New report", async () => {
   setup({ agent: sessionSummary(), context: "session" }, undefined, { live: [cpo()] });
   const menu = await openMenu(userEvent.setup());
   const names = itemNames(menu);
-  expect(names[0]).toBe("New session…");
+  expect(names.slice(0, 2)).toEqual(["Configure @of-cpo", "New session…"]);
+  expect(within(menu).getByRole("menuitem", { name: "Configure @of-cpo" })).toHaveAttribute(
+    "href",
+    `/agents/${refFor("of-cpo")}/config`,
+  );
   expect(names).toContain("End session");
-  expect(names).not.toContain("Configure");
   expect(names).not.toContain("Archive…");
   expect(names).not.toContain("New report");
   expect(names).toContain("New task");

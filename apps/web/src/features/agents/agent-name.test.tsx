@@ -20,3 +20,24 @@ test("the usual single space still splits as head and ' · tail'", () => {
   expect(head?.textContent).toBe("Factory CPO ");
   expect(tail?.textContent).toBe("· ab12");
 });
+
+test("a repeated session name with no ' · ' to split on still shows its muted id and reads it aloud", () => {
+  const { container } = render(
+    <AgentName
+      agent={{
+        displayName: "pricing",
+        kind: "session",
+        handle: "of-cpo-k7x2m",
+        session: {
+          name: "pricing",
+          nameRepeats: true,
+        },
+      }}
+    />,
+  );
+  const hidden = container.querySelectorAll("[aria-hidden=true]");
+  expect(hidden[0]?.textContent).toBe("pricing");
+  expect(hidden[1]?.textContent).toBe(" · k7x2m");
+  expect(hidden[1]).toHaveClass("text-muted-foreground");
+  expect(container.querySelector(".sr-only")?.textContent).toBe("pricing · k7x2m");
+});

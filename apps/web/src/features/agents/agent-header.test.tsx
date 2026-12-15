@@ -96,8 +96,10 @@ test("crowded by Restart, the switch leaves the header below 30rem too; Restart 
   expect(within(bar).getByRole("button", { name: "Restart" })).toBeInTheDocument();
   await userEvent.click(within(bar).getByRole("button", { name: "Actions for Dev agent" }));
   const items = await screen.findAllByRole("menuitem");
-  expect(items[0]).toHaveTextContent("Open session");
-  expect(items[0]).toHaveAttribute("href", `/agents/${refFor("dev")}/session`);
+  // Configure leads (design §5.2), then the views the header gave up.
+  expect(items[0]).toHaveTextContent("Configure");
+  expect(items[1]).toHaveTextContent("Open session");
+  expect(items[1]).toHaveAttribute("href", `/agents/${refFor("dev")}/session`);
 });
 
 test("uncrowded, the switch also leaves the header below 30rem (a phone, or 200% text) and tops the ⋯ menu", async () => {
@@ -107,7 +109,8 @@ test("uncrowded, the switch also leaves the header below 30rem (a phone, or 200%
     within(await banner()).getByRole("button", { name: "Actions for Dev agent" }),
   );
   const items = await screen.findAllByRole("menuitem");
-  expect(items[0]).toHaveTextContent("Open session");
+  expect(items[0]).toHaveTextContent("Configure");
+  expect(items[1]).toHaveTextContent("Open session");
 });
 
 test("the live fact's Open session link is in the Chat and hidden in the Session", async () => {
@@ -163,29 +166,21 @@ test("with no pending restart the header has no Restart now", async () => {
   expect(within(await banner()).queryByRole("button", { name: "Restart now" })).toBeNull();
 });
 
-test("the same Configure ghost sits in the same slot in the Chat and the Session header, and navigates to Configure", async () => {
+test("main's header shows New session and no Configure", async () => {
+  agent = { sessions: "offered" };
   const { router } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const slotOf = async () => {
-    const link = await within(await banner()).findByRole("link", { name: "Configure @dev" });
+    const button = await within(await banner()).findByRole("button", { name: "New session" });
     // After the view switch, before Agent details.
-    const prev = link.previousElementSibling as HTMLElement;
-    const next = link.nextElementSibling as HTMLElement;
-    expect(prev).toHaveAttribute("data-view-switch");
-    expect(next).toHaveAccessibleName("Agent details");
-    return link;
+    expect(button.previousElementSibling).toHaveAttribute("data-view-switch");
+    expect(button.nextElementSibling).toHaveAccessibleName("Agent details");
+    expect(within(await banner()).queryByRole("link", { name: /^Configure/ })).toBeNull();
+    return button;
   };
   const inChat = await slotOf();
   expect(inChat).toHaveAttribute("data-variant", "ghost");
-  expect(inChat).toHaveTextContent("Configure");
-  expect(inChat.querySelector(".lucide-sliders-horizontal")).not.toBeNull();
-  // Icon only when narrow, and out of the header (into ⋯) when crowded.
   await act(() => router.navigate({ to: "/agents/$ref/session", params: { ref: refFor("dev") } }));
-  const inSession = await slotOf();
-  expect(inSession).toHaveAttribute("href", `/agents/${refFor("dev")}/config`);
-  await userEvent.click(inSession);
-  await waitFor(() =>
-    expect(router.state.location.pathname).toBe(`/agents/${refFor("dev")}/config`),
-  );
+  await slotOf();
 });
 
 test("a terminated agent's header has no Configure", async () => {
@@ -210,50 +205,43 @@ const sessionOf = (over: Parameters<typeof detail>[0] = {}) => ({
 });
 const inBanner = async () => within(await banner());
 
-test("a persistent agent's header shows Session left of Configure; Configure gives way before Session", async () => {
+test("main's New session gives way at 33.25rem, and the toggle at 30rem", async () => {
   agent = { sessions: "offered" };
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
   const session = await h.findByRole("button", { name: "New session" });
-  const configure = h.getByRole("link", { name: "Configure @dev" });
+  // Measured: New session fits from 528px (33.25rem); Configure is no longer in the bar.
   expect(session).toHaveAttribute("data-variant", "ghost");
-  expect(session.nextElementSibling).toBe(configure);
-  // Measured: New session fits from 528px (33.25rem); Configure goes at 44.25rem, so 1280px with Agent details open
-  // (672px) keeps New session and moves Configure into the menu. Configure keeps its icon-only 36rem.
   expect(session).toHaveClass("@max-[33.25rem]:hidden");
-  expect(configure).toHaveClass("@max-[44.25rem]:hidden", "@max-[36rem]:px-0");
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[30rem]:hidden");
 });
 
-test("with three views an agent's Configure also gives way where the views' labels come in (52rem to 55rem)", async () => {
+test("with three views New session keeps its 33.25rem; the toggle goes at 36rem", async () => {
   agent = { sessions: "offered", browser: { state: "sleeping" } };
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
   const session = await h.findByRole("button", { name: "New session" });
   expect(session).toHaveClass("@max-[33.25rem]:hidden");
   expect(session).not.toHaveClass("@min-[52rem]:@max-[55rem]:hidden");
-  expect(h.getByRole("link", { name: "Configure @dev" })).toHaveClass(
-    "@max-[44.25rem]:hidden",
-    "@min-[52rem]:@max-[55rem]:hidden",
-  );
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[36rem]:hidden");
 });
 
-test("an errored agent keeps the earlier order: Session at 44.25rem, Configure with the toggle's 30rem", async () => {
+test("an errored agent keeps the earlier New session give-way: 44.25rem", async () => {
   agent = { sessions: "offered", status: "errored" };
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
   expect(await h.findByRole("button", { name: "New session" })).toHaveClass(
     "@max-[44.25rem]:hidden",
   );
-  expect(h.getByRole("link", { name: "Configure @dev" })).toHaveClass("@max-[30rem]:hidden");
 });
 
 test("an agent with no Session offered keeps the 30rem give-way", async () => {
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
   expect(h.queryByRole("button", { name: "New session" })).toBeNull();
-  expect(await h.findByRole("link", { name: "Configure @dev" })).toHaveClass("@max-[30rem]:hidden");
+  expect(await h.findByRole("button", { name: "Agent details" })).toHaveClass(
+    "@max-[30rem]:hidden",
+  );
 });
 
 // The server owns who can start sessions (it leaves `sessions` off a Chief of Staff and a spawned agent), so those two carry
@@ -271,6 +259,27 @@ test("a Chief of Staff, a spawned agent and an archived agent have no Session in
     expect(within(await banner()).queryByRole("button", { name: "New session" })).toBeNull();
     unmount();
   }
+});
+
+test("a never-started session's header shows no status badge", async () => {
+  agent = sessionOf({ status: "hibernated", session: { ...sessionOf().session, firstLine: "" } });
+  others = [parent()];
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await screen.findByRole("img", { name: "Session of Factory CPO" });
+  const bar = await banner();
+  expect(bar).not.toHaveTextContent(/Idle|Hibernated/);
+  expect(bar.querySelector("[data-status-dot]")).toBeNull();
+  await waitFor(() => expect(document.title).toMatch(/^Dev agent · Chat/));
+});
+
+test("a session that has a first message keeps its status badge", async () => {
+  agent = sessionOf({ status: "hibernated" });
+  others = [parent()];
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await screen.findByRole("img", { name: "Session of Factory CPO" });
+  const bar = await banner();
+  await waitFor(() => expect(bar).toHaveTextContent(/Hibernated/));
+  await waitFor(() => expect(document.title).toMatch(/ · Dev agent · Chat/));
 });
 
 test("a Codex agent's Session is disabled, with the reason as its accessible description.", async () => {
@@ -301,57 +310,29 @@ test.each(["hover", "focus"] as const)(
   },
 );
 
-test("a live session's header has Session, then End in Configure's slot, and no Configure", async () => {
+test("a session's header shows End, in the slot New session has on main, and no New session or Configure", async () => {
   agent = sessionOf();
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
-  const session = await h.findByRole("button", { name: "New session" });
-  const end = h.getByRole("button", { name: "End" });
+  const end = await h.findByRole("button", { name: "End" });
   expect(h.queryByRole("link", { name: /^Configure/ })).toBeNull();
-  expect(session.nextElementSibling).toBe(end);
+  expect(h.queryByRole("button", { name: "New session" })).toBeNull();
+  expect(end.previousElementSibling).toHaveAttribute("data-view-switch");
   expect(end.nextElementSibling).toBe(h.getByRole("button", { name: "Agent details" }));
-  // Measured: New session goes first (47.25rem), then End (35.5rem); the toggle keeps the agent's 30rem.
-  expect(session).toHaveClass("@max-[47.25rem]:hidden");
+  // Measured: End stays until 35.5rem; the toggle keeps the agent's 30rem.
   expect(end).toHaveClass("@max-[35.5rem]:hidden");
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[30rem]:hidden");
   expect(h.queryByRole("button", { name: "End session" })).toBeNull();
 });
 
-test("with three views a live session's New session also gives way from 52rem to 57.75rem; the toggle to 36rem", async () => {
+test("with three views a session's toggle goes at 36rem and End at 35.5rem", async () => {
   agent = sessionOf({ browser: { state: "sleeping" } });
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
-  expect(await h.findByRole("button", { name: "New session" })).toHaveClass(
-    "@max-[47.25rem]:hidden",
-    "@min-[52rem]:@max-[57.75rem]:hidden",
-  );
-  expect(h.getByRole("button", { name: "End" })).toHaveClass("@max-[35.5rem]:hidden");
+  expect(await h.findByRole("button", { name: "End" })).toHaveClass("@max-[35.5rem]:hidden");
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[36rem]:hidden");
-});
-
-test("a session whose parent no cache knows yet has no Session (never a sheet for @…)", async () => {
-  agent = sessionOf();
-  others = [];
-  renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  const h = await inBanner();
-  await h.findByRole("button", { name: "End" });
-  expect(h.queryByRole("button", { name: "New session" })).toBeNull();
-});
-
-test("a session page's Session starts a sibling: the sheet's parent is the session's own parent", async () => {
-  agent = sessionOf();
-  others = [parent()];
-  renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  await userEvent.click(await (await inBanner()).findByRole("button", { name: "New session" }));
-  expect(getSheetState().parent).toMatchObject({
-    kind: "new-session",
-    sourceRef: refFor("dev"),
-    parentRef: refFor("of-cpo"),
-    parentHandle: "of-cpo",
-  });
-  act(() => closeSheet());
 });
 
 test("End on a live session archives it", async () => {

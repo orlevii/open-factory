@@ -226,7 +226,7 @@ export const FORK_LOST =
 export const FORK_CARRIED = "The fork carried the parent's in-flight turn.";
 /** D60 (the CPO's copy): "Start a new session" on a session. */
 export const SESSION_RESET_REFUSED =
-  "A session can't start a new session. To start fresh, end it and start a new session.";
+  "A session can't start over. To start fresh, end it and start a new session.";
 
 export interface DockerDeps {
   containers: Pick<ContainerManager, "ensure" | "stopIfRunning" | "forceRemove" | "remove">;
@@ -2352,7 +2352,7 @@ export class AgentRuntime {
         if (this.errorKind === "resume_unrecoverable")
           throw new RecoveryRefusedError(
             "resume_unrecoverable",
-            `@${handle}'s session can't be resumed; a human must start a new session.`,
+            `@${handle}'s conversation can't be resumed. A person must start it over.`,
           );
         return this.restartErrored(by, r.runtimeAllowed);
       }
@@ -2601,7 +2601,7 @@ export class AgentRuntime {
       )
         throw new RecoveryRefusedError(
           "reset_not_allowed",
-          "Start a new session is only for an agent whose session couldn't be resumed.",
+          `@${this.agent.handle} can only start over while its conversation can't be resumed.`,
         );
       this.refuseWhileStopping();
       const moveToEnded = this.d.moveToEndedSession;

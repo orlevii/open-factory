@@ -117,6 +117,8 @@ const offeredOn = (a: ActionItem, view: PageView | undefined) =>
         : a.on === view);
 
 const isLive = (a: AgentSummary) => !a.archivedAt && !a.terminatedAt;
+/** ⌘K lists no sessions, live or ended (design §7): the sidebar and the Sessions page are where they are. */
+const notSession = (a: AgentSummary) => a.kind !== "session";
 
 /** The sidebar tree's order (depth-first under each manager) for each live list, computed once. */
 const treeOrders = new WeakMap<AgentSummary[], string[]>();
@@ -139,8 +141,10 @@ type AgentRows = { rows: RankedAgent[]; cut: boolean };
  *  palette) and ranks them for `query`. `recent` is read once per opening by the caller. */
 function rankFromCache(qc: QueryClient, query: string, recent: string[]): AgentRows {
   const cached = qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("exclude").queryKey) ?? [];
-  const live = cached.filter(isLive);
-  const ended = qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("only").queryKey) ?? [];
+  const live = cached.filter((a) => isLive(a) && notSession(a));
+  const ended = (
+    qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("only").queryKey) ?? []
+  ).filter(notSession);
   const ranked = rankAgents(query, live, ended, recent, treeOrderOf(cached));
   if (ranked.length <= AGENT_ROWS) return { rows: ranked, cut: false };
   let room = AGENT_ROWS - ranked.filter((r) => r.strong).length;
@@ -254,7 +258,7 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
     pageAgent && a.kind === "configure"
       ? `Configure @${(parentAgent ?? pageAgent).handle}`
       : pageAgent && a.kind === "session"
-        ? `New session for @${pageAgent.handle}…`
+        ? `New session for @${(parentAgent ?? pageAgent).handle}…`
         : pageAgent && a.kind === "save-as-profile"
           ? `Save @${pageAgent.handle} as profile`
           : a.label;

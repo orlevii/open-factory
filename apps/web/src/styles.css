@@ -657,6 +657,7 @@
 .prose-bwn :where(h1, h2, h3, h4) {
   font-family: var(--font-heading);
   letter-spacing: -0.01em;
+  word-spacing: 0.0625em;
   font-weight: 650;
 }
 .prose-bwn :where(h1) {
@@ -908,6 +909,14 @@
       /* biome-ignore lint/complexity/noImportantStyles: press movement off under reduced motion. */
       scale: none !important;
     }
+  }
+}
+
+@layer utilities {
+  /* Archivo's space is narrow (0.1875em against Geist's 0.25em) and the heading tracking narrows it further, so every
+     Archivo heading opens its word space by 0.0625em (DESIGN.md Typography). */
+  .font-heading {
+    word-spacing: 0.0625em;
   }
 }
 

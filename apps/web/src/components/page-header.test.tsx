@@ -54,3 +54,33 @@ test("a truncating custom heading keeps its full value in title", () => {
   const h1 = screen.getByRole("heading", { level: 1 });
   expect(h1).toHaveAttribute("title", META);
 });
+
+// Archivo's space is 0.1875em (3px at 16px; Geist's is 4px) and the −0.01em tracking takes a little more, so a word
+// space in the title nearly vanished ("Devtoast1"). The h1 keeps DESIGN.md's tracking and adds a word gap back.
+test("the header title keeps its word spaces", async () => {
+  const { AgentName } = await import("@/features/agents/agent-tree");
+  render(
+    <SidebarProvider>
+      <PageHeader
+        title="Dev · 2"
+        titleFromData
+        heading={
+          <AgentName
+            agent={{ displayName: "Dev toast · 2", kind: "session", session: undefined }}
+          />
+        }
+      />
+    </SidebarProvider>,
+  );
+  const h1 = screen.getByRole("heading", { level: 1 });
+  expect(h1).toHaveClass("tracking-[-0.01em]", "font-heading", "text-base");
+  // The word spacing comes from the font-heading utility, not a class on the title.
+  expect(h1.className).not.toMatch(/word-spacing/);
+  // The words keep their spaces: the head ends with one (preserved, so it survives the flex item), the dot follows it.
+  const [head, tail] = [...h1.querySelectorAll<HTMLElement>('span[aria-hidden="true"]')];
+  expect(head?.textContent).toBe("Dev toast ");
+  expect(head).toHaveClass("whitespace-pre");
+  expect(tail?.textContent).toBe("· 2");
+  expect(tail).toHaveClass("whitespace-pre");
+  expect(h1.textContent).toContain("Dev toast · 2");
+});

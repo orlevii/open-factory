@@ -54,6 +54,7 @@ import { MOBILE, useMedia, WIDE, XWIDE } from "@/lib/breakpoints";
 import { usePref } from "@/lib/prefs";
 import { useViewerIsHuman } from "@/lib/session";
 import { useShortcut } from "@/lib/shortcuts";
+import { canConfigureAgent } from "../agents/can-configure";
 import { isTerminated } from "../agents/is-terminated";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "../agents/local-risk";
 import { sessionInfoQueryOptions } from "../sessions/api";
@@ -929,7 +930,7 @@ export function AgentDetails({
       <div className="flex h-[calc(3rem_+_env(safe-area-inset-top))] shrink-0 items-center justify-between gap-2 border-b border-border px-4 pt-[env(safe-area-inset-top)]">
         <h2 className="text-sm font-medium">Agent details</h2>
         <div className="flex min-w-0 items-center gap-1">
-          {!isTerminated(agent) && <ConfigureLink agent={agent} />}
+          {canConfigureAgent(agent) && <ConfigureLink agent={agent} />}
           {onClose && (
             <Button
               variant="ghost"

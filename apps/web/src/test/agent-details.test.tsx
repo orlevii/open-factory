@@ -1173,7 +1173,7 @@ test("Runtime: the Browser setting turned on is already true on the row: no hint
   expect(await rowOf("Browser")).toHaveTextContent(/^Sleeping$/);
 });
 
-const sessionAgent = () =>
+const sessionAgent = (over: Parameters<typeof agentSummary>[0] = {}) =>
   agentSummary({
     handle: "of-cpo-pricing",
     ref: refFor("of-cpo-pricing"),
@@ -1186,6 +1186,7 @@ const sessionAgent = () =>
       startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
       parentArchived: false,
     },
+    ...over,
   });
 
 test("Agent details on a session: Session of, Started by, Ends after 24 hours idle, Shared with @of-cpo., and Configure @of-cpo in the strip", async () => {
@@ -1353,4 +1354,15 @@ test("Agent details on a persistent agent keeps Configure and has no Session blo
   await screen.findByRole("heading", { name: "Agent details" });
   expect(screen.getAllByRole("link", { name: "Configure" }).length).toBeGreaterThan(0);
   expect(screen.queryByRole("heading", { name: "Session" })).toBeNull();
+});
+
+test("the strip shows no Configure link on an ended session, as the menu shows none", async () => {
+  const session = sessionAgent({ archivedAt: "2026-12-11T00:00:00.000Z" });
+  const parent = agentSummary({ handle: "of-cpo", displayName: "Factory CPO" });
+  setup({
+    agent: session,
+    seed: (qc) => qc.setQueryData(["agents", "exclude"], [session, parent]),
+  });
+  const strip = (await screen.findByRole("heading", { name: "Agent details" })).parentElement;
+  expect(within(strip as HTMLElement).queryByRole("link", { name: /Configure/ })).toBeNull();
 });

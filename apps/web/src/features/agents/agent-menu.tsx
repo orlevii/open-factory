@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { CompactPopover } from "../session/compact-popover";
 import type { StopCrons } from "../session/stop-crons";
 import { TerminateButton } from "../session/terminate-button";
+import { canConfigureAgent } from "./can-configure";
 import { isTerminated } from "./is-terminated";
 import { useRestartHold } from "./restart-hold";
 import { isRunning, useAgent, useEndedAgent } from "./use-agent-index";
@@ -113,7 +114,7 @@ export function AgentMenu({
   // Configure is the one way to change an agent. Archived and spawned agents open it read-only;
   // a terminated agent has no entry point (its configuration is gone).
   // A live session's goes to its main's configuration, the one it uses (design §5.2).
-  const canConfigure = !terminated && !endedInList && (!isSession || live);
+  const canConfigure = !endedInList && canConfigureAgent(agent);
   const configureRef = isSession ? (agent.session?.parentRef ?? agentRef) : agentRef;
   // A live session to restart: not hibernated, queued or errored (an errored agent has the header's Restart).
   const canRestart = isRunning(agent) && !archived;

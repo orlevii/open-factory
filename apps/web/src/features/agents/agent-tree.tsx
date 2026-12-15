@@ -97,7 +97,24 @@ export function AgentName({
       ? agent.displayName.lastIndexOf(" · ")
       : -1;
   const id = agent.handle === undefined ? null : labelId({ ...agent, handle: agent.handle });
-  if (i <= 0) return <span className="block min-w-0 truncate">{agent.displayName}</span>;
+  if (i <= 0) {
+    if (id === null) return <span className="block min-w-0 truncate">{agent.displayName}</span>;
+    // A repeated name with no " · " to split on still shows its id, and reads it aloud.
+    return (
+      <span className="flex min-w-0">
+        <span aria-hidden="true" className="min-w-0 truncate">
+          {agent.displayName}
+        </span>
+        <span
+          aria-hidden="true"
+          className="ml-[0.4em] shrink-0 whitespace-pre text-muted-foreground"
+        >
+          {id}
+        </span>
+        <span className="sr-only">{`${agent.displayName} · ${id}`}</span>
+      </span>
+    );
+  }
   // The space before the dot ends the head, so a truncated head drops it with the cut text and the ellipsis is followed
   // by the dot alone ("Fa…· roadmap" with a hair of margin), not by a space as well; whole, the name reads as written.
   const head = `${agent.displayName.slice(0, i).trimEnd()} `;

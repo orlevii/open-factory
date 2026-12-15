@@ -361,7 +361,11 @@ test("the palette lists no sessions and offers New session for @agent…", async
   await userEvent.type(input, "of-cpo");
   await waitFor(() => expect(options(dialog).some((o) => o?.includes("@of-cpo"))).toBe(true));
   // Neither the live session nor the ended one is a row: "dev" is the live session's handle, "of-cpo-old" the ended's.
-  expect(options(dialog).filter((o) => /@dev\b|of-cpo-old|pricing/.test(o ?? ""))).toEqual([]);
+  expect(options(dialog)).toEqual([
+    "Factory CPO@of-cpo@of-cpo",
+    "Configure @of-cpo",
+    "New session for @of-cpo…",
+  ]);
 });
 
 test("the palette's Configure on a session reads Configure @of-cpo and opens @of-cpo's Configure", async () => {

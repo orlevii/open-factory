@@ -4,7 +4,6 @@ import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucid
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Isolated, UntrustedReason } from "@/components/untrusted-text";
-import { useAgent } from "@/features/agents/use-agent-index";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
 import { RESTORED_WAKE, START_OVER } from "@/features/sessions/copy";
 import { TaskBadge } from "@/features/tasks/task-badge";
@@ -178,7 +177,7 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
         <span className="text-foreground">The process stopped unexpectedly</span>
       );
     case "session_reset":
-      // Its own line (`StartedOverLine`): the link and the Chief of Staff's variant need the agent.
+      // Its own line (`StartedOverLine`): the link and the Chief of Staff's variant.
       return null;
     case "spawned":
       return (
@@ -404,18 +403,18 @@ function FixLink({
  * a ghost Open it. A Chief of Staff's names no place ("under Sessions"), only that it was done.
  */
 function StartedOverLine({
-  agentRef,
   by,
+  chiefOfStaff,
   endedSession,
   rowProps,
 }: {
-  agentRef: string;
   by: string;
+  chiefOfStaff?: boolean;
   endedSession: string;
   rowProps?: Record<string, unknown>;
 }) {
-  const chief = useAgent(agentRef)?.chiefOfStaff === true;
-  const tail = START_OVER.row(chief);
+  // Neutral (no "under Sessions") until the agent is known to be an ordinary one.
+  const tail = START_OVER.row(chiefOfStaff !== false);
   return (
     <QuietLine rowProps={rowProps}>
       Started over by <Actor by={by} />.{tail && ` ${tail}`}{" "}
@@ -432,6 +431,8 @@ export interface TimelineRowProps {
   agentRef: string;
   /** The session's agent is a spawned one (no edit page). */
   spawned?: boolean;
+  /** The session's agent is a Chief of Staff; undefined while unknown. */
+  chiefOfStaff?: boolean;
   row: Row;
   expanded: ReadonlySet<string>;
   /** Flips a row's key; for a group, `inner` names its calls: closing it collapses them too. */
@@ -747,8 +748,8 @@ export function TimelineRow(props: TimelineRowProps) {
       if (row.event.type === "session_reset")
         return (
           <StartedOverLine
-            agentRef={props.agentRef}
             by={row.event.by}
+            chiefOfStaff={props.chiefOfStaff}
             endedSession={row.event.endedSession}
             rowProps={rp}
           />

@@ -20,14 +20,16 @@ export function SessionEndedNotice({
   const parentHandle = useHandle(b?.parentRef ?? "");
   if (!b || !agent.archivedAt) return null;
   // A Chief of Staff's ex-main stays its owner's to read: no Restore, and the sentence that offers it goes too.
-  const noRestore = b.wasMainUntil !== undefined && b.parentChiefOfStaff === true;
-  const restorable = b.wasMainUntil !== undefined && !noRestore;
+  const wasMainUntil = b.wasMainUntil;
+  const exMain = wasMainUntil !== undefined;
+  const noRestore = exMain && b.parentChiefOfStaff === true;
+  const restorable = exMain && !noRestore;
   return (
     <ArchivedNotice.Root agent={agent} onRestored={onRestored}>
       <ArchivedNotice.Text>
         {/* "3 Dec, 14:02" this year, "3 Dec 2025, 14:02" before it, in the viewer's time. */}
-        {b.wasMainUntil
-          ? ENDED_NOTICE.exMain(parentHandle, formatModified(b.wasMainUntil, new Date()))
+        {exMain
+          ? ENDED_NOTICE.exMain(parentHandle, formatModified(wasMainUntil, new Date()))
           : ENDED_NOTICE.ended(
               formatModified(agent.archivedAt, new Date()),
               endedHow(b, parentHandle),

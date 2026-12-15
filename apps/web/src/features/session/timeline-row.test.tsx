@@ -1022,7 +1022,7 @@ test("timeline: a wake by Restore reads Restored", () => {
   expect(texts).toEqual(["Restored"]);
 });
 
-function renderStartedOver(chief: boolean) {
+function renderStartedOver(chief: boolean | undefined) {
   mockApi({});
   const { rows } = buildRows([se({ type: "session_reset", by: "@or", endedSession: "k7x2m9qd" })]);
   const qc = createQueryClient({ queries: { retry: false } });
@@ -1036,6 +1036,7 @@ function renderStartedOver(chief: boolean) {
           <TimelineRow
             agentRef={refFor("dev")}
             spawned={false}
+            chiefOfStaff={chief}
             row={rows[0] as Row}
             expanded={new Set()}
             toggle={() => {}}
@@ -1066,6 +1067,12 @@ test("the Started over row links the ended session", async () => {
 
 test("a Chief of Staff's Started over row names no place for the earlier conversation", async () => {
   const { container } = renderStartedOver(true);
+  expect(await screen.findByRole("link", { name: "Open it" })).toBeInTheDocument();
+  expect(container.textContent).toBe("Started over by @or. Open it");
+});
+
+test("the Started over row stays neutral while the agent's kind is unknown", async () => {
+  const { container } = renderStartedOver(undefined);
   expect(await screen.findByRole("link", { name: "Open it" })).toBeInTheDocument();
   expect(container.textContent).toBe("Started over by @or. Open it");
 });

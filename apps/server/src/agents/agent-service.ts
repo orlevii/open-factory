@@ -1956,6 +1956,30 @@ export class AgentService {
       this.d.log.error({ err, agent: row.id }, "Stopping an archived agent failed");
     }
     await runtimes.refresh(row.id);
+    // The exit of the stopped process put back to pending what it had written before session_started (never read:
+    // the move above left it, as the session might have read it). The process is gone now, so it moves like the rest.
+    if (isSession && !o.withParent) {
+      try {
+        const late = await db.transaction(async (tx) => {
+          await tx
+            .select({ id: schema.agents.id })
+            .from(schema.agents)
+            .where(inArray(schema.agents.id, [row.id, row.reportsTo]))
+            .orderBy(schema.agents.id)
+            .for("no key update");
+          return moveToParent(tx, row.id, row.reportsTo);
+        });
+        moved = {
+          moved: [...moved.moved, ...late.moved],
+          cancelled: [...moved.cancelled, ...late.cancelled],
+        };
+      } catch (err) {
+        this.d.log.error(
+          { err, agent: row.id },
+          "Moving an ended session's re-pended messages failed",
+        );
+      }
+    }
     await this.handOffMoved(row, moved.moved);
     await this.peerEvents(
       row.id,

@@ -1566,3 +1566,31 @@ test("the sender's chat shows a moved message as redirected to main, not Waiting
     ]),
   );
 });
+
+test("a message written to the session's process before session_started, then End: the exit re-pends it and it moves to main once", async () => {
+  const { session, started } = await t.app.sessions.start({
+    agent: cpo,
+    from: "main",
+    starter: { kind: "human", id: or.id },
+    name: "pricing",
+    firstMessage: "Look into pricing.",
+  });
+  await started;
+  const p = await procOf(session.handle);
+  await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
+  const [first] = await t.sql<{ id: string; seq: number | null; state: string }[]>`
+    select id, delivered_event_seq as seq, state from messages where to_id = ${session.id}`;
+  expect(first?.seq).not.toBeNull(); // written to the process, session_started not seen
+  vi.spyOn(t.app.runtimes, "deliver").mockResolvedValue(undefined);
+  await t.app.agents.archive(session.ref, human());
+  await vi.waitFor(async () => {
+    const r = await stateOf(first?.id ?? "");
+    expect(r).toMatchObject({ to_id: cpo.id, redirected_from: session.id, state: "pending" });
+  });
+  const left =
+    await t.sql`select id from messages where to_id = ${session.id} and state = 'pending'`;
+  expect(left).toEqual([]);
+  const copies =
+    await t.sql`select id from messages where body = ${(await stateOf(first?.id ?? ""))?.body ?? ""}`;
+  expect(copies).toHaveLength(1);
+});

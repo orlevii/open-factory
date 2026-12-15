@@ -231,8 +231,11 @@ export type SessionEnding = {
   terminate(agentId: string): Promise<void>;
   reassignTasks(sessionAgentId: string, parentId: string): Promise<void>;
   recordEnded(sessionAgentId: string, parentId: string, by: SessionEnder | null): Promise<void>;
-  /** The rows an end moved to the parent, handed to its runtime as a new row is (a hibernated parent is woken). */
-  handOffMoved(rowIds: string[]): Promise<void>;
+  /**
+   * The rows an end moved to the parent, handed to its runtime as a new row is (a hibernated parent is woken). Each
+   * carries its sender's kind: a person's row wakes the parent as a person's message does.
+   */
+  handOffMoved(moved: { id: string; sender: "human" | "agent" }[]): Promise<void>;
   /** B3 §8.2: the `session_restored` row in the parent's Chat, to the same audience as `recordEnded` (Q79). */
   recordRestored(sessionAgentId: string, parentId: string, by: SessionEnder): Promise<void>;
 };
@@ -1967,28 +1970,7 @@ export class AgentService {
     await runtimes.refresh(row.id);
     // The exit of the stopped process put back to pending what it had written before session_started (never read:
     // the move above left it, as the session might have read it). The process is gone now, so it moves like the rest.
-    if (isSession && !o.withParent) {
-      try {
-        const late = await db.transaction(async (tx) => {
-          await tx
-            .select({ id: schema.agents.id })
-            .from(schema.agents)
-            .where(inArray(schema.agents.id, [row.id, row.reportsTo]))
-            .orderBy(schema.agents.id)
-            .for("no key update");
-          return moveToParent(tx, row.id, row.reportsTo);
-        });
-        moved = {
-          moved: [...moved.moved, ...late.moved],
-          cancelled: [...moved.cancelled, ...late.cancelled],
-        };
-      } catch (err) {
-        this.d.log.error(
-          { err, agent: row.id },
-          "Moving an ended session's re-pended messages failed",
-        );
-      }
-    }
+    if (isSession && !o.withParent) moved = await this.sweepLate(row, moved);
     await this.handOffMoved(row, moved.moved);
     await this.peerEvents(
       row.id,
@@ -2014,6 +1996,76 @@ export class AgentService {
     return true;
   }
 
+  /** After the stop: what the exit put back to pending moves to the parent too. A failure is logged, the rest stands. */
+  private async sweepLate(
+    row: AgentRow,
+    moved: Awaited<ReturnType<typeof moveToParent>>,
+  ): Promise<Awaited<ReturnType<typeof moveToParent>>> {
+    try {
+      const late = await this.d.db.transaction(async (tx) => {
+        await tx
+          .select({ id: schema.agents.id })
+          .from(schema.agents)
+          .where(inArray(schema.agents.id, [row.id, row.reportsTo]))
+          .orderBy(schema.agents.id)
+          .for("no key update");
+        return moveToParent(tx, row.id, row.reportsTo);
+      });
+      return {
+        moved: [...moved.moved, ...late.moved],
+        cancelled: [...moved.cancelled, ...late.cancelled],
+      };
+    } catch (err) {
+      this.d.log.error(
+        { err, agent: row.id },
+        "Moving an ended session's re-pended messages failed",
+      );
+      return moved;
+    }
+  }
+
+  /**
+   * Spec §6.4: a restored ex-main whose conversation can't be resumed is ended again, as it was: the same `archived_at`
+   * (its `was_main_until`) and `archived_by` (who ended it; a restore leaves it), its error kept. No cascade and no notes
+   * (it never became a session of its own). What was sent to it meanwhile moves to its agent, as an End moves it (Task
+   * 4.6): the rows and the parent locked together, handed over after the commit.
+   */
+  async rearchiveExMain(id: string): Promise<void> {
+    const { db, runtimes } = this.d;
+    const [row] = await db.select().from(schema.agents).where(eq(schema.agents.id, id));
+    if (row?.kind !== "session" || !row.wasMainUntil || row.archivedAt) return;
+    let moved: Awaited<ReturnType<typeof moveToParent>> = { moved: [], cancelled: [] };
+    const done = await db.transaction(async (tx) => {
+      const locked = await tx
+        .select({ id: schema.agents.id, archivedAt: schema.agents.archivedAt })
+        .from(schema.agents)
+        .where(inArray(schema.agents.id, [row.id, row.reportsTo]))
+        .orderBy(schema.agents.id)
+        .for("no key update");
+      if (locked.find((l) => l.id === row.id)?.archivedAt) return false;
+      await tx
+        .update(schema.agents)
+        // The column itself: a JS date would cut its microseconds, and the Chat windows compare them.
+        .set({ archivedAt: sql`${schema.agents.wasMainUntil}` })
+        .where(eq(schema.agents.id, row.id));
+      moved = await moveToParent(tx, row.id, row.reportsTo);
+      return true;
+    });
+    if (!done) return;
+    const rt = await runtimes.get(row.id);
+    rt?.markArchived("@brownie");
+    rt?.dropQueuedRows([...moved.moved.map((m) => m.id), ...moved.cancelled]);
+    try {
+      await rt?.stop({ graceMs: 3000, termWaitMs: 10_000 });
+    } catch (err) {
+      this.d.log.error({ err, agent: row.id }, "Stopping a failed ex-main restore failed");
+    }
+    await runtimes.refresh(row.id);
+    moved = await this.sweepLate(row, moved);
+    await this.handOffMoved(row, moved.moved);
+    await this.d.publishPrincipal(row.id);
+  }
+
   /**
    * After the commit of a session's end: the parent is told (a running one reads the rows in its next batch, a
    * hibernated one is woken, as for any new row) and each human who wrote a moved row has their chats with the session and
@@ -2026,7 +2078,6 @@ export class AgentService {
     if (!moved.length) return;
     try {
       await this.d.runtimes.refresh(row.reportsTo);
-      await this.d.ending?.handOffMoved(moved.map((m) => m.id));
       const senders = [...new Set(moved.flatMap((m) => (m.fromId ? [m.fromId] : [])))];
       const humans = senders.length
         ? await this.d.db
@@ -2034,6 +2085,13 @@ export class AgentService {
             .from(schema.users)
             .where(inArray(schema.users.id, senders))
         : [];
+      const people = new Set(humans.map((h) => h.id));
+      await this.d.ending?.handOffMoved(
+        moved.map((m) => ({
+          id: m.id,
+          sender: m.fromId && people.has(m.fromId) ? ("human" as const) : ("agent" as const),
+        })),
+      );
       const refs = [await this.refOfId(row.id), await this.refOfId(row.reportsTo)];
       for (const h of humans)
         for (const agent of refs) this.d.bus.publishToUser(h.id, { type: "chat_changed", agent });
@@ -2079,6 +2137,20 @@ export class AgentService {
         `Only a human can unarchive @${await this.handleOfId(row.id)}: it is a Chief of Staff.`,
       );
     const isSession = row.kind === "session";
+    const isExMain = isSession && row.wasMainUntil !== null;
+    // A Chief of Staff's ended conversation stays its owner's to read: it is never restored (its Restore is hidden).
+    if (isExMain && row.archivedAt) {
+      const [m] = await db
+        .select({ chiefOfStaff: schema.agents.chiefOfStaff })
+        .from(schema.agents)
+        .where(eq(schema.agents.id, row.reportsTo));
+      if (m?.chiefOfStaff)
+        throw new ApiError(
+          409,
+          "ex_main_chief_of_staff",
+          "A Chief of Staff's ended conversation can't be restored.",
+        );
+    }
     const own = actor.kind === "agent" && isSession && actor.id === row.reportsTo;
     if (actor.kind === "agent" && !own && !(await this.isChief(actor.id)))
       throw new OrgRefusedError(
@@ -2146,7 +2218,12 @@ export class AgentService {
           }
           await tx
             .update(schema.agents)
-            .set({ archivedAt: null, archivedBy: null, archivedWithParent: false })
+            // An ex-main keeps who ended it: a failed resume ends it again as it was (`rearchiveExMain`).
+            .set({
+              archivedAt: null,
+              ...(isExMain ? {} : { archivedBy: null }),
+              archivedWithParent: false,
+            })
             .where(eq(schema.agents.id, row.id));
           await this.d.scheduling?.recomputeForTarget(tx, row.id);
           return true;
@@ -2168,7 +2245,9 @@ export class AgentService {
     if (isSession && archivedAt) {
       const away = Date.now() - archivedAt.getTime();
       try {
-        await (await runtimes.get(row.id))?.restored(notices.sessionRestored(away));
+        // An ex-main was never loaded (it was created ended): its restore loads it.
+        const rt = isExMain ? await runtimes.load(row.id) : await runtimes.get(row.id);
+        await rt?.restored(notices.sessionRestored(away));
       } catch (err) {
         this.d.log.error({ err, agent: row.id }, "Waking a restored session failed");
       }

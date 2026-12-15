@@ -1594,3 +1594,164 @@ test("a message written to the session's process before session_started, then En
     await t.sql`select id from messages where body = ${(await stateOf(first?.id ?? ""))?.body ?? ""}`;
   expect(copies).toHaveLength(1);
 });
+
+// Spec §6.4: restoring an ex-main (the conversation Start over set aside).
+/** cpo failed to resume ("again" was sent), and Or started it over: the ended conversation is the ex-main. */
+async function exMain() {
+  const rt = await runtimeOf(t.app, "cpo");
+  if (!rt) throw new Error("no runtime");
+  await rt.hibernate("apply_changes");
+  await rt.settled();
+  await t.app.router.send({ userId: or.id, handle: "or" }, [`<@${cpo.ref}>`], "again", false);
+  const p = (await vi.waitFor(() => {
+    const last = driver.startsOf("cpo").at(-1);
+    if (!last || driver.startsOf("cpo").length < 2) throw new Error("not restarted");
+    return last;
+  })) as FakeProcess;
+  p.emit({
+    type: "error",
+    source: "resume",
+    message: "No conversation found with session ID sess-p",
+  });
+  await rt.settled();
+  const res = await t.app.inject({
+    method: "POST",
+    url: `/api/agents/${cpo.ref}/start-over`,
+    headers: { cookie },
+  });
+  expect(res.statusCode).toBe(202);
+  await rt.settled();
+  const ref = res.json().endedSession as string;
+  const [ex] = await t.sql<{ id: string; handle: string }[]>`
+    select p.id, p.handle from principals p where p.ref = ${ref}`;
+  if (!ex) throw new Error("no ex-main");
+  return { ex: { ...ex, ref }, before: await archivedOf(ex.id) };
+}
+const restoreRoute = (ref: string) =>
+  t.app.inject({ method: "POST", url: `/api/agents/${ref}/unarchive`, headers: { cookie } });
+const failResume = async (handle: string) => {
+  const p = await procOf(handle);
+  p.emit({
+    type: "error",
+    source: "resume",
+    message: "No conversation found with session ID sess-p",
+  });
+  return p;
+};
+const errorOf = async (id: string) =>
+  (await t.sql<{ error_kind: string | null }[]>`select error_kind from agents where id = ${id}`)[0]
+    ?.error_kind;
+
+test("an ex-main restored whose resume fails is ended again, keeps who ended it and reads resume_unrecoverable", async () => {
+  const { ex, before } = await exMain();
+  expect(before?.archived_by).toBe(or.id);
+  const res = await restoreRoute(ex.ref);
+  expect(res.statusCode).toBe(200); // answers at once: the outcome comes later
+  await failResume(ex.handle);
+  await vi.waitFor(async () => expect((await archivedOf(ex.id))?.archived_at).not.toBeNull());
+  expect(await archivedOf(ex.id)).toEqual(before);
+  expect(await errorOf(ex.id)).toBe("resume_unrecoverable");
+  const [wasMain] = await t.sql<{ was_main: boolean }[]>`
+    select (was_main_until = archived_at) as was_main from agents where id = ${ex.id}`;
+  expect(wasMain?.was_main).toBe(true);
+  // No notes of an end: the ex-main was ended by Start over, and ends again as it was.
+  expect(
+    await t.sql`select id from messages where (notice = 'chat_action' and action->>'verb' = 'session_ended')
+      or (kind = 'peer_left' and subject_agent_id = ${ex.id})`,
+  ).toEqual([]);
+});
+
+test("an ex-main whose resume succeeds is live and its idle clock restarts", async () => {
+  const { ex } = await exMain();
+  const activity = async () =>
+    (
+      await t.sql<
+        { at: number }[]
+      >`select (extract(epoch from last_activity_at) * 1000)::float8 as at from agents where id = ${ex.id}`
+    )[0]?.at ?? 0;
+  const was = await activity();
+  await restoreRoute(ex.ref);
+  const p = await procOf(ex.handle);
+  expect(p.opts.resumeSessionId).toBe("sess-p");
+  expect((await wakeReasons(ex.id)).at(-1)).toBe("ex_main_restore");
+  await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
+  p.emit(ev.session("sess-p"), ev.turn(), ev.usage(), ev.end());
+  await (await runtimeOf(t.app, ex.handle))?.settled();
+  expect((await archivedOf(ex.id))?.archived_at).toBeNull();
+  expect(await errorOf(ex.id)).toBeNull();
+  expect(await activity()).toBeGreaterThan(was);
+});
+
+test("restoring an ex-main with no pending message starts a resume", async () => {
+  const { ex } = await exMain();
+  const starts = driver.startsOf(ex.handle).length;
+  await restoreRoute(ex.ref);
+  await vi.waitFor(() => expect(driver.startsOf(ex.handle).length).toBe(starts + 1));
+  expect((await wakeReasons(ex.id)).at(-1)).toBe("ex_main_restore");
+  await failResume(ex.handle);
+  await vi.waitFor(async () => expect((await archivedOf(ex.id))?.archived_at).not.toBeNull());
+});
+
+test("an ex-main can't be restored while its agent is archived", async () => {
+  const { ex } = await exMain();
+  await t.app.agents.archive(cpo.ref, human(), { confirm: true });
+  const res = await restoreRoute(ex.ref);
+  expect(res.statusCode).toBe(409);
+  expect(res.json().error).toMatchObject({
+    code: "parent_archived",
+    message: `Restore ${mentionOfAgent(cpo)} first.`,
+  });
+  expect((await archivedOf(ex.id))?.archived_at).toEqual(expect.any(Number));
+});
+
+test("a Chief of Staff's ex-main can't be restored", async () => {
+  const { ex } = await exMain();
+  await t.sql`update agents set chief_of_staff = true where id = ${cpo.id}`;
+  const res = await restoreRoute(ex.ref);
+  expect(res.statusCode).toBe(409);
+  expect((await archivedOf(ex.id))?.archived_at).toEqual(expect.any(Number));
+});
+
+test("a message sent to an ex-main while it restores moves to main when the resume fails", async () => {
+  const { ex } = await exMain();
+  await restoreRoute(ex.ref);
+  const p = await procOf(ex.handle);
+  await t.app.router.send(
+    { userId: or.id, handle: "or" },
+    [`<@${ex.ref}>`],
+    "hello old one",
+    false,
+  );
+  await failResume(ex.handle);
+  await vi.waitFor(async () => expect((await archivedOf(ex.id))?.archived_at).not.toBeNull());
+  await vi.waitFor(async () => {
+    const [r] = await t.sql<{ to_id: string; redirected_from: string | null }[]>`
+      select to_id, redirected_from from messages where body = 'hello old one'`;
+    expect(r).toEqual({ to_id: cpo.id, redirected_from: ex.id });
+  });
+  expect(p).toBeDefined();
+});
+
+test("a person's message moved to an errored main wakes it as a human message and makes a resume attempt", async () => {
+  const { session } = await startSession("pricing");
+  // Pending on the session (a send would be written to its running process, which read it).
+  await t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body)
+    values ('w-human', 'message', ${or.id}, ${session.id}, ${[session.id]}, 'still there?')`;
+  // Main errors (a resume failure a human's message may retry), after the session already has the person's message.
+  const rt = await runtimeOf(t.app, "cpo");
+  if (!rt) throw new Error("no runtime");
+  await rt.hibernate("apply_changes");
+  await rt.settled();
+  await t.app.router.send({ userId: or.id, handle: "or" }, [`<@${cpo.ref}>`], "again", false);
+  const p = await vi.waitFor(() => {
+    if (driver.startsOf("cpo").length < 2) throw new Error("not restarted");
+    return driver.startsOf("cpo").at(-1) as FakeProcess;
+  });
+  p.emit({ type: "error", source: "resume", message: "boom" });
+  await rt.settled();
+  expect(rt.live().status).toBe("errored");
+  const starts = driver.startsOf("cpo").length;
+  await t.app.agents.archive(session.ref, human());
+  await vi.waitFor(() => expect(driver.startsOf("cpo").length).toBe(starts + 1));
+  expect((await wakeReasons(cpo.id)).at(-1)).toBe("message");
+});

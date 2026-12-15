@@ -212,6 +212,11 @@ export interface RuntimeDeps {
     by: { id: string; mention: string },
     opts?: { skipFile?: boolean },
   ) => Promise<{ ex: AgentRecord; marker: SessionEvent }>;
+  /**
+   * A restored ex-main (a session with `wasMainUntil`) failed to resume its conversation (`resume` or
+   * `resume_unrecoverable`): the server ends it again (`AgentService.rearchiveExMain`). Absent: it stays errored.
+   */
+  onExMainResumeFailed?: (agentId: string) => Promise<void>;
 }
 
 /** B2 Q90: the session's start refusal when it has no session of its own and no fork to take. */
@@ -1309,6 +1314,9 @@ export class AgentRuntime {
       // First in the queue (after any hand-back), so its batch opens with it (`toEnvelopes`).
       await this.addNotice("session_restored", body, undefined, { first: true });
       if (this.proc) await this.flushOrStop("flush after a restore failed");
+      // An ex-main's restore always starts its process, errored or not, with whatever is queued (PL1: "Restoring…"
+      // must end): its own attempt, whose failure ends it again.
+      else if (this.agent.wasMainUntil) await this.beginAttempt("ex_main_restore", false);
       else await this.wakeToDeliver("unarchived", { attempts: false, inline: false });
       this.publishStatus();
     });
@@ -3020,6 +3028,8 @@ export class AgentRuntime {
   acceptsWake(reason: WakeReason): boolean {
     if (this.terminated || this.archived || this.noStart || this.ownerDisabled) return false;
     if (this.attempting) return reason === this.attemptReason;
+    // A restored ex-main's resume is its own attempt (begun by `restored`): it starts an errored session too.
+    if (reason === "ex_main_restore") return true;
     if (!this.errored) return true;
     // A failed fork (Q90) is never retried by itself: only a Restart, which forks again, starts it.
     if (this.errorKind === "stop_failed" || this.errorKind === "fork_failed")
@@ -5011,6 +5021,8 @@ export class AgentRuntime {
                 : "resume";
           await this.setErrored(e.message, kind);
           this.stopFailing(proc);
+          if (this.agent.wasMainUntil && (kind === "resume" || kind === "resume_unrecoverable"))
+            this.endFailedExMain();
         }
         break;
       case "exited": {
@@ -5061,6 +5073,18 @@ export class AgentRuntime {
    * under way (stop(), a shutdown) keeps its intent: its exit still does what it must. Any other intent (a restart's)
    * becomes failed_start.
    */
+  /**
+   * A restored ex-main couldn't resume its conversation: the server ends it again. Not awaited: the archive stops this
+   * very runtime, and this job is the one that would wait for it. Its failure is logged; it stays errored.
+   */
+  private endFailedExMain() {
+    const ended = this.d.onExMainResumeFailed;
+    if (!ended) return;
+    void ended(this.agent.id).catch((err: unknown) =>
+      this.d.log.error({ err, agent: this.agent.handle }, "ending a failed ex-main restore failed"),
+    );
+  }
+
   private stopFailing(proc: HarnessProcess) {
     this.failingProc = proc;
     if (this.afterExit?.kind === "hibernate") return;

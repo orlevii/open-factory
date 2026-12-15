@@ -65,7 +65,7 @@ function startedText(e: Extract<AnyEvent, { type: "process_started" }>): string 
   if (e.reason === "crash_recovery") return "Resumed after a crash";
   if (e.reason === "restart" || e.reason === "auth_retry") return "Restarted";
   if (e.reason === "boot_resume") return "Resumed after the server restarted";
-  if (e.reason === "unarchived") return RESTORED_WAKE;
+  if (e.reason === "unarchived" || e.reason === "ex_main_restore") return RESTORED_WAKE;
   return e.resumed ? "Woke up" : "Started a new session";
 }
 

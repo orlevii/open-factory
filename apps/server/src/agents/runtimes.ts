@@ -71,6 +71,8 @@ export interface RuntimesDeps {
   keptFork?: RuntimeDeps["keptFork"];
   /** Start over's move of main's conversation to an ended session (`moveToEndedSession`), passed to every runtime. */
   moveToEndedSession?: RuntimeDeps["moveToEndedSession"];
+  /** A restored ex-main's failed resume, which ends it again (`AgentService.rearchiveExMain`), passed to every runtime. */
+  onExMainResumeFailed?: RuntimeDeps["onExMainResumeFailed"];
   /** The server's own env; only its PATH and HOME reach the version check. */
   serverEnv?: NodeJS.ProcessEnv;
   /**
@@ -363,6 +365,7 @@ export class AgentRuntimes {
       ...(this.d.forkGuard ? { forkGuard: this.d.forkGuard } : {}),
       ...(this.d.keptFork ? { keptFork: this.d.keptFork } : {}),
       ...(this.d.moveToEndedSession ? { moveToEndedSession: this.d.moveToEndedSession } : {}),
+      ...(this.d.onExMainResumeFailed ? { onExMainResumeFailed: this.d.onExMainResumeFailed } : {}),
       slots: this.supervisor,
       ...(this.d.localRuntimeAllowed ? { localRuntimeAllowed: this.d.localRuntimeAllowed } : {}),
       ...(this.d.journal ? { journal: this.d.journal } : {}),

@@ -579,6 +579,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         by,
         opts,
       ),
+    // A restored ex-main that can't resume is ended again (the AgentService is built below).
+    onExMainResumeFailed: (id) => agents.rearchiveExMain(id),
     localRuntimeAllowed: () => config.allowLocalRuntime,
     // The same ContainerManager the exec transport stops containers with.
     docker: {
@@ -700,14 +702,15 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         tasks.reassignFromEnded(sessionAgentId, parentId),
       recordEnded: (sessionAgentId, parentId, by) =>
         sessions.recordEnded(sessionAgentId, parentId, by),
-      handOffMoved: async (ids) => {
-        for (const id of ids) {
+      handOffMoved: async (moved) => {
+        for (const { id, sender } of moved) {
           const row = await store.pendingJoined(id);
           if (!row) continue;
+          // A person's moved message wakes the parent as theirs does (an errored one makes its attempt).
           void runtimes
             .deliver(
               row,
-              "agent",
+              sender,
               row.kind === "scheduled"
                 ? "scheduled"
                 : row.kind === "message"

@@ -245,6 +245,7 @@ export const serverEventSchema = z.discriminatedUnion("type", [
         "scheduled",
         "raw",
         "unarchived",
+        "ex_main_restore",
       ])
       .optional(),
   }),

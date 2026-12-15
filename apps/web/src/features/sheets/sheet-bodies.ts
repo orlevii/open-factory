@@ -7,6 +7,7 @@ import { principalsQueryOptions } from "@/features/principals/api";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { scheduleDetailOptions } from "@/features/schedules/api";
 import { agentsListQueryOptions } from "@/features/session/api";
+import { NEW_SESSION } from "@/features/sessions/copy";
 import {
   credentialsQueryOptions,
   projectsQueryOptions,
@@ -78,7 +79,7 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
     prefetch(qc) {
       warm(qc, agentsListQueryOptions("exclude"));
     },
-    title: "New session",
+    title: NEW_SESSION.title,
   },
   "new-schedule": {
     load: () => import("@/features/schedules/new-schedule-sheet"),

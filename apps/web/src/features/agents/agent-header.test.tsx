@@ -277,6 +277,8 @@ test("a session that has a first message keeps its status badge", async () => {
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await screen.findByRole("img", { name: "Session of Factory CPO" });
+  const bar = await banner();
+  await waitFor(() => expect(bar).toHaveTextContent(/Hibernated/));
   await waitFor(() => expect(document.title).toMatch(/ · Dev agent · Chat/));
 });
 

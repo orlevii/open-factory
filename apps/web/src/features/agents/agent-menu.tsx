@@ -24,6 +24,7 @@ import {
   UNAVAILABLE_REASON,
 } from "@/features/sessions/copy";
 import { showDeleteConfirm } from "@/features/sessions/delete-confirm";
+import { displayLabel } from "@/features/sessions/label";
 import { endSession } from "@/features/sessions/lifecycle";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
@@ -401,7 +402,7 @@ export function AgentMenu({
       <AdaptiveMenu
         open={anchored?.open}
         onOpenChange={anchored?.onOpenChange}
-        title={agent.displayName}
+        title={displayLabel(agent)}
         anchor={anchored?.point}
       >
         <AdaptiveMenuTrigger asChild>
@@ -422,7 +423,7 @@ export function AgentMenu({
               ref={trigger}
               variant="ghost"
               size="icon-sm"
-              aria-label={`Actions for ${agent.displayName}`}
+              aria-label={`Actions for ${displayLabel(agent)}`}
               className={cn(triggerClassName)}
             >
               <MoreHorizontal aria-hidden="true" />

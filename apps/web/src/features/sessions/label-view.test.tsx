@@ -12,7 +12,7 @@ const session = (nameRepeats: boolean) => ({
 test("a repeated session name is followed by its id in muted text, and its screen-reader name has it too", () => {
   const { container } = render(<AgentName agent={session(true)} />);
   const id = container.querySelector(".text-muted-foreground");
-  expect(id).toHaveTextContent(/^k7x2m$/);
+  expect(id).toHaveTextContent(/^· k7x2m$/);
   expect(id).toHaveClass("shrink-0");
   expect(container.querySelector(".sr-only")).toHaveTextContent("Factory CPO · pricing · k7x2m");
 });

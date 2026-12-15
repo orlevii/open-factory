@@ -173,6 +173,7 @@ it("a fork failure offers Start empty instead and keeps the typed text", async (
   expect(await within(d).findByText("Couldn't start from main.")).toBeVisible();
   await u.click(within(d).getByRole("button", { name: "Start empty instead" }));
   expect(empty(d)).toBeChecked();
+  expect(empty(d)).toHaveFocus();
   expect(within(d).queryByText("Couldn't start from main.")).toBeNull();
   expect(briefBox(d)).toHaveValue("Look at pricing");
   expect(nameBox(d)).toHaveValue("pricing");
@@ -344,6 +345,17 @@ it("a server refusal for no completed turn shows its sentence and switches to Em
     await within(d).findByText("@of-cpo can start sessions from main once it finishes a turn."),
   ).toBeVisible();
   expect(empty(d)).toBeChecked();
+});
+
+it("the Empty the server forced after no_completed_turn isn't saved: a reopened sheet starts from main again", async () => {
+  start.mockRejectedValue(new ApiError(409, "no_completed_turn", "Not yet."));
+  const d = await open();
+  await user().click(primary(d));
+  expect(await within(d).findByText("Not yet.")).toBeVisible();
+  expect(empty(d)).toBeChecked();
+  act(() => closeSheet());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(fromMain(await open())).toBeChecked();
 });
 
 it("a failure keeps the text and the name", async () => {

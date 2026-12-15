@@ -799,3 +799,22 @@ test("a session with unread shows in the rail as an avatar with no glyph", async
   expect(link.querySelector("[data-session-glyph]")).toBeNull();
   expect(link.querySelector("img, svg, [data-avatar]")).not.toBeNull();
 });
+
+test("two sessions with the same name read apart: each row's screen-reader text has its id", async () => {
+  const twin = (id: string) => {
+    const s = sessionOf("a", `pricing-${id}`);
+    return {
+      ...s,
+      displayName: "Alpha · pricing",
+      session: s.session && { ...s.session, name: "pricing", nameRepeats: true },
+    };
+  };
+  setup({ list: [...agents(), twin("k7x2m"), twin("p3q9z")] });
+  await screen.findByRole("tree");
+  expect(rowEl("a-pricing-k7x2m")?.querySelector(".sr-only")?.textContent).toContain(
+    "Alpha · pricing · k7x2m",
+  );
+  expect(rowEl("a-pricing-p3q9z")?.querySelector(".sr-only")?.textContent).toContain(
+    "Alpha · pricing · p3q9z",
+  );
+});

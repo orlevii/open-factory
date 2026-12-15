@@ -105,11 +105,8 @@ export function AgentName({
         <span aria-hidden="true" className="min-w-0 truncate">
           {agent.displayName}
         </span>
-        <span
-          aria-hidden="true"
-          className="ml-[0.4em] shrink-0 whitespace-pre text-muted-foreground"
-        >
-          {id}
+        <span aria-hidden="true" className="shrink-0 whitespace-pre text-muted-foreground">
+          {` · ${id}`}
         </span>
         <span className="sr-only">{`${agent.displayName} · ${id}`}</span>
       </span>
@@ -128,11 +125,8 @@ export function AgentName({
         {tail}
       </span>
       {id !== null && (
-        <span
-          aria-hidden="true"
-          className="ml-[0.4em] shrink-0 whitespace-pre text-muted-foreground"
-        >
-          {id}
+        <span aria-hidden="true" className="shrink-0 whitespace-pre text-muted-foreground">
+          {` · ${id}`}
         </span>
       )}
       <span className="sr-only">
@@ -289,7 +283,7 @@ const AgentTreeRow = memo(function AgentTreeRow({
               </span>
             )}
             {/* The full name for a name cut to a few characters on a phone (U4 §11.6). */}
-            <span title={a.displayName} className="flex min-w-0">
+            <span title={displayLabel(a)} className="flex min-w-0">
               <AgentChip
                 agent={a}
                 showHandle
@@ -341,7 +335,7 @@ const AgentTreeRow = memo(function AgentTreeRow({
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label={`Actions for ${a.displayName}`}
+        aria-label={`Actions for ${displayLabel(a)}`}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         data-row-more={a.ref}

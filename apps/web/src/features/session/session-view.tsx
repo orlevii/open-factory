@@ -258,7 +258,7 @@ export function SessionView({
             ref={panel.timeline}
             agentRef={agentRef}
             spawned={agent.kind === "ephemeral"}
-            chiefOfStaff={agent.chiefOfStaff}
+            chiefOfStaff={agent.session ? agent.session.parentChiefOfStaff : agent.chiefOfStaff}
             rows={s.rows}
             failedIds={s.failedIds}
             interruptedEnds={s.interruptedEnds}

@@ -88,10 +88,10 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
   const parent = agents.data?.find((a) => a.ref === spec.parentRef);
   const canStartFromMain = parent?.canStartFromMain ?? true;
 
-  const update = (patch: Partial<Values>) => {
+  const update = (patch: Partial<Values>, persist = true) => {
     values.current = { ...values.current, ...patch };
     setV(values.current);
-    draft.save(values.current);
+    if (persist) draft.save(values.current);
   };
   const { message, name } = v;
   const from: Start = canStartFromMain ? (v.from ?? "main") : "empty";
@@ -163,6 +163,10 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
               onClick={() => {
                 update({ from: "empty" });
                 o.clear();
+                // The button unmounts with the outcome; focus goes to the choice it just made.
+                form.current
+                  ?.querySelector<HTMLInputElement>('input[name="from"][value="empty"]')
+                  ?.focus();
               }}
             >
               {NEW_SESSION.startEmptyInstead}
@@ -170,7 +174,9 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
           );
         // The server's sentence says why ("@x can start sessions from main once it finishes a turn."); Empty still works.
         else if (code === "no_completed_turn") {
-          update({ from: "empty" });
+          // Forced by the server, not chosen: shown now, never saved into the draft.
+          update({ from: "empty" }, false);
+          void qc.invalidateQueries({ queryKey: ["agents"] });
           o.fail((err as ApiError).message);
         }
         // "@x has ended, so it can't have sessions." (CPO, 2026-12-10)
@@ -324,6 +330,7 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
           f.reset();
           o.clear();
           setRestored(false);
+          setServerLimit(undefined);
         }}
       />
     </form>

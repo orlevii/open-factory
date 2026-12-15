@@ -1044,6 +1044,40 @@ describe("I1 §6.3: the chat thread", () => {
       expect(await firstOf(ex.ref)).toBeNull();
     });
 
+    test("main's Chat opens with the Started over row (the starter's display name, the ex-main), above its messages", async () => {
+      await msg("user", "before", 1);
+      const ex = await exMain(2);
+      await s.sql`update users set name = 'Or Levi' where id = ${or.id}`;
+      await s.sql`insert into session_events (agent_id, seq, type, payload)
+        values (${agentId}, 10, 'session_reset', ${JSON.stringify({ type: "session_reset", by: `<@${refOf(or.id)}>`, endedSession: ex.ref })}::jsonb)`;
+      await msg("user", "after", 3);
+      const row = (p: { entries: Entry[] }) =>
+        p.entries.find((e) => (e as { verb?: string }).verb === "session_reset") as
+          | undefined
+          | (Entry & { subject: string; subjectExists: boolean; actor: unknown; detail: unknown });
+      const main = await page();
+      expect(main.entries.map((e) => e.kind)).toEqual(["action", "message"]);
+      expect(row(main)).toMatchObject({
+        subject: ex.ref,
+        subjectExists: true,
+        actor: { kind: "human", name: "Or Levi" },
+        detail: null,
+      });
+      // With only the marker (no message yet) the row still shows, in place of an empty chat.
+      await s.sql`delete from messages where body = 'after'`;
+      expect((await page()).entries.map((e) => e.kind)).toEqual(["action"]);
+      // An agent starter is its ref, not a name.
+      await s.sql`update session_events set payload = ${JSON.stringify({ type: "session_reset", by: `<@${refOf(opsId)}>`, endedSession: ex.ref })}::jsonb where type = 'session_reset'`;
+      expect(row(await page())).toMatchObject({
+        actor: { kind: "agent" },
+        detail: refOf(opsId),
+      });
+      // The ex-main's own window has no opening marker, and an older page (a cursor) never repeats it.
+      expect(row((await chatOf(ex.ref)).json() as { entries: Entry[] })).toBeUndefined();
+      await s.sql`delete from session_events where type = 'session_reset'`;
+      expect(row(await page())).toBeUndefined();
+    });
+
     test("after a second Start over, a message pending at the first stays in the window it was delivered in", async () => {
       await msg("user", "delivered before", 1, { state: "delivered" });
       const pending = await msg("user", "pending at start over 1", 2, { state: "pending" });

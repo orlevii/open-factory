@@ -978,6 +978,18 @@ export class EventStore {
     return Number(r?.m ?? 0);
   }
 
+  /**
+   * The agent's lowest stored seq (1 with none): 1 for most, the Start over marker's for a main that started over (its
+   * earlier events moved to the ex-main), so a page never offers, or reaches for, what lies below it.
+   */
+  private async firstSeq(agentId: string): Promise<number> {
+    const [r] = await this.db
+      .select({ m: sql<number>`coalesce(min(${sessionEvents.seq}), 1)` })
+      .from(sessionEvents)
+      .where(eq(sessionEvents.agentId, agentId));
+    return Number(r?.m ?? 1);
+  }
+
   private async rowsToDto(
     agentId: string,
     rows: (typeof sessionEvents.$inferSelect)[],
@@ -1029,7 +1041,7 @@ export class EventStore {
     from: number;
     hasMore: { before: boolean; after: boolean };
   } | null> {
-    const last = await this.lastSeq(agentId);
+    const [last, floor] = await Promise.all([this.lastSeq(agentId), this.firstSeq(agentId)]);
     let from: number;
     if (q.around !== undefined) {
       const exists = await this.db
@@ -1037,10 +1049,10 @@ export class EventStore {
         .from(sessionEvents)
         .where(and(eq(sessionEvents.agentId, agentId), eq(sessionEvents.seq, q.around)));
       if (!exists.length) return null;
-      from = Math.max(1, q.around - Math.floor((q.limit - 1) / 2));
+      from = Math.max(floor, q.around - Math.floor((q.limit - 1) / 2));
     } else {
       const end = (q.before ?? last + 1) - 1;
-      from = Math.max(1, end - q.limit + 1);
+      from = Math.max(floor, end - q.limit + 1);
     }
     const rows = await this.db
       .select()
@@ -1057,7 +1069,7 @@ export class EventStore {
     const events = await this.rowsToDto(agentId, rows);
     const first = events[0]?.seq ?? from;
     const lastShown = events.at(-1)?.seq ?? 0;
-    return { events, from, hasMore: { before: first > 1, after: lastShown < last } };
+    return { events, from, hasMore: { before: first > floor, after: lastShown < last } };
   }
 
   /** The stored results of the named calls of one agent, in seq order (the session digest's tool outcomes). */

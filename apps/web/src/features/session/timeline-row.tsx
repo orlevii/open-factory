@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Isolated, UntrustedReason } from "@/components/untrusted-text";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
+import { usePrincipal } from "@/features/principals/use-principal";
 import { RESTORED_WAKE, START_OVER } from "@/features/sessions/copy";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { LocalRuntimeWhy } from "./agent-details";
@@ -14,6 +15,7 @@ import { CompactionMarker } from "./compaction-marker";
 import { ConfigChangedLine } from "./config-changed-line";
 import { groupOpen } from "./display-passes";
 import { formatDuration, formatDurationShort, formatLastAt, formatTokens } from "./format";
+import { formatBy } from "./format-by";
 import { MessageBlock } from "./message-block";
 import { OutgoingMessage } from "./outgoing-message";
 import { PeerLine } from "./peer-line";
@@ -398,6 +400,15 @@ function FixLink({
   );
 }
 
+/** Who started over: a person by their display name in plain text, an agent (or a word) as `Actor` does. */
+function Starter({ by }: { by: string }) {
+  const b = formatBy(by);
+  const found = usePrincipal(b.kind === "mention" ? b.ref : "");
+  if (found.status === "found" && found.principal.kind === "human" && !found.principal.deleted)
+    return <UntrustedReason text={found.principal.name} />;
+  return <Actor by={by} />;
+}
+
 /**
  * The fresh conversation's first row after Start over (design §6.2): who did it, where the earlier conversation went and
  * a ghost Open it. A Chief of Staff's names no place ("under Sessions"), only that it was done.
@@ -417,7 +428,7 @@ function StartedOverLine({
   const tail = START_OVER.row(chiefOfStaff !== false);
   return (
     <QuietLine rowProps={rowProps}>
-      Started over by <Actor by={by} />.{tail && ` ${tail}`}{" "}
+      Started over by <Starter by={by} />.{tail && ` ${tail}`}{" "}
       <Button variant="ghost" size="xs" asChild>
         <Link to="/agents/$ref/chat" params={{ ref: endedSession }}>
           {START_OVER.openIt}

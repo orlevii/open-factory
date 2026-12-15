@@ -130,6 +130,8 @@ export function ChatBody({
           agentName={agent?.displayName ?? `@${handle}`}
           pendingNote={waitsNote}
           leaveWindow={leaveWindow}
+          mainRef={agent?.session?.wasMainUntil ? agent.session.parentRef : undefined}
+          chiefOfStaff={agent?.session ? agent.session.parentChiefOfStaff : agent?.chiefOfStaff}
         />
       </SpeakerProvider>
       {archived && agent ? (
@@ -171,6 +173,8 @@ function Thread({
   agentName,
   pendingNote,
   leaveWindow,
+  mainRef,
+  chiefOfStaff,
 }: {
   agentRef: string;
   messageId: string | undefined;
@@ -179,6 +183,10 @@ function Thread({
   /** Why your pending messages wait, when it isn't the agent's step (a human has its browser). */
   pendingNote: string | undefined;
   leaveWindow(): void;
+  /** An ex-main's chat: the agent it was main of (see `ChatRow`). */
+  mainRef: string | undefined;
+  /** The conversation's agent is a Chief of Staff (its Started over row names no place); undefined while unknown. */
+  chiefOfStaff: boolean | undefined;
 }) {
   const chat = useChat(agentRef, { messageId });
   const { entries, working, live, windowed, status } = chat;
@@ -384,7 +392,15 @@ function Thread({
           const gap = i === 0 ? "" : g.at === 0 ? "mt-1" : "mt-0.5";
           return [
             ...(open || !g.folded
-              ? [<ActionRow key={key} entry={e} live={live.has(key)} gap={gap} />]
+              ? [
+                  <ActionRow
+                    key={key}
+                    entry={e}
+                    live={live.has(key)}
+                    gap={gap}
+                    chiefOfStaff={chiefOfStaff}
+                  />,
+                ]
               : []),
             ...(!open && g.last
               ? [
@@ -428,6 +444,7 @@ function Thread({
               key={key}
               entry={e}
               agentRef={agentRef}
+              mainRef={mainRef}
               agentName={agentName}
               pendingNote={pendingNote}
               self={self}
@@ -454,6 +471,8 @@ function Thread({
       unreadKey,
       live,
       agentRef,
+      mainRef,
+      chiefOfStaff,
       agentName,
       pendingNote,
       self,

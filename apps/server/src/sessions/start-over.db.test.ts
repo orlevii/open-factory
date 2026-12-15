@@ -126,6 +126,24 @@ test("Start over moves the old events and turns to an ended session; main's next
   expect(after[0]).toBe(marker?.seq);
   expect(Math.min(...after)).toBeGreaterThan(Math.max(...beforeEvents));
   expect(after.length).toBeGreaterThan(1);
+  // Main's Session view starts at the marker: nothing earlier to load, and a page before it is empty.
+  const events = async (qs: string) =>
+    (
+      await t.app.inject({
+        method: "GET",
+        url: `/api/agents/${main.ref}/events?${qs}`,
+        headers: { cookie },
+      })
+    ).json() as { events: { seq: number }[]; hasMore: { before: boolean; after: boolean } };
+  const tail = await events("limit=100");
+  expect(tail.events[0]?.seq).toBe(marker?.seq);
+  expect(tail.hasMore.before).toBe(false);
+  const below = await events(`before=${marker?.seq}&limit=100`);
+  expect(below.events).toEqual([]);
+  expect(below.hasMore.before).toBe(false);
+  const top = await events(`before=${(marker?.seq ?? 0) + 1}&limit=1`);
+  expect(top.events.map((e) => e.seq)).toEqual([marker?.seq]);
+  expect(top.hasMore.before).toBe(false);
 });
 
 test("the ex-main is ended by the human, was main until now, and holds the old session id", async () => {

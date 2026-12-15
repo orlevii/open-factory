@@ -392,7 +392,8 @@ function SessionBlock({ agent }: { agent: AgentSummary }) {
     agent.archivedAt && agent.session
       ? ENDED_NOTICE.line(
           formatModified(agent.archivedAt, new Date()),
-          endedHow(agent.session, parentHandle),
+          // An ex-main was not ended by anyone (Start over, or a failed restore, left it): the day alone, as the list says.
+          agent.session.wasMainUntil ? "" : endedHow(agent.session, parentHandle),
         )
       : undefined;
   return (

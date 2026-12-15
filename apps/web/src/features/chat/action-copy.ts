@@ -79,6 +79,8 @@ export const ACTION_COPY: Readonly<Record<ActionVerb, ActionCopy>> = {
   session_started: copy(Plus, "Started session", "start session"),
   session_ended: copy(Archive, "Ended session", "end session"),
   session_restored: copy(ArchiveRestore, "Restored session", "restore session"),
+  // Rendered by `StartedOverRow`, which reads `START_OVER`; the icon is the row's glyph.
+  session_reset: copy(RotateCw, "Started over", "start over"),
 };
 
 /** The glyph of a row that names a secret or a credential (a kit's grant keeps `kit_updated` but is a key). */

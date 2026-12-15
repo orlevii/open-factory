@@ -243,9 +243,10 @@ export type ActionPlace = {
   rest: readonly ActionEntry[];
 };
 
-/** A row that may fold into "and N more": neither a sensitive change nor a failure. */
+/** A row that may fold into "and N more": neither a sensitive change nor a failure, nor the Started over row that
+ *  opens the conversation (which always shows). */
 export const isPlainAction = (e: ActionEntry) =>
-  !e.failed && e.effect === null && e.change === null;
+  !e.failed && e.effect === null && e.change === null && e.verb !== "session_reset";
 
 /** Each action row's group, by its index in `entries`. */
 export function actionGroups(entries: readonly ChatEntry[]): ReadonlyMap<number, ActionPlace> {

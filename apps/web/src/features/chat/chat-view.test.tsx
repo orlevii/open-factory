@@ -1839,3 +1839,79 @@ test("a redirected message shows For @of-cpo-pricing (ended) above its body; an 
   );
   expect(document.querySelectorAll("[data-redirect-mark]")).toHaveLength(1);
 });
+
+// Spec §6.2: Start over. Main's Chat opens with its Started over row, and an ex-main's messages to main are its own.
+const startedOver = (over: Partial<ActionEntry> = {}) =>
+  action("reset", {
+    turnId: null,
+    verb: "session_reset",
+    subject: SESSION_REF,
+    actor: { kind: "human", name: "Or Levi" },
+    placedAt: "1970-01-01T00:00:00.000000Z",
+    rank: 0,
+    ...over,
+  });
+
+test("main's Chat shows the Started over row, the starter's name in plain text, in place of the empty state", async () => {
+  stubChatApi({
+    principals: [principal(SESSION_REF, "dev-2")],
+    chat: () => page([startedOver()]),
+  });
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await waitFor(() =>
+    expect(actionLines()).toEqual([
+      "Started over by Or Levi. The earlier conversation is under Sessions. Open it",
+    ]),
+  );
+  expect(document.querySelector("[data-action-row] [data-bwn-mention]")).toBeNull();
+  expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute(
+    "href",
+    `/agents/${SESSION_REF}/chat`,
+  );
+  expect(screen.queryByText(/No messages with/)).toBeNull();
+});
+
+test("a Chief of Staff's Started over row names no place, and an agent starter keeps its chip", async () => {
+  stubChatApi({
+    principals: [principal(SESSION_REF, "dev-2"), principal(QA_REF, "qa")],
+    agent: { chiefOfStaff: true },
+    chat: () => page([startedOver({ actor: { kind: "agent" }, detail: QA_REF })]),
+  });
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await waitFor(() => expect(actionLines()).toEqual(["Started over by @qa. Open it"]));
+});
+
+describe("an ex-main's Chat", () => {
+  const exMain = {
+    kind: "session" as const,
+    archivedAt: "2026-11-23T09:00:00.000Z",
+    session: {
+      name: null,
+      firstLine: "",
+      parentRef: QA_REF,
+      startedAt: "2026-11-23T08:00:00.000Z",
+      parentArchived: false,
+      wasMainUntil: "2026-11-23T09:00:00.000Z",
+    },
+  };
+  const render = (recipients: { ref: string }[]) => {
+    stubChatApi({
+      principals: [principal(QA_REF, "qa"), principal(refFor("ops"), "ops")],
+      agent: exMain,
+      chat: () => page([mine(1, { recipients })]),
+    });
+    renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  };
+
+  test("treats main as the conversation's own address: no 'also to' for it", async () => {
+    render([{ ref: QA_REF }]);
+    await waitFor(() => expect(row("m1")).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("group", { name: /^Also to/ })).toBeNull();
+  });
+
+  test("keeps 'also to' for a genuine extra recipient", async () => {
+    render([{ ref: QA_REF }, { ref: refFor("ops") }]);
+    expect(await screen.findByRole("group", { name: "Also to @ops" })).toBeInTheDocument();
+  });
+});

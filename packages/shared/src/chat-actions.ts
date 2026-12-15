@@ -4,7 +4,8 @@ import { z } from "zod";
  * A Chief of Staff's org writes, as its chat shows them (spec §6.2): one verb per kind of change. The sensitive ones
  * (`browser_on` … `permissions_loosened`) come from config writes and carry an effect sentence and a Review link.
  * `session_started`, `session_ended` and `session_restored` are a session's start, end and restore, shown in its parent's
- * Chat (B2, B3 §10).
+ * Chat (B2, B3 §10). `session_reset` is Start over's marker, derived from the event (never stored as a row): the first
+ * row of the fresh conversation's Chat, its subject the ex-main and its `detail` the starter's ref when an agent.
  */
 export const ACTION_VERBS = [
   "agent_created",
@@ -46,6 +47,7 @@ export const ACTION_VERBS = [
   "session_started",
   "session_ended",
   "session_restored",
+  "session_reset",
 ] as const;
 export type ActionVerb = (typeof ACTION_VERBS)[number];
 

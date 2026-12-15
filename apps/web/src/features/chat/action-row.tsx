@@ -7,6 +7,7 @@ import { Mention } from "@/components/mention/mention";
 import { Button } from "@/components/ui/button";
 import { UntrustedReason, visibleControls } from "@/components/untrusted-text";
 import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
+import { START_OVER } from "@/features/sessions/copy";
 import { STATUS } from "@/features/tasks/status-label";
 import {
   ACTION_COPY,
@@ -352,6 +353,54 @@ function ReviewButton({ children }: { children: ReactNode }) {
 }
 
 /**
+ * The row that opens a conversation after Start over (design §6.2): who started over (a person by display name, an
+ * agent as its chip), where the earlier conversation is and a ghost Open it. A Chief of Staff's names no place.
+ */
+function StartedOverRow({
+  entry,
+  chiefOfStaff,
+  gap,
+}: {
+  entry: ActionEntry;
+  chiefOfStaff: boolean | undefined;
+  gap: string;
+}) {
+  const tail = START_OVER.row(chiefOfStaff !== false);
+  const by =
+    entry.actor?.kind === "human" ? (
+      <> by {entry.actor.name ? <UntrustedReason text={entry.actor.name} /> : "a person"}</>
+    ) : entry.detail ? (
+      <>
+        {" by "}
+        <Mention principalRef={entry.detail} />
+      </>
+    ) : null;
+  return (
+    <p data-action-row={entry.id} className={`${LINE} ${gap}`}>
+      <Glyph Icon={ACTION_COPY.session_reset.Icon} />
+      <span className="min-w-0">
+        Started over{by}.{tail && ` ${tail}`}
+        {entry.subjectExists && (
+          <>
+            {" "}
+            <Button
+              asChild
+              variant="ghost"
+              size="xs"
+              className="-my-1 hit-row text-muted-foreground"
+            >
+              <Link to="/agents/$ref/chat" params={{ ref: entry.subject }}>
+                {START_OVER.openIt}
+              </Link>
+            </Button>
+          </>
+        )}
+      </span>
+    </p>
+  );
+}
+
+/**
  * One org write of a Chief of Staff (spec §6.2): a 12px glyph and one muted line. A sensitive change reads its stored
  * effect and ends with a ghost Review; a failure is a crimson glyph and "Couldn't …", with the reason muted after it.
  * Names only: a secret is its display name, never a value. `live` (decided at mount) fades it in once.
@@ -360,12 +409,17 @@ export const ActionRow = memo(function ActionRow({
   entry,
   live,
   gap,
+  chiefOfStaff,
 }: {
   entry: ActionEntry;
   live: boolean;
   gap: string;
+  /** The chat's agent is a Chief of Staff; undefined while unknown (the Started over row names no place yet). */
+  chiefOfStaff?: boolean | undefined;
 }) {
   const [fades] = useState(live);
+  if (entry.verb === "session_reset")
+    return <StartedOverRow entry={entry} chiefOfStaff={chiefOfStaff} gap={gap} />;
   const c = ACTION_COPY[entry.verb];
   const marks = { "data-action-row": entry.id, ...(fades ? { "data-live": "" } : {}) };
   if (entry.failed) {

@@ -1022,9 +1022,17 @@ test("timeline: a wake by Restore reads Restored", () => {
   expect(texts).toEqual(["Restored"]);
 });
 
-function renderStartedOver(chief: boolean | undefined) {
-  mockApi({});
-  const { rows } = buildRows([se({ type: "session_reset", by: "@or", endedSession: "k7x2m9qd" })]);
+function renderStartedOver(
+  chief: boolean | undefined,
+  by = "@or",
+  people: { ref: string; kind: "agent" | "human"; handle: string; name: string }[] = [],
+) {
+  const items = people.map((p) => ({ id: `id-${p.ref}`, state: "live", avatar: null, ...p }));
+  mockApi({
+    "GET /api/principals": () => json({ principals: items }),
+    "GET /api/principals?": () => json({ principals: items }),
+  });
+  const { rows } = buildRows([se({ type: "session_reset", by, endedSession: "k7x2m9qd" })]);
   const qc = createQueryClient({ queries: { retry: false } });
   qc.setQueryData(agentsListQueryOptions("exclude").queryKey, [
     agentSummary({ ref: refFor("dev"), handle: "dev", chiefOfStaff: chief }),
@@ -1075,4 +1083,23 @@ test("the Started over row stays neutral while the agent's kind is unknown", asy
   const { container } = renderStartedOver(undefined);
   expect(await screen.findByRole("link", { name: "Open it" })).toBeInTheDocument();
   expect(container.textContent).toBe("Started over by @or. Open it");
+});
+
+test("the Started over row names a person by display name in plain text, an agent by its chip", async () => {
+  const people = [
+    { ref: refFor("or"), kind: "human" as const, handle: "or", name: "Or Levi" },
+    { ref: refFor("lead"), kind: "agent" as const, handle: "lead", name: "Lead" },
+  ];
+  const first = renderStartedOver(false, `<@${refFor("or")}>`, people);
+  await waitFor(() =>
+    expect(first.container.textContent).toBe(
+      "Started over by Or Levi. The earlier conversation is under Sessions. Open it",
+    ),
+  );
+  expect(first.container.querySelector("[data-bwn-mention]")).toBeNull();
+  first.unmount();
+  const second = renderStartedOver(false, `<@${refFor("lead")}>`, people);
+  await waitFor(() => expect(second.container.querySelector("[data-bwn-mention]")).not.toBeNull());
+  expect(second.container.textContent).toContain("Started over by ");
+  expect(second.container.textContent).toContain("@lead");
 });

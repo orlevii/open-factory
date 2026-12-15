@@ -6,6 +6,7 @@ import {
   parseKey,
   parseTaskKey,
 } from "@brownie/shared";
+import { scanMentions } from "@brownie/shared/mentions";
 import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { sourceName } from "../chief-of-staff/org-actions.ts";
 import { otherAgents } from "../chief-of-staff/other-agents.ts";
@@ -34,6 +35,9 @@ import { InvalidCursorError } from "./errors.ts";
 import { isCursorInstant } from "./event-store.ts";
 
 const { messages, formRequests } = schema;
+
+/** Sorts before every real instant: a window's opening row sits above its messages. */
+const EPOCH = "1970-01-01T00:00:00.000000Z";
 
 /** Entries each side of an `around` message (I1 §6.3). */
 export const CHAT_AROUND = 25;
@@ -218,6 +222,11 @@ export class ChatStore {
       end,
     }))
       entries.push(a);
+    // The window opens at a Start over: its marker is the thread's first row, on the page that reaches the top.
+    if (!hasOlder) {
+      const marker = await this.startedOver(t);
+      if (marker) entries.push(marker);
+    }
     for (const f of await this.forms(t, start, end))
       entries.push({ key: messageKey({ id: f.id, at: f.createdAt }), entry: f });
     // Equal instants keep a message ahead of the rows attached to it and of the outcome that follows it.
@@ -360,6 +369,63 @@ export class ChatStore {
         ...placed,
       },
     }));
+  }
+
+  /**
+   * Spec §6.2: the "Started over" row that opens a window after a Start over (main's, or an ex-main's that follows
+   * another): derived from the `session_reset` marker that ended `window.fromId`, never stored as a message. It sits
+   * above every message (the epoch), at the marker's own time. `subject` is the ex-main the "Open it" link goes to;
+   * the starter is a person by display name (`actor`) or an agent by ref (`detail`).
+   */
+  private async startedOver(
+    t: ChatThread,
+  ): Promise<{ key: ChatKey; entry: Extract<ChatEntry, { kind: "action" }> } | null> {
+    if (!t.window?.fromId) return null;
+    const [marker] = await this.db.execute<{ by: string; ended: string; at: string }>(sql`
+      select e.payload->>'by' as by, e.payload->>'endedSession' as ended, ${ISO("e.at")} as at
+      from session_events e
+      where e.type = 'session_reset'
+        and e.payload->>'endedSession' = (select ref from principals where id = ${t.window.fromId})`);
+    if (!marker) return null;
+    const ref = scanMentions(marker.by).tokens[0]?.ref;
+    const starter = ref ? (await principalsByRefs(this.db, [ref], SYSTEM)).get(ref) : undefined;
+    let actor: ChatAction["actor"];
+    if (starter?.kind === "human") {
+      const [u] = await this.db
+        .select({ name: schema.users.name })
+        .from(schema.users)
+        .where(eq(schema.users.id, starter.id));
+      actor = { kind: "human", name: u?.name ?? "" };
+    } else if (starter) actor = { kind: "agent" };
+    const exists = await existingSubjects(this.db, { kind: "human", userId: t.user.id }, [
+      { subjectKind: "agent", subject: marker.ended },
+    ]);
+    const id = `reset:${marker.ended}`;
+    return {
+      key: [EPOCH, id, 0, "", ""],
+      entry: {
+        kind: "action",
+        id,
+        turnId: null,
+        verb: "session_reset",
+        subjectKind: "agent",
+        subject: marker.ended,
+        subjectExists: exists({ subjectKind: "agent", subject: marker.ended }),
+        effect: null,
+        detail: starter?.kind === "agent" ? starter.ref : null,
+        ...(actor ? { actor } : {}),
+        handle: null,
+        change: null,
+        object: null,
+        target: null,
+        count: null,
+        failed: false,
+        reason: null,
+        createdAt: marker.at,
+        placedAt: EPOCH,
+        rank: 0,
+      },
+    };
   }
 
   /**

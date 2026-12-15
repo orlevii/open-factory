@@ -172,7 +172,7 @@ export const endedToast = (name: string) => `Ended ${name}`;
 /** The ended session's notice (design §5.4, M5). `endedHow` is the server's reason; the date is "3 Dec, 14:02". */
 export const ENDED_NOTICE = {
   /** The fact alone (Agent details' Session block); the notice ends it with a period. */
-  line: (when: string, how: string) => `Ended ${when} · ${how}`,
+  line: (when: string, how: string) => (how ? `Ended ${when} · ${how}` : `Ended ${when}`),
   ended: (when: string, how: string) => `${ENDED_NOTICE.line(when, how)}.`,
   how: {
     handed_back: () => "handed back",

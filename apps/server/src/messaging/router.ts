@@ -23,7 +23,7 @@ import {
 } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfAgent } from "../principals/viewer.ts";
-import { deliveryTarget } from "../sessions/redirect.ts";
+import { deliveryTarget, lockForDelivery, parentsOfSessions } from "../sessions/redirect.ts";
 import {
   attachmentOf,
   bodyWithAttachments,
@@ -391,9 +391,9 @@ export class Router {
         ),
       };
 
-    const recipientIds = accepted.flatMap((t) =>
-      t.agent ? [t.agent.id] : t.user ? [t.user.userId] : [],
-    );
+    const recipientIdsOf = () =>
+      accepted.flatMap((t) => (t.agent ? [t.agent.id] : t.user ? [t.user.userId] : []));
+    let recipientIds = recipientIdsOf();
     type Written = {
       target: Target;
       row?: PendingRow;
@@ -406,6 +406,8 @@ export class Router {
     try {
       written = await this.d.store.transaction(async (tx) => {
         const out: Written[] = [];
+        await this.settleRedirects(tx, from, accepted);
+        recipientIds = recipientIdsOf();
         if (!("userId" in from))
           await this.d.loopGuard.lockPairs(
             tx,
@@ -582,6 +584,48 @@ export class Router {
           : r;
       }),
     };
+  }
+
+  /**
+   * B3 §8.3: the agent rows a send names (a session's and its parent's, in one statement, ordered by id) are locked
+   * `FOR SHARE` and each target's delivery is read again under the lock. A session's end holds the same rows `FOR NO KEY
+   * UPDATE`: a send that resolved the session as live before the end now finds it ended and goes to its parent, marked,
+   * and one that committed first is moved by the end itself. Never both, never lost.
+   */
+  private async settleRedirects(tx: Tx, from: Sender, accepted: Target[]): Promise<void> {
+    const named = accepted.flatMap((t) => (t.agent ? [t.redirectedFrom ?? t.agent.id] : []));
+    if (!(await parentsOfSessions(tx, named)).length) return;
+    await lockForDelivery(tx, named);
+    for (const t of accepted) {
+      if (!t.agent) continue;
+      const id = t.redirectedFrom ?? t.agent.id;
+      const d = await deliveryTarget(tx, id);
+      if (d.toId === t.agent.id && d.redirectedFrom === t.redirectedFrom) continue;
+      // The parent sending to its own ended session isn't a redirect to itself (as in `resolveTargets`).
+      if ("agentId" in from && from.agentId === d.toId) continue;
+      const next = await this.d.store.agentByIdSystem(d.toId, tx);
+      if (!next) continue;
+      t.agent = next;
+      if (d.redirectedFrom) t.redirectedFrom = d.redirectedFrom;
+      else delete t.redirectedFrom;
+    }
+    // Repointing can leave two targets on one agent (`resolveTargets` deduplicated before the lock): one row, written by
+    // main's own unmarked target when it has one, otherwise by the first; the other shares its result.
+    const kept = new Map<string, Target>();
+    for (const t of [...accepted]) {
+      if (!t.agent) continue;
+      const prior = kept.get(t.agent.id);
+      if (!prior) {
+        kept.set(t.agent.id, t);
+        continue;
+      }
+      const keep = prior.redirectedFrom && !t.redirectedFrom ? t : prior;
+      const drop = keep === t ? prior : t;
+      for (const o of accepted) if (o.sharedWith === drop) o.sharedWith = keep;
+      drop.sharedWith = keep;
+      accepted.splice(accepted.indexOf(drop), 1);
+      kept.set(t.agent.id, keep);
+    }
   }
 
   /** Resolves every target in input order; a repeat of one principal (`bob`, `@bob`, its mention) is dropped. */

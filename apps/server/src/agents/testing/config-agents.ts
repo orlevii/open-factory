@@ -30,6 +30,7 @@ export async function seedConfigAgent(
     displayName: a.handle,
     kind,
     reportsTo: a.reportsTo ?? (await testManagerUserId(db)),
+    startedBy: kind === "session" ? await testManagerUserId(db) : null,
     archivedAt: a.archived ? new Date() : null,
     terminatedAt: a.terminated ? new Date() : null,
   });

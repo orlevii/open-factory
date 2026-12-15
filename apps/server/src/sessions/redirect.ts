@@ -1,9 +1,9 @@
 import { schema } from "@brownie/db";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Exec } from "../agents/event-store.ts";
 
-const { agents } = schema;
+const { agents, messages } = schema;
 
 /** Where a row meant for `agentId` goes: to itself, or (an archived session) to its parent, marked with the session. */
 export type DeliveryTarget = { toId: string; redirectedFrom?: string };
@@ -72,4 +72,78 @@ export async function redirectsOf(
     if (d.redirectedFrom) out.set(id, d.toId);
   }
   return out;
+}
+
+/** The kinds of row a session's end moves to its parent: what a person, a task or a schedule wrote to it. */
+const MOVED_KINDS = ["message", "task_assigned", "task_comment", "task_update", "scheduled"];
+
+/**
+ * Locks the agent rows `ids` and the parents of the sessions among them, `FOR SHARE`, in ONE statement ordered by id: the
+ * lock a send takes before it reads `deliveryTarget`. A session's end takes the same rows `FOR NO KEY UPDATE` in the same
+ * order, so a send commits before the end (its row is pending and moves) or after it (it is redirected), never both.
+ */
+export async function lockForDelivery(tx: Exec, ids: readonly string[]): Promise<void> {
+  const all = new Set([...ids, ...(await parentsOfSessions(tx, ids))]);
+  if (!all.size) return;
+  await tx
+    .select({ id: agents.id })
+    .from(agents)
+    .where(inArray(agents.id, [...all]))
+    .orderBy(agents.id)
+    .for("share");
+}
+
+/**
+ * An ended session's pending rows go to its live parent (called in the end's transaction, the rows of both agents
+ * already locked by `lockForDelivery`'s order): each of a person's, a task's and a schedule's rows gets `to_id` the parent
+ * and `redirected_from` the session, exactly what a send-time redirect writes; `created_at`, `from_id` and the body stay.
+ * Its other pending rows (notices and peer events about the session itself) are cancelled. Rows the session read or was already written, and
+ * rows held by the loop guard, are left alone. A parent that isn't live moves nothing (Q74).
+ */
+export async function moveToParent(
+  tx: Exec,
+  sessionId: string,
+  parentId: string,
+): Promise<{ moved: { id: string; fromId: string | null }[]; cancelled: string[] }> {
+  const [parent] = await tx
+    .select({ archivedAt: agents.archivedAt, terminatedAt: agents.terminatedAt })
+    .from(agents)
+    .where(eq(agents.id, parentId));
+  if (!parent || parent.archivedAt || parent.terminatedAt) return { moved: [], cancelled: [] };
+  const moved = await tx
+    .update(messages)
+    .set({
+      toId: parentId,
+      redirectedFrom: sessionId,
+      // As a send-time redirect writes it: the recipient list names the parent, once.
+      recipientIds: sql`case when ${parentId} = any(${messages.recipientIds})
+        then array_remove(${messages.recipientIds}, ${sessionId})
+        else array_replace(${messages.recipientIds}, ${sessionId}, ${parentId}) end`,
+    })
+    .where(
+      and(
+        eq(messages.toId, sessionId),
+        eq(messages.state, "pending"),
+        // Written to the session's process already (before session_started the row stays pending): the session read it.
+        isNull(messages.deliveredEventSeq),
+        isNull(messages.redirectedFrom),
+        inArray(messages.kind, MOVED_KINDS),
+        // A firing of a schedule the parent already has pending (one per schedule and agent) is cancelled below.
+        sql`not exists (select 1 from messages p where p.to_id = ${parentId} and p.state = 'pending'
+          and p.schedule_id is not null and p.schedule_id = ${messages.scheduleId})`,
+      ),
+    )
+    .returning({ id: messages.id, fromId: messages.fromId });
+  const cancelled = await tx
+    .update(messages)
+    .set({ state: "cancelled" })
+    .where(
+      and(
+        eq(messages.toId, sessionId),
+        eq(messages.state, "pending"),
+        isNull(messages.deliveredEventSeq),
+      ),
+    )
+    .returning({ id: messages.id });
+  return { moved, cancelled: cancelled.map((c) => c.id) };
 }

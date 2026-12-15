@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { type Db, schema } from "@brownie/db";
 import {
@@ -9,7 +9,7 @@ import {
   type ForkFrom,
   lastCompletedTurn,
 } from "@brownie/harness";
-import { BRIEF_MAX, type HarnessId } from "@brownie/shared";
+import { BRIEF_MAX, type HarnessId, type SessionFrom } from "@brownie/shared";
 import { mentionOf } from "@brownie/shared/mentions";
 import { and, eq, inArray, max } from "drizzle-orm";
 import { type AgentRuntime, FORK_LOST, type RuntimeLog } from "../agents/agent-runtime.ts";
@@ -27,7 +27,7 @@ import type { PublishPrincipal } from "../principals/principal-events.ts";
 import {
   type AgentRecord,
   createPrincipal,
-  HandleTakenError,
+  type Principal,
   principalById,
 } from "../principals/principal-store.ts";
 import { resolveText } from "../principals/principal-text.ts";
@@ -35,12 +35,8 @@ import { type Viewer, viewerOfAgent } from "../principals/viewer.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
 import { SafeFs } from "../workspace/safe-fs.ts";
-import {
-  claimSessionHandle,
-  handleHolderOf,
-  type SessionHandleFailure,
-  sessionDisplayName,
-} from "./handle.ts";
+import { firstMessagesOf } from "./first-message.ts";
+import { claimSessionHandle, type SessionHandleFailure, sessionDisplayName } from "./handle.ts";
 
 /**
  * Spec §7.7 (Q91): a forked context at least this long (tokens, at the cut) is compacted around the brief first. Half
@@ -49,34 +45,47 @@ import {
 export const compactThreshold = (window?: number): number =>
   window !== undefined && window > 200_000 ? Math.floor(window / 2) : 100_000;
 
-/** The CPO's copy (B2 plan header). */
-export const NO_COMPLETED_TURN = "You can start a session once this turn ends.";
+/** Spec §7: a From-main start before main finished a turn. */
+export const noCompletedTurn = (handle: string) =>
+  `@${handle} can start sessions from main once it finishes a turn.`;
+/** Spec §7: the cut of main's conversation failed (the person's sheet offers Start empty; the tool names `from: "empty"`). */
+export const FORK_FAILED = "Couldn't start from main.";
 /** `handle` is the agent whose session is forked; unknown only when the parent row itself is gone. */
 export const anchorMissing = (handle?: string) =>
   `Couldn't find ${handle ? `@${handle}` : "the parent"}'s last completed turn.`;
 const COPY_FAILED = "Couldn't copy the parent's session for the session; check the server log.";
 const SHUTTING_DOWN = "Brownie is shutting down; start the session after it restarts.";
 
-/** Who asked for the session: the agent calling `start_session`, or the human of the Session request. */
-export type Starter = { kind: "agent"; id: string } | { kind: "human"; id: string };
+/** Who asked for the session: the agent calling `start_session` (main or one of its sessions), or the human of the request. */
+export type Starter = Pick<Principal, "id" | "kind">;
 
 export type StartSession = {
-  /** The original parent: the workspace owner, which the session reports to. */
-  parent: AgentRecord;
-  /** Whose session is forked: the parent, or (a sibling, §7.4) the calling session. */
-  source: AgentRecord;
+  /** The agent (main): the workspace owner, which the session reports to and whose conversation it may fork. */
+  agent: AgentRecord;
   starter: Starter;
+  /** `main`: a fork of main's current conversation; `empty`: a fresh one in the same workspace and memory. */
+  from: SessionFrom;
   name?: string;
-  brief: string;
-  /** The `start_session` tool call, for the brief's link back to it. */
+  /** Delivered as the starter's message and starts the session; with none, nothing is delivered and nothing starts. */
+  firstMessage?: string;
+  /** The `start_session` tool call, for the first message's link back to it. */
   callId?: string | null;
 };
 
-/** What the locked part leaves for the start: the fork, or why it failed (the session is then errored). */
+/** A cut of main's session: the fork to take, or why it can't be cut. */
+/** M1: the kept snapshot serves only a lost fork or a failed copy, or a session that isn't errored; one that carried the parent's turn is cut again. */
+const keepsSnapshot = (session: AgentRecord): boolean =>
+  session.errorKind !== "fork_failed" ||
+  session.lastError === FORK_LOST ||
+  session.lastError === COPY_FAILED;
+
+type Cut = { ok: true; from: ForkFrom } | { ok: false; reason: string };
+
+/** What the locked part leaves for the start: the session, and its fork (none for an Empty session). */
 type Prepared = {
   session: AgentRecord;
   peers: PendingRow[];
-  fork: { ok: true; from: ForkFrom } | { ok: false; reason: string };
+  fork: ForkFrom | undefined;
 };
 
 const refuse = (status: number, code: string, message: string, extra?: Record<string, unknown>) =>
@@ -115,25 +124,22 @@ export class SessionService {
   /**
    * Starts a session. Returns once the snapshot is written (the tool's answer), with `started`: the background start,
    * which never rejects (a failure errors the session like any start). A refusal throws an `ApiError` with the spec §10
-   * code and creates nothing.
+   * code and creates nothing: a From-main cut that fails is 422 `fork_failed` and leaves no session.
    */
   async start(i: StartSession): Promise<{ session: AgentRecord; started: Promise<void> }> {
     if (this.d.closing()) throw refuse(503, "shutting_down", SHUTTING_DOWN);
-    const lockRef = await ownerRef(this.d.db, i.parent);
+    const lockRef = await ownerRef(this.d.db, i.agent);
     const prepared = await this.d.workspace.lock.run(lockRef, () => this.locked(i));
     const { session } = prepared;
-    // M2: the runtime holds the fork (or its failure) before anything can reach the session, so a message that comes
-    // once it is published never finds it with no fork to take.
+    // M2: the runtime holds the fork before anything can reach the session, so a message that comes once it is
+    // published never finds it with no fork to take.
     const rt = await this.armFork(prepared);
-    // The session exists from here: a failure to publish it is logged, never a reason to drop its brief.
+    // The session exists from here: a failure to publish it is logged, never a reason to drop its first message.
     await this.d
       .publishPrincipal(session.id)
       .catch((err: unknown) =>
         this.d.log.error({ err, agent: session.handle }, "publishing a session failed"),
       );
-    // Errored only once published, so the parent's `errored` fact names a session it can resolve; still before the brief,
-    // which then only queues (Q90): a Restart forks again and delivers it.
-    if (rt && !prepared.fork.ok) await rt.forkFailed(prepared.fork.reason);
     this.d.router.handOffRows(prepared.peers);
     await this.recordAction(i, session);
     const started = this.launch(i, prepared, rt).catch((err: unknown) =>
@@ -143,69 +149,66 @@ export class SessionService {
   }
 
   /**
-   * The session's runtime with its fork set (`forkOnStart`); a failed fork is set by `start` once the session is
-   * published. Undefined (logged) when the runtime can't be loaded: the brief still queues, and the session's first
-   * start refuses with `FORK_LOST` until a Restart forks it again.
+   * The session's runtime with its fork set (`forkOnStart`; an Empty session has none). Undefined (logged) when the
+   * runtime can't be loaded: the first message still queues, and a From-main session's first start refuses with
+   * `FORK_LOST` until a Restart forks it again.
    */
   private async armFork(p: Prepared): Promise<AgentRuntime | undefined> {
     const rt = await this.d.runtimes.load(p.session.id).catch((err: unknown) => {
       this.d.log.error({ err, agent: p.session.handle }, "loading a session's runtime failed");
       return undefined;
     });
-    if (rt && p.fork.ok) rt.forkOnStart(p.fork.from);
+    if (rt && p.fork) rt.forkOnStart(p.fork);
     return rt;
   }
 
   private async locked(i: StartSession): Promise<Prepared> {
     const { db, store } = this.d;
-    const parent = await store.agentByIdSystem(i.parent.id);
-    const source = await store.agentByIdSystem(i.source.id);
-    if (!parent || !source) throw refuse(404, "agent_not_found", "That agent no longer exists.");
-    // §7.1: a live persistent agent that isn't a Chief of Staff; the source is it or one of its live sessions.
+    const parent = await store.agentByIdSystem(i.agent.id);
+    if (!parent) throw refuse(404, "agent_not_found", "That agent no longer exists.");
+    // §7.1: a live persistent agent that isn't a Chief of Staff. The source is always the agent (main).
     if (parent.archivedAt || parent.terminatedAt)
       throw unavailable(`@${parent.handle} has ended, so it can't have sessions.`);
     if (parent.chiefOfStaff || parent.kind !== "persistent")
       throw unavailable(`@${parent.handle} can't have sessions.`);
-    if (
-      source.archivedAt ||
-      source.terminatedAt ||
-      !(source.id === parent.id || (source.kind === "session" && source.reportsTo === parent.id))
-    )
-      throw unavailable(`@${source.handle} can't start a session of @${parent.handle}.`);
     const harness = await this.d.resolver.harnessOf(parent, this.d.runtimes.startedOf(parent.id));
     if (!harness) throw unavailable(`@${parent.handle}'s configuration can't be read.`);
     if (!this.d.harnesses.get(harness).harnessCapabilities.sessions)
       throw unavailable(`@${parent.handle} can't have sessions.`);
-    // Review Focus 2: no closed turn at all is a refusal and makes no row. A closed turn without an anchor (one
-    // recorded before anchors, or not a clean end) is a missing anchor, below.
-    const [closed] = await db
-      .select({ at: max(schema.turns.endedAt) })
-      .from(schema.turns)
-      .where(eq(schema.turns.agentId, source.id));
-    if (!closed?.at)
-      throw refuse(
-        409,
-        "no_completed_turn",
-        i.starter.kind === "agent"
-          ? NO_COMPLETED_TURN
-          : `@${source.handle} can start a session once it finishes a turn.`,
-      );
-    const brief = await this.checkedBrief(i);
-    const named = await claimSessionHandle(parent.handle, i.name, handleHolderOf(db), (handle) =>
-      this.insert(parent, handle, i.name, brief),
+    // Review Focus 2: From main with no closed turn at all is a refusal and makes no row. A closed turn without an
+    // anchor (one recorded before anchors, or not a clean end) is a failed cut, below. An Empty start needs no turn.
+    if (i.from === "main") {
+      const [closed] = await db
+        .select({ at: max(schema.turns.endedAt) })
+        .from(schema.turns)
+        .where(eq(schema.turns.agentId, parent.id));
+      if (!closed?.at) throw refuse(409, "no_completed_turn", noCompletedTurn(parent.handle));
+    }
+    await this.checkedFirstMessage(i);
+    const named = await claimSessionHandle(parent.handle, i.name, (handle) =>
+      this.insert(parent, handle, i.name, i.starter, i.from),
     );
     if (!named.ok) throw handleRefusal(named);
     const session = named.claimed;
-    const fork = await this.snapshot(parent, source, session, harness).catch((err: unknown) => {
-      this.d.log.error(
-        { err, agent: session.handle },
-        "copying the source session for a session failed",
-      );
-      return { ok: false as const, reason: COPY_FAILED };
-    });
-    if (!fork.ok)
-      this.d.log.warn({ agent: session.handle, reason: fork.reason }, "a session's fork failed");
-    // Step 5: the parent alone hears of it, passively (Q67), whatever became of the fork: the session exists.
+    let fork: ForkFrom | undefined;
+    try {
+      if (i.from === "main") {
+        const cut = await this.snapshot(parent, session, harness);
+        if (!cut.ok) {
+          this.d.log.warn({ agent: session.handle, reason: cut.reason }, "a session's fork failed");
+          throw refuse(422, "fork_failed", FORK_FAILED);
+        }
+        fork = cut.from;
+      } else await this.linkMemory(parent, session, harness);
+    } catch (err) {
+      // Nothing of a refused start stays: no row, no principal, no files.
+      await this.discard(parent, session, harness);
+      if (err instanceof ApiError) throw err;
+      this.d.log.error({ err, agent: session.handle }, "preparing a session's files failed");
+      if (i.from === "main") throw refuse(422, "fork_failed", FORK_FAILED);
+      throw err;
+    }
+    // Step 5: the parent alone hears of it, passively (Q67): the session exists.
     const startedBy = await this.starterForNote(i, parent);
     const peers = await db.transaction((tx) =>
       this.d.router.persistPeerEvents(
@@ -216,6 +219,23 @@ export class SessionService {
       ),
     );
     return { session, peers, fork };
+  }
+
+  /** A refused start's leftovers: the session's row and principal, and its process dir. */
+  private async discard(parent: AgentRecord, session: AgentRecord, harness: HarnessId) {
+    await this.d.db
+      .transaction(async (tx) => {
+        await tx.delete(schema.agents).where(eq(schema.agents.id, session.id));
+        await tx.delete(schema.principals).where(eq(schema.principals.id, session.id));
+      })
+      .catch((err: unknown) =>
+        this.d.log.error({ err, agent: session.handle }, "removing a refused session failed"),
+      );
+    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
+    await rm(this.d.harnesses.get(harness).processDir(workdir, session.ref, false), {
+      recursive: true,
+      force: true,
+    }).catch(() => undefined);
   }
 
   /**
@@ -233,6 +253,8 @@ export class SessionService {
     return this.restarts.run(agentId, async () => {
       const session = await this.d.store.agentByIdSystem(agentId);
       if (session?.kind !== "session" || session.archivedAt || session.terminatedAt) return;
+      // Only a From-main session has a fork to take again; an Empty one starts fresh.
+      if (session.startedFrom !== "main") return;
       if (rt.takenOver() || !rt.needsFork(session.sessionId)) return; // the Restart refuses or resumes by itself
       const fork = await this.refork(session);
       if (!fork.ok) {
@@ -245,15 +267,38 @@ export class SessionService {
   }
 
   /**
+   * A From-main session's start that finds no pending fork (it lived in memory only, a server restart before the first
+   * start): the fork from its kept snapshot, as `refork` takes it. Undefined where there is none (no file, Codex, or a
+   * snapshot that carried the parent's turn): the start then fails `FORK_LOST`.
+   */
+  async keptFork(agentId: string): Promise<ForkFrom | undefined> {
+    const session = await this.d.store.agentByIdSystem(agentId);
+    if (session?.kind !== "session" || !session.reportsTo || !keepsSnapshot(session))
+      return undefined;
+    const parent = await this.d.store.agentByIdSystem(session.reportsTo);
+    if (!parent) return undefined;
+    const harness = await this.d.resolver.harnessOf(parent, this.d.runtimes.startedOf(parent.id));
+    if (!harness) return undefined;
+    const lockRef = await ownerRef(this.d.db, parent);
+    const kept = await this.d.workspace.lock
+      .run(lockRef, () => this.keptSnapshot(parent, session, harness))
+      .catch((err: unknown) => {
+        this.d.log.error(
+          { err, agent: session.handle },
+          "reading a session's kept snapshot failed",
+        );
+        return undefined;
+      });
+    return kept?.ok ? kept.from : undefined;
+  }
+
+  /**
    * Q90's new fork, inside the owner's workspace lock: the kept snapshot, or a new cut of the parent's session. M1: the
    * kept snapshot only when the fork was lost (`FORK_LOST`) or its copy failed, or the session isn't errored; a fork that
    * carried the parent's turn (or any other failure) cuts again.
    */
-  private async refork(session: AgentRecord): Promise<Prepared["fork"]> {
-    const keep =
-      session.errorKind !== "fork_failed" ||
-      session.lastError === FORK_LOST ||
-      session.lastError === COPY_FAILED;
+  private async refork(session: AgentRecord): Promise<Cut> {
+    const keep = keepsSnapshot(session);
     const parent = session.reportsTo
       ? await this.d.store.agentByIdSystem(session.reportsTo)
       : undefined;
@@ -264,7 +309,7 @@ export class SessionService {
     return this.d.workspace.lock
       .run(lockRef, async () => {
         const kept = keep ? await this.keptSnapshot(parent, session, harness) : undefined;
-        return kept ?? (await this.snapshot(parent, parent, session, harness));
+        return kept ?? (await this.snapshot(parent, session, harness));
       })
       .catch((err: unknown) => {
         this.d.log.error({ err, agent: session.handle }, "forking a session again failed");
@@ -282,7 +327,7 @@ export class SessionService {
     parent: AgentRecord,
     session: AgentRecord,
     harness: HarnessId,
-  ): Promise<Prepared["fork"] | undefined> {
+  ): Promise<Cut | undefined> {
     if (harness !== "claude") return undefined;
     const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
     const sessionDir = this.d.harnesses.get(harness).processDir(workdir, session.ref, false);
@@ -364,25 +409,34 @@ export class SessionService {
     return path.join(dir, "projects", claudeProjectDirName(workdir), `${source.sessionId}.jsonl`);
   }
 
-  /** The brief: 1 to 20,000 characters, its mentions resolved as the starter sees them (an unknown ref refuses). */
-  private async checkedBrief(i: StartSession): Promise<string> {
-    if (!i.brief.trim()) throw refuse(400, "validation_error", "Write a brief.");
-    if (i.brief.length > BRIEF_MAX)
+  /**
+   * The first message: optional for a person (a blank one is none), required for an agent; at most 20,000 characters,
+   * its mentions resolved as the starter sees them (an unknown ref refuses). Returns the text to deliver, if any.
+   */
+  private async checkedFirstMessage(i: StartSession): Promise<string | undefined> {
+    const text = i.firstMessage;
+    if (!text?.trim()) {
+      if (i.starter.kind === "agent") throw refuse(400, "validation_error", "Write a brief.");
+      return undefined;
+    }
+    if (text.length > BRIEF_MAX)
       throw refuse(400, "validation_error", `A brief can be at most ${BRIEF_MAX} characters.`);
     const viewer: Viewer =
       i.starter.kind === "human"
         ? { kind: "human", userId: i.starter.id }
         : await viewerOfAgent(this.d.db, i.starter.id);
-    return (await resolveText(this.d.db, i.brief, i.starter.kind, viewer)).text;
+    await resolveText(this.d.db, text, i.starter.kind, viewer);
+    return text;
   }
 
-  /** Step 2: the session's principal and row; undefined when another start took the handle first (M6). */
+  /** Step 2: the session's principal and row; a handle another principal holds throws `HandleTakenError` (retried). */
   private async insert(
     parent: AgentRecord,
     handle: string,
     name: string | undefined,
-    brief: string,
-  ): Promise<AgentRecord | undefined> {
+    starter: Starter,
+    from: SessionFrom,
+  ): Promise<AgentRecord> {
     const sessionName = name?.trim() ? name.trim() : null;
     const at = new Date();
     const id = await this.d.db.transaction(async (tx) => {
@@ -397,11 +451,7 @@ export class SessionService {
         .for("no key update");
       if (!p || p.archivedAt || p.terminatedAt)
         throw unavailable(`@${parent.handle} has ended, so it can't have sessions.`);
-      const principal = await createPrincipal(tx, "agent", handle).catch((e) => {
-        if (e instanceof HandleTakenError) return null;
-        throw e;
-      });
-      if (!principal) return null;
+      const principal = await createPrincipal(tx, "agent", handle);
       await tx.insert(schema.agents).values({
         id: principal.id,
         displayName: sessionDisplayName(parent.displayName, sessionName, handle),
@@ -409,33 +459,33 @@ export class SessionService {
         kind: "session",
         reportsTo: parent.id,
         sessionName,
-        brief,
+        startedBy: starter.id,
+        startedFrom: from,
         lastActivityAt: at,
         createdAt: at,
       });
       return principal.id;
     });
-    if (!id) return undefined;
     const row = await this.d.store.agentByIdSystem(id);
     if (!row) throw new Error(`the session ${handle} wasn't stored`);
     return row;
   }
 
   /**
-   * Steps 3–5: read the source's current session file once, cut it at its last clean point found in that file (never
-   * by a recorded turn id: a manual compact's turn records none, so a recorded id falls before the compaction), and
-   * write the session's copy and memory link. A file with no clean point fails the fork loudly (Review Focus 1).
+   * Steps 3–5: read main's current session file once, cut it at its last clean point found in that file (never by a
+   * recorded turn id: a manual compact's turn records none, so a recorded id falls before the compaction), and write
+   * the session's copy and memory link. The source is always main, never the caller's session. A file with no clean
+   * point fails the fork loudly (Review Focus 1).
    */
   private async snapshot(
-    parent: AgentRecord,
     source: AgentRecord,
     session: AgentRecord,
     harness: HarnessId,
-  ): Promise<Prepared["fork"]> {
+  ): Promise<Cut> {
     const adapter = this.d.harnesses.get(harness);
-    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
+    const workdir = agentWorkdir(this.d.brownieHome, source.ref);
     const safe = new SafeFs(workdir);
-    const sourceDir = adapter.processDir(workdir, source.ref, source.id === parent.id);
+    const sourceDir = adapter.processDir(workdir, source.ref, true);
     const sessionDir = adapter.processDir(workdir, session.ref, false);
     const missing = { ok: false as const, reason: anchorMissing(source.handle) };
     if (!source.sessionId) return missing;
@@ -451,8 +501,6 @@ export class SessionService {
       const last = lastCompletedTurn(text.toString("utf8"));
       if (!last) return missing;
       await safe.writeFile(rel(workdir, path.join(sessionDir, "sessions", found)), text);
-      // Memory: Brownie runs Codex with its memories feature off (`--disable memories`), so there is no folder to
-      // share (spec §5, checked in B2).
       return {
         ok: true,
         from: { threadId: source.sessionId, lastTurnId: last.turnId, ...sizeOf(last) },
@@ -481,18 +529,35 @@ export class SessionService {
       rel(workdir, path.join(sourceDir, project, source.sessionId)),
       rel(workdir, path.join(sessionProject, snapshotId)),
     );
-    // Shared memory (Q1): the session's memory folder is the owner's, created if missing; a relative link, so it holds
-    // in the container (the workdir is mounted at its own path) and outside it alike.
+    await this.linkMemory(source, session, harness);
+    return {
+      ok: true,
+      from: { snapshotId, ...sizeOf(cut), anchor: cut.anchor, sourceId: source.id },
+    };
+  }
+
+  /**
+   * Shared memory (Q1, Claude only: Brownie runs Codex with its memories feature off, `--disable memories`, so there is
+   * no folder to share): the session's memory folder is the owner's, created if missing; a relative link, so it holds
+   * in the container (the workdir is mounted at its own path) and outside it alike.
+   */
+  private async linkMemory(
+    parent: AgentRecord,
+    session: AgentRecord,
+    harness: HarnessId,
+  ): Promise<void> {
+    if (harness !== "claude") return;
+    const adapter = this.d.harnesses.get(harness);
+    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
+    const safe = new SafeFs(workdir);
+    const project = path.join("projects", claudeProjectDirName(workdir));
+    const sessionProject = path.join(adapter.processDir(workdir, session.ref, false), project);
     const ownerMemory = path.join(adapter.processDir(workdir, parent.ref, true), project, "memory");
     await safe.mkdirp(rel(workdir, ownerMemory));
     await safe.link(
       rel(workdir, path.join(sessionProject, "memory")),
       path.relative(sessionProject, ownerMemory),
     );
-    return {
-      ok: true,
-      from: { snapshotId, ...sizeOf(cut), anchor: cut.anchor, sourceId: source.id },
-    };
   }
 
   /** The parent's note names a human starter by name, a session by mention; the parent itself goes unnamed. */
@@ -512,6 +577,16 @@ export class SessionService {
     return u?.name || "a person";
   }
 
+  /** The human that started `agentId` (its `started_by`, when that is a person), if any. */
+  private async humanStarterOf(agentId: string): Promise<string | undefined> {
+    const [r] = await this.d.db
+      .select({ id: schema.users.id })
+      .from(schema.agents)
+      .innerJoin(schema.users, eq(schema.users.id, schema.agents.startedBy))
+      .where(eq(schema.agents.id, agentId));
+    return r?.id;
+  }
+
   /**
    * The `session_started` row in the parent's Chat (spec §10, Q79): with the human who started it; when the parent
    * started it, with every human whose message it received in its current loop; when a session started a sibling, with
@@ -521,23 +596,23 @@ export class SessionService {
     try {
       let humans: string[] = [];
       if (i.starter.kind === "human") humans = [i.starter.id];
-      else if (i.starter.id === i.parent.id) {
-        const since = this.d.runtimes.byId(i.parent.id)?.loopStartedAt();
-        humans = since ? await this.d.store.humanSendersSince(i.parent.id, since) : [];
+      else if (i.starter.id === i.agent.id) {
+        const since = this.d.runtimes.byId(i.agent.id)?.loopStartedAt();
+        humans = since ? await this.d.store.humanSendersSince(i.agent.id, since) : [];
       } else {
-        const brief = await this.d.store.briefOf(i.starter.id);
-        humans = brief?.fromKind === "human" ? [brief.fromId] : [];
+        const human = await this.humanStarterOf(i.starter.id);
+        humans = human ? [human] : [];
       }
       if (!humans.length) return;
       await this.d.actions.chatRows(
-        { id: i.parent.id, ref: i.parent.ref },
+        { id: i.agent.id, ref: i.agent.ref },
         humans,
         { verb: "session_started", subjectKind: "agent", subject: session.ref },
         i.starter.kind === "human"
           ? { actor: { kind: "human", name: await this.humanName(i.starter.id) } }
           : {
               actor: { kind: "agent" },
-              turnOf: i.starter.id === i.parent.id ? i.parent.id : undefined,
+              turnOf: i.starter.id === i.agent.id ? i.agent.id : undefined,
             },
       );
     } catch (err) {
@@ -547,7 +622,7 @@ export class SessionService {
 
   /**
    * B3 §8.1: the `session_ended` row in the parent's Chat (spec §10, Q79), with no duplicates: the human who ended it;
-   * the human who started it (its brief's sender); and when the parent ended it, every human whose message the parent
+   * the human who started it (`started_by`); and when the parent ended it, every human whose message the parent
    * received in its current loop. Nobody else, and no fallback. `by` null is Brownie (the idle end). Never throws.
    */
   recordEnded(
@@ -585,8 +660,8 @@ export class SessionService {
       const by = chief?.owner ? { kind: "human" as const, id: chief.owner } : ender;
       const humans: string[] = [];
       if (by?.kind === "human") humans.push(by.id);
-      const brief = await this.d.store.briefOf(sessionAgentId);
-      if (brief?.fromKind === "human") humans.push(brief.fromId);
+      const starter = await this.humanStarterOf(sessionAgentId);
+      if (starter) humans.push(starter);
       const parentActed = by?.kind === "agent" && by.id === parentId;
       if (parentActed) {
         const since = this.d.runtimes.byId(parentId)?.loopStartedAt();
@@ -617,39 +692,35 @@ export class SessionService {
   }
 
   /**
-   * Step 7, after the lock and `armFork`: a compaction around the brief when the context is large (§7.7), then the
-   * brief as a message from the starter (a human's lands in their Chat, Q7). A failed fork's brief only queues.
+   * Step 7, after the lock and `armFork`: with a first message, a compaction around it when the context is large
+   * (§7.7), then the message from the starter (a human's lands in their Chat, Q7). With none, nothing is delivered and
+   * nothing starts: the session waits until someone writes to it (spec §4.1).
    */
   private async launch(i: StartSession, p: Prepared, rt: AgentRuntime | undefined): Promise<void> {
-    if (
-      rt &&
-      p.fork.ok &&
-      p.fork.from.contextTokens >= compactThreshold(p.fork.from.contextWindow)
-    ) {
+    const text = i.firstMessage?.trim() ? i.firstMessage : undefined;
+    if (text === undefined) return;
+    if (rt && p.fork && p.fork.contextTokens >= compactThreshold(p.fork.contextWindow)) {
       const [self, parent] = await Promise.all([
         this.d.store.agentMention(p.session.id),
-        this.d.store.agentMention(i.parent.id),
+        this.d.store.agentMention(i.agent.id),
       ]);
-      const brief = i.brief.trim();
+      const brief = text.trim();
       const end = /[.!?]$/.test(brief) ? "" : ".";
       await rt
         .compact({
           focus: `Keep what this new topic needs and drop the rest. You are now ${self}, an agent session of ${parent}, for this topic: ${brief}${end}`,
           by: await this.d.store.principalMention(i.starter.id),
         })
-        // A start that fails here errors the session itself; the brief still goes, for the retry.
+        // A start that fails here errors the session itself; the message still goes, for the retry.
         .catch((err: unknown) =>
           this.d.log.info({ err, agent: p.session.handle }, "a session's compaction wasn't queued"),
         );
     }
-    await this.sendBrief(i, p.session);
+    await this.sendFirstMessage(i, p.session, text);
   }
 
-  /**
-   * The brief as a message from the starter: a human's lands in their Chat (Q7). Its row is the session's brief (Q111):
-   * what a re-fork resends and session-info names the starter of. A refused brief leaves none, and is logged.
-   */
-  private async sendBrief(i: StartSession, session: AgentRecord): Promise<void> {
+  /** The first message as a message from the starter: a human's lands in their Chat (Q7). A refusal is logged. */
+  private async sendFirstMessage(i: StartSession, session: AgentRecord, text: string) {
     const from: Sender =
       i.starter.kind === "human"
         ? {
@@ -657,31 +728,29 @@ export class SessionService {
             handle: (await principalById(this.d.db, i.starter.id))?.handle ?? "",
           }
         : { agentId: i.starter.id, callId: i.callId ?? null };
-    const sent = await this.d.router.send(from, [mentionOf(session.ref)], i.brief, false);
+    const sent = await this.d.router.send(from, [mentionOf(session.ref)], text, false);
     for (const r of sent.results) {
       if (r.status === "refused") {
         this.d.log.error(
           { agent: session.handle, reason: r.reason },
-          "a session's brief was refused",
+          "a session's first message was refused",
         );
-        continue;
       }
-      await this.d.db
-        .update(schema.agents)
-        .set({ briefMessageId: r.id })
-        .where(eq(schema.agents.id, session.id));
     }
   }
 
   /**
-   * D59: a re-fork's new session hasn't seen the brief (it went to the dropped one), so it goes again, once, as a
-   * message from its original sender (a human's lands in their Chat). Not when that brief is still waiting: the start
-   * delivers it. A session with no brief (it was refused) gets nothing: no other message stands in for it.
+   * D59: a re-fork's new session hasn't seen the first message (it went to the dropped one), so it goes again, once, as
+   * a message from its original sender (a human's lands in their Chat). Not when that message is still waiting: the
+   * start delivers it. A session with no first message gets nothing.
    */
   private async resendBrief(session: AgentRecord): Promise<void> {
-    const brief = await this.d.store.briefOf(session.id);
-    if (!brief) {
-      this.d.log.warn({ agent: session.handle }, "a re-forked session has no brief to send again");
+    const first = (await firstMessagesOf(this.d.db, [session.id])).get(session.id);
+    if (!first) {
+      this.d.log.info(
+        { agent: session.handle },
+        "a re-forked session has no first message to send",
+      );
       return;
     }
     const m = schema.messages;
@@ -692,40 +761,32 @@ export class SessionService {
         and(
           eq(m.toId, session.id),
           eq(m.kind, "message"),
-          eq(m.fromId, brief.fromId),
-          eq(m.body, brief.body),
+          eq(m.fromId, first.fromId),
+          eq(m.body, first.body),
           inArray(m.state, ["pending", "loop_held"]),
         ),
       )
       .limit(1);
     if (waiting) return;
-    const from = await principalById(this.d.db, brief.fromId);
+    const from = await principalById(this.d.db, first.fromId);
     if (!from) return;
     const sender: Sender =
       from.kind === "human"
         ? { userId: from.id, handle: from.handle }
         : { agentId: from.id, callId: null };
-    const sent = await this.d.router.send(sender, [mentionOf(session.ref)], brief.body, false);
+    const sent = await this.d.router.send(sender, [mentionOf(session.ref)], first.body, false);
     for (const r of sent.results)
       if (r.status === "refused")
         this.d.log.error(
           { agent: session.handle, reason: r.reason },
-          "a session's brief wasn't sent again",
+          "a session's first message wasn't sent again",
         );
   }
 }
 
-/** The spec §10 refusal for a name: 409 `handle_taken` with the holder, 422 `name_too_long` with the limit, 422 `name_unusable`. */
+/** The refusal for a name over the limit: 422 `name_too_long` with the limit. */
 function handleRefusal(f: SessionHandleFailure): ApiError {
-  if (f.code === "handle_taken")
-    return refuse(409, "handle_taken", f.message, {
-      state: f.state,
-      ref: f.ref,
-      session: f.session,
-    });
-  if (f.code === "name_too_long")
-    return refuse(422, "name_too_long", f.message, { nameLimit: f.limit });
-  return refuse(422, "name_unusable", f.message);
+  return refuse(422, "name_too_long", f.message, { limit: f.limit });
 }
 
 /** A cut's context size, and the model's window when the session file names it (Q91). */

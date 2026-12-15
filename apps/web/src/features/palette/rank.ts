@@ -4,8 +4,6 @@ import type { SheetSpec } from "@/features/sheets/sheet-store";
 export interface RankedAgent {
   agent: AgentSummary;
   ended: boolean;
-  /** An archived session: listed under "Archived", after the other ended agents. */
-  archivedSession: boolean;
   /** An exact, prefix or recent match (or a recent agent for the empty query), never cut from a
    *  capped list; substring matches are. */
   strong: boolean;
@@ -26,7 +24,6 @@ const SUBSTRING = 4;
 interface Hit {
   agent: AgentSummary;
   ended: boolean;
-  archivedSession: boolean;
   tier: number;
   order: number;
 }
@@ -52,7 +49,6 @@ export function rankAgents(
   ended: AgentSummary[],
   recent: string[],
   treeOrder: string[],
-  sessions: AgentSummary[] = [],
 ): RankedAgent[] {
   let q = query.trim().toLowerCase();
   if (q.startsWith("@")) q = q.slice(1);
@@ -60,12 +56,8 @@ export function rankAgents(
   if (q === "") {
     if (recent.length === 0) return [];
     const byRef = new Map<string, RankedAgent>();
-    for (const agent of sessions)
-      byRef.set(agent.ref, { agent, ended: true, archivedSession: true, strong: true });
-    for (const agent of ended)
-      byRef.set(agent.ref, { agent, ended: true, archivedSession: false, strong: true });
-    for (const agent of live)
-      byRef.set(agent.ref, { agent, ended: false, archivedSession: false, strong: true });
+    for (const agent of ended) byRef.set(agent.ref, { agent, ended: true, strong: true });
+    for (const agent of live) byRef.set(agent.ref, { agent, ended: false, strong: true });
     const out: RankedAgent[] = [];
     const seen = new Set<string>();
     for (const agentRef of recent) {
@@ -84,7 +76,7 @@ export function rankAgents(
   const hits: Hit[] = [];
   let n = 0;
 
-  const collect = (list: AgentSummary[], isEnded: boolean, isSession = false) => {
+  const collect = (list: AgentSummary[], isEnded: boolean) => {
     for (const agent of list) {
       if (seen.has(agent.ref)) continue;
       const handle = agent.handle.toLowerCase();
@@ -100,7 +92,6 @@ export function rankAgents(
       hits.push({
         agent,
         ended: isEnded,
-        archivedSession: isSession,
         tier,
         order: tree.get(agent.ref) ?? treeOrder.length + n,
       });
@@ -109,19 +100,11 @@ export function rankAgents(
   };
   collect(live, false);
   collect(ended, true);
-  collect(sessions, true, true);
 
-  hits.sort(
-    (x, y) =>
-      Number(x.ended) - Number(y.ended) ||
-      Number(x.archivedSession) - Number(y.archivedSession) ||
-      x.tier - y.tier ||
-      x.order - y.order,
-  );
-  return hits.map(({ agent, ended, archivedSession, tier }) => ({
+  hits.sort((x, y) => Number(x.ended) - Number(y.ended) || x.tier - y.tier || x.order - y.order);
+  return hits.map(({ agent, ended, tier }) => ({
     agent,
     ended,
-    archivedSession,
     strong: tier < SUBSTRING,
   }));
 }

@@ -91,10 +91,11 @@ test("a parent's sessions are fetched once with the page, and opening Agent deta
   const api = mockApi({
     [`GET /api/agents/${refFor("dev")}`]: () => json(detail({ sessionCount: 1 })),
     [`GET /api/agents/${refFor("dev")}/events?`]: () => json(conversation()),
-    [`GET /api/agents/${refFor("dev")}/sessions`]: () => json({ live: [], archived: [] }),
+    [`GET /api/agents/${refFor("dev")}/sessions?`]: () =>
+      json({ rows: [], counts: { live: 0, ended: 0 }, nextCursor: null }),
     "GET /api/usage/agents?": () => json({ agents: [] }),
   });
-  const sessionCalls = () => api.calls.filter((c) => c.url.endsWith("/sessions"));
+  const sessionCalls = () => api.calls.filter((c) => c.url.endsWith("/sessions?show=live"));
   await visit(1100);
   expect(container()).toBeNull();
   await waitFor(() => expect(sessionCalls()).toHaveLength(1));

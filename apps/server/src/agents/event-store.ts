@@ -48,6 +48,7 @@ import {
 } from "../principals/principal-store.ts";
 import { type AgentFacing, agentFacing, mentionLookupFor } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfAgent } from "../principals/viewer.ts";
+import { type FirstMessage, firstMessagesOf } from "../sessions/first-message.ts";
 import { capPayload, scrubNul } from "./cap.ts";
 import type { RuntimeOfRecord } from "./config-store.ts";
 import {
@@ -154,8 +155,6 @@ export interface TurnClose {
   isError: boolean;
   terminalReason?: string;
   originKind?: string;
-  /** The fork anchor (spec §7.5); only a turn_end carries one, so an exit or boot close leaves it null. */
-  endEntryId?: string;
   usage?: Extract<AnyEvent, { type: "usage" }>;
 }
 
@@ -1142,7 +1141,6 @@ export class EventStore {
         isError: d.isError,
         terminalReason: d.terminalReason ?? null,
         originKind: d.originKind ?? null,
-        endEntryId: d.endEntryId ?? null,
         ...(u
           ? {
               model: u.model,
@@ -1282,26 +1280,11 @@ export class EventStore {
   }
 
   /**
-   * A session's brief as sent (B3 Q111, `agents.brief_message_id`): its id, body and sender, with the sender's kind.
-   * Undefined when it has none (any other kind, or a brief that was refused), never another message to it.
+   * A session's derived first message (spec §3.1.1, PL2): the earliest message to it, from whoever wrote first.
+   * Undefined when none has been written.
    */
-  async briefOf(
-    agentId: string,
-  ): Promise<{ id: string; fromId: string; fromKind: string; body: string } | undefined> {
-    const [row] = await this.db
-      .select({
-        id: messages.id,
-        fromId: messages.fromId,
-        fromKind: principals.kind,
-        body: messages.body,
-      })
-      .from(agents)
-      .innerJoin(messages, eq(messages.id, agents.briefMessageId))
-      .innerJoin(principals, eq(principals.id, messages.fromId))
-      .where(eq(agents.id, agentId));
-    return row?.fromId
-      ? { id: row.id, fromId: row.fromId, fromKind: row.fromKind, body: row.body }
-      : undefined;
+  async firstMessageOf(agentId: string): Promise<FirstMessage | undefined> {
+    return (await firstMessagesOf(this.db, [agentId])).get(agentId);
   }
 
   // messages
@@ -1692,12 +1675,13 @@ export class EventStore {
       [sql`(${messages.kind} = 'system') desc`, asc(messages.createdAt), asc(messages.id)],
     );
   }
-  async markDelivered(ids: string[], tx: Exec = this.db) {
+  /** `toId`: only rows still addressed to the recipient flip, so a row an End moved to main is never marked by the session. */
+  async markDelivered(ids: string[], tx: Exec = this.db, toId?: string) {
     if (ids.length)
       await tx
         .update(messages)
         .set({ state: "delivered", deliveredAt: new Date() })
-        .where(inArray(messages.id, ids));
+        .where(and(inArray(messages.id, ids), toId ? eq(messages.toId, toId) : undefined));
   }
   async markPending(ids: string[], tx: Exec = this.db) {
     if (ids.length)
@@ -1716,9 +1700,12 @@ export class EventStore {
       await tx.update(messages).set({ deliveredTurnId: turnId }).where(inArray(messages.id, ids));
   }
   /** The recipient's session event that carries the delivered batch (spec §11); written with the batch. */
-  async setDeliveredEventSeq(ids: string[], seq: number, tx: Exec = this.db) {
+  async setDeliveredEventSeq(ids: string[], seq: number, tx: Exec = this.db, toId?: string) {
     if (ids.length)
-      await tx.update(messages).set({ deliveredEventSeq: seq }).where(inArray(messages.id, ids));
+      await tx
+        .update(messages)
+        .set({ deliveredEventSeq: seq })
+        .where(and(inArray(messages.id, ids), toId ? eq(messages.toId, toId) : undefined));
   }
   /** One message row as stored, whatever its state; undefined when there is none. */
   async messageRow(id: string): Promise<MessageRow | undefined> {

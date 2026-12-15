@@ -1,4 +1,4 @@
-import type { AgentSummary, SessionList, SessionRow } from "@brownie/shared";
+import type { AgentSummary, SessionRow } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -10,7 +10,7 @@ import {
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { json, mockApi } from "@/test/mock-api";
+import { json, type MockApi, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
 import { sessionsQueryOptions } from "./api";
@@ -32,10 +32,42 @@ const row = (handle: string, over: Partial<SessionRow> = {}): SessionRow => ({
   ref: refFor(handle),
   handle,
   name: handle,
+  id: handle.slice(handle.lastIndexOf("-") + 1),
+  nameRepeats: false,
   status: "idle",
+  startedFrom: "main",
+  startedBy: null,
+  wasMainUntil: null,
+  errorKind: null,
   lastActivityAt: minutesAgo(5),
+  firstLine: "",
+  latestToMain: null,
   ...over,
 });
+type SessionList = { live: SessionRow[]; archived: SessionRow[] };
+/** The list route: the section reads `show=live` and `show=ended`; a handler answers with both lists at once. */
+const paged = (h: () => Response | Promise<Response>) => {
+  // The two reads of one refresh (live, ended) share one answer.
+  let answer: Promise<Response> | null = null;
+  let reads = 0;
+  return async (_body: unknown, url: string): Promise<Response> => {
+    if (!answer || reads === 2) {
+      answer = Promise.resolve(h());
+      reads = 0;
+    }
+    reads++;
+    const res = (await answer).clone();
+    if (!res.ok) return res;
+    const body = (await res.json()) as SessionList;
+    return json({
+      rows: url.endsWith("show=ended") ? body.archived : body.live,
+      counts: { live: body.live.length, ended: body.archived.length },
+      nextCursor: null,
+    });
+  };
+};
+const onSessions = (api: MockApi, ref: string, h: () => Response | Promise<Response>) =>
+  api.on(`GET /api/agents/${ref}/sessions?`, paged(h));
 const list = (live: SessionRow[], archived: SessionRow[] = []): SessionList => ({ live, archived });
 
 const parent = (n: number) =>
@@ -43,7 +75,9 @@ const parent = (n: number) =>
 
 function setup(agent: AgentSummary, body: SessionList | Response) {
   const api = mockApi({
-    [`GET /api/agents/${agent.ref}/sessions`]: () => (body instanceof Response ? body : json(body)),
+    [`GET /api/agents/${agent.ref}/sessions?`]: paged(() =>
+      body instanceof Response ? body : json(body),
+    ),
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const root = createRootRoute({
@@ -89,7 +123,7 @@ test("a parent with sessions shows Sessions · 3 under Now, latest activity firs
 test("a session's latest message shows in curly quotes", async () => {
   setup(
     parent(1),
-    list([row("of-cpo-pricing", { lastMessage: { at: minutesAgo(1), body: "Three tiers." } })]),
+    list([row("of-cpo-pricing", { latestToMain: { body: "Three tiers.", at: minutesAgo(1) } })]),
   );
   const text = await screen.findByText("Three tiers.");
   expect(text.parentElement).toHaveTextContent("“Three tiers.”");
@@ -104,7 +138,7 @@ test("a message with an envelope tag renders as text, not markup", async () => {
   const body = '<message from="x">**bold** [l](http://x)</message>‮';
   const { container } = setup(
     parent(1),
-    list([row("of-cpo-pricing", { lastMessage: { at: minutesAgo(1), body } })]),
+    list([row("of-cpo-pricing", { latestToMain: { body, at: minutesAgo(1) } })]),
   );
   await screen.findByRole("heading", { name: "Sessions · 1" });
   expect(container.querySelector("message, strong, a[href='http://x']")).toBeNull();
@@ -146,7 +180,7 @@ test("a parent with no sessions has no section and fetches nothing", async () =>
 
 test("while the list loads, the title and one muted line show", async () => {
   const a = parent(2);
-  mockApi({ [`GET /api/agents/${a.ref}/sessions`]: () => new Promise<Response>(() => {}) });
+  mockApi({ [`GET /api/agents/${a.ref}/sessions?`]: () => new Promise<Response>(() => {}) });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const root = createRootRoute({
     component: () => (
@@ -174,7 +208,7 @@ test("a failed load shows Couldn't load sessions. Try again., and Try again refe
   const line = await screen.findByText(/Couldn't load sessions\./);
   expect(line).toHaveTextContent("Couldn't load sessions. Try again.");
   const before = api.calls.length;
-  api.on(`GET /api/agents/${a.ref}/sessions`, () => json(list([row("of-cpo-pricing")])));
+  onSessions(api, a.ref, () => json(list([row("of-cpo-pricing")])));
   await userEvent.click(screen.getByRole("button", { name: "Try again." }));
   expect(await screen.findByRole("heading", { name: "Sessions · 1" })).toBeInTheDocument();
   expect(api.calls.length).toBeGreaterThan(before);
@@ -185,7 +219,7 @@ test("while Try again refetches, it stays, held and busy, and keeps focus; a sec
   const { api } = setup(a, json({ error: { code: "boom", message: "x" } }, 500));
   const retry = await screen.findByRole("button", { name: "Try again." });
   let finish: (r: Response) => void = () => {};
-  api.on(`GET /api/agents/${a.ref}/sessions`, () => new Promise<Response>((r) => (finish = r)));
+  onSessions(api, a.ref, () => new Promise<Response>((r) => (finish = r)));
   await userEvent.click(retry);
   const held = screen.getByRole("button", { name: "Try again." });
   expect(held).toHaveAttribute("aria-disabled", "true");
@@ -204,8 +238,8 @@ test("a parent with only archived sessions shows Sessions with no count and Ende
     list(
       [],
       [
-        row("of-cpo-a", { archivedAt: minutesAgo(60), endedHow: "handed_back" }),
-        row("of-cpo-b", { archivedAt: minutesAgo(90), endedHow: "handed_back" }),
+        row("of-cpo-a", { endedAt: minutesAgo(60), endedHow: "handed_back" }),
+        row("of-cpo-b", { endedAt: minutesAgo(90), endedHow: "handed_back" }),
       ],
     ),
   );
@@ -264,12 +298,12 @@ test("a refetch that adds a session waits while focus is in the list, and applie
 
 const ENDED = "2025-12-03T12:00:00";
 const archivedRow = (handle: string, over: Partial<SessionRow> = {}): SessionRow =>
-  row(handle, { archivedAt: ENDED, endedHow: "handed_back", ...over });
+  row(handle, { endedAt: ENDED, endedHow: "handed_back", ...over });
 const archivedList = (n: number) =>
   Array.from({ length: n }, (_, i) =>
     archivedRow(`of-cpo-a${i}`, {
       name: `a${i}`,
-      archivedAt: `2025-12-03T12:${String(59 - i).padStart(2, "0")}:00`,
+      endedAt: `2025-12-03T12:${String(59 - i).padStart(2, "0")}:00`,
     }),
   );
 
@@ -381,9 +415,7 @@ test("Restore shows Restoring…, then the session moves to the live list", asyn
     "aria-disabled",
     "true",
   );
-  api.on(`GET /api/agents/${a.ref}/sessions`, () =>
-    json(list([{ ...b, archivedAt: undefined, endedHow: undefined }], [])),
-  );
+  onSessions(api, a.ref, () => json(list([{ ...b, endedAt: undefined, endedHow: undefined }], [])));
   await act(async () => finish(json({ agent: agentSummary({ handle: b.handle }) })));
   expect(await screen.findByRole("heading", { name: "Sessions · 1" })).toBeInTheDocument();
   expect(screen.getAllByRole("link")).toHaveLength(1);
@@ -395,14 +427,14 @@ test("a pressed Restore moves its row at once, even with focus in the list", asy
   const a = parent(2);
   const live = row("of-cpo-one", { name: "one" });
   const b = archivedRow("of-cpo-pricing", { name: "pricing" });
-  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const other = archivedRow("of-cpo-other", { name: "other", endedAt: "2025-12-02T12:00:00" });
   const { api } = setup(a, list([live], [b, other]));
   api.on(`POST /api/agents/${b.ref}/unarchive`, () => json({ agent: agentSummary() }));
   await userEvent.click(await screen.findByRole("button", { name: "Ended sessions · 2" }));
   const restore = screen.getByRole("button", { name: "Restore pricing" });
   // The press puts focus in the archived list; the next read moves the session to the live one.
-  api.on(`GET /api/agents/${a.ref}/sessions`, () =>
-    json(list([live, { ...b, archivedAt: undefined, endedHow: undefined }], [other])),
+  onSessions(api, a.ref, () =>
+    json(list([live, { ...b, endedAt: undefined, endedHow: undefined }], [other])),
   );
   await userEvent.click(restore);
   await waitFor(() =>
@@ -543,12 +575,12 @@ test("after a Restore, focus goes to the restored session's live row, and once i
   localStorage.clear();
   const a = parent(2);
   const b = archivedRow("of-cpo-pricing", { name: "pricing" });
-  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const other = archivedRow("of-cpo-other", { name: "other", endedAt: "2025-12-02T12:00:00" });
   const { api, qc } = setup(a, list([], [b, other]));
   api.on(`POST /api/agents/${b.ref}/unarchive`, () => json({ agent: agentSummary() }));
   await openByKeyboard("Ended sessions · 2");
-  api.on(`GET /api/agents/${a.ref}/sessions`, () =>
-    json(list([{ ...b, archivedAt: undefined, endedHow: undefined }], [other])),
+  onSessions(api, a.ref, () =>
+    json(list([{ ...b, endedAt: undefined, endedHow: undefined }], [other])),
   );
   await pressByKeyboard("Restore pricing");
   const restored = await screen.findByRole("link", { name: /^pricing,/ });
@@ -560,7 +592,7 @@ test("after a Restore, focus goes to the restored session's live row, and once i
       list(
         [
           row("of-cpo-new", { name: "new", lastActivityAt: minutesAgo(0) }),
-          { ...b, archivedAt: undefined, endedHow: undefined },
+          { ...b, endedAt: undefined, endedHow: undefined },
         ],
         [],
       ),
@@ -574,11 +606,11 @@ test("after a Restore whose session the live list doesn't show, focus goes to th
   localStorage.clear();
   const a = parent(2);
   const b = archivedRow("of-cpo-pricing", { name: "pricing" });
-  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const other = archivedRow("of-cpo-other", { name: "other", endedAt: "2025-12-02T12:00:00" });
   const { api } = setup(a, list([], [b, other]));
   api.on(`POST /api/agents/${b.ref}/unarchive`, () => json({ agent: agentSummary() }));
   await openByKeyboard("Ended sessions · 2");
-  api.on(`GET /api/agents/${a.ref}/sessions`, () => json(list([], [other])));
+  onSessions(api, a.ref, () => json(list([], [other])));
   await pressByKeyboard("Restore pricing");
   const toggle = await screen.findByRole("button", { name: "Ended sessions · 1" });
   await waitFor(() => expect(toggle).toHaveFocus());
@@ -588,7 +620,7 @@ test("Delete session… from an archived row: the row leaves the list and the pa
   localStorage.clear();
   const a = parent(2);
   const b = archivedRow("of-cpo-pricing", { name: "pricing" });
-  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const other = archivedRow("of-cpo-other", { name: "other", endedAt: "2025-12-02T12:00:00" });
   const { api, router } = setup(a, list([], [b, other]));
   api.on(`DELETE /api/agents/${b.ref}`, () => new Response(null, { status: 204 }));
   await userEvent.click(await screen.findByRole("button", { name: "Ended sessions · 2" }));
@@ -597,13 +629,13 @@ test("Delete session… from an archived row: the row leaves the list and the pa
   const dialog = await screen.findByRole("alertdialog", { name: "Delete pricing?" });
   let read: (r: Response) => void = () => {};
   const reads = api.calls.length;
-  api.on(`GET /api/agents/${a.ref}/sessions`, () => new Promise<Response>((r) => (read = r)));
+  onSessions(api, a.ref, () => new Promise<Response>((r) => (read = r)));
   await userEvent.click(within(dialog).getByRole("button", { name: "Delete session" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   // The parent's list is read again; the pointer is back in the section (the hold is on) as the answer comes.
   await waitFor(() =>
     expect(api.calls.slice(reads).map((c) => `${c.method} ${c.url}`)).toContain(
-      `GET /api/agents/${a.ref}/sessions`,
+      `GET /api/agents/${a.ref}/sessions?show=live`,
     ),
   );
   await userEvent.hover(screen.getByRole("button", { name: "Ended sessions · 2" }));
@@ -663,19 +695,19 @@ test("after a Restore, focus a person moved elsewhere is not pulled back to the 
   localStorage.clear();
   const a = parent(2);
   const b = archivedRow("of-cpo-pricing", { name: "pricing" });
-  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const other = archivedRow("of-cpo-other", { name: "other", endedAt: "2025-12-02T12:00:00" });
   const { api } = setup(a, list([], [b, other]));
   api.on(`POST /api/agents/${b.ref}/unarchive`, () => json({ agent: agentSummary() }));
   await openByKeyboard("Ended sessions · 2");
   let read: (r: Response) => void = () => {};
-  api.on(`GET /api/agents/${a.ref}/sessions`, () => new Promise<Response>((r) => (read = r)));
+  onSessions(api, a.ref, () => new Promise<Response>((r) => (read = r)));
   const outside = document.createElement("button");
   document.body.append(outside);
   await pressByKeyboard("Restore pricing");
   await waitFor(() => expect(api.calls.some((c) => c.method === "POST")).toBe(true));
   act(() => outside.focus());
   await act(async () =>
-    read(json(list([{ ...b, archivedAt: undefined, endedHow: undefined }], [other]))),
+    read(json(list([{ ...b, endedAt: undefined, endedHow: undefined }], [other]))),
   );
   await screen.findByRole("link", { name: /^pricing,/ });
   expect(outside).toHaveFocus();
@@ -686,11 +718,11 @@ test("after a Restore whose read fails, focus is not placed by some later read",
   localStorage.clear();
   const a = parent(2);
   const b = archivedRow("of-cpo-pricing", { name: "pricing" });
-  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const other = archivedRow("of-cpo-other", { name: "other", endedAt: "2025-12-02T12:00:00" });
   const { api, qc } = setup(a, list([], [b, other]));
   api.on(`POST /api/agents/${b.ref}/unarchive`, () => json({ agent: agentSummary() }));
   await openByKeyboard("Ended sessions · 2");
-  api.on(`GET /api/agents/${a.ref}/sessions`, () => new Response("no", { status: 500 }));
+  onSessions(api, a.ref, () => new Response("no", { status: 500 }));
   await pressByKeyboard("Restore pricing");
   await waitFor(() =>
     expect(qc.getQueryState(sessionsQueryOptions(a.ref).queryKey)?.status).toBe("error"),
@@ -700,7 +732,7 @@ test("after a Restore whose read fails, focus is not placed by some later read",
   act(() =>
     qc.setQueryData(
       sessionsQueryOptions(a.ref).queryKey,
-      list([{ ...b, archivedAt: undefined, endedHow: undefined }], [other]),
+      list([{ ...b, endedAt: undefined, endedHow: undefined }], [other]),
     ),
   );
   await screen.findByRole("link", { name: /^pricing,/ });
@@ -711,12 +743,12 @@ test("Restore from the row's menu: focus goes to the restored session's live row
   localStorage.clear();
   const a = parent(2);
   const b = archivedRow("of-cpo-pricing", { name: "pricing" });
-  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const other = archivedRow("of-cpo-other", { name: "other", endedAt: "2025-12-02T12:00:00" });
   const { api } = setup(a, list([], [b, other]));
   api.on(`POST /api/agents/${b.ref}/unarchive`, () => json({ agent: agentSummary() }));
   await openByKeyboard("Ended sessions · 2");
-  api.on(`GET /api/agents/${a.ref}/sessions`, () =>
-    json(list([{ ...b, archivedAt: undefined, endedHow: undefined }], [other])),
+  onSessions(api, a.ref, () =>
+    json(list([{ ...b, endedAt: undefined, endedHow: undefined }], [other])),
   );
   await openByKeyboard(SESSION_MENU);
   await userEvent.keyboard("{ArrowDown}");
@@ -729,11 +761,11 @@ test("Delete from the row's menu: focus goes to the Archived disclosure, not the
   localStorage.clear();
   const a = parent(2);
   const b = archivedRow("of-cpo-pricing", { name: "pricing" });
-  const other = archivedRow("of-cpo-other", { name: "other", archivedAt: "2025-12-02T12:00:00" });
+  const other = archivedRow("of-cpo-other", { name: "other", endedAt: "2025-12-02T12:00:00" });
   const { api } = setup(a, list([], [b, other]));
   api.on(`DELETE /api/agents/${b.ref}`, () => new Response(null, { status: 204 }));
   await openByKeyboard("Ended sessions · 2");
-  api.on(`GET /api/agents/${a.ref}/sessions`, () => json(list([], [other])));
+  onSessions(api, a.ref, () => json(list([], [other])));
   await openByKeyboard(SESSION_MENU);
   await userEvent.click(await screen.findByRole("menuitem", { name: "Delete session…" }));
   const dialog = await screen.findByRole("alertdialog", { name: "Delete pricing?" });

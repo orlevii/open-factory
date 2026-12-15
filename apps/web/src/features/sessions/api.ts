@@ -2,32 +2,27 @@ import {
   type AgentSummary,
   agentResponseSchema,
   apiFetch,
-  type SessionHandleCheck,
-  sessionHandleCheckSchema,
+  type SessionRow,
   sessionInfoSchema,
   sessionListSchema,
 } from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 
-/** The blur check (`GET /api/agents/:ref/sessions/handle?name=`): the handle, the real name limit, who holds it. */
-export const checkSessionHandle = (parentRef: string, name: string): Promise<SessionHandleCheck> =>
-  apiFetch(
-    `/api/agents/${encodeURIComponent(parentRef)}/sessions/handle?${new URLSearchParams({ name })}`,
-    { schema: sessionHandleCheckSchema },
-  );
-
-/** Starts a session (`POST /api/agents/:ref/sessions`). 409 `handle_taken` / `no_completed_turn`, 422 `name_too_long` / `name_unusable` arrive as `ApiError`. */
+/**
+ * Starts a session (`POST /api/agents/:ref/sessions`) from main, with an optional first message. 409 `no_completed_turn`,
+ * 422 `fork_failed` and `name_too_long` arrive as `ApiError`.
+ */
 export const startSession = (
   sourceRef: string,
-  body: { brief: string; name?: string },
+  body: { firstMessage?: string; name?: string },
 ): Promise<AgentSummary> =>
   apiFetch(`/api/agents/${encodeURIComponent(sourceRef)}/sessions`, {
     method: "POST",
-    body,
+    body: { from: "main", ...body },
     schema: agentResponseSchema,
   }).then((r) => r.agent);
 
-/** `GET /api/agents/:ref/session-info`: the brief, who started it, when, and the brief's message. It never changes. */
+/** `GET /api/agents/:ref/session-info`: who started it, when, from where, and its first message. It never changes. */
 export const sessionInfoQueryOptions = (ref: string) =>
   queryOptions({
     queryKey: ["session-info", ref],
@@ -38,13 +33,18 @@ export const sessionInfoQueryOptions = (ref: string) =>
     staleTime: Number.POSITIVE_INFINITY,
   });
 
-/** A parent's Sessions section (`GET /api/agents/:ref/sessions`): live by latest activity, archived newest end first. */
+/** A parent's Sessions section: its live and its ended sessions (`GET /api/agents/:ref/sessions`, one page of each). */
+export type SessionLists = { live: SessionRow[]; archived: SessionRow[] };
 export const sessionsQueryKey = (parentRef: string) => ["sessions", parentRef] as const;
 export const sessionsQueryOptions = (parentRef: string) =>
   queryOptions({
     queryKey: sessionsQueryKey(parentRef),
-    queryFn: () =>
-      apiFetch(`/api/agents/${encodeURIComponent(parentRef)}/sessions`, {
-        schema: sessionListSchema,
-      }),
+    queryFn: async (): Promise<SessionLists> => {
+      const get = (show: "live" | "ended") =>
+        apiFetch(`/api/agents/${encodeURIComponent(parentRef)}/sessions?show=${show}`, {
+          schema: sessionListSchema,
+        });
+      const [live, ended] = await Promise.all([get("live"), get("ended")]);
+      return { live: live.rows, archived: ended.rows };
+    },
   });

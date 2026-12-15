@@ -137,13 +137,13 @@ export function writeFile(file: string, content: string) {
 }
 
 /**
- * Starts `handle` with a human message and runs one cleanly completed turn on session `sessionId`, recorded with the
- * anchor `endEntryId` (the end-of-loop reminder that follows ends by itself). Returns the process.
+ * Starts `handle` with a human message and runs one cleanly completed turn on session `sessionId` (the end-of-loop
+ * reminder that follows ends by itself). Returns the process.
  */
 export async function completeTurn(
   t: TestApp,
   driver: FakeDriver,
-  o: { handle: string; ref: string; cookie: string; sessionId: string; endEntryId?: string },
+  o: { handle: string; ref: string; cookie: string; sessionId: string },
 ) {
   const before = driver.startsOf(o.handle).length;
   await t.app.inject({
@@ -157,12 +157,7 @@ export async function completeTurn(
   });
   const p = driver.startsOf(o.handle).at(-1);
   if (!p) throw new Error("no process");
-  p.emit(
-    ev.session(o.sessionId),
-    ev.turn(),
-    ev.usage(),
-    ev.end(o.endEntryId ? { endEntryId: o.endEntryId } : {}),
-  );
+  p.emit(ev.session(o.sessionId), ev.turn(), ev.usage(), ev.end());
   await (await runtimeOf(t.app, o.handle))?.settled();
   return p;
 }

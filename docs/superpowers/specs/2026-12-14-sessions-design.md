@@ -148,7 +148,7 @@ A resume that fails (`resume`/`resume_unrecoverable`) archives it again in the s
 | `POST /api/agents/:ref/start-over` | `…/reset-session` | Start over (6) |
 | `GET …/branches/handle` | the handle preview | Deleted: nothing can be taken. The name limit and the slug rule move to `packages/shared`, so the sheet's handle line and the server use one rule (P, 4) |
 
-End, restore and delete stay the agent archive, unarchive and delete routes.
+End, restore and delete stay the agent archive, unarchive and delete routes. Messages still waiting for an ended session go to @agent, marked as redirected; restoring it doesn't bring them back.
 
 ### 7.1 The sessions list (P, 4)
 

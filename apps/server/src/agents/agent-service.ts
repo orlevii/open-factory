@@ -23,12 +23,13 @@ import {
   type ReportsTo,
   type SessionEndedHow,
   type SessionList,
+  type SessionListQuery,
   type SessionRow,
   touchesLocalRuntime,
   treeOrder,
 } from "@brownie/shared";
 import { agentMentionOf, unknownRefError } from "@brownie/shared/mentions";
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { withDeadlockRetry } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
@@ -58,7 +59,9 @@ import { resolveField } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfActor, visibleAgents } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
 import { firstLine } from "../sessions/first-line.ts";
+import { firstMessagesOf } from "../sessions/first-message.ts";
 import { sessionDisplayName } from "../sessions/handle.ts";
+import { moveToParent } from "../sessions/redirect.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
@@ -170,6 +173,48 @@ function materializeFailure(err: unknown, actor: Actor): unknown {
 /** Who archives (B3 §8.1): an actor with its principal id, or null for Brownie (Q113: `archived_by` null). */
 type Archiver = { actor: Actor; principalId: string | null } | null;
 
+/** One row of the sessions list query, as the database returns it. */
+type SessionRecord = {
+  id: string;
+  ref: string;
+  handle: string;
+  sort_key: string;
+  session_name: string | null;
+  started_from: string | null;
+  was_main_until: Date | string | null;
+  archived_at: Date | string | null;
+  last_activity_at: Date | string;
+  error_kind: string | null;
+  was_main: boolean;
+  starter_kind: string | null;
+  starter_ref: string | null;
+  starter_handle: string | null;
+  starter_name: string | null;
+  first_body: string | null;
+  latest_body: string | null;
+  latest_at: Date | string | null;
+  name_repeats: boolean;
+};
+
+const SORT_KEY = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/;
+const encodeSessionCursor = (c: [string, string]) =>
+  Buffer.from(JSON.stringify(c)).toString("base64url");
+/** The cursor is base64 JSON of `[sortKey, id]`; anything else is a 400. */
+function decodeSessionCursor(raw: string): [string, string] {
+  try {
+    const c: unknown = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
+    if (
+      Array.isArray(c) &&
+      c.length === 2 &&
+      typeof c[0] === "string" &&
+      SORT_KEY.test(c[0]) &&
+      typeof c[1] === "string"
+    )
+      return [c[0], c[1]];
+  } catch {}
+  throw new ApiError(400, "bad_cursor", "That cursor isn't valid.");
+}
+
 /** Who ended a session, as its `session_ended` row's audience and wording need it (spec §10, Q79). */
 export type SessionEnder = { kind: "human" | "agent"; id: string };
 
@@ -185,6 +230,8 @@ export type SessionEnding = {
   terminate(agentId: string): Promise<void>;
   reassignTasks(sessionAgentId: string, parentId: string): Promise<void>;
   recordEnded(sessionAgentId: string, parentId: string, by: SessionEnder | null): Promise<void>;
+  /** The rows an end moved to the parent, handed to its runtime as a new row is (a hibernated parent is woken). */
+  handOffMoved(rowIds: string[]): Promise<void>;
   /** B3 §8.2: the `session_restored` row in the parent's Chat, to the same audience as `recordEnded` (Q79). */
   recordRestored(sessionAgentId: string, parentId: string, by: SessionEnder): Promise<void>;
 };
@@ -224,23 +271,6 @@ export function endedAgentsQuery(db: Exec, viewer: Viewer) {
       ),
     )
     .orderBy(desc(endedAt))
-    .limit(ENDED_LIST_LIMIT + 1);
-}
-
-/** B3 §8.5: the archived sessions `viewer` can see (the palette), deleted ones left out; newest archive first. */
-function endedSessionsQuery(db: Exec, viewer: Viewer) {
-  return db
-    .select()
-    .from(schema.agents)
-    .where(
-      and(
-        eq(schema.agents.kind, "session"),
-        isNotNull(schema.agents.archivedAt),
-        isNull(schema.agents.deletedAt),
-        visibleAgents(viewer),
-      ),
-    )
-    .orderBy(desc(schema.agents.archivedAt), asc(schema.agents.id))
     .limit(ENDED_LIST_LIMIT + 1);
 }
 
@@ -357,7 +387,7 @@ export class AgentService {
       router: Pick<Router, "peerEvents" | "snapshot">;
       /** The profile-runtime reads the local-runtime rule needs. */
       policy: Pick<PolicyInputs, "profileRuntimes">;
-      bus: Pick<EventBus, "publishAll">;
+      bus: Pick<EventBus, "publishAll" | "publishToUser">;
       /** Records an org write once it has committed (spec §6.2): the `org_action` frame and a Chief of Staff's row. */
       actions?: OrgActionsPort;
       /**
@@ -436,18 +466,15 @@ export class AgentService {
 
   /**
    * `exclude`: the live agents (neither archived nor terminated), in tree order. `only`: the ended ones (archived or
-   * terminated) but sessions, flat, and `sessions` the archived sessions (B3 §8.5) the same way: newest end first, at most `ENDED_LIST_LIMIT` (`more` says whether older ones exist), so the cost
-   * stays flat as spawn history grows (S7 §14).
+   * terminated) but sessions, flat, newest end first, at most `ENDED_LIST_LIMIT` (`more` says whether older ones
+   * exist), so the cost stays flat as spawn history grows (S7 §14).
    */
   async list(
-    ended: "exclude" | "only" | "sessions",
+    ended: "exclude" | "only",
     viewer: Viewer,
   ): Promise<{ agents: AgentSummary[]; more: boolean }> {
     if (ended === "exclude") return { agents: await this.listLive(viewer), more: false };
-    const rows = await (ended === "only" ? endedAgentsQuery : endedSessionsQuery)(
-      this.d.db,
-      viewer,
-    );
+    const rows = await endedAgentsQuery(this.d.db, viewer);
     const more = rows.length > ENDED_LIST_LIMIT;
     const shown = rows.slice(0, ENDED_LIST_LIMIT);
     return {
@@ -696,7 +723,7 @@ export class AgentService {
         )
         .groupBy(schema.agents.reportsTo))
         if (r.managerId) reportCount.set(r.managerId, r.n);
-    // Every agent's sessions, live and archived: the web fetches the session list only when there is one.
+    // Every agent's sessions, live and ended, not the deleted ("All sessions · N"): the web fetches the session list only when there is one.
     const sessionCount = new Map<string, number>();
     for (const r of await db
       .select({ ownerId: schema.agents.reportsTo, n: count() })
@@ -708,6 +735,7 @@ export class AgentService {
             rows.map((x) => x.id),
           ),
           eq(schema.agents.kind, "session"),
+          isNull(schema.agents.deletedAt),
         ),
       )
       .groupBy(schema.agents.reportsTo))
@@ -728,6 +756,38 @@ export class AgentService {
       .groupBy(schema.tasks.assigneeAgentId))
       if (r.agentId) openTasks.set(r.agentId, r.n);
     const sessionEnds = await this.sessionEnds(rows.filter((r) => r.kind === "session"));
+    // Which of these named sessions share their name with another not-deleted session of the same agent (spec 3.2).
+    const named = rows.filter((r) => r.kind === "session" && r.sessionName !== null);
+    const repeating = new Set(
+      named.length === 0
+        ? []
+        : (
+            await db.execute(sql`select a.id from agents a where a.id in ${named.map((r) => r.id)}
+              and exists (select 1 from agents o where o.reports_to = a.reports_to and o.kind = 'session'
+                and o.deleted_at is null and o.id <> a.id and o.session_name = a.session_name)`)
+          ).map((r) => String(r.id)),
+    );
+    // Whether each main has closed a turn: only then can a session start from it (spec §5.1).
+    const turned = new Set(
+      (
+        await db
+          .selectDistinct({ id: schema.turns.agentId })
+          .from(schema.turns)
+          .where(
+            and(
+              inArray(
+                schema.turns.agentId,
+                rows.filter((r) => r.kind !== "session").map((r) => r.id),
+              ),
+              isNotNull(schema.turns.endedAt),
+            ),
+          )
+      ).map((t) => t.id),
+    );
+    const firstMessages = await firstMessagesOf(
+      db,
+      rows.filter((r) => r.kind === "session").map((r) => r.id),
+    );
     // S9: schedules targeting each shown agent that are neither deleted nor done (the strip's link).
     const scheduleCount = new Map<string, number>();
     for (const r of await db
@@ -781,11 +841,13 @@ export class AgentService {
           effort: yaml?.effort ?? null,
           reports: reportCount.get(r.id) ?? 0,
           sessionCount: sessionCount.get(r.id) ?? 0,
+          canStartFromMain: turned.has(r.id),
           ...(r.kind === "session"
             ? {
                 session: {
                   name: r.sessionName,
-                  firstLine: firstLine(r.brief ?? ""),
+                  nameRepeats: repeating.has(r.id),
+                  firstLine: firstLine(firstMessages.get(r.id)?.body ?? ""),
                   parentRef: managers.get(r.reportsTo)?.ref ?? "",
                   startedAt: r.createdAt.toISOString(),
                   parentArchived: false,
@@ -859,83 +921,109 @@ export class AgentService {
   }
 
   /**
-   * A parent's sessions (spec §10): live by latest activity, archived newest end first, deleted ones left out. One query
-   * for the rows, one for their latest messages to the parent, and the batched summaries for status and how each ended.
+   * A parent's sessions (spec §7.1): one page of the live or the ended, deleted ones left out, and the counts of both
+   * (the matches while `q` is set). The first message is PL2's LATERAL; `q` is escaped, so `%`, `_` and `\` match
+   * themselves. Status and who ended an ended one come from the batched summaries.
    */
-  async sessionList(ref: string, viewer: Viewer): Promise<SessionList> {
+  async sessionList(ref: string, viewer: Viewer, query: SessionListQuery): Promise<SessionList> {
     const parent = await this.rowByRef(ref, viewer);
     const { db } = this.d;
-    const rows = await db
-      .select()
-      .from(schema.agents)
-      .where(
-        and(
-          eq(schema.agents.kind, "session"),
-          eq(schema.agents.reportsTo, parent.id),
-          isNull(schema.agents.deletedAt),
-        ),
-      );
-    if (rows.length === 0) return { live: [], archived: [] };
-    const last = new Map<string, { at: Date; body: string }>();
-    for (const m of await db
-      .selectDistinctOn([schema.messages.fromId], {
-        fromId: schema.messages.fromId,
-        at: schema.messages.createdAt,
-        body: schema.messages.body,
-      })
-      .from(schema.messages)
-      .where(
-        and(
-          eq(schema.messages.kind, "message"),
-          eq(schema.messages.toId, parent.id),
-          inArray(
-            schema.messages.fromId,
-            rows.map((r) => r.id),
-          ),
-        ),
-      )
-      .orderBy(schema.messages.fromId, desc(schema.messages.createdAt)))
-      if (m.fromId) last.set(m.fromId, { at: m.at, body: m.body });
-    const refs = new Map(
-      (
-        await db
-          .select({ id: schema.principals.id, ref: schema.principals.ref })
-          .from(schema.principals)
-          .where(
-            inArray(
-              schema.principals.id,
-              rows.map((r) => r.id),
-            ),
-          )
-      ).map((p) => [p.id, p.ref]),
+    const ended = query.show === "ended";
+    const key = ended ? sql`a.archived_at` : sql`a.last_activity_at`;
+    const cursor = query.cursor === undefined ? null : decodeSessionCursor(query.cursor);
+    const term = query.q?.trim();
+    const pattern = term ? `%${term.replace(/[\\%_]/g, "\\$&")}%` : null;
+    const firstMessage = sql`left join lateral (select m.body from messages m where m.to_id = a.id
+      and m.kind = 'message' order by m.created_at, m.id limit 1) fm on true`;
+    // The first line as `firstLine` derives it: the first line of the trimmed body, cut at 80 characters.
+    const line = sql`left(btrim(split_part(btrim(coalesce(fm.body, ''), chr(32) || chr(9) || chr(13) || chr(10)), chr(10), 1), chr(32) || chr(9) || chr(13)), 80)`;
+    const matches = pattern
+      ? sql`and (a.session_name ilike ${pattern} escape '\\'
+          or substring(p.handle from '[^-]*$') ilike ${pattern} escape '\\'
+          or ${line} ilike ${pattern} escape '\\')`
+      : sql``;
+    const scope = sql`a.kind = 'session' and a.reports_to = ${parent.id} and a.deleted_at is null ${matches}`;
+    const [counted, page] = await Promise.all([
+      db.execute(
+        sql`select (count(*) filter (where a.archived_at is null))::int as live,
+            (count(*) filter (where a.archived_at is not null))::int as ended
+          from agents a join principals p on p.id = a.id ${pattern ? firstMessage : sql``}
+          where ${scope}`,
+      ),
+      db.execute(sql`select a.id, p.ref, p.handle,
+          to_char(${key} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sort_key,
+          a.session_name, a.started_from, a.was_main_until, a.archived_at, a.last_activity_at, a.error_kind,
+          (a.was_main_until is not null and a.was_main_until = a.archived_at) as was_main,
+          sp.kind as starter_kind, sp.ref as starter_ref, sp.handle as starter_handle, su.name as starter_name,
+          fm.body as first_body, lm.body as latest_body, lm.created_at as latest_at,
+          (a.session_name is not null and exists (select 1 from agents o where o.reports_to = a.reports_to
+            and o.kind = 'session' and o.deleted_at is null and o.id <> a.id
+            and o.session_name = a.session_name)) as name_repeats
+        from agents a join principals p on p.id = a.id
+        ${firstMessage}
+        left join lateral (select m.body, m.created_at from messages m where m.from_id = a.id
+          and m.to_id = a.reports_to and m.kind = 'message' order by m.created_at desc, m.id desc limit 1) lm on true
+        left join principals sp on sp.id = a.started_by
+        left join users su on su.id = a.started_by
+        where ${scope} and ${ended ? sql`a.archived_at is not null` : sql`a.archived_at is null`}
+          ${
+            cursor
+              ? sql`and (${key} < ${cursor[0]}::timestamptz
+                  or (${key} = ${cursor[0]}::timestamptz and a.id > ${cursor[1]}))`
+              : sql``
+          }
+        order by ${key} desc, a.id
+        limit ${query.limit + 1}`),
+    ]);
+    const c = (counted as unknown as { live: number; ended: number }[])[0];
+    const all = page as unknown as SessionRecord[];
+    const rows = all.slice(0, query.limit);
+    const last = rows.at(-1);
+    const summaries = await this.summaries(
+      rows.map((r) => r.ref),
+      viewer,
     );
-    const summaries = await this.summaries([...refs.values()], viewer);
-    const byRef = new Map(summaries.map((s) => [s.ref, s]));
-    const toRow = (r: AgentRow): SessionRow => {
-      const s = byRef.get(refs.get(r.id) ?? "");
-      const m = last.get(r.id);
-      return {
-        ref: s?.ref ?? "",
-        handle: s?.handle ?? "",
-        name: s?.session?.name ?? null,
-        status: s?.status ?? "hibernated",
-        lastActivityAt: r.lastActivityAt.toISOString(),
-        ...(m ? { lastMessage: { at: m.at.toISOString(), body: m.body } } : {}),
-        ...(r.archivedAt ? { archivedAt: r.archivedAt.toISOString() } : {}),
-        ...(s?.session?.endedHow ? { endedHow: s.session.endedHow } : {}),
-        ...(s?.session?.endedByName ? { endedByName: s.session.endedByName } : {}),
-      };
-    };
-    const time = (d: Date | null) => d?.getTime() ?? 0;
+    const byRef = new Map(summaries.map((x) => [x.ref, x]));
+    const iso = (d: Date | string) => new Date(d).toISOString();
     return {
-      live: rows
-        .filter((r) => !r.archivedAt)
-        .sort((a, b) => time(b.lastActivityAt) - time(a.lastActivityAt))
-        .map(toRow),
-      archived: rows
-        .filter((r) => r.archivedAt)
-        .sort((a, b) => time(b.archivedAt) - time(a.archivedAt))
-        .map(toRow),
+      rows: rows.map((r): SessionRow => {
+        const s = byRef.get(r.ref);
+        const endedHow = r.archived_at
+          ? r.was_main
+            ? ("was_main" as const)
+            : s?.session?.endedHow
+          : undefined;
+        const from = r.started_from;
+        return {
+          ref: r.ref,
+          handle: r.handle,
+          name: r.session_name,
+          id: r.handle.slice(r.handle.lastIndexOf("-") + 1),
+          nameRepeats: r.name_repeats,
+          status: s?.status ?? "hibernated",
+          startedFrom: from === "main" || from === "empty" ? from : null,
+          startedBy:
+            r.starter_kind === "human"
+              ? { kind: "human", name: r.starter_name ?? "" }
+              : r.starter_kind === "agent" && r.starter_ref && r.starter_handle
+                ? { kind: "agent", ref: r.starter_ref, handle: r.starter_handle }
+                : null,
+          wasMainUntil: r.was_main_until ? iso(r.was_main_until) : null,
+          ...(endedHow ? { endedHow } : {}),
+          ...(r.archived_at ? { endedAt: iso(r.archived_at) } : {}),
+          ...(endedHow === "human" && s?.session?.endedByName
+            ? { endedByName: s.session.endedByName }
+            : {}),
+          errorKind: (r.error_kind as SessionRow["errorKind"]) ?? null,
+          lastActivityAt: iso(r.last_activity_at),
+          firstLine: firstLine(r.first_body ?? ""),
+          latestToMain:
+            r.latest_body === null ? null : { body: r.latest_body, at: iso(r.latest_at as Date) },
+        };
+      }),
+      counts: { live: c?.live ?? 0, ended: c?.ended ?? 0 },
+      nextCursor:
+        all.length > query.limit && last ? encodeSessionCursor([last.sort_key, last.id]) : null,
     };
   }
 
@@ -1746,6 +1834,8 @@ export class AgentService {
     let before: Awaited<ReturnType<AgentService["snapshot"]>> | undefined;
     /** What the confirm covered: the sessions and working spawned agents of the first read. */
     let confirmed: Set<string> | undefined;
+    /** What the end moved to the parent and cancelled (a session ended on its own, not with its parent). */
+    let moved: Awaited<ReturnType<typeof moveToParent>> = { moved: [], cancelled: [] };
     for (let attempt = 0; ; attempt++) {
       // Read first, outside any lock: nothing ends before every refusal has had its say.
       const live = await this.liveReports(db, row.id);
@@ -1803,11 +1893,16 @@ export class AgentService {
       // S7 §5.7: the row lock first (`FOR NO KEY UPDATE`, never `FOR UPDATE`), then the live reports in the same
       // transaction, so a spawn or a session committing in between can't leave an archived agent a live one.
       const done = await db.transaction(async (tx) => {
-        const [locked] = await tx
-          .select({ archivedAt: schema.agents.archivedAt })
+        // A session's own end (not its parent's cascade) moves its pending rows to the parent: the parent and the
+        // session rows are locked together, in one statement ordered by id, as a send locks them (`lockForDelivery`).
+        const lockIds = isSession && !o.withParent ? [row.id, row.reportsTo] : [row.id];
+        const lockedRows = await tx
+          .select({ id: schema.agents.id, archivedAt: schema.agents.archivedAt })
           .from(schema.agents)
-          .where(eq(schema.agents.id, row.id))
+          .where(inArray(schema.agents.id, lockIds))
+          .orderBy(schema.agents.id)
           .for("no key update");
+        const locked = lockedRows.find((l) => l.id === row.id);
         // A concurrent archive committed while this one waited on the lock: it wrote the peer events.
         if (locked?.archivedAt) return "already" as const;
         const now = await this.liveReports(tx, row.id);
@@ -1832,6 +1927,7 @@ export class AgentService {
             archivedWithParent: o.withParent,
           })
           .where(eq(schema.agents.id, row.id));
+        if (isSession && !o.withParent) moved = await moveToParent(tx, row.id, row.reportsTo);
         // Spec §9.7 (U3): its open form requests are withdrawn with it, after its row lock (agent rows before requests).
         await this.d.forms?.withdrawFor(tx, row.id, by?.principalId ?? null);
         return snap;
@@ -1852,12 +1948,39 @@ export class AgentService {
     const rt = await runtimes.get(row.id);
     // Only this agent's process stops (B1): a session's parent shares its workspace and keeps running.
     rt?.markArchived(actor ? actorMention(actor) : "@brownie");
+    // Before the stop (up to ~13 s): the rows moved to the parent must not be handed to this runtime meanwhile.
+    rt?.dropQueuedRows([...moved.moved.map((m) => m.id), ...moved.cancelled]);
     try {
       await rt?.stop({ graceMs: 3000, termWaitMs: 10_000 });
     } catch (err) {
       this.d.log.error({ err, agent: row.id }, "Stopping an archived agent failed");
     }
     await runtimes.refresh(row.id);
+    // The exit of the stopped process put back to pending what it had written before session_started (never read:
+    // the move above left it, as the session might have read it). The process is gone now, so it moves like the rest.
+    if (isSession && !o.withParent) {
+      try {
+        const late = await db.transaction(async (tx) => {
+          await tx
+            .select({ id: schema.agents.id })
+            .from(schema.agents)
+            .where(inArray(schema.agents.id, [row.id, row.reportsTo]))
+            .orderBy(schema.agents.id)
+            .for("no key update");
+          return moveToParent(tx, row.id, row.reportsTo);
+        });
+        moved = {
+          moved: [...moved.moved, ...late.moved],
+          cancelled: [...moved.cancelled, ...late.cancelled],
+        };
+      } catch (err) {
+        this.d.log.error(
+          { err, agent: row.id },
+          "Moving an ended session's re-pended messages failed",
+        );
+      }
+    }
+    await this.handOffMoved(row, moved.moved);
     await this.peerEvents(
       row.id,
       {
@@ -1880,6 +2003,37 @@ export class AgentService {
       await this.d.ending.recordEnded(row.id, row.reportsTo, by ? endedActor(by) : null);
     }
     return true;
+  }
+
+  /**
+   * After the commit of a session's end: the parent is told (a running one reads the rows in its next batch, a
+   * hibernated one is woken, as for any new row) and each human who wrote a moved row has their chats with the session and
+   * the parent refreshed. Never throws: the rows are committed, pending for the parent's next wake or boot.
+   */
+  private async handOffMoved(
+    row: AgentRow,
+    moved: { id: string; fromId: string | null }[],
+  ): Promise<void> {
+    if (!moved.length) return;
+    try {
+      await this.d.runtimes.refresh(row.reportsTo);
+      await this.d.ending?.handOffMoved(moved.map((m) => m.id));
+      const senders = [...new Set(moved.flatMap((m) => (m.fromId ? [m.fromId] : [])))];
+      const humans = senders.length
+        ? await this.d.db
+            .select({ id: schema.users.id })
+            .from(schema.users)
+            .where(inArray(schema.users.id, senders))
+        : [];
+      const refs = [await this.refOfId(row.id), await this.refOfId(row.reportsTo)];
+      for (const h of humans)
+        for (const agent of refs) this.d.bus.publishToUser(h.id, { type: "chat_changed", agent });
+    } catch (err) {
+      this.d.log.error(
+        { err, agent: row.id },
+        "Handing an ended session's messages to its parent failed",
+      );
+    }
   }
 
   /**

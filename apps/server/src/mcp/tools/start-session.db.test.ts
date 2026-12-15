@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { HARNESSES } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -6,6 +7,7 @@ import {
   claudeProjectDir,
   claudeSession,
   completeTurn,
+  unfinishedSession,
   writeFile,
 } from "../../sessions/testing.ts";
 import { agentRowOf, makeTestApp, runtimeOf } from "../../test/helpers.ts";
@@ -29,7 +31,6 @@ beforeEach(async () => {
     ref: t.seededRef("cpo"),
     cookie,
     sessionId: "sess-p",
-    endEntryId: "a-1",
   });
   const workdir = t.seededWorkdir("cpo");
   writeFile(
@@ -48,6 +49,14 @@ const startSession = async (token: string, args: object) => {
   const r = await callTool(url, token, "start_session", args);
   const text = r.content[0]?.text ?? "";
   return { err: r.isError === true, text, json: r.isError ? undefined : JSON.parse(text) };
+};
+/** The handle a session named `name` got: its suffix is random, so a test finds the session by its name. */
+const handleNamed = async (name: string): Promise<string> => {
+  const [r] = await t.sql<{ handle: string }[]>`
+    select p.handle from agents a join principals p on p.id = a.id
+    where a.session_name = ${name} order by a.created_at desc limit 1`;
+  if (!r) throw new Error(`no session named ${name}`);
+  return r.handle;
 };
 const procOf = async (handle: string) => {
   await vi.waitFor(() => {
@@ -70,8 +79,8 @@ test("start_session creates a session under the caller, forked at its last compl
   await rt?.settled();
   const r = await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
   expect(r.err).toBe(false);
-  const session = await agentRowOf(t.app, "cpo-pricing");
-  expect(r.json).toEqual({ session: `<@${session?.ref}|cpo-pricing>` });
+  const session = await agentRowOf(t.app, await handleNamed("pricing"));
+  expect(r.json).toEqual({ session: `<@${session?.ref}|${session?.handle}>` });
   expect(rt?.live().turnOpen).toBe(true);
   expect(session).toMatchObject({ kind: "session", reportsTo: lead.spec.agentId });
   // Q79: the parent acted, so the row goes to every human whose message it got in this loop (Or), in this turn.
@@ -88,11 +97,11 @@ test("start_session creates a session under the caller, forked at its last compl
       }),
     },
   ]);
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   expect(p.opts.fork).toEqual({ snapshotId: expect.any(String) });
   p.emit(ev.session("sess-b"));
   await vi.waitFor(async () =>
-    expect((await agentRowOf(t.app, "cpo-pricing"))?.sessionId).toBe("sess-b"),
+    expect((await agentRowOf(t.app, await handleNamed("pricing")))?.sessionId).toBe("sess-b"),
   );
   await vi.waitFor(() => expect(p.sent.length).toBe(1));
   expect(p.sent[0]?.[0]).toMatchObject({
@@ -105,10 +114,10 @@ test("start_session creates a session under the caller, forked at its last compl
 
 test("a session's start_session makes a sibling under the original and says so", async () => {
   await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
-  const p = await procOf("cpo-pricing");
-  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end({ endEntryId: "b-1" }));
-  await (await runtimeOf(t.app, "cpo-pricing"))?.settled();
-  const pricing = await agentRowOf(t.app, "cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
+  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
+  await (await runtimeOf(t.app, await handleNamed("pricing")))?.settled();
+  const pricing = await agentRowOf(t.app, await handleNamed("pricing"));
   const workdir = t.seededWorkdir("cpo");
   writeFile(
     path.join(
@@ -118,18 +127,18 @@ test("a session's start_session makes a sibling under the original and says so",
     claudeSession("b-1"),
   );
   const r = await startSession(tokenOf(p), { name: "launch", brief: "Launch it." });
-  const launch = await agentRowOf(t.app, "cpo-launch");
+  const launch = await agentRowOf(t.app, await handleNamed("launch"));
   expect(launch).toMatchObject({ kind: "session", reportsTo: lead.spec.agentId });
   const cpoRef = t.seededRef("cpo");
   expect(r.json).toEqual({
-    session: `<@${launch?.ref}|cpo-launch>`,
-    note: `<@${launch?.ref}|cpo-launch> reports to <@${cpoRef}|cpo>, like you.`,
+    session: `<@${launch?.ref}|${launch?.handle}>`,
+    note: `<@${launch?.ref}|${launch?.handle}> reports to <@${cpoRef}|cpo>, like you.`,
   });
 });
 
 test("a session lists restart_agent and the schedule tools like a persistent agent (Q68), and start_session", async () => {
   await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   const names = await toolNames(tokenOf(p));
   for (const name of [
     "restart_agent",
@@ -141,39 +150,80 @@ test("a session lists restart_agent and the schedule tools like a persistent age
     expect(names, name).toContain(name);
 });
 
-test("refusals: no completed turn, a taken name", async () => {
-  await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
-  // The new session runs; it has finished no turn of its own yet.
-  const p = await procOf("cpo-pricing");
-  expect(await startSession(tokenOf(lead), { name: "pricing", brief: "Again." })).toMatchObject({
-    err: true,
-    text: "There's already a session called pricing: @cpo-pricing.",
-  });
-  expect(await startSession(tokenOf(p), { name: "x", brief: "y" })).toMatchObject({
-    err: true,
-    text: "You can start a session once this turn ends.",
-  });
+test("two sessions named pricing get different handles", async () => {
+  const a = await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
+  const b = await startSession(tokenOf(lead), { name: "pricing", brief: "Again." });
+  expect(a.err).toBe(false);
+  expect(b.err).toBe(false);
+  expect(a.json.session).toMatch(/\|cpo-pricing-[a-z0-9]{5}>$/);
+  expect(b.json.session).toMatch(/\|cpo-pricing-[a-z0-9]{5}>$/);
+  expect(b.json.session).not.toBe(a.json.session);
 });
 
-test("handle_taken for an archived non-session has no Restore tail; for an archived session it has it", async () => {
-  // An archived persistent agent holds the handle a session named "ops" would take.
-  const ops = await t.seedAgent({ handle: "cpo-ops" });
-  await t.sql`update agents set archived_at = now() where id = ${ops.id}`;
-  expect(await startSession(tokenOf(lead), { name: "ops", brief: "Run it." })).toMatchObject({
-    err: true,
-    text: "@cpo-ops belongs to an archived agent. Choose another name.",
-  });
-  await t.sql`update agents set archived_at = null where id = ${ops.id}`;
-  expect(await startSession(tokenOf(lead), { name: "ops", brief: "Run it." })).toMatchObject({
-    err: true,
-    text: "@cpo-ops is already taken. Choose another name.",
-  });
+test("start_session called from a session forks main's file, not the caller's", async () => {
   await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
-  await t.sql`update agents set archived_at = now() where kind = 'session'`;
-  expect(await startSession(tokenOf(lead), { name: "pricing", brief: "Again." })).toMatchObject({
+  const p = await procOf(await handleNamed("pricing"));
+  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
+  await (await runtimeOf(t.app, await handleNamed("pricing")))?.settled();
+  const pricing = await agentRowOf(t.app, await handleNamed("pricing"));
+  const workdir = t.seededWorkdir("cpo");
+  // The caller's own file has a turn of its own, which the new session must not carry.
+  writeFile(
+    path.join(
+      claudeProjectDir(path.join(workdir, `.claude-config-${pricing?.ref}`), workdir),
+      "sess-b.jsonl",
+    ),
+    claudeSession("b-1"),
+  );
+  const r = await startSession(tokenOf(p), { name: "launch", brief: "Launch it." });
+  expect(r.err).toBe(false);
+  const q = await procOf(await handleNamed("launch"));
+  const launch = await agentRowOf(t.app, await handleNamed("launch"));
+  const { snapshotId } = q.opts.fork as { snapshotId: string };
+  const copy = readFileSync(
+    path.join(
+      claudeProjectDir(path.join(workdir, `.claude-config-${launch?.ref}`), workdir),
+      `${snapshotId}.jsonl`,
+    ),
+    "utf8",
+  );
+  expect(copy).toContain('"uuid":"a-1"');
+  expect(copy).not.toContain('"uuid":"b-1"');
+  expect(launch).toMatchObject({ reportsTo: lead.spec.agentId, startedBy: pricing?.id });
+});
+
+test("start_session from main with no completed turn tells the agent to start empty", async () => {
+  await t.sql`delete from turns where agent_id = ${lead.spec.agentId}`;
+  const refused = await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
+  expect(refused).toMatchObject({
     err: true,
-    text: "There's an ended session called pricing: @cpo-pricing. Restore it with unarchive_agent, or pick another name.",
+    text: '@cpo can start sessions from main once it finishes a turn. Call start_session again with from: "empty" to start a fresh session.',
   });
+  expect(await t.sql`select id from agents where kind = 'session'`).toEqual([]);
+});
+
+test("start_session with an unforkable main refuses, and from: empty starts a fresh session", async () => {
+  const workdir = t.seededWorkdir("cpo");
+  writeFile(
+    path.join(claudeProjectDir(path.join(workdir, ".claude-config"), workdir), "sess-p.jsonl"),
+    unfinishedSession(),
+  );
+  const refused = await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
+  expect(refused).toMatchObject({
+    err: true,
+    text: 'Couldn\'t start from main. Call start_session again with from: "empty" to start a fresh session.',
+  });
+  expect(await t.sql`select id from agents where kind = 'session'`).toEqual([]);
+  const empty = await startSession(tokenOf(lead), {
+    name: "fresh",
+    brief: "All the context.",
+    from: "empty",
+  });
+  expect(empty.err).toBe(false);
+  const p = await procOf(await handleNamed("fresh"));
+  expect(p.opts.fork).toBeUndefined();
+  const fresh = await agentRowOf(t.app, await handleNamed("fresh"));
+  expect(fresh).toMatchObject({ startedFrom: "empty", startedBy: lead.spec.agentId });
 });
 
 test("a Chief of Staff, a spawned agent, or a Codex agent with sessions off doesn't see start_session", async () => {
@@ -204,7 +254,6 @@ test("a Chief of Staff, a spawned agent, or a Codex agent with sessions off does
     ref: t.seededRef("cx"),
     cookie: me.cookie,
     sessionId: "thread-1",
-    endEntryId: "turn-1",
   });
   expect(await toolNames(tokenOf(cx))).not.toContain("start_session");
 });

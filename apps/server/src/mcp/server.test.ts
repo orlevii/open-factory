@@ -375,7 +375,7 @@ describe("list_peers filters", () => {
     expect(out.peers.some((p: { kind: string }) => p.kind === "human")).toBe(false);
   });
 
-  test("list_peers shows a session with relation session, its name and the brief's first line; reports includes it; a session sees its siblings as session", async () => {
+  test("list_peers shows a session with relation session, its name and its first message's first line; reports includes it; a session sees its siblings as session", async () => {
     await insertAgent(t.sql, { id: "bp", handle: "bp", displayName: "BP" });
     await insertAgent(t.sql, { id: "bpr", handle: "bpr", displayName: "BPR", reportsTo: "bp" });
     for (const [id, name] of [
@@ -389,7 +389,7 @@ describe("list_peers filters", () => {
         reportsTo: "bp",
         kind: "session",
         sessionName: name,
-        brief: `Own ${name}.\nSecond line.`,
+        ...(name === "pricing" ? { firstMessage: "Own pricing." } : {}),
       });
     }
     const row = (handle: string, relation: string) => expect.objectContaining({ handle, relation });

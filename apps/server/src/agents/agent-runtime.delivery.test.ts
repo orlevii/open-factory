@@ -3,6 +3,7 @@ import { renderEnvelopes } from "@brownie/harness";
 import type { ServerMessage } from "@brownie/shared";
 import { MENTION_SHAPE } from "@brownie/shared/mentions";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { moveToParent } from "../sessions/redirect.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql, testRef } from "../test/principals.ts";
 import { AgentRuntime } from "./agent-runtime.ts";
@@ -14,6 +15,7 @@ import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
 import {
+  deliverHuman,
   noForward,
   noopTokens,
   replyAsAgent,
@@ -697,3 +699,85 @@ test.each([
     expect(text.match(/<brownie-message /g)).toHaveLength(1);
   },
 );
+
+// Task 4.6: what an ended session was still to read moves to its main, which reads it as a send-time redirect.
+async function endedSessionOf(main: string, id: string) {
+  await insertAgent(t.sql, { id, handle: `s-${id}`, kind: "session", reportsTo: main });
+  await t.sql`update agents set archived_at = now() where id = ${id}`;
+}
+const SESSION_MENTION = (id: string) => `<@${testRef(id)}|s-${id}>`;
+
+test("main receives a moved message exactly as a send-time redirect", async () => {
+  await endedSessionOf(agentId, "mv-a");
+  await endedSessionOf(agentId, "mv-b");
+  // A row still waiting for the session at its end, moved; and one the router redirected at send time.
+  const waiting = await store.createMessage({
+    from: { userId: "u1" },
+    toAgentId: "mv-a",
+    recipientIds: ["mv-a"],
+    body: "Is the price final?",
+    urgent: false,
+  });
+  await t.db.transaction((tx) => moveToParent(tx, "mv-a", agentId));
+  const redirected = await store.createMessage({
+    from: { userId: "u1" },
+    toAgentId: agentId,
+    recipientIds: [agentId],
+    body: "Is the price final?",
+    urgent: false,
+    redirectedFrom: "mv-b",
+  });
+  const moved = await store.pendingRow(waiting.id);
+  await deliverHuman(rt, moved);
+  await rt.settled();
+  const [first] = driver.last.sent.flat();
+  driver.last.emit(ev.session(), ev.turn(), ev.usage(), ev.end());
+  await rt.settled();
+  await deliverHuman(rt, redirected);
+  await rt.settled();
+  const second = driver.last.sent.flat().at(-1);
+  expect(first?.redirectedFrom).toBe(SESSION_MENTION("mv-a"));
+  const shape = (m: typeof first, id: string) =>
+    renderEnvelopes(m ? [m] : [])
+      .replaceAll(SESSION_MENTION(id), "<SESSION>")
+      .replace(/ (id|at|time|ts|seq)="[^"]*"/g, "");
+  expect(shape(first, "mv-a")).toContain(`(for <SESSION>, archived) Is the price final?`);
+  expect(shape(first, "mv-a")).toBe(shape(second, "mv-b"));
+});
+
+test("a hibernated main wakes for moved messages; a running main gets them in its next batch", async () => {
+  await endedSessionOf(agentId, "mv-c");
+  const row = async (body: string) => {
+    const r = await store.createMessage({
+      from: { userId: "u1" },
+      toAgentId: "mv-c",
+      recipientIds: ["mv-c"],
+      body,
+      urgent: false,
+    });
+    await t.db.transaction((tx) => moveToParent(tx, "mv-c", agentId));
+    return store.pendingRow(r.id);
+  };
+  // Hibernated: no process. The hand-over starts one, whose first batch holds the row.
+  expect(driver.starts).toHaveLength(0);
+  const hibernated = await row("while hibernated");
+  await deliverHuman(rt, hibernated);
+  await rt.settled();
+  expect(driver.last.sent.flat().map((m) => m.parts.map((p) => p.body).join(""))).toContain(
+    "while hibernated",
+  );
+  // Running, a turn open: the row waits for the next batch.
+  driver.last.emit(ev.session(), ev.turn());
+  await rt.settled();
+  const sentBefore = driver.last.sent.length;
+  const running = await row("while running");
+  await deliverHuman(rt, running);
+  await rt.settled();
+  driver.last.emit(ev.usage(), ev.end());
+  await rt.settled();
+  const bodies = driver.last.sent
+    .slice(sentBefore)
+    .flat()
+    .map((m) => m.parts.map((p) => p.body).join(""));
+  expect(bodies.join("\n")).toContain("while running");
+});

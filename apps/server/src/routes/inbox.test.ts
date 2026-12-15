@@ -267,7 +267,7 @@ test("a mention item: from the agent or the human author, with the task and a de
 // B4 Q117, Q132: a deleted session (its tombstone, as `DELETE /api/agents/:ref` leaves it) in Or's Inbox.
 async function deleteAsSessionOf(handle: string, parent: string) {
   await h.sql`update agents set kind = 'session', display_name = 'Factory CPO · pricing',
-    reports_to = (select id from principals where handle = ${parent}), archived_at = now(), deleted_at = now()
+    reports_to = (select id from principals where handle = ${parent}), started_by = (select id from principals where handle = ${parent}), archived_at = now(), deleted_at = now()
     where id = (select id from principals where handle = ${handle})`;
   await h.sql`update principals set handle = '~' || ref where handle = ${handle}`;
 }

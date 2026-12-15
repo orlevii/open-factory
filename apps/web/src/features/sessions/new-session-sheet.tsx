@@ -1,12 +1,12 @@
-import { ApiError } from "@brownie/shared";
+import { ApiError, sessionNameLimit } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FieldShell } from "@/components/field-shell";
 import { useOutcome } from "@/components/forms/form-outcome";
-import { skippedLeave, useFieldErrors } from "@/components/forms/use-field-errors";
+import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { Input } from "@/components/ui/input";
 import { SheetBody } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,11 +21,8 @@ import { useFocusOnOpen } from "@/features/sheets/focus-on-open";
 import { SheetFormFooter } from "@/features/sheets/form-footer";
 import type { BodyProps } from "@/features/sheets/sheet-bodies";
 import { getSheetState } from "@/features/sheets/sheet-store";
-import { checkSessionHandle, startSession } from "./api";
+import { startSession } from "./api";
 import {
-  archivedConflict,
-  handleTaken,
-  liveConflict,
   NAME_MAX,
   NEW_SESSION,
   nameTooLong,
@@ -43,34 +40,25 @@ type Spec = {
   parentHandle: string;
 };
 type Values = { brief: string; name: string };
-type Check = {
-  name: string;
-  handle: string;
-  nameLimit: number;
-  conflict?: { state: "live" | "archived"; ref: string };
-};
 
 const FIELDS = ["brief", "name"] as const;
 type Field = (typeof FIELDS)[number];
 const BLANK = (): Values => ({ brief: "", name: "" });
 /** The counter shows this many characters before the limit. */
 const COUNTER_FROM = 6;
-/** The longest handle (the shared `handleSchema`, the server's `HANDLE_MAX`). */
-const HANDLE_MAX = 40;
 
 /**
- * The longest name that fits after `<parent handle>-`, at most 24 and never below 0: the server's `sessionNameLimit`
- * (apps/server/src/sessions/handle.ts, spec §447), so the counter is right from the first keystroke. A handle check's
- * `nameLimit` replaces it once one answers.
+ * The longest name that fits with the agent's handle, never below 0: the shared `sessionNameLimit`, so the counter is
+ * right from the first keystroke. A name_too_long answer's `limit` replaces it once one comes back.
  */
 export const localNameLimit = (parentHandle: string): number =>
-  Math.max(0, Math.min(NAME_MAX, HANDLE_MAX - parentHandle.length - 1));
+  Math.max(0, sessionNameLimit(parentHandle));
 
 /**
  * The New session sheet (design §2.3-2.5). Values live in the draft, keyed by the source: closing never asks, and the
  * brief and name come back on the next open from the same source. Checks run on leave and on submit, never while
- * typing; the name's limit is computed from the parent's handle as the server does, then the server's `nameLimit` from
- * the last handle check; never `maxLength`.
+ * typing; the name's limit is computed from the parent's handle as the server does, then the server's `limit` from
+ * a name_too_long answer; never `maxLength`.
  */
 export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec>) {
   const draftKey = `new-session:${spec.sourceRef}` as const;
@@ -81,11 +69,8 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
   const [v, setV] = useState<Values>(draft.start);
   const [restored, setRestored] = useState(draft.restored);
   const [pending, setPending] = useState(false);
-  // The last handle check, for the name it answered: it speaks only while the name is still that one.
-  const [checked, setChecked] = useState<Check | undefined>();
   const [serverLimit, setServerLimit] = useState<number | undefined>();
   const inFlight = useRef(false);
-  const checkSeq = useRef(0);
   const o = useOutcome();
   const form = useRef<HTMLFormElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
@@ -99,10 +84,9 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
   const { brief, name } = v;
   const trimmed = name.trim();
   const limit = Math.min(NAME_MAX, serverLimit ?? localNameLimit(spec.parentHandle));
-  const answer = checked?.name === name ? checked : undefined;
   const usable = slug(name) !== "";
-  // The handle the sheet shows: the server's answer for this name, else computed here from the original parent.
-  const handle = answer?.handle ?? sessionHandlePreview(spec.parentHandle, name);
+  // The handle the sheet shows, computed here from the original parent.
+  const handle = sessionHandlePreview(spec.parentHandle, name);
   const named = trimmed !== "" && usable;
 
   const checks = {
@@ -110,35 +94,10 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
     name: () => {
       if (trimmed === "") return undefined;
       if (trimmed.length > limit) return nameTooLong(limit, spec.parentHandle);
-      if (!usable) return NEW_SESSION.name.unusable;
       return undefined;
     },
   };
   const f = useFieldErrors<Field>({ form, fields: FIELDS, checks });
-
-  async function checkName(text: string) {
-    const seq = ++checkSeq.current;
-    try {
-      const r = await checkSessionHandle(spec.parentRef, text);
-      if (seq !== checkSeq.current) return;
-      setServerLimit(r.nameLimit);
-      setChecked({
-        name: text,
-        handle: r.handle,
-        nameLimit: r.nameLimit,
-        ...(r.conflict ? { conflict: r.conflict } : {}),
-      });
-      // A name that changed while the check ran is answered for old text.
-      if (values.current.name !== text) return;
-      if (r.conflict)
-        f.set(
-          "name",
-          r.conflict.state === "live" ? liveConflict(text.trim()) : archivedConflict(text.trim()),
-        );
-    } catch {
-      // A failed check says nothing; the submit does.
-    }
-  }
 
   const stillOpen = () => getSheetState().parent?.id === sheetId;
 
@@ -153,7 +112,7 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
       setPending(true);
       const snapshot = peekDraft(draftKey);
       const generation = draftGeneration();
-      const body = { brief, ...(trimmed ? { name: trimmed } : {}) };
+      const body = { firstMessage: brief, ...(trimmed ? { name: trimmed } : {}) };
       try {
         const agent = await startSession(spec.sourceRef, body);
         if (draftGeneration() !== generation) return;
@@ -168,11 +127,8 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
         // Enabled before the focus below: a field inside a disabled fieldset takes none.
         flushSync(() => setPending(false));
         const code = err instanceof ApiError ? err.code : undefined;
-        if (code === "handle_taken") {
-          o.fail(handleTaken(handle));
-          nameInput.current?.focus();
-        } else if (code === "name_too_long") {
-          const real = Number((err as ApiError).body.nameLimit);
+        if (code === "name_too_long") {
+          const real = Number((err as ApiError).body.limit);
           if (Number.isFinite(real)) setServerLimit(real);
           f.set(
             "name",
@@ -182,9 +138,7 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
             ),
             { focus: true },
           );
-        } else if (code === "name_unusable")
-          f.set("name", NEW_SESSION.name.unusable, { focus: true });
-        else if (code === "no_completed_turn") o.fail(noCompletedTurn(spec.sourceHandle));
+        } else if (code === "no_completed_turn") o.fail(noCompletedTurn(spec.sourceHandle));
         // The server's sentence names why (CPO, 2026-12-10): "@x has ended, so it can't have sessions."
         else if (code === "sessions_unavailable") o.fail((err as ApiError).message);
         else o.fail(NEW_SESSION.failed);
@@ -217,21 +171,6 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
         </span>
       )
     ) : null;
-  const archivedHolder =
-    answer?.conflict?.state === "archived" && f.errors.name === archivedConflict(trimmed)
-      ? answer.conflict.ref
-      : undefined;
-  // After the archived-conflict line, on it: a ghost link like the Chat's "Open session" (design §2.5).
-  const restoreIt = archivedHolder ? (
-    <Link
-      to="/agents/$ref/chat"
-      params={{ ref: archivedHolder }}
-      data-skip-validate
-      className="whitespace-nowrap text-foreground underline decoration-muted-foreground underline-offset-4 hover:decoration-ring"
-    >
-      {NEW_SESSION.restoreIt}
-    </Link>
-  ) : undefined;
   const handleLine = named
     ? `Handle @${handle}`
     : `Handle @${sessionHandlePreview(spec.parentHandle, "")} · ${NEW_SESSION.handleShortCode}`;
@@ -279,7 +218,6 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
             error={f.errors.name}
             help={handleLine}
             action={counter}
-            noteAction={restoreIt}
           >
             {(a) => (
               <Input
@@ -295,12 +233,7 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
                   update({ name: e.target.value });
                   f.change("name");
                 }}
-                onBlur={(e) => {
-                  f.blur("name", e);
-                  const text = e.target.value;
-                  if (skippedLeave(e) || text.trim() === "" || checked?.name === text) return;
-                  void checkName(text);
-                }}
+                onBlur={(e) => f.blur("name", e)}
               />
             )}
           </FieldShell>
@@ -319,7 +252,6 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
           setV(fresh);
           f.reset();
           o.clear();
-          setChecked(undefined);
           setRestored(false);
         }}
       />

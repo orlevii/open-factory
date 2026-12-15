@@ -196,6 +196,11 @@ export interface RuntimeDeps {
     anchor: string;
     sourceId?: string;
   }) => Promise<ForkCheck>;
+  /**
+   * A From-main session's fork when its start finds none pending (lost to a server restart): the kept snapshot's, as a
+   * Restart's re-fork takes it. Absent or undefined: the start fails `FORK_LOST`.
+   */
+  keptFork?: (agentId: string) => Promise<ForkFrom | undefined>;
 }
 
 /** B2 Q90: the session's start refusal when it has no session of its own and no fork to take. */
@@ -1155,6 +1160,18 @@ export class AgentRuntime {
     if ("dropped" in row) this.dropQueued(row.id);
     else this.placeNotice(row, o.first);
     this.publishQueue();
+  }
+
+  /**
+   * An ended session's rows that moved to its parent or were cancelled leave this runtime's queue, so a restore never
+   * writes them to the session too.
+   */
+  dropQueuedRows(ids: readonly string[]): void {
+    if (!ids.length) return;
+    const gone = new Set(ids);
+    const before = this.queue.length;
+    this.queue = this.queue.filter((e) => !(e.kind === "message" && gone.has(e.row.id)));
+    if (this.queue.length !== before) this.publishQueue();
   }
 
   /** A queued notice whose row is gone (a config notice whose flips cancelled out, #360) leaves the queue. */
@@ -4084,12 +4101,19 @@ export class AgentRuntime {
   ): Promise<boolean> {
     // prepareStart takes the workspace owner's ref lock (KeyedMutex is not re-entrant). The runtime never holds that
     // lock: it has no handle to it, and its own serialization is the job queue.
-    // Q90: a session never starts a blank session. With no session of its own and no fork to take, it refuses.
-    if (this.agent.kind === "session" && !this.pendingFork) {
+    // Q90: a From-main session never starts a blank session. With no session of its own and no fork to take, it
+    // refuses. An Empty session's first start is a fresh conversation (spec §4.1).
+    if (this.agent.kind === "session" && this.agent.startedFrom === "main" && !this.pendingFork) {
       const own = await this.d.store.agentByIdSystem(this.agent.id);
       if (!own?.sessionId) {
-        await this.failFork(FORK_LOST);
-        throw new AgentStartError(FORK_LOST);
+        const kept = await this.d.keptFork?.(this.agent.id).catch(() => undefined);
+        if (kept) {
+          this.pendingFork = kept;
+          this.forkWasCarried = false;
+        } else {
+          await this.failFork(FORK_LOST);
+          throw new AgentStartError(FORK_LOST);
+        }
       }
     }
     // I2 §7.3: stamped before the prepare reads the config, so a change landing during the prepare is held for the next
@@ -4724,7 +4748,12 @@ export class AgentRuntime {
           }
         }
         const flight = this.inFlight.splice(0);
-        for (const batch of flight) await this.d.store.markDelivered(batch.map((m) => m.row.id));
+        for (const batch of flight)
+          await this.d.store.markDelivered(
+            batch.map((m) => m.row.id),
+            undefined,
+            this.agent.id,
+          );
         // A batch written before session_started was pending until now (I1 §6.5): its sender's chat changed.
         this.chatChanged(
           flight.flatMap((batch) =>
@@ -4811,7 +4840,6 @@ export class AgentRuntime {
             isError: e.isError,
             terminalReason: e.terminalReason,
             originKind: e.originKind,
-            endEntryId: e.endEntryId,
             usage: this.lastUsage,
           };
           // S10 §5.2 (F1): the turn stamps the batches written before it began before the close, in the close's
@@ -6198,13 +6226,13 @@ export class AgentRuntime {
           tx,
         );
         // Every write, before session_started too (S6 §11): the event that shows the rows to their recipient.
-        await this.d.store.setDeliveredEventSeq(ids, out.seq, tx);
+        await this.d.store.setDeliveredEventSeq(ids, out.seq, tx, this.agent.id);
         // S9 §8.2 rule 1: the row records exactly what was rendered (a replacement that landed since is coalesced).
         await this.d.store.writeBackScheduled(
           batch.filter((e) => e.row.kind === "scheduled").map((e) => e.row),
           tx,
         );
-        if (this.sessionStarted) await this.d.store.markDelivered(ids, tx);
+        if (this.sessionStarted) await this.d.store.markDelivered(ids, tx, this.agent.id);
         if (turnAtWrite) await this.d.store.setDeliveredTurn(ids, turnAtWrite, tx);
         return out;
       });

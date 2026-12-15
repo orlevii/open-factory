@@ -101,74 +101,6 @@ test("an unloaded agent with the Browser setting on lists a sleeping browser", a
   expect(listed.find((a) => a.handle === "dev")).toMatchObject({ browser: null });
 });
 
-describe("GET /api/agents/:ref/sessions/handle", () => {
-  const check = async (ref: string, name?: string) => {
-    const res = await req(
-      "GET",
-      `/api/agents/${ref}/sessions/handle${name === undefined ? "" : `?name=${encodeURIComponent(name)}`}`,
-    );
-    return { status: res.statusCode, body: res.json() };
-  };
-
-  test("gives the handle, the real name limit and no conflict for a free name", async () => {
-    expect(await check(await t.refOf("dev"), "Pricing page")).toEqual({
-      status: 200,
-      body: { handle: "dev-pricing-page", nameLimit: 24 },
-    });
-  });
-
-  test("a blank or unusable name shows the bare prefix, and a name over the limit its uncut handle", async () => {
-    const ref = await t.refOf("dev");
-    expect((await check(ref)).body).toEqual({ handle: "dev-", nameLimit: 24 });
-    expect((await check(ref, "!!!")).body).toEqual({ handle: "dev-", nameLimit: 24 });
-    expect((await check(ref, "n".repeat(30))).body).toEqual({
-      handle: `dev-${"n".repeat(30)}`,
-      nameLimit: 24,
-    });
-  });
-
-  test("names the live or archived agent that holds the handle, with its ref", async () => {
-    const dev = (await principalsByHandles(t.db, ["dev"], SYSTEM)).get("dev");
-    if (!dev) throw new Error("no dev");
-    await insertAgent(t.sql, {
-      id: "id-dev-live",
-      handle: "dev-live",
-      kind: "session",
-      reportsTo: dev.id,
-    });
-    await insertAgent(t.sql, {
-      id: "id-dev-gone",
-      handle: "dev-gone",
-      kind: "session",
-      reportsTo: dev.id,
-      archived: true,
-    });
-    const live = await check(await t.refOf("dev"), "live");
-    expect(live.body).toEqual({
-      handle: "dev-live",
-      nameLimit: 24,
-      conflict: { state: "live", ref: await t.refOf("dev-live") },
-    });
-    expect((await check(await t.refOf("dev"), "GONE")).body.conflict).toEqual({
-      state: "archived",
-      ref: await t.refOf("dev-gone"),
-    });
-  });
-
-  test("asked of a session, it checks the session's owner's handle; an unknown ref is 404", async () => {
-    expect((await check(await t.refOf("dev-live"), "pricing")).body.handle).toBe("dev-pricing");
-    expect((await check(UNKNOWN_REF, "x")).status).toBe(404);
-  });
-
-  test("a long parent handle lowers the limit", async () => {
-    const long = await t.seedAgent({ handle: "p".repeat(30) });
-    expect((await check(await t.refOf(long.handle), "x")).body).toEqual({
-      handle: `${"p".repeat(30)}-x`,
-      nameLimit: 9,
-    });
-  });
-});
-
 test("a session has no config: reading it or configuring it answers 409 session_config", async () => {
   const dev = (await principalsByHandles(t.db, ["dev"], SYSTEM)).get("dev");
   if (!dev) throw new Error("no dev");
@@ -199,7 +131,6 @@ describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info",
       ref: leadRef,
       cookie,
       sessionId: "sess-lead",
-      endEntryId: "a-1",
     });
     const workdir = t.seededWorkdir("lead-b");
     writeFile(
@@ -210,16 +141,18 @@ describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info",
   const session = (ref: string, payload: Record<string, unknown>) =>
     req("POST", `/api/agents/${ref}/sessions`, payload);
 
-  test("starts a session from the parent's session and returns its summary; the brief is the human's message", async () => {
-    const res = await session(leadRef, { name: "pricing", brief: "Price it.\nAll of it." });
+  test("starts a session from the parent's session and returns its summary; the first message is the human's message", async () => {
+    const res = await session(leadRef, { name: "pricing", firstMessage: "Price it.\nAll of it." });
     expect(res.statusCode).toBe(201);
+    const handle = res.json().agent.handle as string;
+    expect(handle).toMatch(/^lead-b-pricing-[a-z0-9]{5}$/);
     expect(res.json().agent).toMatchObject({
-      handle: "lead-b-pricing",
       kind: "session",
-      session: { name: "pricing", firstLine: "Price it.", parentRef: leadRef },
+      // The first message is delivered in the background, so the response says nothing of it (#427).
+      session: { name: "pricing", parentRef: leadRef },
     });
-    await vi.waitFor(() => expect(driver.startsOf("lead-b-pricing").length).toBe(1));
-    const p = driver.startsOf("lead-b-pricing")[0];
+    await vi.waitFor(() => expect(driver.startsOf(handle).length).toBe(1));
+    const p = driver.startsOf(handle)[0];
     p?.emit(ev.session("sess-lb"));
     await vi.waitFor(() => expect(p?.sent.length).toBe(1));
     expect(p?.sent[0]?.[0]).toMatchObject({
@@ -230,53 +163,96 @@ describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info",
     const info = await req("GET", `/api/agents/${res.json().agent.ref}/session-info`);
     expect(info.statusCode).toBe(200);
     expect(info.json()).toEqual({
-      brief: "Price it.\nAll of it.",
       startedBy: { kind: "human", name: me.name },
       startedAt: res.json().agent.session.startedAt,
-      firstMessageId: p?.sent[0]?.[0]?.id,
+      startedFrom: "main",
+      wasMainUntil: null,
+      firstMessage: {
+        id: p?.sent[0]?.[0]?.id,
+        body: "Price it.\nAll of it.",
+        at: expect.any(String),
+      },
     });
     // Asked of an agent that isn't a session.
     expect((await req("GET", `/api/agents/${leadRef}/session-info`)).statusCode).toBe(409);
   });
 
   test("an unnamed session gets the parent's handle and a suffix", async () => {
-    const res = await session(leadRef, { brief: "Look into it." });
+    const res = await session(leadRef, { firstMessage: "Look into it." });
     expect(res.statusCode).toBe(201);
     expect(res.json().agent.handle).toMatch(/^lead-b-[a-z0-9]{5}$/);
     expect(res.json().agent.session.name).toBeNull();
   });
 
-  test("the error contract: handle_taken, name_too_long, name_unusable, no_completed_turn, sessions_unavailable", async () => {
-    await vi.waitFor(async () =>
-      expect((await session(leadRef, { name: "pricing", brief: "Again." })).statusCode).toBe(409),
-    );
-    const taken = await session(leadRef, { name: "pricing", brief: "Again." });
-    expect(taken.json().error).toMatchObject({
-      code: "handle_taken",
-      state: "live",
-      ref: await t.refOf("lead-b-pricing"),
+  test("POST /sessions with nothing in the body makes an unnamed From-main session and lands no message", async () => {
+    const res = await session(leadRef, {});
+    expect(res.statusCode).toBe(201);
+    const agent = res.json().agent;
+    expect(agent).toMatchObject({
+      kind: "session",
+      handle: expect.stringMatching(/^lead-b-[a-z0-9]{5}$/),
+      session: { name: null, firstLine: "" },
     });
-    const long = await session(leadRef, { name: "n".repeat(25), brief: "x" });
+    const [counted] = await t.sql<{ n: number }[]>`
+      select count(*)::int as n from messages m join principals p on p.id = m.to_id
+      where p.ref = ${agent.ref} and m.kind = 'message'`;
+    expect(counted?.n).toBe(0);
+    expect(driver.startsOf(agent.handle)).toEqual([]); // nothing was started
+    const me = (await req("GET", "/api/me")).json();
+    const info = await req("GET", `/api/agents/${agent.ref}/session-info`);
+    expect(info.json()).toMatchObject({
+      startedBy: { kind: "human", name: me.name },
+      startedFrom: "main",
+      firstMessage: null,
+    });
+  });
+
+  test("from: empty needs no completed turn and the summary of a main says whether it can start from main", async () => {
+    await t.seedAgent({ handle: "fresh-c" });
+    const ref = await t.refOf("fresh-c");
+    expect((await req("GET", `/api/agents/${ref}`)).json().agent.canStartFromMain).toBe(false);
+    expect((await req("GET", `/api/agents/${leadRef}`)).json().agent.canStartFromMain).toBe(true);
+    const res = await session(ref, { from: "empty", name: "fresh" });
+    expect(res.statusCode).toBe(201);
+    const info = await req("GET", `/api/agents/${res.json().agent.ref}/session-info`);
+    expect(info.json()).toMatchObject({ startedFrom: "empty", firstMessage: null });
+  });
+
+  test("two sessions named pricing get different handles", async () => {
+    const first = await session(leadRef, { name: "pricing", firstMessage: "One." });
+    const second = await session(leadRef, { name: "pricing", firstMessage: "Two." });
+    expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
+    expect(second.json().agent.handle).toMatch(/^lead-b-pricing-[a-z0-9]{5}$/);
+    expect(second.json().agent.handle).not.toBe(first.json().agent.handle);
+    expect(second.json().agent.session.name).toBe("pricing");
+  });
+
+  test("the error contract: name_too_long, no_completed_turn, sessions_unavailable", async () => {
+    const long = await session(leadRef, { name: "n".repeat(25), firstMessage: "x" });
     expect(long.statusCode).toBe(422);
-    expect(long.json().error).toMatchObject({ code: "name_too_long", nameLimit: 24 });
-    const bad = await session(leadRef, { name: "!!", brief: "x" });
-    expect(bad.statusCode).toBe(422);
-    expect(bad.json().error.code).toBe("name_unusable");
-    expect((await session(leadRef, { brief: "" })).statusCode).toBe(400);
+    expect(long.json().error).toMatchObject({ code: "name_too_long", limit: 24 });
+    // A name with no slug keeps its name and gets the agent-id handle (never refused).
+    const noSlug = await session(leadRef, { name: "!!", firstMessage: "x" });
+    expect(noSlug.statusCode).toBe(201);
+    expect(noSlug.json().agent).toMatchObject({
+      handle: expect.stringMatching(/^lead-b-[a-z0-9]{5}$/),
+      session: { name: "!!" },
+    });
+    expect((await session(leadRef, { firstMessage: "x".repeat(20_001) })).statusCode).toBe(400);
     await t.seedAgent({ handle: "fresh-b" });
-    const fresh = await session(await t.refOf("fresh-b"), { brief: "x" });
+    const fresh = await session(await t.refOf("fresh-b"), { firstMessage: "x" });
     expect(fresh.statusCode).toBe(409);
     expect(fresh.json().error).toMatchObject({
       code: "no_completed_turn",
-      message: "@fresh-b can start a session once it finishes a turn.",
+      message: "@fresh-b can start sessions from main once it finishes a turn.",
     });
     // Or's own Chief of Staff (another human's would be hidden from Or: 404).
     const me = (await req("GET", "/api/me")).json();
     await t.sql`update agents set chief_of_staff = true, reports_to = ${me.id} where id = (select id from principals where handle = 'fresh-b')`;
-    const chief = await session(await t.refOf("fresh-b"), { brief: "x" });
+    const chief = await session(await t.refOf("fresh-b"), { firstMessage: "x" });
     expect(chief.statusCode).toBe(409);
     expect(chief.json().error.code).toBe("sessions_unavailable");
-    expect((await session(UNKNOWN_REF, { brief: "x" })).statusCode).toBe(404);
+    expect((await session(UNKNOWN_REF, { firstMessage: "x" })).statusCode).toBe(404);
   });
 });
 
@@ -1704,39 +1680,62 @@ describe("GET /api/agents/:ref/docker-usage (T-11 spec §6.6)", () => {
 });
 
 describe("GET /api/agents/:ref/sessions", () => {
-  const list = (ref: string) => req("GET", `/api/agents/${ref}/sessions`);
+  const list = (ref: string, query = "") => req("GET", `/api/agents/${ref}/sessions${query}`);
   const T = (s: string) => new Date(`2026-12-01T${s}Z`);
   let parentRef: string;
-  const ids = {} as Record<string, string>;
+  const rowsOf = (res: { json(): { rows: { handle: string }[] } }) =>
+    res.json().rows.map((r) => r.handle);
   beforeAll(async () => {
     await insertAgent(t.sql, { id: "bl-par", handle: "bl-par" });
     await insertAgent(t.sql, { id: "bl-peer", handle: "bl-peer" });
     parentRef = await t.refOf("bl-par");
     const mk = async (
       key: string,
-      o: { name?: string; archivedAt?: Date; by?: string | null; withParent?: boolean },
+      o: {
+        name?: string;
+        archivedAt?: Date;
+        by?: string | null;
+        withParent?: boolean;
+        wasMainUntil?: Date;
+        errorKind?: string;
+      },
       activity: string,
     ) => {
-      ids[key] = `bl-${key}`;
       await insertAgent(t.sql, {
         id: `bl-${key}`,
         handle: `bl-par-${key}`,
         kind: "session",
         reportsTo: "bl-par",
         sessionName: o.name ?? null,
-        brief: "b",
         ...(o.archivedAt ? { archivedAt: o.archivedAt } : {}),
+        ...(o.errorKind ? { errorKind: o.errorKind } : {}),
       });
       await t.sql`update agents set last_activity_at = ${T(activity).toISOString()},
-        archived_by = ${o.by ?? null}, archived_with_parent = ${o.withParent ?? false} where id = ${`bl-${key}`}`;
+        archived_by = ${o.by ?? null}, archived_with_parent = ${o.withParent ?? false},
+        was_main_until = ${o.wasMainUntil ? o.wasMainUntil.toISOString() : null}
+        where id = ${`bl-${key}`}`;
     };
     await mk("old", { name: "old" }, "01:00:00");
     await mk("new", {}, "05:00:00");
+    await mk("dup1", { name: "dup" }, "00:50:00");
+    await mk("dup2", { name: "dup", archivedAt: T("00:40:00"), by: "bl-par" }, "00:30:00");
     await mk("self", { archivedAt: T("02:00:00"), by: "bl-self" }, "02:00:00");
     await mk("parent", { archivedAt: T("04:00:00"), by: "bl-par" }, "01:00:00");
     await mk("idle", { archivedAt: T("03:00:00") }, "01:00:00");
     await mk("cascade", { archivedAt: T("01:30:00"), withParent: true }, "01:00:00");
-    await mk("gone", { archivedAt: T("06:00:00"), by: "bl-self" }, "01:00:00");
+    // An ex-main: still as Start over left it, and one restored and then ended by its parent.
+    await mk(
+      "exmain",
+      { archivedAt: T("07:00:00"), by: "bl-par", wasMainUntil: T("07:00:00"), errorKind: "resume" },
+      "06:30:00",
+    );
+    await mk(
+      "exrest",
+      { archivedAt: T("08:00:00"), by: "bl-par", wasMainUntil: T("06:00:00") },
+      "06:40:00",
+    );
+    // Deleted: tombstones, even one that shares a live session's name.
+    await mk("gone", { name: "old", archivedAt: T("09:00:00"), by: "bl-self" }, "01:00:00");
     await t.sql`update agents set deleted_at = now() where id = 'bl-gone'`;
     const msg = (id: string, from: string, to: string, body: string, at: string) =>
       t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body, state, created_at)
@@ -1745,42 +1744,204 @@ describe("GET /api/agents/:ref/sessions", () => {
     await msg("bm-2", "bl-old", "bl-par", "latest to parent", "01:20:00");
     await msg("bm-3", "bl-old", "bl-peer", "to a peer, later", "01:30:00");
     await msg("bm-4", "bl-peer", "bl-par", "a peer's", "01:40:00");
+    // First messages to the session: the earliest wins, from whoever wrote.
+    await msg("bm-5", "bl-peer", "bl-old", "Pricing tiers\nand more", "01:05:00");
+    await msg("bm-6", "bl-par", "bl-old", "a later one", "01:06:00");
+    await msg("bm-7", "bl-par", "bl-new", "Zebra crossing study", "04:50:00");
   });
 
-  test("splits live from archived and orders each; lastMessage is the session's latest to the parent", async () => {
-    const res = await list(parentRef);
-    expect(res.statusCode).toBe(200);
-    const { live, archived } = res.json();
-    expect(live.map((r: { handle: string }) => r.handle)).toEqual(["bl-par-new", "bl-par-old"]);
-    expect(live[0].lastMessage).toBeUndefined();
-    expect(live[1]).toMatchObject({
-      name: "old",
-      lastMessage: { body: "latest to parent", at: T("01:20:00").toISOString() },
-    });
-    expect(archived.map((r: { handle: string }) => r.handle)).toEqual([
+  test("live rows by latest activity, ended by end time, main never a row", async () => {
+    const live = await list(parentRef);
+    expect(live.statusCode).toBe(200);
+    expect(rowsOf(live)).toEqual(["bl-par-new", "bl-par-old", "bl-par-dup1"]);
+    const ended = await list(parentRef, "?show=ended");
+    expect(rowsOf(ended)).toEqual([
+      "bl-par-exrest",
+      "bl-par-exmain",
       "bl-par-parent",
       "bl-par-idle",
       "bl-par-self",
       "bl-par-cascade",
+      "bl-par-dup2",
     ]);
-    expect(archived.map((r: { endedHow: string }) => r.endedHow)).toEqual([
+    expect(ended.json().rows.map((r: { endedHow: string }) => r.endedHow)).toEqual([
+      "parent",
+      "was_main",
       "parent",
       "idle",
       "handed_back",
       "with_parent",
+      "parent",
     ]);
-    expect(archived[0].archivedAt).toBe(T("04:00:00").toISOString());
+    expect(ended.json().rows[1]).toMatchObject({
+      endedAt: T("07:00:00").toISOString(),
+      wasMainUntil: T("07:00:00").toISOString(),
+      errorKind: "resume",
+      id: "exmain",
+    });
+    expect(live.json()).toMatchObject({ counts: { live: 3, ended: 7 }, nextCursor: null });
+    // Main (the parent itself) is never a row.
+    expect(rowsOf(live)).not.toContain("bl-par");
+  });
+
+  test("a row says who started it, from where, its first line and its latest message to main", async () => {
+    const [nu, old] = (await list(parentRef)).json().rows;
+    expect(nu).toMatchObject({
+      name: null,
+      id: "new",
+      nameRepeats: false,
+      status: "hibernated",
+      startedFrom: "main",
+      startedBy: { kind: "agent", ref: parentRef, handle: "bl-par" },
+      wasMainUntil: null,
+      firstLine: "Zebra crossing study",
+      latestToMain: null,
+      lastActivityAt: T("05:00:00").toISOString(),
+    });
+    expect(nu.endedHow).toBeUndefined();
+    expect(old).toMatchObject({
+      name: "old",
+      firstLine: "Pricing tiers",
+      latestToMain: { body: "latest to parent", at: T("01:20:00").toISOString() },
+    });
+  });
+
+  test("a name repeats when another not-deleted session of the agent has it, live or ended", async () => {
+    const live = (await list(parentRef)).json().rows;
+    const ended = (await list(parentRef, "?show=ended")).json().rows;
+    const by = (rows: { handle: string; nameRepeats: boolean }[], h: string) =>
+      rows.find((r) => r.handle === h)?.nameRepeats;
+    expect(by(live, "bl-par-dup1")).toBe(true);
+    expect(by(ended, "bl-par-dup2")).toBe(true);
+    // "old" is shared only with a deleted session; an unnamed session never repeats.
+    expect(by(live, "bl-par-old")).toBe(false);
+    expect(by(live, "bl-par-new")).toBe(false);
+    const dup = await req("GET", `/api/agents/${await t.refOf("bl-par-dup1")}`);
+    expect(dup.json().agent.session.nameRepeats).toBe(true);
+    const old = await req("GET", `/api/agents/${await t.refOf("bl-par-old")}`);
+    expect(old.json().agent.session.nameRepeats).toBe(false);
+  });
+
+  test("an ex-main reads endedHow was_main until it is restored and ended another way", async () => {
+    const ended = (await list(parentRef, "?show=ended")).json().rows;
+    const how = (h: string) => ended.find((r: { handle: string }) => r.handle === h)?.endedHow;
+    expect(how("bl-par-exmain")).toBe("was_main");
+    expect(how("bl-par-exrest")).toBe("parent");
+  });
+
+  test("q matches the name, the id and the first message's first line, case-insensitively, and the counts become match counts", async () => {
+    const q = (v: string) => list(parentRef, `?q=${encodeURIComponent(v)}`);
+    expect(rowsOf(await q("OLD"))).toEqual(["bl-par-old"]);
+    expect(rowsOf(await q("NEW"))).toEqual(["bl-par-new"]);
+    expect(rowsOf(await q("zebra"))).toEqual(["bl-par-new"]);
+    expect(rowsOf(await q("tiers"))).toEqual(["bl-par-old"]);
+    // Only the first line: "and more" is its second.
+    expect(rowsOf(await q("and more"))).toEqual([]);
+    // The agent's own name is never matched (the id is the handle's last segment).
+    expect(rowsOf(await q("par"))).toEqual([]);
+    const dup = await q("dup");
+    expect(rowsOf(dup)).toEqual(["bl-par-dup1"]);
+    expect(dup.json().counts).toEqual({ live: 1, ended: 1 });
+    expect((await list(parentRef, `?show=ended&q=dup`)).json().rows).toHaveLength(1);
+  });
+
+  test("q of `50%_off` matches literally", async () => {
+    await insertAgent(t.sql, {
+      id: "bl-lit1",
+      handle: "bl-par-lit1",
+      kind: "session",
+      reportsTo: "bl-par",
+      sessionName: "50%_off",
+    });
+    await insertAgent(t.sql, {
+      id: "bl-lit2",
+      handle: "bl-par-lit2",
+      kind: "session",
+      reportsTo: "bl-par",
+      sessionName: "50xxoff",
+    });
+    await insertAgent(t.sql, {
+      id: "bl-lit3",
+      handle: "bl-par-lit3",
+      kind: "session",
+      reportsTo: "bl-par",
+      sessionName: String.raw`a\b`,
+    });
+    await insertAgent(t.sql, {
+      id: "bl-lit4",
+      handle: "bl-par-lit4",
+      kind: "session",
+      reportsTo: "bl-par",
+      sessionName: "ab",
+    });
+    const q = (v: string) => list(parentRef, `?q=${encodeURIComponent(v)}`);
+    expect(rowsOf(await q("50%_off"))).toEqual(["bl-par-lit1"]);
+    expect(rowsOf(await q("%"))).toEqual(["bl-par-lit1"]);
+    expect(rowsOf(await q("_"))).toEqual(["bl-par-lit1"]);
+    expect(rowsOf(await q(String.raw`a\b`))).toEqual(["bl-par-lit3"]);
+    expect((await q("50%_off")).json().counts).toEqual({ live: 1, ended: 0 });
+    await t.sql`delete from agents where id in ('bl-lit1','bl-lit2','bl-lit3','bl-lit4')`;
+  });
+
+  test("limit and a cursor page the list; a bad cursor is 400", async () => {
+    const one = await list(parentRef, "?limit=2");
+    expect(rowsOf(one)).toEqual(["bl-par-new", "bl-par-old"]);
+    const { nextCursor } = one.json();
+    expect(typeof nextCursor).toBe("string");
+    const two = await list(parentRef, `?limit=2&cursor=${encodeURIComponent(nextCursor)}`);
+    expect(rowsOf(two)).toEqual(["bl-par-dup1"]);
+    expect(two.json().nextCursor).toBeNull();
+    expect(two.json().counts).toEqual({ live: 3, ended: 7 });
+    expect((await list(parentRef, "?cursor=nope")).statusCode).toBe(400);
+    expect((await list(parentRef, "?limit=51")).statusCode).toBe(400);
   });
 
   test("a deleted session is in neither list", async () => {
-    const { live, archived } = (await list(parentRef)).json();
-    expect([...live, ...archived].map((r: { handle: string }) => r.handle)).not.toContain(
-      "bl-par-gone",
-    );
+    for (const show of ["live", "ended"]) {
+      expect(rowsOf(await list(parentRef, `?show=${show}`))).not.toContain("bl-par-gone");
+    }
   });
 
-  test("no sessions: empty arrays; an unknown ref: 404", async () => {
-    expect((await list(await t.refOf("bl-peer"))).json()).toEqual({ live: [], archived: [] });
+  test("no sessions: no rows; an unknown ref: 404; an agent the viewer can't see: 404", async () => {
+    expect((await list(await t.refOf("bl-peer"))).json()).toEqual({
+      rows: [],
+      counts: { live: 0, ended: 0 },
+      nextCursor: null,
+    });
     expect((await list(UNKNOWN_REF)).statusCode).toBe(404);
+    const other = await seedTestUser(t.db, "bl-other");
+    await insertAgent(t.sql, { id: "bl-hidden", handle: "bl-hidden", reportsTo: other.id });
+    await t.sql`update agents set chief_of_staff = true where id = 'bl-hidden'`;
+    expect((await list(await t.refOf("bl-hidden"))).statusCode).toBe(404);
+  });
+});
+
+describe("GET /api/agents/:ref/sessions: paging 51", () => {
+  test("51 sessions page as 50 plus a cursor that returns the last", async () => {
+    await insertAgent(t.sql, { id: "pg-par", handle: "pg-par" });
+    for (let i = 0; i < 51; i++) {
+      const n = String(i).padStart(2, "0");
+      await insertAgent(t.sql, {
+        id: `pg-${n}`,
+        handle: `pg-par-s${n}`,
+        kind: "session",
+        reportsTo: "pg-par",
+      });
+    }
+    // Four share an instant: the id breaks the tie, and a page boundary can fall between them.
+    await t.sql`update agents set last_activity_at = '2026-12-01T00:00:00Z'::timestamptz
+      + (substr(id, 4)::int / 5) * interval '1 minute' + interval '0.123456 seconds' where id like 'pg-%' and id <> 'pg-par'`;
+    const ref = await t.refOf("pg-par");
+    const first = await req("GET", `/api/agents/${ref}/sessions`);
+    expect(first.json().rows).toHaveLength(50);
+    expect(first.json().counts).toEqual({ live: 51, ended: 0 });
+    const second = await req(
+      "GET",
+      `/api/agents/${ref}/sessions?cursor=${encodeURIComponent(first.json().nextCursor)}`,
+    );
+    expect(second.json().rows).toHaveLength(1);
+    expect(second.json().nextCursor).toBeNull();
+    const all = [...first.json().rows, ...second.json().rows].map((r: { id: string }) => r.id);
+    expect(new Set(all).size).toBe(51);
   });
 });

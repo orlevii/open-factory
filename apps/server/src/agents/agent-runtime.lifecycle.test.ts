@@ -354,54 +354,6 @@ test("background events after the last result don't open a turn; exited closes a
   expect(rt.live().status).toBe("hibernated");
 });
 
-test("a turn end records the last assistant entry's uuid as end_entry_id; an exit's close records none", async () => {
-  await send("x");
-  const p = driver.last;
-  p.emit(ev.session(), ev.turn(), ev.text("hi"));
-  await rt.settled();
-  await h.reply(); // answered: no end-of-loop reminder
-  p.emit(ev.usage(), ev.end({ endEntryId: "entry-uuid-1" }));
-  await rt.settled();
-  const [closed] =
-    await t.sql`select end_entry_id from turns where agent_id = ${agentId} and ended_at is not null`;
-  expect(closed).toEqual({ end_entry_id: "entry-uuid-1" });
-  // A turn the process exit closes was not completed: no anchor.
-  p.emit(ev.turn());
-  await rt.settled();
-  p.exit(1, "boom");
-  await rt.settled();
-  const rows =
-    await t.sql`select terminal_reason, end_entry_id from turns where agent_id = ${agentId} order by started_at`;
-  expect(rows).toEqual([
-    { terminal_reason: "completed", end_entry_id: "entry-uuid-1" },
-    { terminal_reason: "process_exited", end_entry_id: null },
-  ]);
-});
-
-test("an interrupted turn records no anchor; the fork uses the turn before it", async () => {
-  await send("x");
-  const p = driver.last;
-  p.emit(ev.session(), ev.turn(), ev.text("hi"));
-  await rt.settled();
-  await h.reply();
-  p.emit(ev.usage(), ev.end({ endEntryId: "entry-uuid-1" }));
-  await rt.settled();
-  // The mapper gives an interrupted turn's end no anchor (spec §7.5, Q89).
-  p.emit(ev.turn(), ev.usage(), ev.end({ isError: true, terminalReason: "aborted_tools" }));
-  await rt.settled();
-  const rows =
-    await t.sql`select terminal_reason, end_entry_id from turns where agent_id = ${agentId} order by started_at`;
-  expect(rows).toEqual([
-    { terminal_reason: "completed", end_entry_id: "entry-uuid-1" },
-    { terminal_reason: "aborted_tools", end_entry_id: null },
-  ]);
-  // The fork's anchor is the last closed turn that has one: the interrupted turn after it is skipped.
-  const [anchor] =
-    await t.sql`select end_entry_id from turns where agent_id = ${agentId} and ended_at is not null
-      and end_entry_id is not null order by started_at desc limit 1`;
-  expect(anchor).toEqual({ end_entry_id: "entry-uuid-1" });
-});
-
 test("unexpected exit mid-turn: open turn closed as process_exited; the recovery attempt resumes the session", async () => {
   await send("x");
   driver.last.emit(ev.session("sess-5"), ev.turn());

@@ -43,7 +43,6 @@ export const NEW_SESSION = {
   handleShortCode: "a short code is added.",
   pending: "Starting…",
   failed: "Couldn't start the session. Try again.",
-  restoreIt: "Restore it",
 } as const;
 
 /** "A session of @of-cpo for one topic…" (design §9), as the parts around the handles: `[before, mid, after]`. */
@@ -88,10 +87,6 @@ export const nameTooLong = (limit: number, parentHandle: string) =>
     : limit < NAME_MAX
       ? `Use ${limit} characters or fewer with @${parentHandle}-`
       : `Use ${NAME_MAX} characters or fewer.`;
-export const liveConflict = (name: string) =>
-  `There's already a session called ${name}. Pick another name.`;
-export const archivedConflict = (name: string) => `There's an ended session called ${name}.`;
-export const handleTaken = (handle: string) => `@${handle} was just taken. Pick another name.`;
 export const noCompletedTurn = (sourceHandle: string) =>
   `@${sourceHandle} can start a session once it finishes a turn.`;
 
@@ -243,7 +238,7 @@ export const SESSIONS_SECTION = {
 
 /** How an archived row says it ended, short (design §9): "handed back", "ended by Or", "ended with @of-cpo". */
 export function shortHow(
-  row: { endedHow?: SessionEndedHow; endedByName?: string },
+  row: { endedHow?: SessionEndedHow | "was_main"; endedByName?: string },
   parentHandle: string,
 ): string {
   switch (row.endedHow) {

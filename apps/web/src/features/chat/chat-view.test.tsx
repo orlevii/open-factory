@@ -1789,6 +1789,33 @@ test("a deleted session is its stored name, marked, with no link", async () => {
   expect(document.querySelector("[data-action-row] a")).toBeNull();
 });
 
+test("a row that moves from waiting on a session to redirected to its main re-renders without Waiting", async () => {
+  let moved = false;
+  stubChatApi({
+    principals: [principal(SESSION_REF, "of-cpo-pricing")],
+    chat: () =>
+      page([
+        mine(
+          1,
+          moved
+            ? { state: "delivered", redirectedFrom: { ref: SESSION_REF } }
+            : { state: "pending" },
+        ),
+      ]),
+  });
+  const { queryClient } = renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  await screen.findByText("Waiting for Dev agent's current step");
+  expect(document.querySelector("[data-redirect-mark]")).toBeNull();
+  moved = true;
+  act(() => onChatChanged(queryClient, { type: "chat_changed", agent: refFor("dev") }));
+  await waitFor(() =>
+    expect(screen.queryByText("Waiting for Dev agent's current step")).toBeNull(),
+  );
+  expect(lineOf(document.querySelector("[data-redirect-mark]") as HTMLElement)).toBe(
+    "For @of-cpo-pricing (ended)",
+  );
+});
+
 test("a redirected message shows For @of-cpo-pricing (ended) above its body; an ordinary one none", async () => {
   stubChatApi({
     principals: [principal(SESSION_REF, "of-cpo-pricing")],

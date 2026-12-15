@@ -13,19 +13,18 @@ import { type QueryClient, queryOptions, skipToken } from "@tanstack/react-query
 import { z } from "zod";
 
 type Running = { count: number };
-const fetchList = (ended: "exclude" | "only" | "sessions") =>
+const fetchList = (ended: "exclude" | "only") =>
   apiFetch(`/api/agents?ended=${ended}`, { schema: agentListSchema });
 
 /** Key prefix ["agents"] covers every list variant, so one invalidation refreshes them all. Each
  *  fetch also refreshes the team-wide running count (UI design §4), and the ended list whether
  *  older ended agents exist beyond the newest 200 it holds (S7 UI design §3). */
-export const agentsListQueryOptions = (ended: "exclude" | "only" | "sessions" = "exclude") =>
+export const agentsListQueryOptions = (ended: "exclude" | "only" = "exclude") =>
   queryOptions({
     queryKey: ["agents", ended],
     queryFn: async ({ client }) => {
       const r = await fetchList(ended);
       client.setQueryData<Running>(runningQueryKey, r.running);
-      // The archived sessions' list (the palette's) has its own `more`: it never sets the ended list's.
       if (ended === "only") client.setQueryData<boolean>(endedMoreQueryKey, r.more);
       return r.agents;
     },

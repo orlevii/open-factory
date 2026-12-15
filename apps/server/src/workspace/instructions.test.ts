@@ -685,10 +685,10 @@ const sessionInput: InstructionsInput = {
   kind: "session",
 };
 
-test("a session is introduced as an agent session of its parent and gets the Your topic block, last line the git note", () => {
+test("a session's topic section says start_session starts from main's conversation", () => {
   const md = build(sessionInput);
   expect(md).toContain(
-    `You are ${T("lead-pricing")}, an agent session of ${T("lead")} that owns one topic. Your brief is your first message.`,
+    `You are ${T("lead-pricing")}, a session of ${T("lead")} that owns one topic. Your first message is your brief.`,
   );
   expect(md).not.toContain("a persistent agent in a Brownie team");
   expect(md).toContain(`- Manager: ${T("lead")} (Team Lead)`);
@@ -700,12 +700,11 @@ test("a session is introduced as an agent session of its parent and gets the You
     [
       "## Your topic",
       "- You own this topic: talk to the people, create the tasks and get the replies yourself. Nothing is routed to you; people write to the agent that owns the topic.",
-      `- Files are the truth. Re-read them before you decide: ${P} and other sessions work in the same files.`,
+      `- Files are the truth. Re-read them before you decide: ${P} and its other sessions work in the same files.`,
       `- You have ${P}'s authority on this topic. Tell ${P} only about a block, a decision above ${P}'s own authority, a decision that changes another topic, and the result.`,
       "- A decision made with a human in the conversation is yours; don't send it up.",
-      `- When the topic is done, write the result to files, tell ${P} the result with \`send_message\` (and the human who asked, if one did), then archive yourself with \`mcp__brownie__archive_agent\`.`,
-      `- You can start a session for a sub-topic with \`start_session\`; it will report to ${P}, like you.`,
-      '- Use "agent session" wherever git branches are also in play.',
+      `- When the topic is done, write the result to files, tell ${P} the result with \`send_message\` (and the human who asked, if one did), then end yourself with \`mcp__brownie__archive_agent\`.`,
+      `- You can start another session with \`start_session\`; it starts from ${P}'s conversation (or empty), not yours, so put what it needs from you in the brief. It reports to ${P}, like you.`,
       "",
     ].join("\n"),
   );
@@ -716,14 +715,14 @@ test("a session is introduced as an agent session of its parent and gets the You
   expect(md).not.toContain("## Sessions");
 });
 
-test("a parent that may have sessions gets the Sessions block; a Chief of Staff, a spawned agent and a harness without sessions don't", () => {
+test("main's instructions describe start_session with from main and empty", () => {
   const md = build(input);
   const at = md.indexOf("## Sessions");
   const block = md.slice(at, md.indexOf("\n## ", at + 1));
   expect(block).toBe(
     [
       "## Sessions",
-      "- Start an agent session for a topic that will take its own conversation: `mcp__brownie__start_session(name, brief)`. It starts knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back.",
+      '- Start a session for a topic that will take its own conversation: `mcp__brownie__start_session(brief, name?, from?)`. `from: "main"` (the default) starts it knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back. `from: "empty"` starts a fresh conversation in the same workspace, files and memory; give it the whole context in the brief.',
       "- A session tells you only blocks, decisions above your authority and its result. Message it or read its session to check on it.",
       '- When someone raises a topic a session owns, point them to it ("I\'m on X. Talk to <@session>").',
       "- End a session with `mcp__brownie__archive_agent`, restore one with `mcp__brownie__unarchive_agent`.",

@@ -40,7 +40,6 @@ beforeEach(async () => {
     ref: t.seededRef("cpo"),
     cookie,
     sessionId: "sess-p",
-    endEntryId: "a-1",
   });
   const workdir = t.seededWorkdir("cpo");
   writeFile(
@@ -61,16 +60,16 @@ const procOf = async (handle: string) => {
 /** A session of cpo started by Or, whose first turn (the brief) has ended. */
 async function startSession(name: string) {
   const { session, started } = await t.app.sessions.start({
-    parent: cpo,
-    source: cpo,
+    agent: cpo,
+    from: "main",
     starter: { kind: "human", id: or.id },
     name,
-    brief: `Look into ${name}.`,
+    firstMessage: `Look into ${name}.`,
   });
   await started;
   const p = await procOf(session.handle);
   await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
-  p.emit(ev.session(`sess-${name}`), ev.turn(), ev.usage(), ev.end({ endEntryId: `${name}-1` }));
+  p.emit(ev.session(`sess-${name}`), ev.turn(), ev.usage(), ev.end());
   await (await runtimeOf(t.app, session.handle))?.settled();
   return { session, p };
 }
@@ -234,7 +233,7 @@ test("a session with a working spawned agent: confirm_required for a human and a
     t.app.agents.archive(session.ref, await agentActor(t.app.db, cpo.id)),
   ).rejects.toThrow(
     new OrgRefusedError(
-      "Archiving @cpo-pricing also ends: working spawned agents @cpo-pricing-kid. Call archive_agent again with confirm: true to archive them all.",
+      `Archiving @${session.handle} also ends: working spawned agents @cpo-pricing-kid. Call archive_agent again with confirm: true to archive them all.`,
     ),
   );
   expect((await archivedOf(session.id))?.archived_at).toBeNull();
@@ -271,11 +270,11 @@ test("a parent with live sessions: confirm_required lists them and their working
     });
   const refused = await archive();
   expect(refused.statusCode).toBe(409);
+  const listed = [hiring.handle, pricing.handle].sort();
   expect(refused.json().error).toEqual({
     code: "confirm_required",
-    message:
-      "Archiving @cpo also ends: sessions @cpo-hiring, @cpo-pricing; working spawned agents @cpo-pricing-kid. Call archive_agent again with confirm: true to archive them all.",
-    sessions: ["cpo-hiring", "cpo-pricing"],
+    message: `Archiving @cpo also ends: sessions @${listed.join(", @")}; working spawned agents @cpo-pricing-kid. Call archive_agent again with confirm: true to archive them all.`,
+    sessions: listed,
     working: ["cpo-pricing-kid"],
   });
   for (const id of [cpo.id, pricing.id, hiring.id])
@@ -659,12 +658,12 @@ test("when the parent is archived too, a message to the session is refused as ar
     expect.objectContaining({
       status: "refused",
       code: "archived",
-      reason: "@cpo-pricing is archived and can't receive messages.",
+      reason: `@${session.handle} is archived and can't receive messages.`,
     }),
   ]);
   const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
   const r = await t.app.tasks.comment(asOr, made.task.key, `<@${session.ref}> did you check it?`);
-  expect(r.notReached).toEqual([{ name: "cpo-pricing", reason: "archived" }]);
+  expect(r.notReached).toEqual([{ name: session.handle, reason: "archived" }]);
   await t.sql`update schedules set next_run_at = now() - interval '1 minute'
     where number = ${Number(item.key.slice(2))}`;
   await t.app.scheduler.tick();
@@ -1152,7 +1151,8 @@ test("after delete, a new session can take the same name, and the old mentions s
   const { session: old } = await archivedSession("pricing");
   expect((await del(old.ref)).statusCode).toBe(204);
   const { session: fresh } = await startSession("pricing");
-  expect(fresh.handle).toBe(old.handle);
+  expect(fresh.sessionName).toBe(old.sessionName);
+  expect(fresh.handle).not.toBe(old.handle);
   expect(fresh.ref).not.toBe(old.ref);
   const facing = await t.app.store.facing(
     { texts: [`<@${old.ref}> and <@${fresh.ref}>`] },
@@ -1225,17 +1225,372 @@ test("a live session can't be deleted, nor an archived agent that isn't a sessio
   expect(await tombstoneOf(solo.id)).toMatchObject({ handle: "solo", deleted: false });
 });
 
-test("the Ended list has no sessions; ended=sessions lists the archived ones, not deleted or live", async () => {
-  const { session: kept } = await archivedSession("pricing");
-  const { session: gone } = await archivedSession("legal");
+test("the Ended list has no sessions, and ended=sessions is refused", async () => {
+  await archivedSession("pricing");
   await startSession("live");
   await t.seedAgent({ handle: "solo" });
   await t.app.agents.archive(t.seededRef("solo"), human());
-  expect((await del(gone.ref)).statusCode).toBe(204);
   const list = async (ended: string) =>
-    (await t.app.inject({ method: "GET", url: `/api/agents?ended=${ended}`, headers: { cookie } }))
-      .json()
-      .agents.map((a: { ref: string }) => a.ref);
-  expect(await list("only")).toEqual([t.seededRef("solo")]);
-  expect(await list("sessions")).toEqual([kept.ref]);
+    t.app.inject({ method: "GET", url: `/api/agents?ended=${ended}`, headers: { cookie } });
+  expect((await list("only")).json().agents.map((a: { ref: string }) => a.ref)).toEqual([
+    t.seededRef("solo"),
+  ]);
+  expect((await list("sessions")).statusCode).toBe(400);
+});
+
+// Task 4.6: what is still waiting for an ended session moves to its main, as a send-time redirect would have written it.
+/** Rows waiting for `session` (pending, never read): Or's and an agent's message, a task update, and two notices. */
+async function waitingFor(session: { id: string; ref: string }) {
+  await t.seedAgent({ handle: "dev" });
+  const dev = (await agentRowOf(t.app, "dev")) as AgentRecord;
+  const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
+  const made = await t.app.tasks.create(asOr, { title: "Waiting task", assignee: cpo.ref });
+  const [task] = await t.sql<{ id: string }[]>`select id from tasks where title = 'Waiting task'`;
+  void made;
+  const to = session.id;
+  await t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body, created_at)
+    values ('w-human', 'message', ${or.id}, ${to}, ${[to]}, 'body w-human', now() - interval '1 hour'),
+           ('w-agent', 'message', ${dev.id}, ${to}, ${[to]}, 'body w-agent', now() - interval '1 hour')`;
+  await t.sql`insert into messages (id, kind, to_id, task_id, notice, body, created_at)
+    values ('w-task', 'task_update', ${to}, ${task?.id ?? ""}, 'edited', 'body w-task', now() - interval '1 hour')`;
+  await t.sql`insert into messages (id, kind, to_id, notice, body, created_at)
+    values ('w-notice', 'system', ${to}, 'config_changed', 'body w-notice', now() - interval '1 hour')`;
+  await t.sql`insert into messages (id, kind, to_id, subject_agent_id, notice, body, created_at)
+    values ('w-peer', 'peer_left', ${to}, ${dev.id}, 'left', 'body w-peer', now() - interval '1 hour')`;
+}
+const stateOf = (id: string) =>
+  t.sql<
+    {
+      to_id: string;
+      redirected_from: string | null;
+      state: string;
+      from_id: string | null;
+      body: string;
+      recipient_ids: string[] | null;
+      created_at: number;
+    }[]
+  >`select to_id, redirected_from, state, from_id, body, recipient_ids,
+      (extract(epoch from created_at) * 1000)::float8 as created_at from messages where id = ${id}`.then(
+    (r) => r[0],
+  );
+const WAITING = ["w-human", "w-agent", "w-task", "w-notice", "w-peer"];
+const snapshotOf = async () =>
+  Object.fromEntries(await Promise.all(WAITING.map(async (id) => [id, await stateOf(id)])));
+
+test.each([
+  ["a person ends it", (s: { ref: string }) => t.app.agents.archive(s.ref, human())],
+  ["Brownie's idle end", (s: { id: string }) => t.app.agents.archiveByServer(s.id)],
+  [
+    "its own hand-back",
+    async (s: { ref: string }, p: FakeProcess) => {
+      const r = await callTool(url, tokenOf(p), "archive_agent", { target: `<@${s.ref}>` });
+      expect(r.isError).not.toBe(true);
+    },
+  ],
+])(
+  "ending a session moves its pending messages to main, marked redirected from it: %s",
+  async (_n, end) => {
+    const { session, p } = await startSession("pricing");
+    await waitingFor(session);
+    // Main's hand-over is its own tests': here the moved rows stay pending, so where they are is what is read.
+    vi.spyOn(t.app.runtimes, "deliver").mockResolvedValue(undefined);
+    const before = await snapshotOf();
+    await end(session as never, p as never);
+    const after = await snapshotOf();
+    for (const id of ["w-human", "w-agent", "w-task"]) {
+      expect(after[id]).toEqual({
+        ...before[id],
+        to_id: cpo.id,
+        redirected_from: session.id,
+        state: "pending",
+        recipient_ids: before[id]?.recipient_ids ? [cpo.id] : null,
+      });
+    }
+    // The notices about the session itself mean nothing to main.
+    expect(after["w-notice"]).toEqual({ ...before["w-notice"], state: "cancelled" });
+    expect(after["w-peer"]).toEqual({ ...before["w-peer"], state: "cancelled" });
+  },
+);
+
+test("a message already written to the session's process (delivered_event_seq set, still pending before session_started) isn't moved or cancelled, so main never gets it twice", async () => {
+  const { session } = await startSession("pricing");
+  await waitingFor(session);
+  await t.sql`update messages set delivered_event_seq = 5 where id = 'w-human'`;
+  vi.spyOn(t.app.runtimes, "deliver").mockResolvedValue(undefined);
+  const before = await snapshotOf();
+  await t.app.agents.archive(session.ref, human());
+  const after = await snapshotOf();
+  expect(after["w-human"]).toEqual(before["w-human"]);
+  expect(after["w-agent"]).toMatchObject({ to_id: cpo.id, redirected_from: session.id });
+  // The session's runtime marks its batch delivered afterwards: it can only flip its own rows.
+  await t.app.store.markDelivered(["w-human", "w-agent"], undefined, session.id);
+  expect((await stateOf("w-human"))?.state).toBe("delivered");
+  expect((await stateOf("w-agent"))?.state).toBe("pending");
+});
+
+test("the parent cascade moves nothing", async () => {
+  const { session } = await startSession("pricing");
+  await waitingFor(session);
+  const before = await snapshotOf();
+  await t.app.agents.archive(cpo.ref, human(), { confirm: true });
+  expect((await archivedOf(session.id))?.archived_with_parent).toBe(true);
+  expect(await snapshotOf()).toEqual(before);
+});
+
+test("a message the session already read isn't moved; notices about the session are cancelled, not moved", async () => {
+  const { session } = await startSession("pricing");
+  await waitingFor(session);
+  await t.sql`update messages set state = 'delivered', delivered_at = now() where id = 'w-human'`;
+  const before = await snapshotOf();
+  await t.app.agents.archive(session.ref, human());
+  const after = await snapshotOf();
+  expect(after["w-human"]).toEqual(before["w-human"]);
+  expect(after["w-notice"]).toMatchObject({
+    to_id: session.id,
+    state: "cancelled",
+    redirected_from: null,
+  });
+  expect(after["w-agent"]).toMatchObject({ to_id: cpo.id, redirected_from: session.id });
+});
+
+test("restoring the session moves nothing back; a new message to it is its own", async () => {
+  const { session } = await startSession("pricing");
+  await waitingFor(session);
+  await t.app.agents.archive(session.ref, human());
+  const moved = await snapshotOf();
+  await t.app.agents.unarchive(session.ref, human());
+  const p = await procOf(session.handle);
+  await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
+  expect(await snapshotOf()).toEqual(moved);
+  const sent = await t.app.router.send(
+    { userId: or.id, handle: "or" },
+    [`<@${session.ref}>`],
+    "Welcome back",
+    false,
+  );
+  expect(sent.results[0]).toMatchObject({ status: "queued" });
+  const [own] = await t.sql<{ to_id: string; redirected_from: string | null }[]>`
+    select to_id, redirected_from from messages where body = 'Welcome back'`;
+  expect(own).toEqual({ to_id: session.id, redirected_from: null });
+  // Nothing the session read after its restore is a moved row.
+  const got = driver
+    .startsOf(session.handle)
+    .flatMap((x) => x.sent.flat())
+    .map((m) => m.parts.map((part) => part.body).join(""))
+    .join("\n");
+  expect(got).not.toContain("body w-human");
+});
+
+/** Backends waiting on a row lock whose statement matches `like`. */
+const lockWaiters = async (like: string) =>
+  (
+    await t.sql`select 1 from pg_stat_activity
+      where wait_event_type = 'Lock' and query ilike ${`%${like}%`} and pid <> pg_backend_pid()`
+  ).length;
+
+test.each([
+  ["the send gets the locks first, so the end moves its row", "send"],
+  ["the end gets the locks first, so the send is redirected", "end"],
+] as const)("a send racing the End reaches main once: %s", async (_n, first) => {
+  const { session } = await startSession("pricing");
+  // Handing over is out of this test: the rows stay pending, so where they are is what is read.
+  vi.spyOn(t.app.runtimes, "deliver").mockResolvedValue(undefined);
+  // Something holds both agents' rows (as an End in flight would); the first to queue behind it gets them first.
+  let release = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let holding = () => {};
+  const isHolding = new Promise<void>((r) => {
+    holding = r;
+  });
+  const holder = t.sql.begin(async (sql) => {
+    await sql`select id from agents where id in (${cpo.id}, ${session.id}) order by id for no key update`;
+    holding();
+    await held;
+  });
+  await isHolding;
+  const send = () =>
+    t.app.router
+      .send({ userId: or.id, handle: "or" }, [`<@${session.ref}>`], "Racing", false)
+      .then((r) => r.results[0]);
+  const end = () => t.app.agents.archive(session.ref, human());
+  let result: Promise<unknown>;
+  let ended: Promise<unknown>;
+  if (first === "send") {
+    result = send();
+    await vi.waitFor(async () => expect(await lockWaiters("for share")).toBe(1));
+    ended = end();
+    await vi.waitFor(async () => expect(await lockWaiters("for no key update")).toBe(1));
+  } else {
+    ended = end();
+    await vi.waitFor(async () => expect(await lockWaiters("for no key update")).toBe(1));
+    result = send();
+    await vi.waitFor(async () => expect(await lockWaiters("for share")).toBe(1));
+  }
+  release();
+  await holder;
+  const [r] = (await Promise.all([result, ended])) as [Record<string, unknown>, unknown];
+  expect(r).toMatchObject({ status: "queued" });
+  const rows = await t.sql<{ to_id: string; redirected_from: string | null; state: string }[]>`
+    select to_id, redirected_from, state from messages where body = 'Racing'`;
+  expect(rows).toEqual([{ to_id: cpo.id, redirected_from: session.id, state: "pending" }]);
+});
+
+test("a send naming a session and its main, the session ended between resolve and lock, writes one row to main", async () => {
+  const { session } = await startSession("pricing");
+  vi.spyOn(t.app.runtimes, "deliver").mockResolvedValue(undefined);
+  let release = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let holding = () => {};
+  const isHolding = new Promise<void>((r) => {
+    holding = r;
+  });
+  const holder = t.sql.begin(async (sql) => {
+    await sql`select id from agents where id in (${cpo.id}, ${session.id}) order by id for no key update`;
+    holding();
+    await held;
+  });
+  await isHolding;
+  const ended = t.app.agents.archive(session.ref, human());
+  await vi.waitFor(async () => expect(await lockWaiters("for no key update")).toBe(1));
+  const result = t.app.router.send(
+    { userId: or.id, handle: "or" },
+    [`<@${session.ref}>`, "@cpo"],
+    "Both",
+    false,
+  );
+  await vi.waitFor(async () => expect(await lockWaiters("for share")).toBe(1));
+  release();
+  await holder;
+  const [r] = await Promise.all([result, ended]);
+  expect(r.results).toHaveLength(2);
+  const rows = await t.sql<{ to_id: string; redirected_from: string | null }[]>`
+    select to_id, redirected_from from messages where body = 'Both'`;
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.to_id).toBe(cpo.id);
+});
+
+test("with main not live, the End moves nothing: the rows stay pending on the ended session (Q74)", async () => {
+  const { session } = await startSession("pricing");
+  await t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body)
+    values ('w-stay', 'message', ${or.id}, ${session.id}, ${[session.id]}, 'Stays')`;
+  await t.sql`update agents set archived_at = now() where id = ${cpo.id}`;
+  await t.app.agents.archive(session.ref, human());
+  const [row] = await t.sql<{ to_id: string; state: string; redirected_from: string | null }[]>`
+    select to_id, state, redirected_from from messages where id = 'w-stay'`;
+  expect(row).toEqual({ to_id: session.id, state: "pending", redirected_from: null });
+});
+
+/** The rendered envelope of a message main was handed, with what differs per session and per row blanked out. */
+const shapeOf = (m: BrownieMessage, s: { ref: string; handle: string }) =>
+  renderEnvelopes([m])
+    .replaceAll(mentionOfAgent(s), "<SESSION>")
+    .replace(/ (id|at|time|ts|seq)="[^"]*"/g, "");
+
+test("main receives a moved message exactly as a send-time redirect, and a running main reads it in its next batch", async () => {
+  const { session } = await startSession("pricing");
+  const other = await archivedSession("other");
+  await t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body)
+    values ('w-moved', 'message', ${or.id}, ${session.id}, ${[session.id]}, 'Is the price final?')`;
+  await t.app.agents.archive(session.ref, human());
+  const moved = await parentGot(
+    (x) => x.kind === "message" && x.redirectedFrom === mentionOfAgent(session),
+  );
+  await t.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [other.session.ref], body: "Is the price final?", urgent: false },
+  });
+  const sent = await parentGot(
+    (x) => x.kind === "message" && x.redirectedFrom === mentionOfAgent(other.session),
+  );
+  const text = renderEnvelopes([moved.m]);
+  expect(text).toContain(` for="${mentionOfAgent(session)}"`);
+  expect(text).toContain(`\n(for ${mentionOfAgent(session)}, archived) Is the price final?\n`);
+  expect(shapeOf(moved.m, session)).toBe(shapeOf(sent.m, other.session));
+});
+
+test("a hibernated main is woken by moved messages", async () => {
+  const { session } = await startSession("pricing");
+  await t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body)
+    values ('w-wake', 'message', ${or.id}, ${session.id}, ${[session.id]}, 'Wake main')`;
+  await (await runtimeOf(t.app, "cpo"))?.stop({ graceMs: 1000, termWaitMs: 2000 });
+  const starts = driver.startsOf("cpo").length;
+  await t.app.agents.archive(session.ref, human());
+  await vi.waitFor(() => expect(driver.startsOf("cpo").length).toBeGreaterThan(starts));
+  const { m } = await parentGot((x) => x.parts.some((part) => part.body === "Wake main"));
+  expect(m.redirectedFrom).toBe(mentionOfAgent(session));
+});
+
+test("the sender's chat shows a moved message as redirected to main, not Waiting, and the human sender is told", async () => {
+  const { session } = await startSession("pricing");
+  const other = await archivedSession("other");
+  await t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body)
+    values ('w-chat', 'message', ${or.id}, ${session.id}, ${[session.id]}, 'Moved words')`;
+  const frames: unknown[] = [];
+  t.app.bus.subscribeUser(or.id, (f) => frames.push(f));
+  await t.app.agents.archive(session.ref, human());
+  await t.app.inject({
+    method: "POST",
+    url: "/api/messages",
+    headers: { cookie },
+    payload: { to: [other.session.ref], body: "Sent words", urgent: false },
+  });
+  const chat = async (ref: string) =>
+    (
+      (
+        await t.app.inject({ method: "GET", url: `/api/agents/${ref}/chat`, headers: { cookie } })
+      ).json() as ChatPage
+    ).entries;
+  const rowOf = async (body: string) =>
+    (await chat(cpo.ref)).find((e) => e.kind === "message" && e.body === body);
+  const moved = await rowOf("Moved words");
+  const sent = await rowOf("Sent words");
+  expect(moved).toMatchObject({
+    redirectedFrom: { ref: session.ref },
+    recipients: [{ ref: cpo.ref }],
+  });
+  expect(Object.keys(moved ?? {}).sort()).toEqual(Object.keys(sent ?? {}).sort());
+  // Not in the ended session's own chat any more.
+  expect(
+    (await chat(session.ref)).some((e) => e.kind === "message" && e.body === "Moved words"),
+  ).toBe(false);
+  expect(frames).toEqual(
+    expect.arrayContaining([
+      { type: "chat_changed", agent: session.ref },
+      { type: "chat_changed", agent: cpo.ref },
+    ]),
+  );
+});
+
+test("a message written to the session's process before session_started, then End: the exit re-pends it and it moves to main once", async () => {
+  const { session, started } = await t.app.sessions.start({
+    agent: cpo,
+    from: "main",
+    starter: { kind: "human", id: or.id },
+    name: "pricing",
+    firstMessage: "Look into pricing.",
+  });
+  await started;
+  const p = await procOf(session.handle);
+  await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
+  const [first] = await t.sql<{ id: string; seq: number | null; state: string }[]>`
+    select id, delivered_event_seq as seq, state from messages where to_id = ${session.id}`;
+  expect(first?.seq).not.toBeNull(); // written to the process, session_started not seen
+  vi.spyOn(t.app.runtimes, "deliver").mockResolvedValue(undefined);
+  await t.app.agents.archive(session.ref, human());
+  await vi.waitFor(async () => {
+    const r = await stateOf(first?.id ?? "");
+    expect(r).toMatchObject({ to_id: cpo.id, redirected_from: session.id, state: "pending" });
+  });
+  const left =
+    await t.sql`select id from messages where to_id = ${session.id} and state = 'pending'`;
+  expect(left).toEqual([]);
+  const copies =
+    await t.sql`select id from messages where body = ${(await stateOf(first?.id ?? ""))?.body ?? ""}`;
+  expect(copies).toHaveLength(1);
 });

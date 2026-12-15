@@ -67,6 +67,8 @@ export interface RuntimesDeps {
   forward: (f: Forward) => Promise<void>;
   /** B2 §7.5 step 5: a forked session's first-turn check (the SessionService's), passed to every runtime. */
   forkGuard?: RuntimeDeps["forkGuard"];
+  /** A From-main session's kept-snapshot fork when a start finds none pending (the SessionService's). */
+  keptFork?: RuntimeDeps["keptFork"];
   /** The server's own env; only its PATH and HOME reach the version check. */
   serverEnv?: NodeJS.ProcessEnv;
   /**
@@ -357,6 +359,7 @@ export class AgentRuntimes {
         : {}),
       forward: this.d.forward,
       ...(this.d.forkGuard ? { forkGuard: this.d.forkGuard } : {}),
+      ...(this.d.keptFork ? { keptFork: this.d.keptFork } : {}),
       slots: this.supervisor,
       ...(this.d.localRuntimeAllowed ? { localRuntimeAllowed: this.d.localRuntimeAllowed } : {}),
       ...(this.d.journal ? { journal: this.d.journal } : {}),

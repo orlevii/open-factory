@@ -25,8 +25,8 @@ import {
   queueItemResponseSchema,
   restartAgentBodySchema,
   restartAgentResponseSchema,
-  sessionHandleCheckSchema,
   sessionInfoSchema,
+  sessionListQuerySchema,
   sessionListSchema,
   startSessionBodySchema,
   stopCronsResponseSchema,
@@ -54,12 +54,11 @@ import {
   NotSenderError,
 } from "../agents/message-cancel.ts";
 import { restartChanges, restartRuntimeAllowed } from "../agents/restart-changes.ts";
-import { ownerRef, workspaceOwner } from "../agents/workspace-owner.ts";
+import { ownerRef } from "../agents/workspace-owner.ts";
 import { signedInUser } from "../auth/scope.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import { principalById } from "../principals/principal-store.ts";
-import { handleHolderOf, previewSessionHandle } from "../sessions/handle.ts";
 import { NO_AGENT_AT_REF, refParams, refSchema } from "./ref-params.ts";
 import { parseDays } from "./usage.ts";
 
@@ -259,28 +258,10 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       .send(avatar.body);
   });
 
-  // B2 §10: the Session sheet's blur check. A session's own sessions go to its owner's handle, so the owner's is checked.
-  app.get(
-    "/api/agents/:ref/sessions/handle",
-    {
-      schema: {
-        params: refParams,
-        querystring: z.object({ name: z.string().optional() }),
-        response: { 200: sessionHandleCheckSchema },
-      },
-    },
-    async (req, reply) => {
-      const row = await app.store.agentByRef(req.params.ref, req.viewer);
-      if (!row) return notFound(reply);
-      const owner = await principalById(app.db, workspaceOwner(row));
-      if (!owner) return notFound(reply);
-      return previewSessionHandle(owner.handle, req.query.name, handleHolderOf(app.db));
-    },
-  );
-
   /**
-   * B2 §7.2: a human's Session request. The parent must be visible to them; asked of a session, the new one is its sibling
-   * (forked from that session's conversation, reporting to its parent). The brief becomes the human's message to the session.
+   * Spec §7: a human's Session request. The agent must be visible to them; asked of a session, it resolves to its agent
+   * (a session is always a sibling, and From main is main's conversation). Nothing is required; a first message becomes
+   * the human's message to the session.
    */
   app.post(
     "/api/agents/:ref/sessions",
@@ -298,25 +279,31 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
         source.kind === "session" ? await app.store.agentByIdSystem(source.reportsTo) : source;
       if (!parent) return notFound(reply);
       const { session } = await app.sessions.start({
-        parent,
-        source,
+        agent: parent,
         starter: { kind: "human", id: signedInUser(req).id },
+        from: req.body.from,
         ...(req.body.name !== undefined ? { name: req.body.name } : {}),
-        brief: req.body.brief,
+        ...(req.body.firstMessage !== undefined ? { firstMessage: req.body.firstMessage } : {}),
       });
       return reply.code(201).send({ agent: await app.agents.summary(session.ref, req.viewer) });
     },
   );
 
-  // B3 §10: a parent's Sessions section: live by latest activity, archived newest end first, deleted ones left out.
+  // Spec §7.1: a page of an agent's live or ended sessions, searchable, with the counts of both; deleted ones are left out.
   app.get(
     "/api/agents/:ref/sessions",
-    { schema: { params: refParams, response: { 200: sessionListSchema } } },
-    async (req) => app.agents.sessionList(req.params.ref, req.viewer),
+    {
+      schema: {
+        params: refParams,
+        querystring: sessionListQuerySchema,
+        response: { 200: sessionListSchema },
+      },
+    },
+    async (req) => app.agents.sessionList(req.params.ref, req.viewer, req.query),
   );
 
-  // B2 §10: a session's brief, who started it (the sender of its brief, B3 Q111) and when; `firstMessageId` is the brief's
-  // message. A session whose brief was refused has neither.
+  // Spec §7: who started a session (the `started_by` column, whoever wrote first), when and from where, and its first
+  // message: derived, the earliest message to it from anyone. A session with none yet has `firstMessage` null.
   app.get(
     "/api/agents/:ref/session-info",
     { schema: { params: refParams, response: { 200: sessionInfoSchema } } },
@@ -325,23 +312,27 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       if (!row) return notFound(reply);
       if (row.kind !== "session")
         return err(reply, 409, "not_a_session", "This agent isn't a session.");
-      const first = await app.store.briefOf(row.id);
+      const first = await app.store.firstMessageOf(row.id);
       let startedBy: z.infer<typeof sessionInfoSchema>["startedBy"] = null;
-      if (first?.fromKind === "human") {
-        const [u] = await app.db
-          .select({ name: schema.users.name })
-          .from(schema.users)
-          .where(eq(schema.users.id, first.fromId));
-        startedBy = { kind: "human", name: u?.name ?? "" };
-      } else if (first) {
-        const p = await principalById(app.db, first.fromId);
-        if (p) startedBy = { kind: "agent", ref: p.ref, handle: p.handle };
+      if (row.startedBy) {
+        const p = await principalById(app.db, row.startedBy);
+        if (p?.kind === "human") {
+          const [u] = await app.db
+            .select({ name: schema.users.name })
+            .from(schema.users)
+            .where(eq(schema.users.id, p.id));
+          startedBy = { kind: "human", name: u?.name ?? "" };
+        } else if (p) startedBy = { kind: "agent", ref: p.ref, handle: p.handle };
       }
+      const from = row.startedFrom;
+      const startedFrom: "main" | "empty" | null =
+        from === "main" ? "main" : from === "empty" ? "empty" : null;
       return {
-        brief: row.brief ?? "",
         startedBy,
         startedAt: row.createdAt.toISOString(),
-        firstMessageId: first?.id ?? null,
+        startedFrom,
+        wasMainUntil: row.wasMainUntil?.toISOString() ?? null,
+        firstMessage: first ? { id: first.id, body: first.body, at: first.at.toISOString() } : null,
       };
     },
   );

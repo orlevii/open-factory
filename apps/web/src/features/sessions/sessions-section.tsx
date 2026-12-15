@@ -41,8 +41,7 @@ const keyOf = (r: SessionRow) => r.ref;
 const stay = (r: SessionRow) => r;
 const byActivity = (a: SessionRow, b: SessionRow) =>
   b.lastActivityAt.localeCompare(a.lastActivityAt);
-const byEnded = (a: SessionRow, b: SessionRow) =>
-  (b.archivedAt ?? "").localeCompare(a.archivedAt ?? "");
+const byEnded = (a: SessionRow, b: SessionRow) => (b.endedAt ?? "").localeCompare(a.endedAt ?? "");
 
 /**
  * A "Show N more" ghost button, its label on the row names' edge: pulled back by its 11px of padding and border, or,
@@ -73,7 +72,7 @@ function ShowMore({
 export function LiveSessionRow({ row, parentHandle }: { row: SessionRow; parentHandle: string }) {
   const name = sessionName(row);
   const status = statusLabel(row.status, "short").toLowerCase();
-  const message = row.lastMessage?.body;
+  const message = row.latestToMain?.body;
   return (
     <li>
       <Link
@@ -132,13 +131,14 @@ function sessionAgent(row: SessionRow, parent: AgentSummary): AgentSummary {
     effort: null,
     reports: 0,
     sessionCount: 0,
+    canStartFromMain: false,
     session: {
       name: row.name,
       firstLine: "",
       parentRef: parent.ref,
       startedAt: row.lastActivityAt,
       parentArchived: parent.archivedAt !== null,
-      endedHow: row.endedHow,
+      endedHow: row.endedHow === "was_main" ? undefined : row.endedHow,
       endedByName: row.endedByName,
     },
     openTasks: 0,
@@ -147,7 +147,7 @@ function sessionAgent(row: SessionRow, parent: AgentSummary): AgentSummary {
     credential: null,
     projects: [],
     depth: parent.depth + 1,
-    archivedAt: row.archivedAt ?? null,
+    archivedAt: row.endedAt ?? null,
     restartPending: false,
     restartWaitingOn: 0,
     restartChanges: [],
@@ -224,8 +224,8 @@ export function ArchivedSessionRow({
         />
       </div>
       <p className="text-[0.8125rem] text-muted-foreground">
-        {row.archivedAt
-          ? SESSIONS_SECTION.ended(shortDay(row.archivedAt), shortHow(row, parent.handle))
+        {row.endedAt
+          ? SESSIONS_SECTION.ended(shortDay(row.endedAt), shortHow(row, parent.handle))
           : null}
       </p>
       {blocked && (

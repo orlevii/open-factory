@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { HARNESSES } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -6,6 +7,7 @@ import {
   claudeProjectDir,
   claudeSession,
   completeTurn,
+  unfinishedSession,
   writeFile,
 } from "../../sessions/testing.ts";
 import { agentRowOf, makeTestApp, runtimeOf } from "../../test/helpers.ts";
@@ -158,13 +160,60 @@ test("two sessions named pricing get different handles", async () => {
   expect(b.json.session).not.toBe(a.json.session);
 });
 
-test("a session that hasn't finished its turn can't start one", async () => {
+test("start_session called from a session forks main's file, not the caller's", async () => {
   await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
   const p = await procOf(await handleNamed("pricing"));
-  expect(await startSession(tokenOf(p), { name: "x", brief: "y" })).toMatchObject({
+  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
+  await (await runtimeOf(t.app, await handleNamed("pricing")))?.settled();
+  const pricing = await agentRowOf(t.app, await handleNamed("pricing"));
+  const workdir = t.seededWorkdir("cpo");
+  // The caller's own file has a turn of its own, which the new session must not carry.
+  writeFile(
+    path.join(
+      claudeProjectDir(path.join(workdir, `.claude-config-${pricing?.ref}`), workdir),
+      "sess-b.jsonl",
+    ),
+    claudeSession("b-1"),
+  );
+  const r = await startSession(tokenOf(p), { name: "launch", brief: "Launch it." });
+  expect(r.err).toBe(false);
+  const q = await procOf(await handleNamed("launch"));
+  const launch = await agentRowOf(t.app, await handleNamed("launch"));
+  const { snapshotId } = q.opts.fork as { snapshotId: string };
+  const copy = readFileSync(
+    path.join(
+      claudeProjectDir(path.join(workdir, `.claude-config-${launch?.ref}`), workdir),
+      `${snapshotId}.jsonl`,
+    ),
+    "utf8",
+  );
+  expect(copy).toContain('"uuid":"a-1"');
+  expect(copy).not.toContain('"uuid":"b-1"');
+  expect(launch).toMatchObject({ reportsTo: lead.spec.agentId, startedBy: pricing?.id });
+});
+
+test("start_session with an unforkable main refuses, and from: empty starts a fresh session", async () => {
+  const workdir = t.seededWorkdir("cpo");
+  writeFile(
+    path.join(claudeProjectDir(path.join(workdir, ".claude-config"), workdir), "sess-p.jsonl"),
+    unfinishedSession(),
+  );
+  const refused = await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
+  expect(refused).toMatchObject({
     err: true,
-    text: "You can start a session once this turn ends.",
+    text: 'Couldn\'t start from main. Call start_session again with from: "empty" to start a fresh session.',
   });
+  expect(await t.sql`select id from agents where kind = 'session'`).toEqual([]);
+  const empty = await startSession(tokenOf(lead), {
+    name: "fresh",
+    brief: "All the context.",
+    from: "empty",
+  });
+  expect(empty.err).toBe(false);
+  const p = await procOf(await handleNamed("fresh"));
+  expect(p.opts.fork).toBeUndefined();
+  const fresh = await agentRowOf(t.app, await handleNamed("fresh"));
+  expect(fresh).toMatchObject({ startedFrom: "empty", startedBy: lead.spec.agentId });
 });
 
 test("a Chief of Staff, a spawned agent, or a Codex agent with sessions off doesn't see start_session", async () => {

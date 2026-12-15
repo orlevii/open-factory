@@ -132,6 +132,7 @@ function sessionAgent(row: SessionRow, parent: AgentSummary): AgentSummary {
     effort: null,
     reports: 0,
     sessionCount: 0,
+    canStartFromMain: false,
     session: {
       name: row.name,
       firstLine: "",

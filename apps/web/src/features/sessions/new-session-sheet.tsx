@@ -112,7 +112,7 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
       setPending(true);
       const snapshot = peekDraft(draftKey);
       const generation = draftGeneration();
-      const body = { brief, ...(trimmed ? { name: trimmed } : {}) };
+      const body = { firstMessage: brief, ...(trimmed ? { name: trimmed } : {}) };
       try {
         const agent = await startSession(spec.sourceRef, body);
         if (draftGeneration() !== generation) return;

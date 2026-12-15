@@ -258,8 +258,9 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
   });
 
   /**
-   * B2 §7.2: a human's Session request. The parent must be visible to them; asked of a session, the new one is its sibling
-   * (forked from that session's conversation, reporting to its parent). The brief becomes the human's message to the session.
+   * Spec §7: a human's Session request. The agent must be visible to them; asked of a session, it resolves to its agent
+   * (a session is always a sibling, and From main is main's conversation). Nothing is required; a first message becomes
+   * the human's message to the session.
    */
   app.post(
     "/api/agents/:ref/sessions",
@@ -277,11 +278,11 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
         source.kind === "session" ? await app.store.agentByIdSystem(source.reportsTo) : source;
       if (!parent) return notFound(reply);
       const { session } = await app.sessions.start({
-        parent,
-        source,
+        agent: parent,
         starter: { kind: "human", id: signedInUser(req).id },
+        from: req.body.from,
         ...(req.body.name !== undefined ? { name: req.body.name } : {}),
-        brief: req.body.brief,
+        ...(req.body.firstMessage !== undefined ? { firstMessage: req.body.firstMessage } : {}),
       });
       return reply.code(201).send({ agent: await app.agents.summary(session.ref, req.viewer) });
     },
@@ -294,8 +295,8 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     async (req) => app.agents.sessionList(req.params.ref, req.viewer),
   );
 
-  // B2 §10: a session's brief, who started it (the sender of its brief, B3 Q111) and when; `firstMessageId` is the brief's
-  // message. A session whose brief was refused has neither.
+  // Spec §7: who started a session (the `started_by` column, whoever wrote first), when and from where, and its first
+  // message: derived, the earliest message to it from anyone. A session with none yet has `firstMessage` null.
   app.get(
     "/api/agents/:ref/session-info",
     { schema: { params: refParams, response: { 200: sessionInfoSchema } } },
@@ -304,23 +305,27 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       if (!row) return notFound(reply);
       if (row.kind !== "session")
         return err(reply, 409, "not_a_session", "This agent isn't a session.");
-      const first = await app.store.briefOf(row.id);
+      const first = await app.store.firstMessageOf(row.id);
       let startedBy: z.infer<typeof sessionInfoSchema>["startedBy"] = null;
-      if (first?.fromKind === "human") {
-        const [u] = await app.db
-          .select({ name: schema.users.name })
-          .from(schema.users)
-          .where(eq(schema.users.id, first.fromId));
-        startedBy = { kind: "human", name: u?.name ?? "" };
-      } else if (first) {
-        const p = await principalById(app.db, first.fromId);
-        if (p) startedBy = { kind: "agent", ref: p.ref, handle: p.handle };
+      if (row.startedBy) {
+        const p = await principalById(app.db, row.startedBy);
+        if (p?.kind === "human") {
+          const [u] = await app.db
+            .select({ name: schema.users.name })
+            .from(schema.users)
+            .where(eq(schema.users.id, p.id));
+          startedBy = { kind: "human", name: u?.name ?? "" };
+        } else if (p) startedBy = { kind: "agent", ref: p.ref, handle: p.handle };
       }
+      const from = row.startedFrom;
+      const startedFrom: "main" | "empty" | null =
+        from === "main" ? "main" : from === "empty" ? "empty" : null;
       return {
-        brief: first?.body ?? "",
         startedBy,
         startedAt: row.createdAt.toISOString(),
-        firstMessageId: first?.id ?? null,
+        startedFrom,
+        wasMainUntil: row.wasMainUntil?.toISOString() ?? null,
+        firstMessage: first ? { id: first.id, body: first.body, at: first.at.toISOString() } : null,
       };
     },
   );

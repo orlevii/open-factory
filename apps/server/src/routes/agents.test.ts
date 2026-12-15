@@ -141,14 +141,15 @@ describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info",
   const session = (ref: string, payload: Record<string, unknown>) =>
     req("POST", `/api/agents/${ref}/sessions`, payload);
 
-  test("starts a session from the parent's session and returns its summary; the brief is the human's message", async () => {
-    const res = await session(leadRef, { name: "pricing", brief: "Price it.\nAll of it." });
+  test("starts a session from the parent's session and returns its summary; the first message is the human's message", async () => {
+    const res = await session(leadRef, { name: "pricing", firstMessage: "Price it.\nAll of it." });
     expect(res.statusCode).toBe(201);
     const handle = res.json().agent.handle as string;
     expect(handle).toMatch(/^lead-b-pricing-[a-z0-9]{5}$/);
     expect(res.json().agent).toMatchObject({
       kind: "session",
-      session: { name: "pricing", firstLine: "Price it.", parentRef: leadRef },
+      // The first message is delivered in the background, so the response says nothing of it (#427).
+      session: { name: "pricing", parentRef: leadRef },
     });
     await vi.waitFor(() => expect(driver.startsOf(handle).length).toBe(1));
     const p = driver.startsOf(handle)[0];
@@ -164,22 +165,62 @@ describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info",
     expect(info.json()).toEqual({
       startedBy: { kind: "human", name: me.name },
       startedAt: res.json().agent.session.startedAt,
-      firstMessageId: p?.sent[0]?.[0]?.id,
+      startedFrom: "main",
+      wasMainUntil: null,
+      firstMessage: {
+        id: p?.sent[0]?.[0]?.id,
+        body: "Price it.\nAll of it.",
+        at: expect.any(String),
+      },
     });
     // Asked of an agent that isn't a session.
     expect((await req("GET", `/api/agents/${leadRef}/session-info`)).statusCode).toBe(409);
   });
 
   test("an unnamed session gets the parent's handle and a suffix", async () => {
-    const res = await session(leadRef, { brief: "Look into it." });
+    const res = await session(leadRef, { firstMessage: "Look into it." });
     expect(res.statusCode).toBe(201);
     expect(res.json().agent.handle).toMatch(/^lead-b-[a-z0-9]{5}$/);
     expect(res.json().agent.session.name).toBeNull();
   });
 
+  test("POST /sessions with nothing in the body makes an unnamed From-main session and lands no message", async () => {
+    const res = await session(leadRef, {});
+    expect(res.statusCode).toBe(201);
+    const agent = res.json().agent;
+    expect(agent).toMatchObject({
+      kind: "session",
+      handle: expect.stringMatching(/^lead-b-[a-z0-9]{5}$/),
+      session: { name: null, firstLine: "" },
+    });
+    const [counted] = await t.sql<{ n: number }[]>`
+      select count(*)::int as n from messages m join principals p on p.id = m.to_id
+      where p.ref = ${agent.ref} and m.kind = 'message'`;
+    expect(counted?.n).toBe(0);
+    expect(driver.startsOf(agent.handle)).toEqual([]); // nothing was started
+    const me = (await req("GET", "/api/me")).json();
+    const info = await req("GET", `/api/agents/${agent.ref}/session-info`);
+    expect(info.json()).toMatchObject({
+      startedBy: { kind: "human", name: me.name },
+      startedFrom: "main",
+      firstMessage: null,
+    });
+  });
+
+  test("from: empty needs no completed turn and the summary of a main says whether it can start from main", async () => {
+    await t.seedAgent({ handle: "fresh-c" });
+    const ref = await t.refOf("fresh-c");
+    expect((await req("GET", `/api/agents/${ref}`)).json().agent.canStartFromMain).toBe(false);
+    expect((await req("GET", `/api/agents/${leadRef}`)).json().agent.canStartFromMain).toBe(true);
+    const res = await session(ref, { from: "empty", name: "fresh" });
+    expect(res.statusCode).toBe(201);
+    const info = await req("GET", `/api/agents/${res.json().agent.ref}/session-info`);
+    expect(info.json()).toMatchObject({ startedFrom: "empty", firstMessage: null });
+  });
+
   test("two sessions named pricing get different handles", async () => {
-    const first = await session(leadRef, { name: "pricing", brief: "One." });
-    const second = await session(leadRef, { name: "pricing", brief: "Two." });
+    const first = await session(leadRef, { name: "pricing", firstMessage: "One." });
+    const second = await session(leadRef, { name: "pricing", firstMessage: "Two." });
     expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
     expect(second.json().agent.handle).toMatch(/^lead-b-pricing-[a-z0-9]{5}$/);
     expect(second.json().agent.handle).not.toBe(first.json().agent.handle);
@@ -187,31 +228,31 @@ describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info",
   });
 
   test("the error contract: name_too_long, no_completed_turn, sessions_unavailable", async () => {
-    const long = await session(leadRef, { name: "n".repeat(25), brief: "x" });
+    const long = await session(leadRef, { name: "n".repeat(25), firstMessage: "x" });
     expect(long.statusCode).toBe(422);
     expect(long.json().error).toMatchObject({ code: "name_too_long", nameLimit: 24 });
     // A name with no slug keeps its name and gets the agent-id handle (never refused).
-    const noSlug = await session(leadRef, { name: "!!", brief: "x" });
+    const noSlug = await session(leadRef, { name: "!!", firstMessage: "x" });
     expect(noSlug.statusCode).toBe(201);
     expect(noSlug.json().agent).toMatchObject({
       handle: expect.stringMatching(/^lead-b-[a-z0-9]{5}$/),
       session: { name: "!!" },
     });
-    expect((await session(leadRef, { brief: "" })).statusCode).toBe(400);
+    expect((await session(leadRef, { firstMessage: "x".repeat(20_001) })).statusCode).toBe(400);
     await t.seedAgent({ handle: "fresh-b" });
-    const fresh = await session(await t.refOf("fresh-b"), { brief: "x" });
+    const fresh = await session(await t.refOf("fresh-b"), { firstMessage: "x" });
     expect(fresh.statusCode).toBe(409);
     expect(fresh.json().error).toMatchObject({
       code: "no_completed_turn",
-      message: "@fresh-b can start a session once it finishes a turn.",
+      message: "@fresh-b can start sessions from main once it finishes a turn.",
     });
     // Or's own Chief of Staff (another human's would be hidden from Or: 404).
     const me = (await req("GET", "/api/me")).json();
     await t.sql`update agents set chief_of_staff = true, reports_to = ${me.id} where id = (select id from principals where handle = 'fresh-b')`;
-    const chief = await session(await t.refOf("fresh-b"), { brief: "x" });
+    const chief = await session(await t.refOf("fresh-b"), { firstMessage: "x" });
     expect(chief.statusCode).toBe(409);
     expect(chief.json().error.code).toBe("sessions_unavailable");
-    expect((await session(UNKNOWN_REF, { brief: "x" })).statusCode).toBe(404);
+    expect((await session(UNKNOWN_REF, { firstMessage: "x" })).statusCode).toBe(404);
   });
 });
 

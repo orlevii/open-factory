@@ -299,7 +299,7 @@ it("success clears the draft, closes the sheet and opens the session's Chat", as
   await u.type(briefBox(d), "Look at pricing");
   await u.type(nameBox(d), "pricing");
   await u.click(primary(d));
-  expect(start).toHaveBeenCalledWith("A-cpo", { brief: "Look at pricing", name: "pricing" });
+  expect(start).toHaveBeenCalledWith("A-cpo", { firstMessage: "Look at pricing", name: "pricing" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(router.state.location.pathname).toBe("/agents/A-new/chat"));
   const again = await open();
@@ -311,7 +311,7 @@ it("an empty name sends no name; a session sends from itself", async () => {
   const d = await open(FROM_SESSION);
   await user().type(briefBox(d), "Split it");
   await user().click(primary(d));
-  expect(start).toHaveBeenCalledWith("A-pricing", { brief: "Split it" });
+  expect(start).toHaveBeenCalledWith("A-pricing", { firstMessage: "Split it" });
 });
 
 it("pending reads Starting… and the sheet stays open", async () => {
@@ -333,7 +333,7 @@ it("⌘+Enter in the brief submits; Enter adds a line", async () => {
   expect(briefBox(d)).toHaveValue("one\ntwo");
   expect(start).not.toHaveBeenCalled();
   fireEvent.keyDown(briefBox(d), { key: "Enter", metaKey: true });
-  await waitFor(() => expect(start).toHaveBeenCalledWith("A-cpo", { brief: "one\ntwo" }));
+  await waitFor(() => expect(start).toHaveBeenCalledWith("A-cpo", { firstMessage: "one\ntwo" }));
 });
 
 it("the limit counts the trimmed name, as the server does", async () => {

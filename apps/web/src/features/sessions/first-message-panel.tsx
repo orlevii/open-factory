@@ -45,7 +45,9 @@ export function FirstMessagePanel({ agentRef }: { agentRef: string }) {
     );
   if (!q.data)
     return <p data-brief-loading className="h-[1.125rem] text-[0.8125rem] text-muted-foreground" />;
-  const { brief, startedBy, startedAt, firstMessageId } = q.data;
+  const { firstMessage, startedBy, startedAt } = q.data;
+  const brief = firstMessage?.body ?? "";
+  const firstMessageId = firstMessage?.id;
   const started = startedByLine(startedBy, formatModified(startedAt, new Date()));
   return (
     <div className="grid justify-items-start gap-1.5">

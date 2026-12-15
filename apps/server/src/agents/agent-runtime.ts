@@ -4084,8 +4084,9 @@ export class AgentRuntime {
   ): Promise<boolean> {
     // prepareStart takes the workspace owner's ref lock (KeyedMutex is not re-entrant). The runtime never holds that
     // lock: it has no handle to it, and its own serialization is the job queue.
-    // Q90: a session never starts a blank session. With no session of its own and no fork to take, it refuses.
-    if (this.agent.kind === "session" && !this.pendingFork) {
+    // Q90: a From-main session never starts a blank session. With no session of its own and no fork to take, it
+    // refuses. An Empty session's first start is a fresh conversation (spec §4.1).
+    if (this.agent.kind === "session" && this.agent.startedFrom === "main" && !this.pendingFork) {
       const own = await this.d.store.agentByIdSystem(this.agent.id);
       if (!own?.sessionId) {
         await this.failFork(FORK_LOST);

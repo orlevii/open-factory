@@ -57,6 +57,8 @@ import {
 import { resolveField } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfActor, visibleAgents } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
+import { firstLine } from "../sessions/first-line.ts";
+import { firstMessagesOf } from "../sessions/first-message.ts";
 import { sessionDisplayName } from "../sessions/handle.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { WorkspaceError } from "../workspace/links.ts";
@@ -727,6 +729,27 @@ export class AgentService {
       .groupBy(schema.tasks.assigneeAgentId))
       if (r.agentId) openTasks.set(r.agentId, r.n);
     const sessionEnds = await this.sessionEnds(rows.filter((r) => r.kind === "session"));
+    // Whether each main has closed a turn: only then can a session start from it (spec §5.1).
+    const turned = new Set(
+      (
+        await db
+          .selectDistinct({ id: schema.turns.agentId })
+          .from(schema.turns)
+          .where(
+            and(
+              inArray(
+                schema.turns.agentId,
+                rows.filter((r) => r.kind !== "session").map((r) => r.id),
+              ),
+              isNotNull(schema.turns.endedAt),
+            ),
+          )
+      ).map((t) => t.id),
+    );
+    const firstMessages = await firstMessagesOf(
+      db,
+      rows.filter((r) => r.kind === "session").map((r) => r.id),
+    );
     // S9: schedules targeting each shown agent that are neither deleted nor done (the strip's link).
     const scheduleCount = new Map<string, number>();
     for (const r of await db
@@ -780,12 +803,12 @@ export class AgentService {
           effort: yaml?.effort ?? null,
           reports: reportCount.get(r.id) ?? 0,
           sessionCount: sessionCount.get(r.id) ?? 0,
+          canStartFromMain: turned.has(r.id),
           ...(r.kind === "session"
             ? {
                 session: {
                   name: r.sessionName,
-                  // Stub (Task 4.1): the brief column is gone; the Sessions list reworks this in Task 4.4.
-                  firstLine: "",
+                  firstLine: firstLine(firstMessages.get(r.id)?.body ?? ""),
                   parentRef: managers.get(r.reportsTo)?.ref ?? "",
                   startedAt: r.createdAt.toISOString(),
                   parentArchived: false,

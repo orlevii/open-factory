@@ -25,10 +25,11 @@ const DEV = refFor("dev");
 const CPO = refFor("of-cpo");
 const at = new Date(2026, 11, 10, 14, 2).toISOString();
 const info = (over: Partial<SessionInfo> = {}): SessionInfo => ({
-  brief: "Look at **pricing** for the new plan.",
   startedBy: { kind: "human", name: "Or" },
   startedAt: at,
-  firstMessageId: "m-first",
+  startedFrom: "main",
+  wasMainUntil: null,
+  firstMessage: { id: "m-first", body: "Look at **pricing** for the new plan.", at },
   ...over,
 });
 
@@ -261,7 +262,15 @@ test("a failed brief shows Couldn't load the brief. Try again., and Try again re
 test("on a phone the brief clamps at six lines with Show all", async () => {
   fakeMatchMedia.install(true);
   briefReply = () =>
-    json(info({ brief: Array.from({ length: 12 }, (_, i) => `Line ${i + 1}`).join("\n\n") }));
+    json(
+      info({
+        firstMessage: {
+          id: "m-first",
+          body: Array.from({ length: 12 }, (_, i) => `Line ${i + 1}`).join("\n\n"),
+          at,
+        },
+      }),
+    );
   renderApp(`/agents/${DEV}/chat`, alice);
   const u = userEvent.setup();
   await u.click(await showBrief());

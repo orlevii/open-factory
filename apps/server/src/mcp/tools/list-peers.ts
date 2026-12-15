@@ -30,7 +30,7 @@ export function listPeersTool(d: {
         "list_peers",
         {
           description:
-            'List who you can message: agents (your manager, peers and reports) and humans, each with a handle and a mention to write them as. `relation` narrows the agents to "manager", "peers", "reports", "below" (every agent under you, at any depth) or "all" (every agent). An agent session of yours is a report with relation "session", and a session sees its sibling sessions as "peers" with relation "session"; a session row adds `sessionName` and `firstLine` (the first line of its brief); the humans are listed only with no `relation` (or "all") and no `status`. `status` keeps only the agents in those statuses, and archived agents appear only when it includes "archived". Every agent under "below" names its manager.',
+            'List who you can message: agents (your manager, peers and reports) and humans, each with a handle and a mention to write them as. `relation` narrows the agents to "manager", "peers", "reports", "below" (every agent under you, at any depth) or "all" (every agent). An agent session of yours is a report with relation "session", and a session sees its sibling sessions as "peers" with relation "session"; a session row adds `sessionName` and `firstLine` (the first line of its first message); the humans are listed only with no `relation` (or "all") and no `status`. `status` keeps only the agents in those statuses, and archived agents appear only when it includes "archived". Every agent under "below" names its manager.',
           inputSchema: listPeersToolSchema,
         },
         async (
@@ -107,6 +107,9 @@ export function listPeersTool(d: {
             const mgr = named ? managers?.get(a.reportsTo) : undefined;
             return { relation, a, p, mgr };
           });
+          const firstLines = await d.neighborhood.firstLines(
+            listed.filter(({ a }) => a.kind === "session").map(({ a }) => a.id),
+          );
           const humans = withHumans ? await d.neighborhood.humans() : [];
           const lookup = await d.neighborhood.mentionLookup(
             listed.map(({ a }) => a.description),
@@ -124,8 +127,7 @@ export function listPeersTool(d: {
                   description: inline(renderMentions(a.description, lookup, "agent")),
                   relation,
                   ...(a.kind === "session"
-                    ? // Stub (Task 4.1): the brief column is gone; reworked with the session list (Task 4.4).
-                      { sessionName: a.sessionName, firstLine: "" }
+                    ? { sessionName: a.sessionName, firstLine: firstLines.get(a.id) ?? "" }
                     : {}),
                   ...(mgr ? { manager: agentMentionOf(mgr) } : {}),
                   status: statusLabel(d.statusOf(a)),

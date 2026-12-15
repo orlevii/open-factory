@@ -174,6 +174,8 @@ export const agentSummarySchema = z.object({
   reports: z.number().int().nonnegative().default(0),
   /** B2 §5: the agent's sessions, live and archived (the web fetches the session list only when there is one). */
   sessionCount: z.number().int().nonnegative().default(0),
+  /** Whether a session can start from this main now: it has finished a turn (false for a session). */
+  canStartFromMain: z.boolean().default(false),
   /**
    * A session only: its name (null = unnamed), the brief's first line, its parent's ref, when it started and whether its
    * parent is archived (B3 §8.2: Restore is disabled then). An archived session also says how it ended (spec §10):
@@ -565,30 +567,42 @@ const briefSchema = z
   .refine((s) => s.trim().length > 0, "Write a brief.")
   .refine((s) => s.length <= BRIEF_MAX, `A brief can be at most ${BRIEF_MAX} characters.`);
 
-/** B2 §7.2: `start_session(name, brief)`. */
+/** Where a new session's conversation starts: main's current one, or a fresh one (spec §4.1). */
+export const SESSION_FROM = ["main", "empty"] as const;
+export type SessionFrom = (typeof SESSION_FROM)[number];
+
+/** Spec §5.1: `start_session(brief, name?, from?)`; `brief` is required for an agent and becomes the first message. */
 export const startSessionToolSchema = z.strictObject({
   name: z
     .string()
     .min(1)
     .max(24)
+    .optional()
     .describe("The topic in a word or two; the session's handle is yours plus this name"),
   brief: briefSchema.describe(
-    "Its first message: what the topic is and what you want back. It already knows what you knew before this turn.",
+    "Its first message: what the topic is and what you want back. With from: main it already knows what you knew before this turn.",
   ),
+  from: z
+    .enum(SESSION_FROM)
+    .default("main")
+    .describe(
+      'from: "main" (the default) starts it knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back. from: "empty" starts a fresh conversation in the same workspace, files and memory; give it the whole context in the brief.',
+    ),
 });
 
-/** B2 §7.2: `POST /api/agents/:ref/sessions`; the brief becomes the human's message to the session. */
+/** Spec §7: `POST /api/agents/:ref/sessions`; nothing is required. A first message is the human's message to the session. */
 export const startSessionBodySchema = z.object({
-  brief: briefSchema,
+  from: z.enum(SESSION_FROM).default("main"),
   name: z.string().max(200).optional(),
+  firstMessage: z.string().optional(),
 });
 
 /**
- * `GET /api/agents/:ref/session-info` (a session only): its brief, who started it and when. `startedBy` is the sender of
- * its first message (the brief); null, with `firstMessageId`, when its start failed before the brief was sent.
+ * `GET /api/agents/:ref/session-info` (a session only): who started it (the `started_by` column, whoever wrote first),
+ * when, from where, and the first message to it (derived: the earliest, from anyone; null while none was written).
+ * `wasMainUntil` is when a session that was once an agent's main stopped being it.
  */
 export const sessionInfoSchema = z.object({
-  brief: z.string(),
   startedBy: z
     .discriminatedUnion("kind", [
       z.object({ kind: z.literal("human"), name: z.string() }),
@@ -596,7 +610,9 @@ export const sessionInfoSchema = z.object({
     ])
     .nullable(),
   startedAt: z.string(),
-  firstMessageId: z.string().nullable(),
+  startedFrom: z.enum(SESSION_FROM).nullable(),
+  wasMainUntil: z.string().nullable(),
+  firstMessage: z.object({ id: z.string(), body: z.string(), at: z.string() }).nullable(),
 });
 export type SessionInfo = z.infer<typeof sessionInfoSchema>;
 

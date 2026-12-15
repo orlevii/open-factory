@@ -7,18 +7,21 @@ import {
 } from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 
-/** Starts a session (`POST /api/agents/:ref/sessions`). 409 `no_completed_turn`, 422 `name_too_long` arrive as `ApiError`. */
+/**
+ * Starts a session (`POST /api/agents/:ref/sessions`) from main, with an optional first message. 409 `no_completed_turn`,
+ * 422 `fork_failed` and `name_too_long` arrive as `ApiError`.
+ */
 export const startSession = (
   sourceRef: string,
-  body: { brief: string; name?: string },
+  body: { firstMessage?: string; name?: string },
 ): Promise<AgentSummary> =>
   apiFetch(`/api/agents/${encodeURIComponent(sourceRef)}/sessions`, {
     method: "POST",
-    body,
+    body: { from: "main", ...body },
     schema: agentResponseSchema,
   }).then((r) => r.agent);
 
-/** `GET /api/agents/:ref/session-info`: the brief, who started it, when, and the brief's message. It never changes. */
+/** `GET /api/agents/:ref/session-info`: who started it, when, from where, and its first message. It never changes. */
 export const sessionInfoQueryOptions = (ref: string) =>
   queryOptions({
     queryKey: ["session-info", ref],

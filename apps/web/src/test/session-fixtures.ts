@@ -50,6 +50,7 @@ export const agentSummary = (over: Partial<AgentSummary> = {}): AgentSummary => 
   reportsTo: { kind: "human", ref: refFor("or"), handle: "or" },
   reports: 0,
   sessionCount: 0,
+  canStartFromMain: false,
   openTasks: 0,
   credential: "work",
   projects: [],

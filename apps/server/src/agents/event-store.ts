@@ -48,6 +48,7 @@ import {
 } from "../principals/principal-store.ts";
 import { type AgentFacing, agentFacing, mentionLookupFor } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfAgent } from "../principals/viewer.ts";
+import { type FirstMessage, firstMessagesOf } from "../sessions/first-message.ts";
 import { capPayload, scrubNul } from "./cap.ts";
 import type { RuntimeOfRecord } from "./config-store.ts";
 import {
@@ -1279,28 +1280,11 @@ export class EventStore {
   }
 
   /**
-   * A session's brief as sent (B3 Q111, `agents.brief_message_id`): its id, body and sender, with the sender's kind.
-   * Undefined when it has none (any other kind, or a brief that was refused), never another message to it.
+   * A session's derived first message (spec §3.1.1, PL2): the earliest message to it, from whoever wrote first.
+   * Undefined when none has been written.
    */
-  async briefOf(
-    agentId: string,
-  ): Promise<{ id: string; fromId: string; fromKind: string; body: string } | undefined> {
-    // Stub (Task 4.1): `agents.brief_message_id` is gone; the brief is taken as the session's first message to it.
-    const [row] = await this.db
-      .select({
-        id: messages.id,
-        fromId: messages.fromId,
-        fromKind: principals.kind,
-        body: messages.body,
-      })
-      .from(messages)
-      .innerJoin(principals, eq(principals.id, messages.fromId))
-      .where(and(eq(messages.toId, agentId), eq(messages.kind, "message")))
-      .orderBy(asc(messages.createdAt))
-      .limit(1);
-    return row?.fromId
-      ? { id: row.id, fromId: row.fromId, fromKind: row.fromKind, body: row.body }
-      : undefined;
+  async firstMessageOf(agentId: string): Promise<FirstMessage | undefined> {
+    return (await firstMessagesOf(this.db, [agentId])).get(agentId);
   }
 
   // messages

@@ -60,11 +60,11 @@ const procOf = async (handle: string) => {
 /** A session of cpo started by Or, whose first turn (the brief) has ended. */
 async function startSession(name: string) {
   const { session, started } = await t.app.sessions.start({
-    parent: cpo,
-    source: cpo,
+    agent: cpo,
+    from: "main",
     starter: { kind: "human", id: or.id },
     name,
-    brief: `Look into ${name}.`,
+    firstMessage: `Look into ${name}.`,
   });
   await started;
   const p = await procOf(session.handle);
@@ -233,7 +233,7 @@ test("a session with a working spawned agent: confirm_required for a human and a
     t.app.agents.archive(session.ref, await agentActor(t.app.db, cpo.id)),
   ).rejects.toThrow(
     new OrgRefusedError(
-      "Archiving @cpo-pricing also ends: working spawned agents @cpo-pricing-kid. Call archive_agent again with confirm: true to archive them all.",
+      `Archiving @${session.handle} also ends: working spawned agents @cpo-pricing-kid. Call archive_agent again with confirm: true to archive them all.`,
     ),
   );
   expect((await archivedOf(session.id))?.archived_at).toBeNull();
@@ -270,11 +270,11 @@ test("a parent with live sessions: confirm_required lists them and their working
     });
   const refused = await archive();
   expect(refused.statusCode).toBe(409);
+  const listed = [hiring.handle, pricing.handle].sort();
   expect(refused.json().error).toEqual({
     code: "confirm_required",
-    message:
-      "Archiving @cpo also ends: sessions @cpo-hiring, @cpo-pricing; working spawned agents @cpo-pricing-kid. Call archive_agent again with confirm: true to archive them all.",
-    sessions: ["cpo-hiring", "cpo-pricing"],
+    message: `Archiving @cpo also ends: sessions @${listed.join(", @")}; working spawned agents @cpo-pricing-kid. Call archive_agent again with confirm: true to archive them all.`,
+    sessions: listed,
     working: ["cpo-pricing-kid"],
   });
   for (const id of [cpo.id, pricing.id, hiring.id])
@@ -658,12 +658,12 @@ test("when the parent is archived too, a message to the session is refused as ar
     expect.objectContaining({
       status: "refused",
       code: "archived",
-      reason: "@cpo-pricing is archived and can't receive messages.",
+      reason: `@${session.handle} is archived and can't receive messages.`,
     }),
   ]);
   const asOr = { kind: "human" as const, id: or.id, ref: or.ref, handle: "or" };
   const r = await t.app.tasks.comment(asOr, made.task.key, `<@${session.ref}> did you check it?`);
-  expect(r.notReached).toEqual([{ name: "cpo-pricing", reason: "archived" }]);
+  expect(r.notReached).toEqual([{ name: session.handle, reason: "archived" }]);
   await t.sql`update schedules set next_run_at = now() - interval '1 minute'
     where number = ${Number(item.key.slice(2))}`;
   await t.app.scheduler.tick();
@@ -1151,7 +1151,8 @@ test("after delete, a new session can take the same name, and the old mentions s
   const { session: old } = await archivedSession("pricing");
   expect((await del(old.ref)).statusCode).toBe(204);
   const { session: fresh } = await startSession("pricing");
-  expect(fresh.handle).toBe(old.handle);
+  expect(fresh.sessionName).toBe(old.sessionName);
+  expect(fresh.handle).not.toBe(old.handle);
   expect(fresh.ref).not.toBe(old.ref);
   const facing = await t.app.store.facing(
     { texts: [`<@${old.ref}> and <@${fresh.ref}>`] },

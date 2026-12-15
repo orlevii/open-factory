@@ -9,6 +9,8 @@ import {
 } from "../principals/principal-store.ts";
 import { mentionLookupFor } from "../principals/principal-text.ts";
 import type { Viewer } from "../principals/viewer.ts";
+import { firstLine } from "../sessions/first-line.ts";
+import { firstMessagesOf } from "../sessions/first-message.ts";
 
 /** An agent that is neither archived nor terminated. */
 export const liveAgent = and(isNull(schema.agents.archivedAt), isNull(schema.agents.terminatedAt));
@@ -22,6 +24,12 @@ const notTerminated = isNull(schema.agents.terminatedAt);
  */
 export class Neighborhood {
   constructor(private readonly db: Db) {}
+
+  /** Each session's first line of its derived first message (spec §3.1.1); "" for one with no message yet. */
+  async firstLines(sessionIds: string[]): Promise<Map<string, string>> {
+    const first = await firstMessagesOf(this.db, sessionIds);
+    return new Map(sessionIds.map((id) => [id, firstLine(first.get(id)?.body ?? "")]));
+  }
 
   async of(
     agentId: string,

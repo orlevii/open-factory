@@ -440,6 +440,7 @@ const addSession = async (
   handle: string,
   name: string | null,
   displayName: string,
+  firstMessage?: string,
 ) =>
   insertAgent(h.sql, {
     id: `id-${handle}`,
@@ -448,6 +449,7 @@ const addSession = async (
     reportsTo: (await rowOf(parent))?.id ?? "",
     displayName,
     sessionName: name,
+    ...(firstMessage !== undefined ? { firstMessage } : {}),
   });
 
 test("an agent can't be created under, or moved under, a session", async () => {
@@ -486,7 +488,7 @@ test("a parent rename renames its sessions in the same transaction", async () =>
 test("a session's summary names its session, and its parent counts it in sessionCount, not in reports", async () => {
   await h.svc.create(body("sm-parent"), human);
   await h.svc.create({ ...body("sm-rep"), reportsTo: "sm-parent" }, human);
-  await addSession("sm-parent", "sm-parent-long", "long", "Dev agent · long");
+  await addSession("sm-parent", "sm-parent-long", "long", "Dev agent · long", "Look into it.");
   const [parent, session] = await h.svc.summaries(
     [await refOf("sm-parent"), await refOf("sm-parent-long")],
     SYSTEM,
@@ -544,13 +546,14 @@ test("sessions is unavailable on a harness that can't start sessions", async () 
   }
 });
 
-test("a long brief's first line is cut at 80 characters in the summary", async () => {
+test("a long first message's first line is cut at 80 characters in the summary", async () => {
   await h.svc.create(body("bl-parent"), human);
   await insertAgent(h.sql, {
     id: "id-bl-session",
     handle: "bl-parent-x",
     kind: "session",
     reportsTo: (await rowOf("bl-parent"))?.id ?? "",
+    firstMessage: "x".repeat(100),
   });
   const s = await h.svc.summary(await refOf("bl-parent-x"), SYSTEM);
   expect(s.session).toMatchObject({ name: null, firstLine: `${"x".repeat(80)}…` });

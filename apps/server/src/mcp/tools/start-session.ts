@@ -1,8 +1,8 @@
-import { type HarnessId, startSessionToolSchema } from "@brownie/shared";
+import { type HarnessId, type SessionFrom, startSessionToolSchema } from "@brownie/shared";
 import type { EventStore } from "../../agents/event-store.ts";
 import { ApiError } from "../../errors.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
-import type { StartSession } from "../../sessions/session-service.ts";
+import { FORK_FAILED, type StartSession } from "../../sessions/session-service.ts";
 import {
   callerOf,
   callIdOf,
@@ -19,9 +19,10 @@ export interface StartSessionPort {
 }
 
 /**
- * `start_session(name, brief)` (B2 §7.2): a session of the caller, forked from its session at its last completed turn.
- * Called by a session, the new one is its sibling: it reports to the original parent and forks the caller's session
- * (§7.4). Returns as soon as the snapshot is taken; the session starts in the background.
+ * `start_session(brief, name?, from?)` (spec §5.1): a session of the agent, forked from main's session at its last
+ * completed turn (`from: "main"`), or a fresh one in the same workspace and memory (`from: "empty"`). Called by a
+ * session, the new one is its sibling: it reports to the agent, and From main is still main's conversation, never the
+ * caller's. Returns as soon as the snapshot is taken; the session starts in the background.
  */
 export function startSessionTool(d: {
   /** The caller, as the registration built it (a live persistent agent, or a session). */
@@ -37,10 +38,10 @@ export function startSessionTool(d: {
         "start_session",
         {
           description:
-            "Start an agent session for a topic that will take its own conversation. It starts knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back. The brief becomes its first message, from you. Returns at once with the session's mention.",
+            "Start an agent session for a topic that will take its own conversation. The brief becomes its first message, from you. From main means main's conversation, never the caller's: a brief from a session carries what the new session needs from it. Returns at once with the session's mention.",
           inputSchema: startSessionToolSchema,
         },
-        async (args: { name: string; brief: string }, tctx: ToolContext) => {
+        async (args: { name?: string; brief: string; from: SessionFrom }, tctx: ToolContext) => {
           if (callerOf(tctx) !== d.caller.id)
             throw new Error("start_session was built for another caller");
           const { store, caller } = d;
@@ -50,15 +51,19 @@ export function startSessionTool(d: {
           let session: AgentRecord;
           try {
             ({ session } = await d.sessions.start({
-              parent,
-              source: caller,
+              agent: parent,
               starter: { kind: "agent", id: caller.id },
-              name: args.name,
-              brief: args.brief,
+              from: args.from,
+              ...(args.name !== undefined ? { name: args.name } : {}),
+              firstMessage: args.brief,
               callId: callIdOf(tctx, d.harness),
             }));
           } catch (err) {
             if (!(err instanceof ApiError)) throw err;
+            if (err.code === "fork_failed")
+              return toolError(
+                `${FORK_FAILED} Call start_session again with from: "empty" to start a fresh session.`,
+              );
             return toolError(err.message);
           }
           const mention = await store.agentMention(session.id);

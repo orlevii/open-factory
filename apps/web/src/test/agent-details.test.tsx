@@ -1193,10 +1193,15 @@ test("Agent details on a session: Session of, Started by, Ends after 24 hours id
   mockApi({
     [`GET /api/agents/${session.ref}/session-info`]: () =>
       json({
-        brief: "Look at pricing",
         startedBy: { kind: "human", name: "Or" },
         startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
-        firstMessageId: "m1",
+        startedFrom: "main",
+        wasMainUntil: null,
+        firstMessage: {
+          id: "m1",
+          body: "Look at pricing",
+          at: new Date(2026, 11, 10, 14, 2).toISOString(),
+        },
       }),
     "GET /api/principals": () =>
       json({
@@ -1242,10 +1247,11 @@ test("a session nobody started (a refused brief) has no Started by line, not an 
   mockApi({
     [`GET /api/agents/${session.ref}/session-info`]: () =>
       json({
-        brief: "Look at pricing",
         startedBy: null,
         startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
-        firstMessageId: null,
+        startedFrom: "main",
+        wasMainUntil: null,
+        firstMessage: null,
       }),
   });
   setup({ agent: session, seed: (qc) => qc.setQueryData(["agents", "exclude"], [session]) });
@@ -1282,10 +1288,15 @@ test.each([
     mockApi({
       [`GET /api/agents/${session.ref}/session-info`]: () =>
         json({
-          brief: "Look at pricing",
           startedBy: { kind: "human", name: "Or" },
           startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
-          firstMessageId: "m1",
+          startedFrom: "main",
+          wasMainUntil: null,
+          firstMessage: {
+            id: "m1",
+            body: "Look at pricing",
+            at: new Date(2026, 11, 10, 14, 2).toISOString(),
+          },
         }),
     });
     setup({ agent: session, seed: (qc) => qc.setQueryData(["agents", "exclude"], [parent]) });

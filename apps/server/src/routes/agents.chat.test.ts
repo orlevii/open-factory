@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
@@ -924,6 +924,115 @@ describe("I1 §6.3: the chat thread", () => {
         id,
         "m1",
       ]);
+    });
+  });
+  // Spec 3.1, 6.3: Start over leaves the messages with main; each conversation's Chat reads its own window of them.
+  describe("Start over windows", () => {
+    let n = 0;
+    /** An ex-main of `parent` (default `dev`): an ended session that was main until minute `until`. */
+    async function exMain(until: number, parent = agentId) {
+      const row = await s.seedAgent({ handle: `ex-${++n}`, reportsTo: parent });
+      await s.sql`update agents set kind = 'session', was_main_until = ${at(until)},
+        archived_at = ${at(until)} where id = ${row.id}`;
+      return { id: row.id, ref: refOf(row.id) || (await s.refOf(row.handle)) };
+    }
+    afterEach(async () => {
+      await s.sql`update agents set chief_of_staff = false where chief_of_staff`;
+      await s.sql`delete from agents where kind = 'session'`;
+    });
+    const chatOf = async (ref: string, who: { cookie: string } = or) =>
+      s.app.inject({
+        method: "GET",
+        url: `/api/agents/${ref}/chat`,
+        headers: { cookie: who.cookie },
+      });
+    const msgs = (p: { entries: Entry[] }) =>
+      p.entries.filter((e) => e.kind === "message").map((e) => e.body);
+    const texts = async (ref: string, who?: { cookie: string }) =>
+      ((await chatOf(ref, who)).json() as { entries: Entry[] }).entries
+        .filter((e) => e.kind === "message")
+        .map((e) => e.body);
+
+    test("after Start over, main's Chat starts empty and the ex-main's Chat shows the earlier messages, and the Inbox is unchanged", async () => {
+      await msg("user", "before 1", 1);
+      await msg("agent", "before 2", 2);
+      const inbox = async () =>
+        (
+          await s.app.inject({ method: "GET", url: "/api/inbox", headers: { cookie: or.cookie } })
+        ).json();
+      const before = await inbox();
+      expect(msgs(await page())).toEqual(["before 1", "before 2"]);
+      const ex = await exMain(3);
+      expect(msgs(await page())).toEqual([]);
+      expect(await texts(ex.ref)).toEqual(["before 1", "before 2"]);
+      await msg("user", "after", 4);
+      expect(msgs(await page())).toEqual(["after"]);
+      expect(await texts(ex.ref)).toEqual(["before 1", "before 2"]);
+      expect(await inbox()).toEqual(before);
+    });
+
+    test("an earlier ex-main keeps its own window; a later one starts where it ended", async () => {
+      await msg("user", "one", 1);
+      const first = await exMain(2);
+      await msg("user", "two", 3);
+      const second = await exMain(4);
+      await msg("user", "three", 5);
+      expect(await texts(first.ref)).toEqual(["one"]);
+      expect(await texts(second.ref)).toEqual(["two"]);
+      expect(msgs(await page())).toEqual(["three"]);
+    });
+
+    test("after a restore, an ex-main's Chat shows the earlier messages then the new ones", async () => {
+      await msg("user", "earlier", 1);
+      const ex = await exMain(2);
+      await msg("user", "main now", 3);
+      // Restored: its own messages, to and from its own handle.
+      await s.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body, state, created_at)
+        values (${randomUUID()}, 'message', ${or.id}, ${ex.id}, ${[ex.id]}, 'new question', 'delivered', ${at(6)}),
+          (${randomUUID()}, 'message', ${ex.id}, ${or.id}, ${[or.id]}, 'new answer', 'delivered', ${at(7)})`;
+      expect(await texts(ex.ref)).toEqual(["earlier", "new question", "new answer"]);
+      expect(msgs(await page())).toEqual(["main now"]);
+    });
+
+    test("an ex-main's first message is the earliest to main inside its window", async () => {
+      await msg("user", "one", 1);
+      await msg("user", "one b", 1.5);
+      const first = await exMain(2);
+      await msg("user", "two", 3);
+      const second = await exMain(4);
+      const info = async (ref: string) =>
+        (
+          await s.app.inject({
+            method: "GET",
+            url: `/api/agents/${ref}/session-info`,
+            headers: { cookie: or.cookie },
+          })
+        ).json();
+      expect((await info(first.ref)).firstMessage.body).toBe("one");
+      expect((await info(second.ref)).firstMessage.body).toBe("two");
+      const empty = await exMain(5);
+      expect((await info(empty.ref)).firstMessage).toBeNull();
+    });
+
+    test("a Chief of Staff's ex-main is 404 to anyone but its owner and listed nowhere", async () => {
+      const chief = await s.seedAgent({ handle: "chiefy", reportsTo: or.id });
+      await s.sql`update agents set chief_of_staff = true where id = ${chief.id}`;
+      const ex = await exMain(2, chief.id);
+      expect((await chatOf(ex.ref, or)).statusCode).toBe(200);
+      expect((await chatOf(ex.ref, ann)).statusCode).toBe(404);
+      const refs = async (who: { cookie: string }) =>
+        JSON.stringify(
+          (
+            await s.app.inject({
+              method: "GET",
+              url: "/api/agents",
+              headers: { cookie: who.cookie },
+            })
+          ).json(),
+        );
+      expect(await refs(ann)).not.toContain(ex.ref);
+      await s.sql`update agents set chief_of_staff = false where id = ${chief.id}`;
+      expect((await chatOf(ex.ref, ann)).statusCode).toBe(200);
     });
   });
 });

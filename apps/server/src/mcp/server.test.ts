@@ -433,6 +433,25 @@ describe("list_peers filters", () => {
     expect(out.peers.map((p: { handle: string }) => p.handle)).toEqual(["@boss"]);
   });
 
+  test("list_peers never lists an ex-main, even when archived agents are asked for", async () => {
+    await insertAgent(t.sql, { id: "xm", handle: "xm", displayName: "XM" });
+    await insertAgent(t.sql, {
+      id: "xm1",
+      handle: "xm-old",
+      reportsTo: "xm",
+      kind: "session",
+      archivedAt: new Date(),
+    });
+    await t.sql`update agents set was_main_until = archived_at where id = 'xm1'`;
+    const all = await callOf(
+      tools(),
+      "list_peers",
+      { status: ["archived"], relation: "reports" },
+      "xm",
+    );
+    expect(all.peers).toEqual([]);
+  });
+
   test("list_peers status filters by status; archived agents only when asked", async () => {
     const handles = async (args: unknown) =>
       (await callOf(tools(), "list_peers", args, "boss2")).peers.map(

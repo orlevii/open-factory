@@ -1,4 +1,5 @@
 import { schema } from "@brownie/db";
+import { eq } from "drizzle-orm";
 import type { Tx } from "./principal-store.ts";
 
 /** A name is free text: drop the characters that could open a mention or break out of an envelope attribute. */
@@ -17,7 +18,13 @@ const parts = (rawName: string, email: string) => {
  * colliding, the full name. Compared across all users, enabled and disabled, so a label never changes meaning
  * when someone is disabled.
  */
-export async function ownerLabel(tx: Tx, ownerId: string): Promise<string> {
+export async function ownerLabel(tx: Tx, reportsTo: string): Promise<string> {
+  // A hidden session reports to its agent (a Chief of Staff), whose owner it is the label of.
+  const [parent] = await tx
+    .select({ owner: schema.agents.reportsTo })
+    .from(schema.agents)
+    .where(eq(schema.agents.id, reportsTo));
+  const ownerId = parent?.owner ?? reportsTo;
   const users = await tx
     .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email })
     .from(schema.users);

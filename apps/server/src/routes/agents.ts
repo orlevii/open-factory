@@ -37,6 +37,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import type { AgentRuntime } from "../agents/agent-runtime.ts";
+import type { ChatThread } from "../agents/chat-store.ts";
 import { commandsResponse, knownCommandNames } from "../agents/commands.ts";
 import {
   AgentArchivedError,
@@ -59,6 +60,7 @@ import { signedInUser } from "../auth/scope.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import { principalById } from "../principals/principal-store.ts";
+import { conversationWindow } from "../sessions/conversation-window.ts";
 import { NO_AGENT_AT_REF, refParams, refSchema } from "./ref-params.ts";
 import { parseDays } from "./usage.ts";
 
@@ -143,25 +145,25 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       const working = rt.workingFor(me.id);
       // The runtime's row can be stale (archived since): a rejected row's reason reads the stored one.
       const row = (await app.store.agentByRef(req.params.ref, req.viewer)) ?? rt.agent;
+      // Start over's window: main's Chat starts at its latest Start over, an ex-main's reads main's rows inside its own.
+      const thread: ChatThread = {
+        agent: {
+          id: row.id,
+          archivedAt: row.archivedAt,
+          terminatedAt: row.terminatedAt,
+          chiefOfStaff: row.chiefOfStaff,
+          reportsTo: row.reportsTo,
+        },
+        user: { id: me.id, handle: me.handle },
+        window: await conversationWindow(app.db, row),
+      };
       let slice: Awaited<ReturnType<typeof app.chat.page>>;
       try {
-        slice = await app.chat.page(
-          {
-            agent: {
-              id: row.id,
-              archivedAt: row.archivedAt,
-              terminatedAt: row.terminatedAt,
-              chiefOfStaff: row.chiefOfStaff,
-              reportsTo: row.reportsTo,
-            },
-            user: { id: me.id, handle: me.handle },
-          },
-          {
-            limit,
-            ...(before !== undefined ? { before } : {}),
-            ...(around !== undefined ? { around } : {}),
-          },
-        );
+        slice = await app.chat.page(thread, {
+          limit,
+          ...(before !== undefined ? { before } : {}),
+          ...(around !== undefined ? { around } : {}),
+        });
       } catch (e) {
         if (e instanceof InvalidCursorError) throw new FieldError("before", e.message);
         throw e;
@@ -169,18 +171,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       if (!slice)
         return err(reply, 404, "message_not_found", `Message ${around} isn't in this chat`);
       // Spec §4.5: a reminder loop still running is the same working line, the outcome waiting for its end.
-      const live =
-        working ??
-        (await app.chat.reminderWorking({
-          agent: {
-            id: row.id,
-            archivedAt: row.archivedAt,
-            terminatedAt: row.terminatedAt,
-            chiefOfStaff: row.chiefOfStaff,
-            reportsTo: row.reportsTo,
-          },
-          user: { id: me.id, handle: me.handle },
-        }));
+      const live = working ?? (await app.chat.reminderWorking(thread));
       const answered = slice.entries.some((e) => e.kind === "turn_outcome" && e.key === live?.key);
       return { ...slice, working: answered ? null : live };
     },

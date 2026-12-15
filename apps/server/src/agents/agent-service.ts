@@ -933,8 +933,14 @@ export class AgentService {
     const cursor = query.cursor === undefined ? null : decodeSessionCursor(query.cursor);
     const term = query.q?.trim();
     const pattern = term ? `%${term.replace(/[\\%_]/g, "\\$&")}%` : null;
-    const firstMessage = sql`left join lateral (select m.body from messages m where m.to_id = a.id
-      and m.kind = 'message' order by m.created_at, m.id limit 1) fm on true`;
+    // An ex-main's reads main's rows inside its window (after the Start over before it, before its own): conversationWindow's rule.
+    const firstMessage = sql`left join lateral (select m.body from messages m
+      where m.to_id = case when a.was_main_until is not null then a.reports_to else a.id end
+      and m.kind = 'message'
+      and (a.was_main_until is null or (m.created_at < a.was_main_until and m.created_at >= coalesce(
+        (select max(o.was_main_until) from agents o where o.reports_to = a.reports_to and o.kind = 'session'
+          and o.was_main_until < a.was_main_until), '-infinity'::timestamptz)))
+      order by m.created_at, m.id limit 1) fm on true`;
     // The first line as `firstLine` derives it: the first line of the trimmed body, cut at 80 characters.
     const line = sql`left(btrim(split_part(btrim(coalesce(fm.body, ''), chr(32) || chr(9) || chr(13) || chr(10)), chr(10), 1), chr(32) || chr(9) || chr(13)), 80)`;
     const matches = pattern

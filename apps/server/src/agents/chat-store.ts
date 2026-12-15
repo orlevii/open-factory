@@ -6,7 +6,7 @@ import {
   parseKey,
   parseTaskKey,
 } from "@brownie/shared";
-import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { type AnyColumn, and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { sourceName } from "../chief-of-staff/org-actions.ts";
 import { otherAgents } from "../chief-of-staff/other-agents.ts";
 import { formViewColumns, formViews } from "../forms/form-view.ts";
@@ -51,6 +51,11 @@ export interface ChatThread {
     reportsTo: string;
   };
   user: { id: string; handle: string };
+  /**
+   * Start over's window (spec 3.1, 6.3): the messages of `ownerId` (main) read as this agent's are those in
+   * [from, until). Absent for an agent whose messages are all its own.
+   */
+  window?: { from: Date | null; until: Date | null; ownerId: string };
 }
 export interface ChatQuery {
   before?: string;
@@ -64,6 +69,27 @@ export interface ChatSlice {
   starters?: "first" | "invited";
 }
 
+/** The principal ids whose messages are this agent's: its own, and main's for an ex-main. */
+const sideIds = (t: ChatThread) => [...new Set([t.agent.id, t.window?.ownerId ?? t.agent.id])];
+
+/** A raw column name, or a column or fragment. */
+type Part = string | SQL | AnyColumn;
+
+/**
+ * "`id` (a message's agent-side column) is this agent", at `at` (its `created_at`): the agent's own rows always, and
+ * main's only inside the window. For main itself (the owner is the agent) the window bounds its own rows.
+ */
+function agentSide(t: ChatThread, id: Part, at: Part): SQL {
+  const col = typeof id === "string" ? sql.raw(id) : sql`${id}`;
+  const when = typeof at === "string" ? sql.raw(at) : sql`${at}`;
+  const w = t.window;
+  const win = sql`${w?.from ? sql`${when} >= ${w.from.toISOString()}::timestamptz` : sql`true`} and ${
+    w?.until ? sql`${when} < ${w.until.toISOString()}::timestamptz` : sql`true`
+  }`;
+  if (!w || w.ownerId === t.agent.id) return sql`(${col} = ${t.agent.id} and ${win})`;
+  return sql`(${col} = ${t.agent.id} or (${col} = ${w.ownerId} and ${win}))`;
+}
+
 /** I1 §6.3: one human's thread with one agent, read from `messages` and `turns`. */
 export class ChatStore {
   constructor(private readonly db: Db) {}
@@ -71,8 +97,8 @@ export class ChatStore {
   /** Both directions, cancelled rows left out (the client's cancel overlay covers them). */
   private threadWhere(t: ChatThread): SQL {
     return sql`${messages.kind} = 'message' and ${messages.state} <> 'cancelled' and (
-      (${messages.toId} = ${t.agent.id} and ${messages.fromId} = ${t.user.id})
-      or (${messages.fromId} = ${t.agent.id} and ${messages.toId} = ${t.user.id}))`;
+      (${agentSide(t, messages.toId, messages.createdAt)} and ${messages.fromId} = ${t.user.id})
+      or (${agentSide(t, messages.fromId, messages.createdAt)} and ${messages.toId} = ${t.user.id}))`;
   }
 
   private rows(where: SQL, order: "asc" | "desc", limit: number) {
@@ -258,7 +284,7 @@ export class ChatStore {
       from messages m
       left join turns t on t.id = m.action->>'turnId' and t.agent_id = ${t.agent.id}
       where m.notice = 'chat_action' and m.kind = 'system'
-        and m.from_id = ${t.agent.id} and m.to_id = ${t.user.id}
+        and ${agentSide(t, "m.from_id", "m.created_at")} and m.to_id = ${t.user.id}
         ${page.end ? sql`and m.created_at <= ${page.end}::timestamptz` : sql``}
         ${
           page.start
@@ -287,7 +313,7 @@ export class ChatStore {
           from messages r
           join turns t on t.id in ${[...turns.keys()]}
           where r.kind = 'message' and r.state <> 'cancelled'
-            and r.from_id = ${t.agent.id} and r.to_id = ${t.user.id}
+            and ${agentSide(t, "r.from_id", "r.created_at")} and r.to_id = ${t.user.id}
             and r.created_at >= t.started_at and (t.ended_at is null or r.created_at <= t.ended_at)
           order by r.created_at, r.id`)
       : [];
@@ -346,7 +372,7 @@ export class ChatStore {
       .from(formRequests)
       .where(
         and(
-          eq(formRequests.agentId, t.agent.id),
+          agentSide(t, formRequests.agentId, formRequests.createdAt),
           eq(formRequests.userId, t.user.id),
           start ? sql`${formRequests.createdAt} >= ${start}::timestamptz` : undefined,
           end ? sql`${formRequests.createdAt} < ${end}::timestamptz` : undefined,
@@ -369,10 +395,10 @@ export class ChatStore {
       select (array_agg(m.id order by m.created_at, m.id))[1] as key, ${ISO("rem.created_at")} as since
       from turns t
       join messages m on m.delivered_turn_id = t.id and m.kind = 'message'
-        and m.from_id = ${t.user.id} and m.to_id = ${t.agent.id}
+        and m.from_id = ${t.user.id} and m.to_id in ${sideIds(t)}
       join lateral (
         select r.id, r.created_at, r.delivered_turn_id from messages r
-        where r.kind = 'system' and r.notice = 'reminder' and r.to_id = ${t.agent.id}
+        where r.kind = 'system' and r.notice = 'reminder' and r.to_id in ${sideIds(t)}
           and r.created_at >= t.ended_at
           ${REMINDER_SAME_LOOP(t)}
         order by r.created_at, r.id limit 1) rem on true
@@ -381,12 +407,12 @@ export class ChatStore {
         and t.id = (
           select l.id from turns l
           join messages lm on lm.delivered_turn_id = l.id and lm.kind = 'message'
-            and lm.from_id = ${t.user.id} and lm.to_id = ${t.agent.id}
+            and lm.from_id = ${t.user.id} and lm.to_id in ${sideIds(t)}
           where l.agent_id = ${t.agent.id} and l.ended_at is not null
           order by l.started_at desc, l.id desc limit 1)
         and not exists (
           select 1 from messages r
-          where r.kind = 'message' and r.from_id = ${t.agent.id} and r.to_id = ${t.user.id}
+          where r.kind = 'message' and ${agentSide(t, "r.from_id", "r.created_at")} and r.to_id = ${t.user.id}
             and r.created_at between t.started_at and t.ended_at)
       group by t.id, rem.id, rem.created_at
       order by rem.created_at desc, t.id desc
@@ -432,10 +458,10 @@ export class ChatStore {
                coalesce(rt.terminal_reason, t.terminal_reason) as terminal_reason
         from turns t
         join messages m on m.delivered_turn_id = t.id and m.kind = 'message'
-          and m.from_id = ${t.user.id} and m.to_id = ${t.agent.id}
+          and m.from_id = ${t.user.id} and m.to_id in ${sideIds(t)}
         left join lateral (
           select r.id, r.delivered_turn_id from messages r
-          where r.kind = 'system' and r.notice = 'reminder' and r.to_id = ${t.agent.id}
+          where r.kind = 'system' and r.notice = 'reminder' and r.to_id in ${sideIds(t)}
             and r.created_at >= t.ended_at
             ${REMINDER_SAME_LOOP(t)}
           order by r.created_at, r.id limit 1) rem on true
@@ -446,7 +472,7 @@ export class ChatStore {
       where true ${window[0]} ${window[1]}
         and not exists (
           select 1 from messages r
-          where r.kind = 'message' and r.from_id = ${t.agent.id} and r.to_id = ${t.user.id}
+          where r.kind = 'message' and ${agentSide(t, "r.from_id", "r.created_at")} and r.to_id = ${t.user.id}
             and r.created_at between x.started_at and x.ended_at)
       order by x.ended_at, x.id`);
     return rows.map((r) => ({
@@ -477,7 +503,7 @@ export class ChatStore {
 const REMINDER_SAME_LOOP = (t: ChatThread) => sql`
   and not exists (
     select 1 from messages h
-    where h.kind = 'message' and h.to_id = ${t.agent.id} and h.from_id = ${t.user.id}
+    where h.kind = 'message' and h.to_id in ${sideIds(t)} and h.from_id = ${t.user.id}
       and h.created_at > t.ended_at and h.created_at < r.created_at)
   and not exists (
     select 1 from turns o

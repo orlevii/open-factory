@@ -90,7 +90,8 @@ export function listPeersTool(d: {
             (a.archivedAt !== null
               ? args.status.includes("archived")
               : args.status.includes(d.statusOf(a)));
-          const kept = rows.filter(([, a]) => matches(a));
+          // An ex-main (a session that was main until Start over) is its owner's to open, never listed here.
+          const kept = rows.filter(([, a]) => !a.wasMainUntil && matches(a));
           const principals = await d.neighborhood.principalsOf(
             kept.map(([, a]) => a.id),
             d.viewer,

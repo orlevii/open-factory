@@ -385,9 +385,9 @@ export const restartAgentResponseSchema = z.object({ status: restartStatusSchema
 export type RestartStatus = z.infer<typeof restartStatusSchema>;
 
 // Strict: `?archived=` was renamed to `?ended=` in S7, and an old caller must get a 400, not a silently changed list.
-// `sessions` (B3 §8.5): the archived sessions the viewer can see, for the palette; `only` never lists a session.
+// `only` never lists a session: sessions are listed under their parent (Sessions page).
 export const agentListQuerySchema = z.strictObject({
-  ended: z.enum(["exclude", "only", "sessions"]).default("exclude"),
+  ended: z.enum(["exclude", "only"]).default("exclude"),
 });
 export const SPAWN_SUFFIX_PATTERN = /^[a-z0-9-]+$/;
 export const spawnAgentToolSchema = (profiles: [string, ...string[]]) =>

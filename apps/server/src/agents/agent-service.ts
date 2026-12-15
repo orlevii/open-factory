@@ -29,7 +29,7 @@ import {
   treeOrder,
 } from "@brownie/shared";
 import { agentMentionOf, unknownRefError } from "@brownie/shared/mentions";
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { withDeadlockRetry } from "../db-errors.ts";
 import { ApiError, FieldError } from "../errors.ts";
@@ -271,23 +271,6 @@ export function endedAgentsQuery(db: Exec, viewer: Viewer) {
     .limit(ENDED_LIST_LIMIT + 1);
 }
 
-/** B3 §8.5: the archived sessions `viewer` can see (the palette), deleted ones left out; newest archive first. */
-function endedSessionsQuery(db: Exec, viewer: Viewer) {
-  return db
-    .select()
-    .from(schema.agents)
-    .where(
-      and(
-        eq(schema.agents.kind, "session"),
-        isNotNull(schema.agents.archivedAt),
-        isNull(schema.agents.deletedAt),
-        visibleAgents(viewer),
-      ),
-    )
-    .orderBy(desc(schema.agents.archivedAt), asc(schema.agents.id))
-    .limit(ENDED_LIST_LIMIT + 1);
-}
-
 /** S7 §14: a terminated agent's fields; the grace end only while its workspace still exists. */
 function terminationFields(r: AgentRow, m: Managers) {
   if (!r.terminatedAt) return {};
@@ -480,18 +463,15 @@ export class AgentService {
 
   /**
    * `exclude`: the live agents (neither archived nor terminated), in tree order. `only`: the ended ones (archived or
-   * terminated) but sessions, flat, and `sessions` the archived sessions (B3 §8.5) the same way: newest end first, at most `ENDED_LIST_LIMIT` (`more` says whether older ones exist), so the cost
-   * stays flat as spawn history grows (S7 §14).
+   * terminated) but sessions, flat, newest end first, at most `ENDED_LIST_LIMIT` (`more` says whether older ones
+   * exist), so the cost stays flat as spawn history grows (S7 §14).
    */
   async list(
-    ended: "exclude" | "only" | "sessions",
+    ended: "exclude" | "only",
     viewer: Viewer,
   ): Promise<{ agents: AgentSummary[]; more: boolean }> {
     if (ended === "exclude") return { agents: await this.listLive(viewer), more: false };
-    const rows = await (ended === "only" ? endedAgentsQuery : endedSessionsQuery)(
-      this.d.db,
-      viewer,
-    );
+    const rows = await endedAgentsQuery(this.d.db, viewer);
     const more = rows.length > ENDED_LIST_LIMIT;
     const shown = rows.slice(0, ENDED_LIST_LIMIT);
     return {

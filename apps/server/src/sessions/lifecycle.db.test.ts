@@ -1225,17 +1225,15 @@ test("a live session can't be deleted, nor an archived agent that isn't a sessio
   expect(await tombstoneOf(solo.id)).toMatchObject({ handle: "solo", deleted: false });
 });
 
-test("the Ended list has no sessions; ended=sessions lists the archived ones, not deleted or live", async () => {
-  const { session: kept } = await archivedSession("pricing");
-  const { session: gone } = await archivedSession("legal");
+test("the Ended list has no sessions, and ended=sessions is refused", async () => {
+  await archivedSession("pricing");
   await startSession("live");
   await t.seedAgent({ handle: "solo" });
   await t.app.agents.archive(t.seededRef("solo"), human());
-  expect((await del(gone.ref)).statusCode).toBe(204);
   const list = async (ended: string) =>
-    (await t.app.inject({ method: "GET", url: `/api/agents?ended=${ended}`, headers: { cookie } }))
-      .json()
-      .agents.map((a: { ref: string }) => a.ref);
-  expect(await list("only")).toEqual([t.seededRef("solo")]);
-  expect(await list("sessions")).toEqual([kept.ref]);
+    t.app.inject({ method: "GET", url: `/api/agents?ended=${ended}`, headers: { cookie } });
+  expect((await list("only")).json().agents.map((a: { ref: string }) => a.ref)).toEqual([
+    t.seededRef("solo"),
+  ]);
+  expect((await list("sessions")).statusCode).toBe(400);
 });

@@ -1,5 +1,5 @@
 import type { FetchQueryOptions, QueryClient, QueryKey } from "@tanstack/react-query";
-import { type ComponentType, createElement, type ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { kitsQueryOptions } from "@/features/kits/api";
 import { pushDevicesQueryOptions } from "@/features/notifications/api";
@@ -7,7 +7,6 @@ import { principalsQueryOptions } from "@/features/principals/api";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { scheduleDetailOptions } from "@/features/schedules/api";
 import { agentsListQueryOptions } from "@/features/session/api";
-import { NewSessionIntro } from "@/features/sessions/new-session-intro";
 import {
   credentialsQueryOptions,
   projectsQueryOptions,
@@ -80,9 +79,6 @@ export const sheetBodies: { [K in SheetKind]?: Entry } = {
       warm(qc, agentsListQueryOptions("exclude"));
     },
     title: "New session",
-    // The handles ride in the spec, so the intro draws at once, before any query resolves.
-    description: (spec: Parameters<typeof NewSessionIntro>[0]["spec"]) =>
-      createElement(NewSessionIntro, { spec }),
   },
   "new-schedule": {
     load: () => import("@/features/schedules/new-schedule-sheet"),

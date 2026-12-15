@@ -12,15 +12,17 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { requestComposerFocus } from "@/features/session/session-commands";
 import { resetDrafts } from "@/features/sheets/drafts";
-import { sheetBodies } from "@/features/sheets/sheet-bodies";
 import { closeSheet, getSheetState, openSheet, useSheet } from "@/features/sheets/sheet-store";
 import { createQueryClient } from "@/lib/query-client";
 import { fakeMatchMedia } from "@/test/fake-match-media";
+import { agentSummary } from "@/test/session-fixtures";
 import { startSession } from "./api";
 import NewSessionSheet from "./new-session-sheet";
 
 vi.mock("./api", () => ({ startSession: vi.fn() }));
+vi.mock("@/features/session/session-commands", () => ({ requestComposerFocus: vi.fn() }));
 
 type Spec = {
   kind: "new-session";
@@ -52,6 +54,9 @@ const OTHER: Spec = {
 };
 
 const start = vi.mocked(startSession);
+const focusComposer = vi.mocked(requestComposerFocus);
+/** Whether main has finished a turn, as the cached agent list says. */
+let canStart = true;
 let router: ReturnType<typeof makeRouter>;
 
 function makeRouter(ui: ReactNode) {
@@ -83,6 +88,13 @@ function Host() {
 async function open(spec: Spec = AGENT) {
   if (!router) {
     const qc = createQueryClient({ queries: { retry: false } });
+    // Main's row, as the agent list has it; the sheet reads `canStartFromMain` from it.
+    qc.setQueryData(
+      ["agents", "exclude"],
+      [spec, AGENT, OTHER, LONG_PARENT].map((s) =>
+        agentSummary({ ref: s.parentRef, handle: s.parentHandle, canStartFromMain: canStart }),
+      ),
+    );
     router = makeRouter(
       <QueryClientProvider client={qc}>
         <Host />
@@ -100,6 +112,8 @@ async function open(spec: Spec = AGENT) {
 beforeEach(() => {
   fakeMatchMedia.install(false);
   start.mockReset();
+  focusComposer.mockReset();
+  canStart = true;
 });
 afterEach(() => {
   act(() => closeSheet());
@@ -109,61 +123,137 @@ afterEach(() => {
 });
 
 const nameBox = (d: HTMLElement) => within(d).getByRole("textbox", { name: /^Name/ });
-const briefBox = (d: HTMLElement) => within(d).getByRole("textbox", { name: "Brief" });
+const briefBox = (d: HTMLElement) => within(d).getByRole("textbox", { name: /^First message/ });
+const fromMain = (d: HTMLElement) => within(d).getByRole("radio", { name: "From main" });
+const empty = (d: HTMLElement) => within(d).getByRole("radio", { name: "Empty" });
 const primary = (d: HTMLElement) => d.querySelector<HTMLButtonElement>('button[type="submit"]')!;
 const user = () => userEvent.setup();
 /** Leaves Name by clicking Brief: Tab lands on Close, a control that never counts as a leave. */
 const leave = (u: ReturnType<typeof user>, d: HTMLElement) => u.click(briefBox(d));
 
-it("the intro names the parent as a chip at once, before any query resolves", () => {
-  const intro = sheetBodies["new-session"]!.description!(AGENT);
-  render(
-    <RouterProvider
-      router={makeRouter(
-        <QueryClientProvider client={createQueryClient()}>
-          <p>{intro}</p>
-        </QueryClientProvider>,
-      )}
-    />,
-  );
-  return waitFor(() => {
-    const p = document.querySelector("p")!;
-    expect(p.textContent).toBe(
-      "A session of @of-cpo for one topic. It starts with everything @of-cpo knows and shares its workspace and settings.",
-    );
+// A 25-character parent handle leaves 40 - 25 - 7 = 8 characters for the name (the shared sessionNameLimit).
+const LONG_PARENT: Spec = {
+  ...AGENT,
+  sourceRef: "A-long",
+  sourceHandle: "of-chief-product-officer",
+  parentRef: "A-long",
+  parentHandle: "of-chief-product-officer1",
+};
+
+it("nothing is required: Start session with empty fields posts from main", async () => {
+  start.mockResolvedValue({ ref: "A-new" } as never);
+  const d = await open();
+  expect(primary(d)).toHaveTextContent(/^Start session$/);
+  expect(fromMain(d)).toBeChecked();
+  await user().click(primary(d));
+  expect(start).toHaveBeenCalledWith("A-cpo", { from: "main" });
+  await waitFor(() => expect(router.state.location.pathname).toBe("/agents/A-new/chat"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("From main's note follows the choice; Empty changes the note and posts from empty", async () => {
+  start.mockResolvedValue({ ref: "A-new" } as never);
+  const d = await open();
+  expect(d).toHaveTextContent("Starts with everything @of-cpo knows so far.");
+  await user().click(empty(d));
+  expect(d).toHaveTextContent("A fresh conversation. Same workspace and settings.");
+  expect(d).not.toHaveTextContent("Starts with everything");
+  await user().click(primary(d));
+  expect(start).toHaveBeenCalledWith("A-cpo", { from: "empty" });
+});
+
+it("a fork failure offers Start empty instead and keeps the typed text", async () => {
+  start.mockRejectedValueOnce(new ApiError(422, "fork_failed", "Couldn't start from main."));
+  start.mockResolvedValue({ ref: "A-new" } as never);
+  const d = await open();
+  const u = user();
+  await u.type(briefBox(d), "Look at pricing");
+  await u.type(nameBox(d), "pricing");
+  await u.click(primary(d));
+  expect(await within(d).findByText("Couldn't start from main.")).toBeVisible();
+  await u.click(within(d).getByRole("button", { name: "Start empty instead" }));
+  expect(empty(d)).toBeChecked();
+  expect(within(d).queryByText("Couldn't start from main.")).toBeNull();
+  expect(briefBox(d)).toHaveValue("Look at pricing");
+  expect(nameBox(d)).toHaveValue("pricing");
+  await u.click(primary(d));
+  expect(start).toHaveBeenLastCalledWith("A-cpo", {
+    from: "empty",
+    firstMessage: "Look at pricing",
+    name: "pricing",
   });
 });
 
-it("from a session, the intro is the sibling intro", () => {
-  const intro = sheetBodies["new-session"]!.description!(FROM_SESSION);
-  render(
-    <RouterProvider
-      router={makeRouter(
-        <QueryClientProvider client={createQueryClient()}>
-          <p>{intro}</p>
-        </QueryClientProvider>,
-      )}
-    />,
-  );
-  return waitFor(() =>
-    expect(document.querySelector("p")!.textContent).toBe(
-      "A session of @of-cpo-pricing for one topic. It starts with everything @of-cpo-pricing knows and appears next to it under @of-cpo.",
-    ),
-  );
-});
-
-it("the handle line follows the name; an empty name gives the short-code line", async () => {
+it("a name of emoji only is accepted and the handle line reads @agent-…", async () => {
+  start.mockResolvedValue({ ref: "A-new" } as never);
   const d = await open();
-  expect(d).toHaveTextContent("Handle @of-cpo-… · a short code is added.");
-  await user().type(nameBox(d), "Pricing strategy");
-  expect(d).toHaveTextContent("Handle @of-cpo-pricing-strategy");
+  const u = user();
+  await u.type(nameBox(d), "🎉🎉");
+  await leave(u, d);
+  expect(nameBox(d)).not.toHaveAttribute("aria-invalid");
+  expect(d).toHaveTextContent("Handle @of-cpo-… · ends in a short code.");
+  await u.click(primary(d));
+  expect(start).toHaveBeenCalledWith("A-cpo", { from: "main", name: "🎉🎉" });
 });
 
-it("from a session, the handle is built from the original parent", async () => {
+it("the handle line ends in … and follows the name", async () => {
+  const d = await open();
+  expect(d).toHaveTextContent("Handle @of-cpo-… · ends in a short code.");
+  await user().type(nameBox(d), "Pricing strategy");
+  expect(d).toHaveTextContent("Handle @of-cpo-pricing-strategy-… · ends in a short code.");
+});
+
+it("from a session, the handle is built from the original agent", async () => {
   const d = await open(FROM_SESSION);
   await user().type(nameBox(d), "Pricing");
-  expect(d).toHaveTextContent("Handle @of-cpo-pricing");
+  expect(d).toHaveTextContent("Handle @of-cpo-pricing-… · ends in a short code.");
   expect(d).not.toHaveTextContent("of-cpo-pricing-pricing");
+});
+
+it("duplicate names aren't an error", async () => {
+  start.mockResolvedValue({ ref: "A-new" } as never);
+  const d = await open();
+  const u = user();
+  await u.type(nameBox(d), "pricing");
+  await leave(u, d);
+  await u.click(primary(d));
+  expect(d).not.toHaveTextContent(/already a session|ended session|Restore it/);
+  expect(start).toHaveBeenCalledWith("A-cpo", { from: "main", name: "pricing" });
+});
+
+it("before main's first finished turn, From main is disabled with its note and Empty still starts a session", async () => {
+  canStart = false;
+  start.mockResolvedValue({ ref: "A-new" } as never);
+  const d = await open();
+  expect(empty(d)).toBeChecked();
+  expect(fromMain(d)).toHaveAttribute("aria-disabled", "true");
+  expect(fromMain(d)).toHaveAccessibleDescription(
+    "@of-cpo can start sessions from main once it finishes a turn.",
+  );
+  // The note is on the From main segment only: the control's own note is Empty's.
+  expect(d).toHaveTextContent("A fresh conversation. Same workspace and settings.");
+  await user().click(fromMain(d));
+  expect(empty(d)).toBeChecked();
+  await user().click(primary(d));
+  expect(start).toHaveBeenCalledWith("A-cpo", { from: "empty" });
+});
+
+it("the first message's note follows its text", async () => {
+  const d = await open();
+  expect(d).toHaveTextContent("Leave it empty to write it in the session.");
+  await user().type(briefBox(d), "Go");
+  expect(d).toHaveTextContent("It starts working as soon as you start it.");
+  expect(d).not.toHaveTextContent("Leave it empty");
+});
+
+it("the first message takes focus on open on a fine pointer, not on touch", async () => {
+  const d = await open();
+  await waitFor(() => expect(briefBox(d)).toHaveFocus());
+  act(() => closeSheet());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fakeMatchMedia.install(false, { coarse: true });
+  const again = await open(OTHER);
+  expect(briefBox(again)).not.toHaveFocus();
 });
 
 it("the counter shows 6 left at 18 characters with the default limit", async () => {
@@ -188,48 +278,75 @@ it("a 30-character paste is kept whole; the counter shows −6 and the error wai
   expect(d).toHaveTextContent("Use 24 characters or fewer.");
 });
 
-it("a name with no letters or numbers is never refused: no error, and it is sent", async () => {
+it("the limit counts the trimmed name, as the server does", async () => {
   const d = await open();
   const u = user();
-  await u.type(nameBox(d), "!!!");
+  await u.click(nameBox(d));
+  await u.paste(`  ${"a".repeat(24)}  `);
+  expect(d).toHaveTextContent("0 left");
   await leave(u, d);
-  expect(nameBox(d)).not.toHaveAttribute("aria-invalid");
-  expect(d).not.toHaveTextContent("Use letters");
+  expect(d).not.toHaveTextContent("Use 24 characters or fewer.");
 });
 
-it("the brief grows by itself and has no resize handle", async () => {
-  const d = await open();
-  expect(within(d).getByRole("textbox", { name: "Brief" })).toHaveClass("resize-none");
+it("a long agent handle shrinks the limit: the counter starts at limit − 6 and the error names the fit", async () => {
+  const d = await open(LONG_PARENT);
+  const u = user();
+  await u.type(nameBox(d), "a");
+  expect(d).not.toHaveTextContent("left");
+  await u.type(nameBox(d), "a"); // 2 = 8 - 6
+  expect(d).toHaveTextContent("6 left");
+  await u.type(nameBox(d), "a".repeat(7)); // 9
+  expect(d).toHaveTextContent("−1");
+  await leave(u, d);
+  expect(d).toHaveTextContent("Use 8 characters or fewer with @of-chief-product-officer1-…-k7x2m");
 });
 
-it("submit with an empty brief shows Write a brief to start the session. and sends nothing", async () => {
-  const d = await open();
-  await user().click(primary(d));
-  expect(await within(d).findByText("Write a brief to start the session.")).toBeVisible();
-  expect(start).not.toHaveBeenCalled();
+it("a limit under 6 shows the counter from the first character", async () => {
+  const d = await open({ ...LONG_PARENT, parentHandle: "a".repeat(30) }); // 40 - 30 - 7 = 3
+  const u = user();
+  expect(d).not.toHaveTextContent("left");
+  await u.type(nameBox(d), "a");
+  expect(d).toHaveTextContent("2 left");
+  await u.type(nameBox(d), "aaaa"); // 5
+  expect(d).toHaveTextContent("−2");
 });
 
-it("a source with no completed turn shows the line above the buttons", async () => {
-  start.mockRejectedValue(new ApiError(409, "no_completed_turn", "x"));
+it("an agent handle that leaves no room replaces the Name field with its sentence", async () => {
+  const d = await open({ ...AGENT, parentHandle: "a".repeat(39) });
+  expect(within(d).queryByRole("textbox", { name: /^Name/ })).toBeNull();
+  expect(d).toHaveTextContent(
+    `No room for a name after @${"a".repeat(39)}. It ends in a short code.`,
+  );
+});
+
+it("a server name_too_long shows the limit on Name", async () => {
+  start.mockRejectedValue(new ApiError(422, "name_too_long", "x", { limit: 14 }));
   const d = await open();
-  await user().type(briefBox(d), "Look");
-  await user().click(primary(d));
+  const u = user();
+  await u.type(nameBox(d), "pricing");
+  await u.click(primary(d));
   expect(
-    await within(d).findByText("@of-cpo can start a session once it finishes a turn."),
+    await within(d).findByText("Use 14 characters or fewer with @of-cpo-…-k7x2m"),
   ).toBeVisible();
 });
 
-it("from a session, the no-turn line names the session", async () => {
-  start.mockRejectedValue(new ApiError(409, "no_completed_turn", "x"));
-  const d = await open(FROM_SESSION);
-  await user().type(briefBox(d), "Look");
+it("a server refusal for no completed turn shows its sentence and switches to Empty", async () => {
+  start.mockRejectedValue(
+    new ApiError(
+      409,
+      "no_completed_turn",
+      "@of-cpo can start sessions from main once it finishes a turn.",
+    ),
+  );
+  const d = await open();
   await user().click(primary(d));
   expect(
-    await within(d).findByText("@of-cpo-pricing can start a session once it finishes a turn."),
+    await within(d).findByText("@of-cpo can start sessions from main once it finishes a turn."),
   ).toBeVisible();
+  expect(empty(d)).toBeChecked();
 });
 
-it("a failure keeps the brief and the name", async () => {
+it("a failure keeps the text and the name", async () => {
   start.mockRejectedValue(new Error("offline"));
   const d = await open();
   const u = user();
@@ -242,45 +359,32 @@ it("a failure keeps the brief and the name", async () => {
   expect(primary(d)).not.toBeDisabled();
 });
 
-it("a server name_too_long shows the limit on Name", async () => {
-  start.mockRejectedValue(new ApiError(422, "name_too_long", "x", { limit: 14 }));
+it("a sessions_unavailable failure shows the server's message", async () => {
+  start.mockRejectedValue(
+    new ApiError(409, "sessions_unavailable", "@cpo has ended, so it can't have sessions."),
+  );
+  const d = await open();
+  await user().click(primary(d));
+  expect(await within(d).findByText("@cpo has ended, so it can't have sessions.")).toBeVisible();
+});
+
+it("the first message has no resize handle", async () => {
+  const d = await open();
+  expect(briefBox(d)).toHaveClass("resize-none");
+});
+
+it("closing keeps the text, name and choice: reopening from the same source restores them", async () => {
   const d = await open();
   const u = user();
-  await u.type(briefBox(d), "Look");
+  await u.type(briefBox(d), "Keep me");
   await u.type(nameBox(d), "pricing");
-  await u.click(primary(d));
-  expect(await within(d).findByText("Use 14 characters or fewer with @of-cpo-")).toBeVisible();
-});
-
-it("the primary reads Start @<handle> up to 28 characters", async () => {
-  const d = await open();
-  await user().type(nameBox(d), "pricing");
-  expect(primary(d)).toHaveTextContent("Start @of-cpo-pricing");
-  await user().clear(nameBox(d));
-  await user().type(nameBox(d), "abcdefghijklmn"); // @of-cpo-abcdefghijklmn: "Start @" + 21 = 28
-  expect(primary(d)).toHaveTextContent("Start @of-cpo-abcdefghijklmn");
-});
-
-it("the primary reads Start session past 28 characters", async () => {
-  const d = await open();
-  await user().type(nameBox(d), "pricing strategy");
-  expect(primary(d)).toHaveTextContent(/^Start session$/);
-});
-
-it("the primary reads Start session with an empty name", async () => {
-  const d = await open();
-  expect(primary(d)).toHaveTextContent(/^Start session$/);
-});
-
-it("closing with a typed brief keeps it: reopening from the same source restores it", async () => {
-  const d = await open();
-  await user().type(briefBox(d), "Keep me");
-  await user().type(nameBox(d), "pricing");
+  await u.click(empty(d));
   act(() => closeSheet());
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const again = await open();
   expect(briefBox(again)).toHaveValue("Keep me");
   expect(nameBox(again)).toHaveValue("pricing");
+  expect(empty(again)).toBeChecked();
 });
 
 it("a draft from one source doesn't appear for another", async () => {
@@ -292,40 +396,51 @@ it("a draft from one source doesn't appear for another", async () => {
   expect(briefBox(other)).toHaveValue("");
 });
 
-it("success clears the draft, closes the sheet and opens the session's Chat", async () => {
+it("success with text sends it, clears the draft, closes and opens the session's Chat without moving focus", async () => {
   start.mockResolvedValue({ ref: "A-new" } as never);
   const d = await open();
   const u = user();
   await u.type(briefBox(d), "Look at pricing");
   await u.type(nameBox(d), "pricing");
   await u.click(primary(d));
-  expect(start).toHaveBeenCalledWith("A-cpo", { firstMessage: "Look at pricing", name: "pricing" });
+  expect(start).toHaveBeenCalledWith("A-cpo", {
+    from: "main",
+    firstMessage: "Look at pricing",
+    name: "pricing",
+  });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(router.state.location.pathname).toBe("/agents/A-new/chat"));
+  expect(focusComposer).not.toHaveBeenCalled();
   const again = await open();
   expect(briefBox(again)).toHaveValue("");
 });
 
-it("an empty name sends no name; a session sends from itself", async () => {
+it("success without a first message focuses the composer", async () => {
+  start.mockResolvedValue({ ref: "A-new" } as never);
+  const d = await open();
+  await user().click(primary(d));
+  await waitFor(() => expect(focusComposer).toHaveBeenCalledWith("A-new"));
+});
+
+it("from a session, it posts to that session (the server finds the agent)", async () => {
   start.mockResolvedValue({ ref: "A-new" } as never);
   const d = await open(FROM_SESSION);
   await user().type(briefBox(d), "Split it");
   await user().click(primary(d));
-  expect(start).toHaveBeenCalledWith("A-pricing", { firstMessage: "Split it" });
+  expect(start).toHaveBeenCalledWith("A-pricing", { from: "main", firstMessage: "Split it" });
 });
 
 it("pending reads Starting… and the sheet stays open", async () => {
   let release!: (v: never) => void;
   start.mockReturnValue(new Promise((r) => (release = r as never)));
   const d = await open();
-  await user().type(briefBox(d), "Go");
   await user().click(primary(d));
   expect(await within(d).findByText("Starting…", { selector: "button" })).toBeVisible();
   expect(getSheetState().parent?.kind).toBe("new-session");
   await act(async () => release({ ref: "A-new" } as never));
 });
 
-it("⌘+Enter in the brief submits; Enter adds a line", async () => {
+it("⌘+Enter in the first message submits; Enter adds a line", async () => {
   start.mockResolvedValue({ ref: "A-new" } as never);
   const d = await open();
   const u = user();
@@ -333,78 +448,7 @@ it("⌘+Enter in the brief submits; Enter adds a line", async () => {
   expect(briefBox(d)).toHaveValue("one\ntwo");
   expect(start).not.toHaveBeenCalled();
   fireEvent.keyDown(briefBox(d), { key: "Enter", metaKey: true });
-  await waitFor(() => expect(start).toHaveBeenCalledWith("A-cpo", { firstMessage: "one\ntwo" }));
-});
-
-it("the limit counts the trimmed name, as the server does", async () => {
-  const d = await open();
-  const u = user();
-  await u.click(nameBox(d));
-  await u.paste(`  ${"a".repeat(24)}  `);
-  expect(d).toHaveTextContent("0 left");
-  expect(d).not.toHaveTextContent("−");
-  await leave(u, d);
-  expect(d).not.toHaveTextContent("Use 24 characters or fewer.");
-});
-
-it("a parent handle that leaves no room says there is no room for a name and offers the short code", async () => {
-  const d = await open({ ...AGENT, parentHandle: "a".repeat(39) });
-  const u = user();
-  await u.type(nameBox(d), "a");
-  await leave(u, d);
-  expect(d).toHaveTextContent(
-    `No room for a name after @${"a".repeat(39)}-. Leave it empty and a short code is added.`,
+  await waitFor(() =>
+    expect(start).toHaveBeenCalledWith("A-cpo", { from: "main", firstMessage: "one\ntwo" }),
   );
-});
-
-// A 25-character parent handle leaves 40 - 25 - 7 = 8 characters for the name (the shared sessionNameLimit).
-const LONG_PARENT: Spec = {
-  ...AGENT,
-  sourceRef: "A-long",
-  sourceHandle: "of-chief-product-officer",
-  parentRef: "A-long",
-  parentHandle: "of-chief-product-officer1",
-};
-
-it("the limit is known before any check: with a long parent handle the counter starts at limit − 6 on first typing", async () => {
-  const d = await open(LONG_PARENT);
-  const u = user();
-  await u.type(nameBox(d), "a");
-  expect(d).not.toHaveTextContent("left");
-  await u.type(nameBox(d), "a"); // 2 = 8 - 6
-  expect(d).toHaveTextContent("6 left");
-  await u.type(nameBox(d), "a".repeat(7)); // 9
-  expect(d).toHaveTextContent("−1");
-  await leave(u, d);
-  expect(d).toHaveTextContent("Use 8 characters or fewer with @of-chief-product-officer1-");
-});
-
-it("a limit under 6 from the parent's handle shows the counter from the first character, and the red −N past it", async () => {
-  // 40 - 30 - 7 = 3
-  const d = await open({ ...LONG_PARENT, parentHandle: "a".repeat(30) });
-  const u = user();
-  expect(d).not.toHaveTextContent("left");
-  await u.type(nameBox(d), "a");
-  expect(d).toHaveTextContent("2 left");
-  await u.type(nameBox(d), "aaaa"); // 5
-  expect(d).toHaveTextContent("−2");
-});
-
-it("a parent handle that leaves no room counts from the first character too", async () => {
-  // 40 - 39 - 7 < 0, so 0
-  const d = await open({ ...LONG_PARENT, parentHandle: "a".repeat(39) });
-  const u = user();
-  await u.type(nameBox(d), "ab");
-  expect(d).toHaveTextContent("−2");
-});
-
-it("a sessions_unavailable failure shows the server's message", async () => {
-  start.mockRejectedValue(
-    new ApiError(409, "sessions_unavailable", "@cpo has ended, so it can't have sessions."),
-  );
-  const d = await open();
-  const u = user();
-  await u.type(briefBox(d), "Look");
-  await u.click(primary(d));
-  expect(await within(d).findByText("@cpo has ended, so it can't have sessions.")).toBeVisible();
 });

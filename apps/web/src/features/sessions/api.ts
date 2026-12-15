@@ -9,16 +9,16 @@ import {
 import { queryOptions } from "@tanstack/react-query";
 
 /**
- * Starts a session (`POST /api/agents/:ref/sessions`) from main, with an optional first message. 409 `no_completed_turn`,
- * 422 `fork_failed` and `name_too_long` arrive as `ApiError`.
+ * Starts a session (`POST /api/agents/:ref/sessions`): From main or Empty, with an optional first message and name.
+ * 409 `no_completed_turn`, 422 `fork_failed` and `name_too_long` arrive as `ApiError`.
  */
 export const startSession = (
   sourceRef: string,
-  body: { firstMessage?: string; name?: string },
+  body: { from: "main" | "empty"; firstMessage?: string; name?: string },
 ): Promise<AgentSummary> =>
   apiFetch(`/api/agents/${encodeURIComponent(sourceRef)}/sessions`, {
     method: "POST",
-    body: { from: "main", ...body },
+    body,
     schema: agentResponseSchema,
   }).then((r) => r.agent);
 

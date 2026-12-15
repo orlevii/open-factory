@@ -1,4 +1,4 @@
-import type { AgentSummary, SessionEndedHow } from "@brownie/shared";
+import { type AgentSummary, type SessionEndedHow, sessionSlug } from "@brownie/shared";
 
 /**
  * Sessions UI copy (design §9), word for word. Every string is confirmed by the CPO (2026-12-10); a later rename comes
@@ -25,70 +25,57 @@ export const END_SESSION_LABEL = "End session";
 /** The reason a disabled session control gives while the harness can't start sessions (CPO ruling 3: no per-harness copy). */
 export const UNAVAILABLE_REASON = "New sessions aren't available for this agent yet.";
 
-/** The New session sheet (design §2.3-2.5, §9). */
+/** The New session sheet (design §4.2, §9). */
 export const NEW_SESSION = {
   title: "New session",
-  brief: {
-    label: "Brief",
+  start: {
+    legend: "Start",
+    main: "From main",
+    empty: "Empty",
+    /** The note under the control follows the choice. */
+    mainNote: (handle: string) => `Starts with everything @${handle} knows so far.`,
+    emptyNote: "A fresh conversation. Same workspace and settings.",
+    /** Shown on the From main segment only; Empty stays selectable and starts a session. */
+    mainDisabled: (handle: string) =>
+      `@${handle} can start sessions from main once it finishes a turn.`,
+  },
+  message: {
+    label: "First message",
+    optional: "Optional",
     placeholder: "What should this session work on?",
-    note: "Its first message. Any length.",
-    empty: "Write a brief to start the session.",
+    withText: "It starts working as soon as you start it.",
+    empty: "Leave it empty to write it in the session.",
   },
   name: {
     label: "Name",
     optional: "Optional",
     placeholder: "pricing",
-    unusable: "Use letters or numbers in the name.",
   },
-  handleShortCode: "a short code is added.",
+  handleShortCode: "ends in a short code.",
+  submit: "Start session",
   pending: "Starting…",
+  forkFailed: "Couldn't start from main.",
+  startEmptyInstead: "Start empty instead",
   failed: "Couldn't start the session. Try again.",
 } as const;
 
-/** "A session of @of-cpo for one topic…" (design §9), as the parts around the handles: `[before, mid, after]`. */
-export const introParts = (sibling: boolean): readonly string[] =>
-  sibling
-    ? ([
-        "A session of ",
-        " for one topic. It starts with everything ",
-        " knows and appears next to it under ",
-        ".",
-      ] as const)
-    : ([
-        "A session of ",
-        " for one topic. It starts with everything ",
-        " knows and shares its workspace and settings.",
-      ] as const);
-
-/** The handle a name gives: lowercase, runs of anything but letters and digits become "-", trimmed (the server's rule). */
-export const slug = (name: string) =>
-  name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-/** The handle the sheet shows before the server answers: `<parent>-<slug>`, or `<parent>-…` when the name gives none. */
-export const sessionHandlePreview = (parentHandle: string, name: string): string => {
-  const s = slug(name);
-  return s ? `${parentHandle}-${s}` : `${parentHandle}-…`;
-};
-
 export const NAME_MAX = 24;
-/** The longest handle the primary names: past it the label would take more than two lines (DESIGN "Buttons", N7). */
-const START_LABEL_MAX = 28;
-export const startLabel = (handle: string | undefined): string => {
-  const label = handle ? `Start @${handle}` : "";
-  return label === "" || label.length > START_LABEL_MAX ? "Start session" : label;
+/** The counter shows this many characters before the limit. */
+export const COUNTER_FROM = 6;
+
+/** The handle the sheet shows before the server adds the id: `<agent>-<slug>-…`, or `<agent>-…` when the name gives no slug. */
+export const sessionHandlePreview = (agentHandle: string, name: string): string => {
+  const s = sessionSlug(name);
+  return s ? `${agentHandle}-${s}-…` : `${agentHandle}-…`;
 };
 
-export const nameTooLong = (limit: number, parentHandle: string) =>
-  limit <= 0
-    ? `No room for a name after @${parentHandle}-. Leave it empty and a short code is added.`
-    : limit < NAME_MAX
-      ? `Use ${limit} characters or fewer with @${parentHandle}-`
-      : `Use ${NAME_MAX} characters or fewer.`;
-export const noCompletedTurn = (sourceHandle: string) =>
-  `@${sourceHandle} can start a session once it finishes a turn.`;
+export const nameTooLong = (limit: number, agentHandle: string) =>
+  limit < NAME_MAX
+    ? `Use ${limit} characters or fewer with @${agentHandle}-…-k7x2m`
+    : `Use ${NAME_MAX} characters or fewer.`;
+/** Where the Name field would be when the agent's handle leaves no room for a name. */
+export const noRoomForName = (agentHandle: string) =>
+  `No room for a name after @${agentHandle}. It ends in a short code.`;
 
 /** The session page's lead row and brief (design §4.1, §9). */
 export const LEAD_ROW = {

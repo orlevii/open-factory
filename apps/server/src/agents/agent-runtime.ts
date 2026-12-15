@@ -1157,6 +1157,18 @@ export class AgentRuntime {
     this.publishQueue();
   }
 
+  /**
+   * An ended session's rows that moved to its parent or were cancelled leave this runtime's queue, so a restore never
+   * writes them to the session too.
+   */
+  dropQueuedRows(ids: readonly string[]): void {
+    if (!ids.length) return;
+    const gone = new Set(ids);
+    const before = this.queue.length;
+    this.queue = this.queue.filter((e) => !(e.kind === "message" && gone.has(e.row.id)));
+    if (this.queue.length !== before) this.publishQueue();
+  }
+
   /** A queued notice whose row is gone (a config notice whose flips cancelled out, #360) leaves the queue. */
   private dropQueued(id: string) {
     this.queue = this.queue.filter((e) => !(e.kind === "message" && e.row.id === id));

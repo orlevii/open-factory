@@ -681,6 +681,25 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         tasks.reassignFromEnded(sessionAgentId, parentId),
       recordEnded: (sessionAgentId, parentId, by) =>
         sessions.recordEnded(sessionAgentId, parentId, by),
+      handOffMoved: async (ids) => {
+        for (const id of ids) {
+          const row = await store.pendingJoined(id);
+          if (!row) continue;
+          void runtimes
+            .deliver(
+              row,
+              "agent",
+              row.kind === "scheduled"
+                ? "scheduled"
+                : row.kind === "message"
+                  ? undefined
+                  : "task_message",
+            )
+            .catch((err: unknown) =>
+              app.log.info({ err, message: id }, "a moved message stays pending"),
+            );
+        }
+      },
       recordRestored: (sessionAgentId, parentId, by) =>
         sessions.recordRestored(sessionAgentId, parentId, by),
     },

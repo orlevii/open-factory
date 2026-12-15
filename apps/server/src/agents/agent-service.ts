@@ -61,6 +61,7 @@ import type { ProfileIndex } from "../profiles/profile-index.ts";
 import { firstLine } from "../sessions/first-line.ts";
 import { firstMessagesOf } from "../sessions/first-message.ts";
 import { sessionDisplayName } from "../sessions/handle.ts";
+import { moveToParent } from "../sessions/redirect.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
@@ -229,6 +230,8 @@ export type SessionEnding = {
   terminate(agentId: string): Promise<void>;
   reassignTasks(sessionAgentId: string, parentId: string): Promise<void>;
   recordEnded(sessionAgentId: string, parentId: string, by: SessionEnder | null): Promise<void>;
+  /** The rows an end moved to the parent, handed to its runtime as a new row is (a hibernated parent is woken). */
+  handOffMoved(rowIds: string[]): Promise<void>;
   /** B3 §8.2: the `session_restored` row in the parent's Chat, to the same audience as `recordEnded` (Q79). */
   recordRestored(sessionAgentId: string, parentId: string, by: SessionEnder): Promise<void>;
 };
@@ -384,7 +387,7 @@ export class AgentService {
       router: Pick<Router, "peerEvents" | "snapshot">;
       /** The profile-runtime reads the local-runtime rule needs. */
       policy: Pick<PolicyInputs, "profileRuntimes">;
-      bus: Pick<EventBus, "publishAll">;
+      bus: Pick<EventBus, "publishAll" | "publishToUser">;
       /** Records an org write once it has committed (spec §6.2): the `org_action` frame and a Chief of Staff's row. */
       actions?: OrgActionsPort;
       /**
@@ -1831,6 +1834,8 @@ export class AgentService {
     let before: Awaited<ReturnType<AgentService["snapshot"]>> | undefined;
     /** What the confirm covered: the sessions and working spawned agents of the first read. */
     let confirmed: Set<string> | undefined;
+    /** What the end moved to the parent and cancelled (a session ended on its own, not with its parent). */
+    let moved: Awaited<ReturnType<typeof moveToParent>> = { moved: [], cancelled: [] };
     for (let attempt = 0; ; attempt++) {
       // Read first, outside any lock: nothing ends before every refusal has had its say.
       const live = await this.liveReports(db, row.id);
@@ -1888,11 +1893,16 @@ export class AgentService {
       // S7 §5.7: the row lock first (`FOR NO KEY UPDATE`, never `FOR UPDATE`), then the live reports in the same
       // transaction, so a spawn or a session committing in between can't leave an archived agent a live one.
       const done = await db.transaction(async (tx) => {
-        const [locked] = await tx
-          .select({ archivedAt: schema.agents.archivedAt })
+        // A session's own end (not its parent's cascade) moves its pending rows to the parent: the parent and the
+        // session rows are locked together, in one statement ordered by id, as a send locks them (`lockForDelivery`).
+        const lockIds = isSession && !o.withParent ? [row.id, row.reportsTo] : [row.id];
+        const lockedRows = await tx
+          .select({ id: schema.agents.id, archivedAt: schema.agents.archivedAt })
           .from(schema.agents)
-          .where(eq(schema.agents.id, row.id))
+          .where(inArray(schema.agents.id, lockIds))
+          .orderBy(schema.agents.id)
           .for("no key update");
+        const locked = lockedRows.find((l) => l.id === row.id);
         // A concurrent archive committed while this one waited on the lock: it wrote the peer events.
         if (locked?.archivedAt) return "already" as const;
         const now = await this.liveReports(tx, row.id);
@@ -1917,6 +1927,7 @@ export class AgentService {
             archivedWithParent: o.withParent,
           })
           .where(eq(schema.agents.id, row.id));
+        if (isSession && !o.withParent) moved = await moveToParent(tx, row.id, row.reportsTo);
         // Spec §9.7 (U3): its open form requests are withdrawn with it, after its row lock (agent rows before requests).
         await this.d.forms?.withdrawFor(tx, row.id, by?.principalId ?? null);
         return snap;
@@ -1942,7 +1953,9 @@ export class AgentService {
     } catch (err) {
       this.d.log.error({ err, agent: row.id }, "Stopping an archived agent failed");
     }
+    rt?.dropQueuedRows([...moved.moved.map((m) => m.id), ...moved.cancelled]);
     await runtimes.refresh(row.id);
+    await this.handOffMoved(row, moved.moved);
     await this.peerEvents(
       row.id,
       {
@@ -1965,6 +1978,37 @@ export class AgentService {
       await this.d.ending.recordEnded(row.id, row.reportsTo, by ? endedActor(by) : null);
     }
     return true;
+  }
+
+  /**
+   * After the commit of a session's end: the parent is told (a running one reads the rows in its next batch, a
+   * hibernated one is woken, as for any new row) and each human who wrote a moved row has their chats with the session and
+   * the parent refreshed. Never throws: the rows are committed, pending for the parent's next wake or boot.
+   */
+  private async handOffMoved(
+    row: AgentRow,
+    moved: { id: string; fromId: string | null }[],
+  ): Promise<void> {
+    if (!moved.length) return;
+    try {
+      await this.d.runtimes.refresh(row.reportsTo);
+      await this.d.ending?.handOffMoved(moved.map((m) => m.id));
+      const senders = [...new Set(moved.flatMap((m) => (m.fromId ? [m.fromId] : [])))];
+      const humans = senders.length
+        ? await this.d.db
+            .select({ id: schema.users.id })
+            .from(schema.users)
+            .where(inArray(schema.users.id, senders))
+        : [];
+      const refs = [await this.refOfId(row.id), await this.refOfId(row.reportsTo)];
+      for (const h of humans)
+        for (const agent of refs) this.d.bus.publishToUser(h.id, { type: "chat_changed", agent });
+    } catch (err) {
+      this.d.log.error(
+        { err, agent: row.id },
+        "Handing an ended session's messages to its parent failed",
+      );
+    }
   }
 
   /**

@@ -1026,13 +1026,17 @@ function renderStartedOver(
   chief: boolean | undefined,
   by = "@or",
   people: { ref: string; kind: "agent" | "human"; handle: string; name: string }[] = [],
+  /** The ex-main's ref; null for a row Reset session wrote before Start over. */
+  ended: string | null = "k7x2m9qd",
 ) {
   const items = people.map((p) => ({ id: `id-${p.ref}`, state: "live", avatar: null, ...p }));
   mockApi({
     "GET /api/principals": () => json({ principals: items }),
     "GET /api/principals?": () => json({ principals: items }),
   });
-  const { rows } = buildRows([se({ type: "session_reset", by, endedSession: "k7x2m9qd" })]);
+  const { rows } = buildRows([
+    se({ type: "session_reset", by, ...(ended ? { endedSession: ended } : {}) }),
+  ]);
   const qc = createQueryClient({ queries: { retry: false } });
   qc.setQueryData(agentsListQueryOptions("exclude").queryKey, [
     agentSummary({ ref: refFor("dev"), handle: "dev", chiefOfStaff: chief }),
@@ -1077,6 +1081,12 @@ test("a Chief of Staff's Started over row names no place for the earlier convers
   const { container } = renderStartedOver(true);
   expect(await screen.findByRole("link", { name: "Open it" })).toBeInTheDocument();
   expect(container.textContent).toBe("Started over by @or. Open it");
+});
+
+test("a reset stored before Start over says who started over, with no place and no link", async () => {
+  const { container } = renderStartedOver(false, "@or", [], null);
+  await waitFor(() => expect(container.textContent).toBe("Started over by @or."));
+  expect(screen.queryByRole("link", { name: "Open it" })).toBeNull();
 });
 
 test("the Started over row stays neutral while the agent's kind is unknown", async () => {

@@ -66,6 +66,20 @@ test("a stored row of a type Brownie no longer writes is left out of pages and c
   expect((await store.after("old1", 0, 10)).map((e) => e.seq)).toEqual([1, 3]);
 });
 
+test("a session_reset stored before Start over (no endedSession) still loads", async () => {
+  await insertAgent(t.sql, { id: "old4", handle: "old4" });
+  // Reset session wrote `{ by }` only; those rows stay (no data migration), so a page must still load them.
+  await t.sql`insert into session_events (agent_id, seq, turn_id, type, payload)
+    values ('old4', 1, null, 'session_reset', '{"by":"@or"}'::jsonb)`;
+  await store.append("old4", null, { type: "turn_started" });
+  const page = await store.page("old4", { limit: 10 });
+  expect(page?.events.map((e) => e.event)).toEqual([
+    { type: "session_reset", by: "@or" },
+    { type: "turn_started" },
+  ]);
+  expect((await store.after("old4", 0, 10)).map((e) => e.seq)).toEqual([1, 2]);
+});
+
 const envelope = (id: string, kind: string) => ({
   id,
   from: "@dev",

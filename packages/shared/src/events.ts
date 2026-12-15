@@ -263,8 +263,11 @@ export const serverEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("session_reset"),
     by: z.string(),
-    /** Start over: the ref of the ended session that now holds the earlier conversation (the row's Open link). */
-    endedSession: z.string(),
+    /**
+     * Start over: the ref of the ended session that now holds the earlier conversation (the row's Open link). Absent on
+     * the rows Reset session wrote before Start over: they stay (no data migration) and must still load.
+     */
+    endedSession: z.string().optional(),
   }),
   /**
    * I2 §7.3: the agent's configuration changed (a save or a hand edit of its config files). `changes` are `describeChanges`

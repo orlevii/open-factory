@@ -5069,11 +5069,6 @@ export class AgentRuntime {
   }
 
   /**
-   * The process failed in a way that errors the agent: it stops, and its exit never wakes the errored agent. A hibernate
-   * under way (stop(), a shutdown) keeps its intent: its exit still does what it must. Any other intent (a restart's)
-   * becomes failed_start.
-   */
-  /**
    * A restored ex-main couldn't resume its conversation: the server ends it again. Not awaited: the archive stops this
    * very runtime, and this job is the one that would wait for it. Its failure is logged; it stays errored.
    */
@@ -5085,6 +5080,11 @@ export class AgentRuntime {
     );
   }
 
+  /**
+   * The process failed in a way that errors the agent: it stops, and its exit never wakes the errored agent. A hibernate
+   * under way (stop(), a shutdown) keeps its intent: its exit still does what it must. Any other intent (a restart's)
+   * becomes failed_start.
+   */
   private stopFailing(proc: HarnessProcess) {
     this.failingProc = proc;
     if (this.afterExit?.kind === "hibernate") return;

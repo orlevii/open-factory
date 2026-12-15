@@ -2034,26 +2034,38 @@ export class AgentService {
     const { db, runtimes } = this.d;
     const [row] = await db.select().from(schema.agents).where(eq(schema.agents.id, id));
     if (row?.kind !== "session" || !row.wasMainUntil || row.archivedAt) return;
+    // Read before the commit, so the runtime's mark and the queue drop stay together: the runtime's `archivedBy` is a mention: the one who ended it stays the ender, not Brownie.
+    const ender = row.archivedBy ? await principalById(this.d.db, row.archivedBy) : undefined;
     let moved: Awaited<ReturnType<typeof moveToParent>> = { moved: [], cancelled: [] };
-    const done = await db.transaction(async (tx) => {
-      const locked = await tx
-        .select({ id: schema.agents.id, archivedAt: schema.agents.archivedAt })
-        .from(schema.agents)
-        .where(inArray(schema.agents.id, [row.id, row.reportsTo]))
-        .orderBy(schema.agents.id)
-        .for("no key update");
-      if (locked.find((l) => l.id === row.id)?.archivedAt) return false;
-      await tx
-        .update(schema.agents)
-        // The column itself: a JS date would cut its microseconds, and the Chat windows compare them.
-        .set({ archivedAt: sql`${schema.agents.wasMainUntil}` })
-        .where(eq(schema.agents.id, row.id));
-      moved = await moveToParent(tx, row.id, row.reportsTo);
-      return true;
-    });
+    // Child-then-parent lock order, as unarchive's: it can deadlock with it, retried once like it (`moved` is reassigned).
+    const done = await withDeadlockRetry(
+      () =>
+        db.transaction(async (tx) => {
+          const locked = await tx
+            .select({ id: schema.agents.id, archivedAt: schema.agents.archivedAt })
+            .from(schema.agents)
+            .where(inArray(schema.agents.id, [row.id, row.reportsTo]))
+            .orderBy(schema.agents.id)
+            .for("no key update");
+          if (locked.find((l) => l.id === row.id)?.archivedAt) return false;
+          await tx
+            .update(schema.agents)
+            // The column itself: a JS date would cut its microseconds, and the Chat windows compare them.
+            .set({ archivedAt: sql`${schema.agents.wasMainUntil}` })
+            .where(eq(schema.agents.id, row.id));
+          moved = await moveToParent(tx, row.id, row.reportsTo);
+          return true;
+        }),
+      () =>
+        new ApiError(
+          409,
+          "unarchive_conflict",
+          "Another change to this agent is in progress. Try again.",
+        ),
+    );
     if (!done) return;
     const rt = await runtimes.get(row.id);
-    rt?.markArchived("@brownie");
+    rt?.markArchived(ender ? agentMentionOf(ender) : undefined);
     rt?.dropQueuedRows([...moved.moved.map((m) => m.id), ...moved.cancelled]);
     try {
       await rt?.stop({ graceMs: 3000, termWaitMs: 10_000 });
@@ -2218,7 +2230,8 @@ export class AgentService {
           }
           await tx
             .update(schema.agents)
-            // An ex-main keeps who ended it: a failed resume ends it again as it was (`rearchiveExMain`).
+            // An ex-main keeps `archived_by` on purpose: readers check `archivedAt` first, and a failed resume ends it again
+            // as it was (`rearchiveExMain`).
             .set({
               archivedAt: null,
               ...(isExMain ? {} : { archivedBy: null }),

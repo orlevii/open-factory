@@ -8,6 +8,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -15,11 +16,12 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { agentsListQueryOptions } from "@/features/session/api";
 import { createQueryClient } from "@/lib/query-client";
 import { longPress } from "@/test/long-press";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
-import { envelope, resetSeq, se, toolCallEv } from "@/test/session-fixtures";
+import { agentSummary, envelope, resetSeq, se, toolCallEv } from "@/test/session-fixtures";
 import { ConfigChangedLine } from "./config-changed-line";
 import { groupWork, mergeFailures } from "./display-passes";
 import { rowMenuItems } from "./row-menu";
@@ -98,7 +100,7 @@ test("timeline: a credential restart shows when it is pending and when it applie
   ]);
 });
 
-test("timeline: hibernated, process_started reasons (nothing after session_reset), cleanup, stop_escalated, background_work_lost, reconciled, unexpected exited as 'The process stopped unexpectedly'", () => {
+test("timeline: hibernated, process_started reasons, cleanup, stop_escalated, background_work_lost, reconciled, unexpected exited as 'The process stopped unexpectedly'", () => {
   const { texts, els } = lines([
     { type: "hibernated", reason: "warm_window", idleMinutes: 70 },
     { type: "hibernated", reason: "apply_changes" },
@@ -110,7 +112,6 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     { type: "process_started", resumed: true, reason: "auth_retry" },
     { type: "process_started", resumed: true, reason: "boot_resume" },
     { type: "process_started", resumed: false, reason: "message" },
-    { type: "session_reset", by: "@or", endedSession: "k7x2m9qd" },
     { type: "process_started", resumed: false, reason: "reset" },
     {
       type: "container",
@@ -145,8 +146,7 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     "Restarted",
     "Restarted",
     "Resumed after the server restarted",
-    "Started a new session",
-    "New session started by @or. Earlier history stays above; the agent no longer remembers it.",
+    "Started",
     "Container created (brownie-base:dev)",
     "Container re-created: image or mounts changed",
     "Stopped 2 leftover processes",
@@ -160,7 +160,7 @@ test("timeline: hibernated, process_started reasons (nothing after session_reset
     "The process stopped unexpectedly",
     "The process stopped",
   ]);
-  const crash = els[20] as HTMLElement;
+  const crash = els[19] as HTMLElement;
   expect(crash.querySelector("details")).not.toBeNull();
   expect(crash.querySelector("details")?.open).toBe(false);
 });
@@ -1020,4 +1020,52 @@ test.each([
 test("timeline: a wake by Restore reads Restored", () => {
   const { texts } = lines([{ type: "process_started", resumed: true, reason: "unarchived" }]);
   expect(texts).toEqual(["Restored"]);
+});
+
+function renderStartedOver(chief: boolean) {
+  mockApi({});
+  const { rows } = buildRows([se({ type: "session_reset", by: "@or", endedSession: "k7x2m9qd" })]);
+  const qc = createQueryClient({ queries: { retry: false } });
+  qc.setQueryData(agentsListQueryOptions("exclude").queryKey, [
+    agentSummary({ ref: refFor("dev"), handle: "dev", chiefOfStaff: chief }),
+  ]);
+  const root = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={qc}>
+        <TooltipProvider>
+          <TimelineRow
+            agentRef={refFor("dev")}
+            spawned={false}
+            row={rows[0] as Row}
+            expanded={new Set()}
+            toggle={() => {}}
+            rowProps={() => ({})}
+            failedIds={new Set()}
+            interruptedEnds={new Set()}
+          />
+        </TooltipProvider>
+      </QueryClientProvider>
+    ),
+  });
+  const chat = createRoute({ getParentRoute: () => root, path: "/agents/$ref/chat" });
+  const router = createRouter({
+    routeTree: root.addChildren([chat]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return render(<RouterProvider router={router} />);
+}
+
+test("the Started over row links the ended session", async () => {
+  const { container } = renderStartedOver(false);
+  const link = await screen.findByRole("link", { name: "Open it" });
+  expect(link).toHaveAttribute("href", "/agents/k7x2m9qd/chat");
+  expect(container.textContent).toBe(
+    "Started over by @or. The earlier conversation is under Sessions. Open it",
+  );
+});
+
+test("a Chief of Staff's Started over row names no place for the earlier conversation", async () => {
+  const { container } = renderStartedOver(true);
+  expect(await screen.findByRole("link", { name: "Open it" })).toBeInTheDocument();
+  expect(container.textContent).toBe("Started over by @or. Open it");
 });

@@ -22,7 +22,7 @@ import { endedToast } from "@/features/sessions/copy";
  */
 
 /** The server's reason, or the network's. */
-const reason = (err: unknown) =>
+export const reason = (err: unknown) =>
   err instanceof ApiError ? err.message : "can't reach the server.";
 
 /** One request per agent and action at a time: a second call while one is in flight sends nothing

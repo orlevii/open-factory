@@ -259,7 +259,7 @@ const HIDDEN = new Set([
 function silent(e: AnyEvent, prev: Row | undefined): boolean {
   if (e.type === "container") return e.action === "started";
   if (e.type === "cleanup") return !e.container && !e.killedProcesses;
-  // The session_reset row already says a new session started; a spawned agent's first start is
+  // The session_reset row already says it started over; a spawned agent's first start is
   // the `spawned` line's.
   if (e.type === "process_started")
     return (

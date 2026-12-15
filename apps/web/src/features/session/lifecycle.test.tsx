@@ -58,43 +58,43 @@ const frame = (over: Partial<Extract<ServerMessage, { type: "agent_status" }>>) 
   });
 const composer = () => screen.getByRole("combobox", { name: "Message to Dev agent" });
 
-test("errored: Restart and Start a new session replace Compact/Stop", async () => {
+test("errored: Restart and Start over replace Compact/Stop", async () => {
   world({ status: "errored", errorKind: "resume", lastError: "Resume failed" });
   await open();
   expect(screen.getByRole("button", { name: "Restart" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Start a new session" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start over" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Compact/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Stop/ })).not.toBeInTheDocument();
   // Leaving Errored for an open turn brings Stop (in the composer) and removes both recovery actions.
   frame({ status: "working", turnOpen: true });
   expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Restart" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Start a new session" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Start over" })).not.toBeInTheDocument();
 });
 
 test("a crash offers Restart only", async () => {
   world({ status: "errored", errorKind: "crash" });
   await open();
   expect(screen.getByRole("button", { name: "Restart" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Start a new session" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Start over" })).not.toBeInTheDocument();
 });
 
 test("Restart hidden for resume_unrecoverable and when runtimeDisabled", async () => {
   world({ status: "errored", errorKind: "resume_unrecoverable", lastError: "No conversation" });
   await open();
   expect(screen.queryByRole("button", { name: "Restart" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Start a new session" })).toBeInTheDocument();
-  expect(screen.getByText("Messages wait until a new session is started.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start over" })).toBeInTheDocument();
+  expect(screen.getByText("Messages wait until you start over.")).toBeInTheDocument();
   frame({
     status: "errored",
     errorKind: "crash",
     runtimeDisabled: "The local runtime is disabled on this server.",
   });
   await vi.waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Start a new session" })).not.toBeInTheDocument(),
+    expect(screen.queryByRole("button", { name: "Start over" })).not.toBeInTheDocument(),
   );
   expect(screen.queryByRole("button", { name: "Restart" })).not.toBeInTheDocument();
-  expect(screen.queryByText("Messages wait until a new session is started.")).toBeNull();
+  expect(screen.queryByText("Messages wait until you start over.")).toBeNull();
 });
 
 test("Restart posts, reads Restarting… and moves focus to the composer", async () => {
@@ -144,73 +144,6 @@ test("Restart: a failure toasts naming the agent, and the button comes back", as
   expect(screen.getByRole("button", { name: "Restart" })).not.toHaveAttribute("aria-disabled");
   // A failed restart doesn't pull focus to the composer.
   expect(composer()).not.toHaveFocus();
-});
-
-test("dialog copy names the agent and the loss; Cancel focused; confirm moves focus to the composer", async () => {
-  world({
-    handle: "dev",
-    status: "errored",
-    errorKind: "resume_unrecoverable",
-    lastError: "No conversation found with session ID 1234",
-  });
-  api.on(`POST /api/agents/${refFor("dev")}/start-over`, () => json({ status: "restarting" }, 202));
-  await open();
-  const trigger = screen.getByRole("button", { name: "Start a new session" });
-  await userEvent.click(trigger);
-  const dialog = await screen.findByRole("alertdialog", {
-    name: "Start a new session for @dev?",
-  });
-  expect(
-    within(dialog).getByText(
-      "@dev won't remember anything from its current session. The history stays visible here, its files are kept, and waiting messages become its first turn.",
-    ),
-  ).toBeInTheDocument();
-  expect(
-    within(dialog).getByText("No conversation found with session ID 1234"),
-  ).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
-  // Cancel returns focus to the button that opened it.
-  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-  await vi.waitFor(() => expect(trigger).toHaveFocus());
-  expect(api.calls.some((c) => c.url.endsWith("/start-over"))).toBe(false);
-
-  await userEvent.click(trigger);
-  const again = await screen.findByRole("alertdialog");
-  await userEvent.click(within(again).getByRole("button", { name: "Start new session for @dev" }));
-  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-  expect(
-    api.calls.some(
-      (c) => c.method === "POST" && c.url === `/api/agents/${refFor("dev")}/start-over`,
-    ),
-  ).toBe(true);
-  await vi.waitFor(() => expect(composer()).toHaveFocus());
-});
-
-test("a confirmed reset whose status frame beats the response still closes the dialog and focuses the composer", async () => {
-  world({ status: "errored", errorKind: "resume", lastError: "Resume failed" });
-  let stillOpen = false;
-  // The server publishes the new status inside the job, before it replies 202.
-  api.on(`POST /api/agents/${refFor("dev")}/start-over`, async () => {
-    frame({ status: "queued" });
-    // Let the frame render (the recovery buttons go) before the response lands. `hidden`: the modal
-    // hides the page from the accessibility tree, which would make this pass before the frame lands.
-    await vi.waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Start a new session", hidden: true }),
-      ).toBeNull(),
-    );
-    // The dialog outlives its button: it is still open (pending), so it can close properly.
-    stillOpen = screen.queryByRole("alertdialog") !== null;
-    return json({}, 202);
-  });
-  await open();
-  await userEvent.click(screen.getByRole("button", { name: "Start a new session" }));
-  const dialog = await screen.findByRole("alertdialog");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Start new session for @dev" }));
-  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-  expect(stillOpen).toBe(true);
-  expect(screen.queryByRole("button", { name: "Start a new session" })).not.toBeInTheDocument();
-  await vi.waitFor(() => expect(composer()).toHaveFocus());
 });
 
 test("announcer and document title follow status frames; a no-op until change says nothing new", async () => {

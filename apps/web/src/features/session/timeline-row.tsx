@@ -2,9 +2,11 @@ import type { AnyEvent, ServerEvent, SubagentProgress } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { Isolated, UntrustedReason } from "@/components/untrusted-text";
+import { useAgent } from "@/features/agents/use-agent-index";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
-import { RESTORED_WAKE } from "@/features/sessions/copy";
+import { RESTORED_WAKE, START_OVER } from "@/features/sessions/copy";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { LocalRuntimeWhy } from "./agent-details";
 import { AgentText } from "./agent-text";
@@ -66,7 +68,7 @@ function startedText(e: Extract<AnyEvent, { type: "process_started" }>): string 
   if (e.reason === "restart" || e.reason === "auth_retry") return "Restarted";
   if (e.reason === "boot_resume") return "Resumed after the server restarted";
   if (e.reason === "unarchived" || e.reason === "ex_main_restore") return RESTORED_WAKE;
-  return e.resumed ? "Woke up" : "Started a new session";
+  return e.resumed ? "Woke up" : "Started";
 }
 
 function lostText(e: Extract<AnyEvent, { type: "background_work_lost" }>): ReactNode {
@@ -176,12 +178,8 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
         <span className="text-foreground">The process stopped unexpectedly</span>
       );
     case "session_reset":
-      return (
-        <>
-          New session started by <Actor by={e.by} />. Earlier history stays above; the agent no
-          longer remembers it.
-        </>
-      );
+      // Its own line (`StartedOverLine`): the link and the Chief of Staff's variant need the agent.
+      return null;
     case "spawned":
       return (
         <>
@@ -398,6 +396,35 @@ function FixLink({
     <Link to={to} className={cls}>
       Open Settings → {label}
     </Link>
+  );
+}
+
+/**
+ * The fresh conversation's first row after Start over (design §6.2): who did it, where the earlier conversation went and
+ * a ghost Open it. A Chief of Staff's names no place ("under Sessions"), only that it was done.
+ */
+function StartedOverLine({
+  agentRef,
+  by,
+  endedSession,
+  rowProps,
+}: {
+  agentRef: string;
+  by: string;
+  endedSession: string;
+  rowProps?: Record<string, unknown>;
+}) {
+  const chief = useAgent(agentRef)?.chiefOfStaff === true;
+  const tail = START_OVER.row(chief);
+  return (
+    <QuietLine rowProps={rowProps}>
+      Started over by <Actor by={by} />.{tail && ` ${tail}`}{" "}
+      <Button variant="ghost" size="xs" asChild>
+        <Link to="/agents/$ref/chat" params={{ ref: endedSession }}>
+          {START_OVER.openIt}
+        </Link>
+      </Button>
+    </QuietLine>
   );
 }
 
@@ -714,6 +741,15 @@ export function TimelineRow(props: TimelineRowProps) {
             by={row.event.by}
             changes={row.event.changes}
             requestedBy={row.event.requestedBy}
+            rowProps={rp}
+          />
+        );
+      if (row.event.type === "session_reset")
+        return (
+          <StartedOverLine
+            agentRef={props.agentRef}
+            by={row.event.by}
+            endedSession={row.event.endedSession}
             rowProps={rp}
           />
         );

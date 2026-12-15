@@ -585,21 +585,36 @@ export class AgentService {
    * (`archived_with_parent`), else from `archived_by`: itself, its parent, a human (with the name; a Chief of Staff acts
    * as its owner), or nobody (Brownie's idle end).
    */
-  private async sessionEnds(
-    sessions: AgentRow[],
-  ): Promise<
-    Map<string, { parentArchived: boolean; endedHow?: SessionEndedHow; endedByName?: string }>
+  private async sessionEnds(sessions: AgentRow[]): Promise<
+    Map<
+      string,
+      {
+        parentArchived: boolean;
+        parentChiefOfStaff: boolean;
+        endedHow?: SessionEndedHow;
+        endedByName?: string;
+      }
+    >
   > {
     const out = new Map<
       string,
-      { parentArchived: boolean; endedHow?: SessionEndedHow; endedByName?: string }
+      {
+        parentArchived: boolean;
+        parentChiefOfStaff: boolean;
+        endedHow?: SessionEndedHow;
+        endedByName?: string;
+      }
     >();
     if (sessions.length === 0) return out;
     const { db } = this.d;
     const parents = new Map(
       (
         await db
-          .select({ id: schema.agents.id, archivedAt: schema.agents.archivedAt })
+          .select({
+            id: schema.agents.id,
+            archivedAt: schema.agents.archivedAt,
+            chiefOfStaff: schema.agents.chiefOfStaff,
+          })
           .from(schema.agents)
           .where(
             inArray(
@@ -607,7 +622,7 @@ export class AgentService {
               sessions.map((b) => b.reportsTo),
             ),
           )
-      ).map((p) => [p.id, p.archivedAt !== null]),
+      ).map((p) => [p.id, { archived: p.archivedAt !== null, chief: p.chiefOfStaff }]),
     );
     const enders = unique(
       sessions.flatMap((b) =>
@@ -639,9 +654,10 @@ export class AgentService {
         : [],
     );
     for (const b of sessions) {
-      const parentArchived = parents.get(b.reportsTo) ?? false;
+      const parentArchived = parents.get(b.reportsTo)?.archived ?? false;
+      const parentChiefOfStaff = parents.get(b.reportsTo)?.chief ?? false;
       if (!b.archivedAt) {
-        out.set(b.id, { parentArchived });
+        out.set(b.id, { parentArchived, parentChiefOfStaff });
         continue;
       }
       const ended: { endedHow: SessionEndedHow; endedByName?: string } = b.archivedWithParent
@@ -656,7 +672,7 @@ export class AgentService {
                   endedHow: "human",
                   endedByName: names.get(chiefs.get(b.archivedBy) ?? b.archivedBy) ?? "",
                 };
-      out.set(b.id, { parentArchived, ...ended });
+      out.set(b.id, { parentArchived, parentChiefOfStaff, ...ended });
     }
     return out;
   }
@@ -855,6 +871,7 @@ export class AgentService {
                   parentRef: managers.get(r.reportsTo)?.ref ?? "",
                   startedAt: r.createdAt.toISOString(),
                   parentArchived: false,
+                  ...(r.wasMainUntil ? { wasMainUntil: r.wasMainUntil.toISOString() } : {}),
                   ...sessionEnds.get(r.id),
                 },
               }

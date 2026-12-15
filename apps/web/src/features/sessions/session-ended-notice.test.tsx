@@ -256,3 +256,17 @@ test("a refusal by an archived parent holds until the parent's state changes, th
   expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute("aria-disabled");
   expect(screen.queryByRole("link", { name: "Restore @of-cpo first." })).toBeNull();
 });
+
+test("an ex-main's notice says it was main and Restore", async () => {
+  mockApi({});
+  setup(
+    <SessionEndedNotice
+      agent={ended({ name: null, endedHow: undefined, wasMainUntil: "2026-12-04T11:20:00" })}
+    />,
+  );
+  const el = await screen.findByText(/^This was /);
+  expect(el).toHaveTextContent(
+    "This was @of-cpo's main conversation until 4 Dec, 11:20, when it couldn't be resumed. Restore it to continue it as a session. Messages sent to it go to @of-cpo.",
+  );
+  expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute("aria-disabled");
+});

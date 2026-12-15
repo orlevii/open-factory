@@ -186,6 +186,30 @@ export const ENDED_NOTICE = {
   notDelivered: (parent: string) =>
     `Messages sent to it aren't delivered while @${parent} is archived.`,
   restoreFirst: (parent: string) => `Restore @${parent} first.`,
+  /** An ex-main's own sentences (Start over, or a failed restore, ended it): a Chief of Staff's has no Restore. */
+  exMain: (parent: string, when: string) =>
+    `This was @${parent}'s main conversation until ${when}, when it couldn't be resumed.`,
+  exMainRestore: "Restore it to continue it as a session.",
+} as const;
+
+/** Start over (design §6): the recovery button, its tooltip and toast, and the timeline row. `chief`: a Chief of Staff's variants (CPO). */
+export const START_OVER = {
+  label: "Start over",
+  pending: "Starting…",
+  open: "Open",
+  openIt: "Open it",
+  tooltip: (handle: string, chief: boolean) =>
+    chief
+      ? `Starts a new conversation for @${handle}.`
+      : `Starts a new conversation for @${handle}. It won't remember the old one, which stays under Sessions.`,
+  toast: (chief: boolean) =>
+    chief
+      ? "Started over. The old conversation is kept."
+      : "Started over. The old conversation is under Sessions.",
+  failed: (handle: string, why: string) => `Couldn't start over @${handle}: ${why}`,
+  waits: "Messages wait until you start over.",
+  /** The timeline row's tail after "Started over by <who>." */
+  row: (chief: boolean) => (chief ? "" : "The earlier conversation is under Sessions."),
 } as const;
 /** How an ended session ended, in the notice's words ("handed back"); `parent` is the parent's handle. */
 export function endedHow(b: Pick<SessionInfo, "endedHow" | "endedByName">, parent: string): string {

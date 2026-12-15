@@ -1,28 +1,34 @@
 import type { AgentSummary } from "@brownie/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { FilePlus2, RefreshCcw } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { FilePlus2, Loader2, RefreshCcw } from "lucide-react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { notify } from "@/components/ui/toaster";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { type AgentKey, restartAgentNow, useRestartPending } from "@/features/agents/lifecycle";
+import {
+  type AgentKey,
+  reason as errorReason,
+  restartAgentNow,
+  useRestartPending,
+} from "@/features/agents/lifecycle";
 import { useRestartHold } from "@/features/agents/restart-hold";
+import { START_OVER } from "@/features/sessions/copy";
+import { postStartOver } from "./api";
 import { focusComposer } from "./composer";
-import { NewSessionDialog } from "./new-session-dialog";
 
 /**
- * Restart and Start a new session: the buttons show only while Errored, in place of Compact and
- * Interrupt. Mounted for every status, so an open dialog survives the status frame that a confirmed
- * reset publishes before its response, and can still move focus to the composer when it closes.
+ * Restart and Start over: the buttons show only while Errored, in place of Compact and Interrupt. Mounted for every
+ * status, so the pending Start over (whose status frame beats its response and takes the button away) is still tracked
+ * here and can toast and move focus to the composer once it answers.
  */
 export function RecoveryActions({ agent }: { agent: AgentSummary }) {
-  const [dialog, setDialog] = useState<{ open: boolean; lastError?: string }>({ open: false });
-  const trigger = useRef<HTMLButtonElement>(null);
   const kind = agent.errorKind;
   const errored = agent.status === "errored";
   // A Restart certain to fail isn't offered (Agent details' Runtime says the local runtime is off).
   const canRestart = errored && kind !== "resume_unrecoverable" && !agent.runtimeDisabled;
   const canReset = errored && (kind === "resume" || kind === "resume_unrecoverable");
-  // A taken-over agent's Restart and Start a new session are refused until the browser is handed back: held.
+  // A taken-over agent's Restart and Start over are refused until the browser is handed back: held.
   const hold = useRestartHold(agent);
   const holdId = useId();
   return (
@@ -33,36 +39,75 @@ export function RecoveryActions({ agent }: { agent: AgentSummary }) {
           {hold}
         </span>
       )}
-      {canReset && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              ref={trigger}
-              variant="ghost"
-              aria-disabled={hold !== undefined || undefined}
-              aria-describedby={hold ? holdId : undefined}
-              // The error is kept as it was when opened: the reset clears it before the dialog closes.
-              onClick={() => {
-                if (!hold) setDialog({ open: true, lastError: agent.lastError });
-              }}
-            >
-              <FilePlus2 aria-hidden="true" />
-              <span className="max-md:sr-only">Start a new session</span>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent className={hold ? undefined : "md:hidden"}>
-            {hold ?? "Start a new session"}
-          </TooltipContent>
-        </Tooltip>
-      )}
-      <NewSessionDialog
-        agent={agent}
-        lastError={dialog.lastError}
-        open={dialog.open}
-        onOpenChange={(open) => setDialog((d) => ({ ...d, open }))}
-        onCancelFocus={() => trigger.current?.focus()}
-      />
+      {canReset && <StartOverButton agent={agent} hold={hold} holdId={holdId} />}
     </>
+  );
+}
+
+/**
+ * Start over (design §6): no confirm, since the broken conversation is kept as an ended session. aria-disabled
+ * "Starting…" while it runs; then a toast with Open (the ended session's Chat) and focus to the composer. A failure is a
+ * toast and the button returns. The button is gone by the time the response lands (the status frame leaves Errored), so
+ * the outcome is handled in the click, not by the button's state.
+ */
+function StartOverButton({
+  agent,
+  hold,
+  holdId,
+}: {
+  agent: AgentSummary;
+  hold: string | undefined;
+  holdId: string;
+}) {
+  const qc = useQueryClient();
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const chief = agent.chiefOfStaff;
+  const label = pending ? START_OVER.pending : START_OVER.label;
+  function startOver() {
+    if (pending || hold) return;
+    setPending(true);
+    postStartOver(agent.ref).then(
+      (ended) => {
+        setPending(false);
+        notify({
+          text: START_OVER.toast(chief),
+          action: {
+            label: START_OVER.open,
+            run: () => void router.navigate({ to: "/agents/$ref/chat", params: { ref: ended } }),
+          },
+        });
+        void qc.invalidateQueries({ queryKey: ["agents"] });
+        void qc.invalidateQueries({ queryKey: ["agent", agent.ref] });
+        focusComposer();
+      },
+      (err) => {
+        setPending(false);
+        notify({ text: START_OVER.failed(agent.handle, errorReason(err)) });
+      },
+    );
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          aria-disabled={pending || hold !== undefined || undefined}
+          aria-describedby={hold ? holdId : undefined}
+          onClick={startOver}
+        >
+          {pending ? (
+            <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+          ) : (
+            <FilePlus2 aria-hidden="true" />
+          )}
+          <span className="max-md:sr-only">{label}</span>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent className={hold ? undefined : "md:hidden"}>
+        {hold ?? START_OVER.tooltip(agent.handle, chief)}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

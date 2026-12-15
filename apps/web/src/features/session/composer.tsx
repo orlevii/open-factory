@@ -28,6 +28,7 @@ import {
 } from "@/components/composer/composer";
 import { Button } from "@/components/ui/button";
 import { useHandle } from "@/features/agents/use-agent-index";
+import { START_OVER } from "@/features/sessions/copy";
 import { readDraft, sessionDraftKey, writeDraft } from "@/lib/drafts";
 import { postInput, postInterrupt } from "./api";
 import { useCommandSource, useCompactOnlySource } from "./commands";
@@ -42,14 +43,14 @@ export const SEND_TIMEOUT_MS = 15_000;
 const NO_LANDED: ReadonlySet<string> = new Set();
 const WAITS_NOTE: ComposerNote = {
   kind: "hint",
-  text: "Messages wait until a new session is started.",
+  text: START_OVER.waits,
 };
 /** The session composer's hint while a turn is open: raw input is held until it ends. */
 const RAW_TURN_NOTE: ComposerNote = { kind: "hint", text: "Runs after the current turn." };
 /** Dropped or pasted files have no place in the raw session. */
 const RAW_FILES_NOTE = "Files can be sent from the chat";
 
-/** Moves focus to the composer's textarea (after a Restart or a new session, UI design §3.1). */
+/** Moves focus to the composer's textarea (after a Restart or Start over, UI design §3.1). */
 export function focusComposer() {
   document.querySelector<HTMLTextAreaElement>("#composer textarea")?.focus();
 }
@@ -298,8 +299,8 @@ export const Composer = memo(function SessionComposer({
     [slash, slashCommands, compactOnly, compactSource],
   );
 
-  // Messages still queue; only a new session delivers them (UI design §3.6).
-  const waitsForNewSession =
+  // Messages still queue; only Start over delivers them (UI design §3.6).
+  const waitsForStartOver =
     agent.status === "errored" && agent.errorKind === "resume_unrecoverable";
   // The raw session's one hint: where the text goes, and the way to the chat (one object per
   // inputs, so the composer's `memo` holds).
@@ -322,7 +323,7 @@ export const Composer = memo(function SessionComposer({
     () => (waitsNote ? { kind: "hint", text: waitsNote } : undefined),
     [waitsNote],
   );
-  const note = waitsForNewSession
+  const note = waitsForStartOver
     ? WAITS_NOTE
     : (heldNote ?? (agent.turnOpen ? RAW_TURN_NOTE : restNote));
   return (

@@ -201,6 +201,8 @@ export class CodexProcess implements HarnessProcess {
       await this.rpc.request("turn/interrupt", { threadId, turnId }, REQUEST_TIMEOUT_MS);
       return;
     }
+    // Not held by the first input's MCP wait (#425): a compaction needs no tools, and the runtime only compacts when
+    // nothing is in flight.
     // Codex's compaction takes no instructions: a focus argument has nowhere to go.
     this.mapper.markCompactPending();
     try {

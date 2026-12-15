@@ -797,6 +797,16 @@ test("#425: the first turn/start waits for the thread's Brownie MCP server; late
   expect(server.requested("mcpServerStatus/list")).toHaveLength(1);
 });
 
+test("#425: an exit during the wait rejects the first input at once", async () => {
+  const server = new Server({ "mcpServerStatus/list": () => undefined });
+  const { p } = start(server);
+  const send = p.send([human("m1", "hi")]);
+  await until(() => server.requested("mcpServerStatus/list").length === 1);
+  server.t.exitWith(1);
+  await expect(send).rejects.toBeInstanceOf(ProcessNotRunningError);
+  expect(server.requested("turn/start")).toHaveLength(0);
+});
+
 test("#425: an app-server that refuses mcpServerStatus/list doesn't hold the first turn", async () => {
   const server = new Server({
     "mcpServerStatus/list": () => ({ error: { code: -32601, message: "Method not found" } }),

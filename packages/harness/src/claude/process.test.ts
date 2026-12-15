@@ -763,6 +763,29 @@ describe("#425: a process's first input waits for the Brownie MCP server", () =>
     expect(kinds(t).indexOf("user")).toBeGreaterThan(lastCheck);
   });
 
+  test("an exit during the wait rejects the input at once", async () => {
+    const t = mcpPeer([brownie("pending")]);
+    const p = new ClaudeProcess(spec("c"), {}, t);
+    const send = p.send([human("m1", "hi")]);
+    await vi.waitFor(() => expect(kinds(t)).toContain("mcp_status"));
+    t.exitWith(1);
+    await expect(send).rejects.toBeInstanceOf(ProcessNotRunningError);
+    expect(kinds(t)).not.toContain("user");
+  });
+
+  test("a failed resume (which answers no control request) doesn't hold the input", async () => {
+    const fake = createFakeClaude({ scenario: "reply" });
+    const p = createClaudeDriver({ transports: { local: localTransport } }).start(spec(fake.bin), {
+      resumeSessionId: "00000000-0000-4000-8000-000000000000",
+    });
+    const errored = collectUntil(p.events, (e) => e.type === "error", []);
+    const t0 = Date.now();
+    await errored;
+    await p.send([human("m1", "hi")]);
+    expect(Date.now() - t0).toBeLessThan(MCP_READY_TIMEOUT_MS / 2);
+    await p.stop({ graceMs: 2000 });
+  });
+
   test("with the fake CLI: the first user line reaches stdin only after the server connected", async () => {
     const fake = createFakeClaude({
       scenario: {

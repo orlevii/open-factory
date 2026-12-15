@@ -64,6 +64,11 @@ export class ClaudeProcess implements HarnessProcess {
   private commandList: Promise<Command[] | undefined>;
   /** #425: the first input's wait for the Brownie MCP server; every input line goes after it. */
   private mcpReady: Promise<void> | undefined;
+  private onStartFailed!: () => void;
+  /** Resolves at a start or resume error: the first input stops waiting for the MCP server. */
+  private readonly startFailed = new Promise<void>((resolve) => {
+    this.onStartFailed = resolve;
+  });
   harnessVersion: string | undefined;
   private readonly ref: string;
 
@@ -204,22 +209,31 @@ export class ClaudeProcess implements HarnessProcess {
   private async waitForBrownieMcp(): Promise<void> {
     const started = Date.now();
     const deadline = started + MCP_READY_TIMEOUT_MS;
+    const failed = Symbol("start failed");
+    let last = "no answer";
     for (;;) {
       const left = deadline - Date.now();
-      const r = left > 0 ? await this.request({ subtype: "mcp_status" }, left) : undefined;
-      if (this.exited) return;
-      if (Date.now() >= deadline) {
-        this.log.warn({ agent: this.ref, waitedMs: Date.now() - started }, MCP_NOT_READY_MSG);
-        return;
-      }
-      if (!r) return;
-      const servers = Array.isArray(r.mcpServers) ? r.mcpServers : [];
-      const brownie = servers.find((s) => isObject(s) && s.name === BROWNIE_MCP_SERVER);
-      if (!isObject(brownie) || brownie.status !== "pending") return;
-      await new Promise((resolve) =>
-        setTimeout(resolve, Math.min(MCP_POLL_MS, deadline - Date.now())),
-      );
+      if (left <= 0) break;
+      const r = await Promise.race([
+        this.request({ subtype: "mcp_status" }, left),
+        this.startFailed.then((): typeof failed => failed),
+      ]);
+      // A process that failed to start (a missing resume session) isn't kept waiting: its error is the runtime's.
+      if (r === failed || this.exited) return;
+      if (r) {
+        const servers = Array.isArray(r.mcpServers) ? r.mcpServers : [];
+        const brownie = servers.find((s) => isObject(s) && s.name === BROWNIE_MCP_SERVER);
+        if (!isObject(brownie) || brownie.status !== "pending") return;
+        last = "pending";
+      } else if (Date.now() < deadline) return; // an error answer: this CLI can't tell
+      const wait = Math.min(MCP_POLL_MS, deadline - Date.now());
+      if (wait > 0)
+        await Promise.race([new Promise((resolve) => setTimeout(resolve, wait)), this.startFailed]);
     }
+    this.log.warn(
+      { agent: this.ref, waitedMs: Date.now() - started, status: last },
+      MCP_NOT_READY_MSG,
+    );
   }
 
   commands(): Promise<Command[] | undefined> {
@@ -232,6 +246,7 @@ export class ClaudeProcess implements HarnessProcess {
   }
 
   private push(e: HarnessEvent, line: number) {
+    if (e.type === "error" && (e.source === "resume" || e.source === "spawn")) this.onStartFailed();
     this.lines.set(e, line);
     this.events.push(e);
   }

@@ -50,18 +50,26 @@ const say = (t) => { document.getElementById("nb-msg").textContent = `${id} · $
 const hdr = { authorization: `Bearer ${s.token}`, "content-type": "application/json" };
 const b64 = (x) => Uint8Array.from(atob(x.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const reg = async () => { const r = await navigator.serviceWorker.register(`/s/${id}/sw.js?v=${new URL(import.meta.url).searchParams.get("v")}`, { scope: `/s/${id}/` }); await navigator.serviceWorker.ready; return navigator.serviceWorker.getRegistration(`/s/${id}/`); };
-document.getElementById("nb-on").onclick = async () => {
-  try {
-    if ((await Notification.requestPermission()) !== "granted") return say("permission denied");
-    const r = await reg();
-    const { publicKey } = await (await fetch(`${s.url}/api/push/key`, { headers: hdr })).json();
-    let sub = await r.pushManager.getSubscription();
-    if (sub && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") !== publicKey) { await sub.unsubscribe(); sub = null; }
-    sub ||= await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(publicKey) });
+// WebKit only lets pushManager.subscribe() run inside the tap's user gesture, so everything async happens on load
+// (worker registration, the server's VAPID key, any stale subscription) and the click calls subscribe() first.
+let pre = null;
+const prepare = async () => {
+  const r = await reg();
+  const { publicKey } = await (await fetch(`${s.url}/api/push/key`, { headers: hdr })).json();
+  let sub = await r.pushManager.getSubscription();
+  if (sub && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") !== publicKey) { await sub.unsubscribe(); sub = null; }
+  return { r, publicKey, sub };
+};
+const ready = prepare().then((v) => { pre = v; say(v.sub ? "ready (already subscribed on this device)" : "ready"); }).catch((e) => say(`prepare failed: ${e.name}: ${e.message}`));
+document.getElementById("nb-on").onclick = () => {
+  if (!pre) return say("still preparing, tap again in a moment");
+  // First call in the handler, no await before it. Safari/Chrome show the permission prompt from subscribe itself.
+  const subscribing = pre.sub ? Promise.resolve(pre.sub) : pre.r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(pre.publicKey) });
+  subscribing.then(async (sub) => {
     const j = sub.toJSON();
     const res = await fetch(`${s.url}/api/push/subscriptions`, { method: "POST", headers: hdr, body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, deviceName: `client ${id}`, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
     say(res.ok ? `subscribed (${new URL(j.endpoint).host})` : `server refused subscription: ${res.status}`);
-  } catch (e) { say(`ERROR ${e.name}: ${e.message}`); }
+  }).catch((e) => say(`ERROR ${e.name}: ${e.message}`));
 };
 document.getElementById("nb-test").onclick = async () => {
   try {

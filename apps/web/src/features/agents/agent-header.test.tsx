@@ -311,25 +311,23 @@ test("a live session's header has Session, then End in Configure's slot, and no 
   expect(h.queryByRole("link", { name: /^Configure/ })).toBeNull();
   expect(session.nextElementSibling).toBe(end);
   expect(end.nextElementSibling).toBe(h.getByRole("button", { name: "Agent details" }));
-  // Measured: End goes first (47.25rem), then Session (35.5rem); the toggle keeps the agent's 30rem.
-  expect(end).toHaveClass("@max-[47.25rem]:hidden");
-  expect(session).toHaveClass("@max-[35.5rem]:hidden");
+  // Measured: New session goes first (47.25rem), then End (35.5rem); the toggle keeps the agent's 30rem.
+  expect(session).toHaveClass("@max-[47.25rem]:hidden");
+  expect(end).toHaveClass("@max-[35.5rem]:hidden");
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[30rem]:hidden");
   expect(h.queryByRole("button", { name: "End session" })).toBeNull();
 });
 
-test("with three views a live session's End also gives way from 52rem to 57.75rem; the toggle to 36rem", async () => {
+test("with three views a live session's New session also gives way from 52rem to 57.75rem; the toggle to 36rem", async () => {
   agent = sessionOf({ browser: { state: "sleeping" } });
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
   expect(await h.findByRole("button", { name: "New session" })).toHaveClass(
-    "@max-[35.5rem]:hidden",
-  );
-  expect(h.getByRole("button", { name: "End" })).toHaveClass(
     "@max-[47.25rem]:hidden",
     "@min-[52rem]:@max-[57.75rem]:hidden",
   );
+  expect(h.getByRole("button", { name: "End" })).toHaveClass("@max-[35.5rem]:hidden");
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[36rem]:hidden");
 });
 

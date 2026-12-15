@@ -368,16 +368,15 @@ function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {
  * Measured: the 2-view switch 97, the 3-view nav 100 as icons (below 52rem, its own) and 270 labelled, New session 129,
  * Configure 109 (32 as an icon, below 36rem), End 70, Agent details and ⋯ 32 and 28 (40 each on touch), 8px gaps (4px on
  * touch). Each literal is the smallest quarter-rem past the width where the row first has no overlap in a sweep of
- * viewports (Playwright), with 4px for touch. New session is the control to keep: it is the way to start a session, and
- * Configure is also in ⋯, the panel strip and the Runtime row, End in ⋯. So Configure (agent) and End (session) give way
- * first, with room to spare for the name, and New session last, before only the toggle and the views:
- * - An agent's New session fits from 528px (33.25rem); Configure goes with the old room for the name, 44.25rem, and with
- *   three views, from 52rem to 55rem too, where the nav's labels come in. So 1280px with details open (672px) shows New
- *   session, not Configure.
- * - A session's New session fits from 564px (35.5rem); End goes at 47.25rem (57.75rem from 52rem, three views).
- * - Configure, End and New session on a header that is Errored (Restart beside them, and a live line from 48rem) keep
- *   the earlier, wider thresholds in `ERRORED`: New session 44.25rem on an agent and 47.25rem on a session (and from 52rem
- *   to 55rem and 57.75rem with three views), End 35.5rem, Configure with the toggle's 30rem (36rem with three views).
+ * viewports (Playwright), with 4px for touch. On an agent's own header New session is the control to keep: it is the way
+ * to start a session, and Configure is also in ⋯, the panel strip and the Runtime row. On a session's header End is the
+ * header's own action (design §4.1, §5.3) and New session goes first.
+ * - An agent's New session fits from 528px (33.25rem); Configure goes first, at 44.25rem, and with three views from 52rem
+ *   to 55rem too, where the nav's labels come in. So 1280px with details open (672px) shows New session, not Configure.
+ * - A session's New session goes at 47.25rem (57.75rem from 52rem, three views); End stays until 35.5rem.
+ * - On an agent's header that is Errored (Restart beside them, and a live line from 48rem) New session keeps the earlier,
+ *   wider thresholds in `ERRORED`: 44.25rem (and from 52rem to 55rem with three views), and Configure goes with the
+ *   toggle's 30rem (36rem with three views).
  * - Agent details and the views keep their thresholds (30rem, 36rem with three views; Configure is an icon below 36rem),
  *   on every header: an agent's, a live session's and an ended session's (which has only the toggle).
  * Below them the controls give way and the ⋯ menu carries them, so the name keeps its 12ch and the row never pushes the
@@ -390,11 +389,11 @@ const GIVE_WAY = {
     two: "@max-[44.25rem]:hidden",
     three: "@max-[44.25rem]:hidden @min-[52rem]:@max-[55rem]:hidden",
   },
-  siblingSession: { two: "@max-[35.5rem]:hidden", three: "@max-[35.5rem]:hidden" },
-  end: {
+  siblingSession: {
     two: "@max-[47.25rem]:hidden",
     three: "@max-[47.25rem]:hidden @min-[52rem]:@max-[57.75rem]:hidden",
   },
+  end: { two: "@max-[35.5rem]:hidden", three: "@max-[35.5rem]:hidden" },
 } as const;
 const ERRORED = {
   agentSession: {
@@ -402,11 +401,6 @@ const ERRORED = {
     three: "@max-[44.25rem]:hidden @min-[52rem]:@max-[55rem]:hidden",
   },
   agentConfigure: GIVE_WAY.details,
-  siblingSession: {
-    two: "@max-[47.25rem]:hidden",
-    three: "@max-[47.25rem]:hidden @min-[52rem]:@max-[57.75rem]:hidden",
-  },
-  end: { two: "@max-[35.5rem]:hidden", three: "@max-[35.5rem]:hidden" },
 } as const;
 const giveWayOf = (
   threeViews: boolean,

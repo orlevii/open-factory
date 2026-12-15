@@ -392,6 +392,7 @@ Two caramel dots are the one shape that belongs to Brownie. They appear in **exa
   - The confirmation names exactly what will be lost, and its button names the action ("Terminate @reviewer", never "OK").
   - A confirmation shown for routine actions trains people to click through, so it never appears for those.
   - **End** on a session is an archive and is undone like one: no confirm and a toast with Undo, except when agents the session started are still working, which opens a lost-work dialog naming them and a button that says what it ends ("End session and 2 agents"). Archiving an agent that has live sessions opens a confirm that lists them and ends them with it. An ended session shows the archived notice with how it ended, what happens to a message sent to it (it goes to its agent) and Restore; Delete is only in a menu and always confirms.
+  - **Start over** replaces the old "Start a new session" and appears only while an agent's conversation can't be resumed: it needs no confirm because the broken conversation is kept as an ended session ("Was main until …"), and it ends in a toast with Open.
 - **Overlays:**
 
   | Need | Surface |

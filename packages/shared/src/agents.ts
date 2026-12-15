@@ -190,6 +190,10 @@ export const agentSummarySchema = z.object({
       parentRef: z.string(),
       startedAt: z.string(),
       parentArchived: z.boolean(),
+      /** The parent is a Chief of Staff: its ex-main's Restore is hidden (it stays its owner's to read). */
+      parentChiefOfStaff: z.boolean().optional(),
+      /** An ex-main only: when it stopped being its agent's main (Start over, or a failed restore, left it). */
+      wasMainUntil: z.string().optional(),
       endedHow: z.enum(SESSION_ENDED_HOW).optional(),
       endedByName: z.string().optional(),
     })

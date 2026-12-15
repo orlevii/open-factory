@@ -6,12 +6,19 @@ import {
   parseKey,
   parseTaskKey,
 } from "@brownie/shared";
+import { scanMentions } from "@brownie/shared/mentions";
 import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { sourceName } from "../chief-of-staff/org-actions.ts";
 import { otherAgents } from "../chief-of-staff/other-agents.ts";
 import { formViewColumns, formViews } from "../forms/form-view.ts";
 import { principalsByIds, principalsByRefs } from "../principals/principal-store.ts";
 import { SYSTEM, type Viewer } from "../principals/viewer.ts";
+import {
+  type ConversationWindow,
+  inWindow,
+  type Part,
+  part,
+} from "../sessions/conversation-window.ts";
 import {
   actionKey,
   type ChatKey,
@@ -28,6 +35,9 @@ import { InvalidCursorError } from "./errors.ts";
 import { isCursorInstant } from "./event-store.ts";
 
 const { messages, formRequests } = schema;
+
+/** Sorts before every real instant: a window's opening row sits above its messages. */
+const EPOCH = "1970-01-01T00:00:00.000000Z";
 
 /** Entries each side of an `around` message (I1 §6.3). */
 export const CHAT_AROUND = 25;
@@ -51,6 +61,11 @@ export interface ChatThread {
     reportsTo: string;
   };
   user: { id: string; handle: string };
+  /**
+   * Start over's window (spec 3.1, 6.3): the messages of `ownerId` (main) read as this agent's are those in
+   * [from, until). Absent for an agent whose messages are all its own.
+   */
+  window?: ConversationWindow;
 }
 export interface ChatQuery {
   before?: string;
@@ -64,6 +79,27 @@ export interface ChatSlice {
   starters?: "first" | "invited";
 }
 
+/**
+ * "`id` (a message's agent-side column) is this agent": the agent's own rows always, and main's only inside the
+ * window. For main itself (the owner is the agent) the window bounds its own rows. `delivery` (the row's state and
+ * delivered_event_seq) is given for a row addressed to the agent: it belongs to the window it was delivered in.
+ */
+function agentSide(t: ChatThread, id: Part, at: Part, delivery?: { state: Part; seq: Part }): SQL {
+  const col = part(id);
+  const w = t.window;
+  if (!w) return sql`(${col} = ${t.agent.id})`;
+  const win = inWindow(w, { at, ...delivery });
+  if (w.ownerId === t.agent.id) return sql`(${col} = ${t.agent.id} and ${win})`;
+  return sql`(${col} = ${t.agent.id} or (${col} = ${w.ownerId} and ${win}))`;
+}
+
+/** A human message or reminder addressed to this agent (or main, for an ex-main), windowed by delivery. */
+const toAgent = (t: ChatThread, alias: string) =>
+  agentSide(t, `${alias}.to_id`, `${alias}.created_at`, {
+    state: `${alias}.state`,
+    seq: `${alias}.delivered_event_seq`,
+  });
+
 /** I1 §6.3: one human's thread with one agent, read from `messages` and `turns`. */
 export class ChatStore {
   constructor(private readonly db: Db) {}
@@ -71,8 +107,8 @@ export class ChatStore {
   /** Both directions, cancelled rows left out (the client's cancel overlay covers them). */
   private threadWhere(t: ChatThread): SQL {
     return sql`${messages.kind} = 'message' and ${messages.state} <> 'cancelled' and (
-      (${messages.toId} = ${t.agent.id} and ${messages.fromId} = ${t.user.id})
-      or (${messages.fromId} = ${t.agent.id} and ${messages.toId} = ${t.user.id}))`;
+      (${agentSide(t, messages.toId, messages.createdAt, { state: messages.state, seq: messages.deliveredEventSeq })} and ${messages.fromId} = ${t.user.id})
+      or (${agentSide(t, messages.fromId, messages.createdAt)} and ${messages.toId} = ${t.user.id}))`;
   }
 
   private rows(where: SQL, order: "asc" | "desc", limit: number) {
@@ -186,6 +222,11 @@ export class ChatStore {
       end,
     }))
       entries.push(a);
+    // The window opens at a Start over: its marker is the thread's first row, on the page that reaches the top.
+    if (!hasOlder) {
+      const marker = await this.startedOver(t);
+      if (marker) entries.push(marker);
+    }
     for (const f of await this.forms(t, start, end))
       entries.push({ key: messageKey({ id: f.id, at: f.createdAt }), entry: f });
     // Equal instants keep a message ahead of the rows attached to it and of the outcome that follows it.
@@ -258,7 +299,7 @@ export class ChatStore {
       from messages m
       left join turns t on t.id = m.action->>'turnId' and t.agent_id = ${t.agent.id}
       where m.notice = 'chat_action' and m.kind = 'system'
-        and m.from_id = ${t.agent.id} and m.to_id = ${t.user.id}
+        and ${agentSide(t, "m.from_id", "m.created_at")} and m.to_id = ${t.user.id}
         ${page.end ? sql`and m.created_at <= ${page.end}::timestamptz` : sql``}
         ${
           page.start
@@ -287,7 +328,7 @@ export class ChatStore {
           from messages r
           join turns t on t.id in ${[...turns.keys()]}
           where r.kind = 'message' and r.state <> 'cancelled'
-            and r.from_id = ${t.agent.id} and r.to_id = ${t.user.id}
+            and ${agentSide(t, "r.from_id", "r.created_at")} and r.to_id = ${t.user.id}
             and r.created_at >= t.started_at and (t.ended_at is null or r.created_at <= t.ended_at)
           order by r.created_at, r.id`)
       : [];
@@ -331,6 +372,63 @@ export class ChatStore {
   }
 
   /**
+   * Spec §6.2: the "Started over" row that opens a window after a Start over (main's, or an ex-main's that follows
+   * another): derived from the `session_reset` marker that ended `window.fromId`, never stored as a message. It sits
+   * above every message (the epoch), at the marker's own time. `subject` is the ex-main the "Open it" link goes to;
+   * the starter is a person by display name (`actor`) or an agent by ref (`detail`).
+   */
+  private async startedOver(
+    t: ChatThread,
+  ): Promise<{ key: ChatKey; entry: Extract<ChatEntry, { kind: "action" }> } | null> {
+    if (!t.window?.fromId) return null;
+    const [marker] = await this.db.execute<{ by: string; ended: string; at: string }>(sql`
+      select e.payload->>'by' as by, e.payload->>'endedSession' as ended, ${ISO("e.at")} as at
+      from session_events e
+      where e.type = 'session_reset'
+        and e.payload->>'endedSession' = (select ref from principals where id = ${t.window.fromId})`);
+    if (!marker) return null;
+    const ref = scanMentions(marker.by).tokens[0]?.ref;
+    const starter = ref ? (await principalsByRefs(this.db, [ref], SYSTEM)).get(ref) : undefined;
+    let actor: ChatAction["actor"];
+    if (starter?.kind === "human") {
+      const [u] = await this.db
+        .select({ name: schema.users.name })
+        .from(schema.users)
+        .where(eq(schema.users.id, starter.id));
+      actor = { kind: "human", name: u?.name ?? "" };
+    } else if (starter) actor = { kind: "agent" };
+    const exists = await existingSubjects(this.db, { kind: "human", userId: t.user.id }, [
+      { subjectKind: "agent", subject: marker.ended },
+    ]);
+    const id = `reset:${marker.ended}`;
+    return {
+      key: [EPOCH, id, 0, "", ""],
+      entry: {
+        kind: "action",
+        id,
+        turnId: null,
+        verb: "session_reset",
+        subjectKind: "agent",
+        subject: marker.ended,
+        subjectExists: exists({ subjectKind: "agent", subject: marker.ended }),
+        effect: null,
+        detail: starter?.kind === "agent" ? starter.ref : null,
+        ...(actor ? { actor } : {}),
+        handle: null,
+        change: null,
+        object: null,
+        target: null,
+        count: null,
+        failed: false,
+        reason: null,
+        createdAt: marker.at,
+        placedAt: EPOCH,
+        rank: 0,
+      },
+    };
+  }
+
+  /**
    * Chief of Staff spec §9.3: the agent's form requests to this user (only the addressee's thread has them) created in
    * [start, end), each at its own time, the window a turn outcome is paged by, in its effective state (an overdue open
    * one reads expired). A secret answer is only "provided", with the picked secret's display name: never its key, mode
@@ -346,7 +444,7 @@ export class ChatStore {
       .from(formRequests)
       .where(
         and(
-          eq(formRequests.agentId, t.agent.id),
+          agentSide(t, formRequests.agentId, formRequests.createdAt),
           eq(formRequests.userId, t.user.id),
           start ? sql`${formRequests.createdAt} >= ${start}::timestamptz` : undefined,
           end ? sql`${formRequests.createdAt} < ${end}::timestamptz` : undefined,
@@ -369,10 +467,10 @@ export class ChatStore {
       select (array_agg(m.id order by m.created_at, m.id))[1] as key, ${ISO("rem.created_at")} as since
       from turns t
       join messages m on m.delivered_turn_id = t.id and m.kind = 'message'
-        and m.from_id = ${t.user.id} and m.to_id = ${t.agent.id}
+        and m.from_id = ${t.user.id} and ${toAgent(t, "m")}
       join lateral (
         select r.id, r.created_at, r.delivered_turn_id from messages r
-        where r.kind = 'system' and r.notice = 'reminder' and r.to_id = ${t.agent.id}
+        where r.kind = 'system' and r.notice = 'reminder' and ${toAgent(t, "r")}
           and r.created_at >= t.ended_at
           ${REMINDER_SAME_LOOP(t)}
         order by r.created_at, r.id limit 1) rem on true
@@ -381,12 +479,12 @@ export class ChatStore {
         and t.id = (
           select l.id from turns l
           join messages lm on lm.delivered_turn_id = l.id and lm.kind = 'message'
-            and lm.from_id = ${t.user.id} and lm.to_id = ${t.agent.id}
+            and lm.from_id = ${t.user.id} and ${toAgent(t, "lm")}
           where l.agent_id = ${t.agent.id} and l.ended_at is not null
           order by l.started_at desc, l.id desc limit 1)
         and not exists (
           select 1 from messages r
-          where r.kind = 'message' and r.from_id = ${t.agent.id} and r.to_id = ${t.user.id}
+          where r.kind = 'message' and ${agentSide(t, "r.from_id", "r.created_at")} and r.to_id = ${t.user.id}
             and r.created_at between t.started_at and t.ended_at)
       group by t.id, rem.id, rem.created_at
       order by rem.created_at desc, t.id desc
@@ -432,10 +530,10 @@ export class ChatStore {
                coalesce(rt.terminal_reason, t.terminal_reason) as terminal_reason
         from turns t
         join messages m on m.delivered_turn_id = t.id and m.kind = 'message'
-          and m.from_id = ${t.user.id} and m.to_id = ${t.agent.id}
+          and m.from_id = ${t.user.id} and ${toAgent(t, "m")}
         left join lateral (
           select r.id, r.delivered_turn_id from messages r
-          where r.kind = 'system' and r.notice = 'reminder' and r.to_id = ${t.agent.id}
+          where r.kind = 'system' and r.notice = 'reminder' and ${toAgent(t, "r")}
             and r.created_at >= t.ended_at
             ${REMINDER_SAME_LOOP(t)}
           order by r.created_at, r.id limit 1) rem on true
@@ -446,7 +544,7 @@ export class ChatStore {
       where true ${window[0]} ${window[1]}
         and not exists (
           select 1 from messages r
-          where r.kind = 'message' and r.from_id = ${t.agent.id} and r.to_id = ${t.user.id}
+          where r.kind = 'message' and ${agentSide(t, "r.from_id", "r.created_at")} and r.to_id = ${t.user.id}
             and r.created_at between x.started_at and x.ended_at)
       order by x.ended_at, x.id`);
     return rows.map((r) => ({
@@ -477,7 +575,7 @@ export class ChatStore {
 const REMINDER_SAME_LOOP = (t: ChatThread) => sql`
   and not exists (
     select 1 from messages h
-    where h.kind = 'message' and h.to_id = ${t.agent.id} and h.from_id = ${t.user.id}
+    where h.kind = 'message' and ${toAgent(t, "h")} and h.from_id = ${t.user.id}
       and h.created_at > t.ended_at and h.created_at < r.created_at)
   and not exists (
     select 1 from turns o

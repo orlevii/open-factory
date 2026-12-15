@@ -536,28 +536,8 @@ export class SessionService {
     };
   }
 
-  /**
-   * Shared memory (Q1, Claude only: Brownie runs Codex with its memories feature off, `--disable memories`, so there is
-   * no folder to share): the session's memory folder is the owner's, created if missing; a relative link, so it holds
-   * in the container (the workdir is mounted at its own path) and outside it alike.
-   */
-  private async linkMemory(
-    parent: AgentRecord,
-    session: AgentRecord,
-    harness: HarnessId,
-  ): Promise<void> {
-    if (harness !== "claude") return;
-    const adapter = this.d.harnesses.get(harness);
-    const workdir = agentWorkdir(this.d.brownieHome, parent.ref);
-    const safe = new SafeFs(workdir);
-    const project = path.join("projects", claudeProjectDirName(workdir));
-    const sessionProject = path.join(adapter.processDir(workdir, session.ref, false), project);
-    const ownerMemory = path.join(adapter.processDir(workdir, parent.ref, true), project, "memory");
-    await safe.mkdirp(rel(workdir, ownerMemory));
-    await safe.link(
-      rel(workdir, path.join(sessionProject, "memory")),
-      path.relative(sessionProject, ownerMemory),
-    );
+  private linkMemory(parent: AgentRecord, session: AgentRecord, harness: HarnessId) {
+    return linkSessionMemory(this.d, parent, session, harness);
   }
 
   /** The parent's note names a human starter by name, a session by mention; the parent itself goes unnamed. */
@@ -789,6 +769,31 @@ function handleRefusal(f: SessionHandleFailure): ApiError {
   return refuse(422, "name_too_long", f.message, { limit: f.limit });
 }
 
+/**
+ * Shared memory (Q1, Claude only: Brownie runs Codex with its memories feature off, `--disable memories`, so there is
+ * no folder to share): the session's memory folder is the owner's, created if missing; a relative link, so it holds
+ * in the container (the workdir is mounted at its own path) and outside it alike.
+ */
+export async function linkSessionMemory(
+  d: { harnesses: HarnessRegistry; brownieHome: string },
+  parent: AgentRecord,
+  session: AgentRecord,
+  harness: HarnessId,
+): Promise<void> {
+  if (harness !== "claude") return;
+  const adapter = d.harnesses.get(harness);
+  const workdir = agentWorkdir(d.brownieHome, parent.ref);
+  const safe = new SafeFs(workdir);
+  const project = path.join("projects", claudeProjectDirName(workdir));
+  const sessionProject = path.join(adapter.processDir(workdir, session.ref, false), project);
+  const ownerMemory = path.join(adapter.processDir(workdir, parent.ref, true), project, "memory");
+  await safe.mkdirp(rel(workdir, ownerMemory));
+  await safe.link(
+    rel(workdir, path.join(sessionProject, "memory")),
+    path.relative(sessionProject, ownerMemory),
+  );
+}
+
 /** A cut's context size, and the model's window when the session file names it (Q91). */
 const sizeOf = (c: { contextTokens: number; contextWindow?: number }) => ({
   contextTokens: c.contextTokens,
@@ -800,7 +805,7 @@ const sizeOf = (c: { contextTokens: number; contextWindow?: number }) => ({
  * to the workdir); undefined when there is none. I1: the agent can write these folders, so each level is checked
  * with `SafeFs` and must be a real folder; a link (at `sessions` or any level) is never followed or listed.
  */
-async function findRollout(
+export async function findRollout(
   safe: SafeFs,
   sessions: string,
   threadId: string,

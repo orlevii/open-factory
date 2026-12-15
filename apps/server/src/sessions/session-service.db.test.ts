@@ -868,7 +868,7 @@ test('"Start a new session" on a session is refused (D60)', async () => {
   await started;
   const res = await t.app.inject({
     method: "POST",
-    url: `/api/agents/${session.ref}/reset-session`,
+    url: `/api/agents/${session.ref}/start-over`,
     headers: { cookie },
   });
   expect(res.statusCode).toBe(409);

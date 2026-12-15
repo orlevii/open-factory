@@ -885,6 +885,6 @@ test("waiting for a new session beats waitsNote", () => {
       waitsNote={HELD}
     />,
   );
-  expect(hint()).toHaveTextContent("Messages wait until a new session is started.");
+  expect(hint()).toHaveTextContent("Messages wait until you start over.");
   expect(hint()).not.toHaveTextContent(HELD);
 });

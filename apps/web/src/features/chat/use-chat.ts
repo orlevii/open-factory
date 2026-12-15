@@ -114,8 +114,25 @@ export function refreshChat(qc: QueryClient, agentRef: string, source: Source): 
 /** The global socket handler's entry (`routes/_app.tsx`): a `chat_changed` refreshes a chat that is
  *  open; any other chat is refreshed when it opens. */
 export function onChatChanged(qc: QueryClient, m: ServerMessage): void {
+  if (m.type === "session_event" && m.event.event.type === "session_reset")
+    replaceChat(qc, m.agent);
   if (m.type !== "chat_changed") return;
   refreshOpenChat(qc, m.agent);
+}
+
+/** Start over moved every earlier message to the ended session: the newest page replaces the cached chat of an open
+ *  `agentRef` instead of being unioned into it (which would keep the old messages above the Started over row). */
+export function replaceChat(qc: QueryClient, agentRef: string): void {
+  const q = qc.getQueryCache().find({ queryKey: chatQueryOptions(agentRef).queryKey, exact: true });
+  if (!q || q.getObserversCount() === 0) return;
+  void fetchChat(agentRef).then(
+    (page) => {
+      const next: ChatData = { pages: [page], pageParams: [""] };
+      setCursor(qc, agentRef, next);
+      qc.setQueryData(chatQueryOptions(agentRef).queryKey, next);
+    },
+    () => {},
+  );
 }
 
 /** Refreshes the chat with `agentRef` if it is on screen, as a frame would (an Inbox answer to a form request turns

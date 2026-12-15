@@ -173,7 +173,7 @@ test("a successful attempt forwards recovered; Start a new session forwards reco
     errorKind: "resume_unrecoverable",
   });
   h.forwarded.length = 0;
-  await h.rt.resetSession({ by: "<@or>" });
+  await h.rt.startOver({ by: "<@or>", byId: "u1" });
   await h.rt.settled();
   expect(facts()).toEqual(["recovered"]);
 });
@@ -274,7 +274,7 @@ test("Start a new session still makes its attempt when forwarding recovered fail
   });
   const starts = h.driver.starts.length;
   h.forwardError = new Error("db down");
-  await h.rt.resetSession({ by: "<@or>" });
+  await h.rt.startOver({ by: "<@or>", byId: "u1" });
   await h.rt.settled();
   expect(h.driver.starts.length).toBe(starts + 1);
   expect(h.driver.last.sent.flat().map((m) => m.body)).toContain("pending");

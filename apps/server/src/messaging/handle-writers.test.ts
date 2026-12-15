@@ -21,19 +21,21 @@ const writers = (files: string[]) =>
 
 // Every agent and user row references a principal that holds its handle (spec §4.1), so each place that inserts
 // an agent creates the principal first. This lists them: a new writer fails here until it does and is named.
-test("only agent create, spawn and a session start insert agents; the auth hook (better-auth) inserts users", () => {
+test("only agent create, spawn, a session start and Start over insert agents; the auth hook (better-auth) inserts users", () => {
   const production = walk(path.join(server, "src")).filter(
     (f) => !f.endsWith(".test.ts") && !/\/src\/(test|agents\/testing)\//.test(f),
   );
   expect(writers(production)).toEqual([
     "src/agents/agent-service.ts",
     "src/sessions/session-service.ts",
+    "src/sessions/start-over.ts",
     "src/spawning/spawn-service.ts",
   ]);
   // The call may be wrapped across lines by the formatter; what matters is that it runs on the transaction.
   for (const f of [
     "agents/agent-service.ts",
     "sessions/session-service.ts",
+    "sessions/start-over.ts",
     "spawning/spawn-service.ts",
   ])
     expect(readFileSync(path.join(server, "src", f), "utf8")).toMatch(/createPrincipal\(\s*tx\b/);

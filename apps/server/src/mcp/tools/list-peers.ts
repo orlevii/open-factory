@@ -90,7 +90,11 @@ export function listPeersTool(d: {
             (a.archivedAt !== null
               ? args.status.includes("archived")
               : args.status.includes(d.statusOf(a)));
-          const kept = rows.filter(([, a]) => matches(a));
+          // An ex-main (archived by Start over: archived_at = was_main_until) is its owner's to open, never listed here;
+          // a restored one is an ordinary session again.
+          const isExMain = (a: AgentRecord): boolean =>
+            a.wasMainUntil !== null && a.archivedAt?.getTime() === a.wasMainUntil.getTime();
+          const kept = rows.filter(([, a]) => !isExMain(a) && matches(a));
           const principals = await d.neighborhood.principalsOf(
             kept.map(([, a]) => a.id),
             d.viewer,

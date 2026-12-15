@@ -16,6 +16,7 @@ export type TimelineItemProps = {
   row: Row;
   agentRef: string;
   spawned?: boolean;
+  chiefOfStaff?: boolean;
   /** This item holds the deep-link target (the row itself, or one of its children). */
   lit: boolean;
   /** The row the deep link landed on, when this item holds it: it carries the tint (U3 §7.4). */
@@ -58,6 +59,7 @@ function contentPropsEqual(a: TimelineItemProps, b: TimelineItemProps): boolean 
     a.row !== b.row ||
     a.agentRef !== b.agentRef ||
     a.spawned !== b.spawned ||
+    a.chiefOfStaff !== b.chiefOfStaff ||
     a.lit !== b.lit ||
     a.arrivedKey !== b.arrivedKey ||
     a.arrival !== b.arrival ||
@@ -156,6 +158,7 @@ const ItemContent = memo(function ItemContent(
       <TimelineRow
         agentRef={p.agentRef}
         spawned={p.spawned}
+        chiefOfStaff={p.chiefOfStaff}
         row={row}
         expanded={p.expanded}
         toggle={p.toggle}

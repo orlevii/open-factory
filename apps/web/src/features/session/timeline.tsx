@@ -78,6 +78,8 @@ export function Timeline(props: {
   ref?: Ref<TimelineHandle>;
   agentRef: string;
   spawned?: boolean;
+  /** The session's agent is a Chief of Staff; undefined while unknown. */
+  chiefOfStaff?: boolean;
   rows: Row[];
   failedIds: ReadonlySet<string>;
   interruptedEnds: ReadonlySet<number>;
@@ -376,7 +378,7 @@ export function Timeline(props: {
     [],
   );
 
-  const { spawned, agentRef, failedIds, interruptedEnds } = props;
+  const { spawned, chiefOfStaff, agentRef, failedIds, interruptedEnds } = props;
   const progressOf = useProgressOf(props.subagents ?? NO_PROGRESS);
   // Memoized on the rows and the per-row props: a live frame reuses these element objects, so React
   // skips every persisted item (U3 §11.4, acceptance 22).
@@ -388,6 +390,7 @@ export function Timeline(props: {
           row={row}
           agentRef={agentRef}
           spawned={spawned}
+          chiefOfStaff={chiefOfStaff}
           lit={row.key === litKey}
           arrivedKey={row.key === litKey ? arrivedKey : undefined}
           arrival={row.key === litKey ? arrival : undefined}
@@ -409,6 +412,7 @@ export function Timeline(props: {
       rows,
       agentRef,
       spawned,
+      chiefOfStaff,
       litKey,
       arrivedKey,
       arrival,
@@ -436,6 +440,7 @@ export function Timeline(props: {
               row={row}
               agentRef={agentRef}
               spawned={spawned}
+              chiefOfStaff={chiefOfStaff}
               lit={false}
               arrivedKey={undefined}
               arrival={undefined}
@@ -458,6 +463,7 @@ export function Timeline(props: {
               row={row}
               agentRef={agentRef}
               spawned={spawned}
+              chiefOfStaff={chiefOfStaff}
               lit={false}
               arrivedKey={undefined}
               arrival={undefined}

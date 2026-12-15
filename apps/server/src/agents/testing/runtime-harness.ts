@@ -1,4 +1,4 @@
-import type { ServerMessage } from "@brownie/shared";
+import type { ServerMessage, SessionEvent } from "@brownie/shared";
 import { vi } from "vitest";
 import type { Forward } from "../../messaging/forwarder.ts";
 import type { SlotPort } from "../../supervisor/slots.ts";
@@ -206,6 +206,8 @@ export class RuntimeHarness {
       browser?: RuntimeDeps["browser"];
       /** The runtime's log (silent by default). */
       log?: RuntimeDeps["log"];
+      /** Start over's move to an ended session (default: a stub that moves nothing and names `ended-<ref>`). */
+      moveToEndedSession?: RuntimeDeps["moveToEndedSession"];
     } = {},
   ) {
     // The previous test's runtime stops first: a timer it left (an interrupt hold, a retry) must not write into the
@@ -274,6 +276,19 @@ export class RuntimeHarness {
         this.forwarded.push(f);
       },
       holdTimeoutMs: opts.holdTimeoutMs ?? 200,
+      moveToEndedSession:
+        opts.moveToEndedSession ??
+        (async (main) => ({
+          ex: { ...main, ref: `ended-${main.ref}` },
+          marker: {
+            seq: 1,
+            at: new Date().toISOString(),
+            ref: main.ref,
+            type: "session_reset",
+            by: "test",
+            endedSession: `ended-${main.ref}`,
+          } as unknown as SessionEvent,
+        })),
       slots: opts.slots ?? new RecordingSlots(),
       ...(opts.cleanup ? { cleanup: opts.cleanup } : {}),
       ...(opts.journal ? { journal: opts.journal } : {}),

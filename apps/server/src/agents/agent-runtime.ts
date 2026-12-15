@@ -41,6 +41,7 @@ import {
   type MessageKind,
   type PausingFor,
   type QueueItem,
+  type SessionEvent,
   type SysboxSupport,
   statusOf,
   type TakeoverLive,
@@ -201,6 +202,21 @@ export interface RuntimeDeps {
    * Restart's re-fork takes it. Absent or undefined: the start fails `FORK_LOST`.
    */
   keptFork?: (agentId: string) => Promise<ForkFrom | undefined>;
+  /**
+   * Start over (spec §6.2 steps 1 and 2): moves main's broken conversation to an ended session and returns that
+   * session's row (the SessionService side's `moveToEndedSession`). `skipFile`: the process didn't exit, so its file
+   * isn't moved. Absent: Start over refuses (tests that don't look at it).
+   */
+  moveToEndedSession?: (
+    main: AgentRecord,
+    by: { id: string; mention: string },
+    opts?: { skipFile?: boolean },
+  ) => Promise<{ ex: AgentRecord; marker: SessionEvent }>;
+  /**
+   * A restored ex-main (a session with `wasMainUntil`) failed to resume its conversation (`resume` or
+   * `resume_unrecoverable`): the server ends it again (`AgentService.rearchiveExMain`). Absent: it stays errored.
+   */
+  onExMainResumeFailed?: (agentId: string) => Promise<void>;
 }
 
 /** B2 Q90: the session's start refusal when it has no session of its own and no fork to take. */
@@ -1298,6 +1314,9 @@ export class AgentRuntime {
       // First in the queue (after any hand-back), so its batch opens with it (`toEnvelopes`).
       await this.addNotice("session_restored", body, undefined, { first: true });
       if (this.proc) await this.flushOrStop("flush after a restore failed");
+      // An ex-main's restore always starts its process, errored or not, with whatever is queued (PL1: "Restoring…"
+      // must end): its own attempt, whose failure ends it again.
+      else if (this.agent.wasMainUntil) await this.beginAttempt("ex_main_restore", false);
       else await this.wakeToDeliver("unarchived", { attempts: false, inline: false });
       this.publishStatus();
     });
@@ -2563,11 +2582,11 @@ export class AgentRuntime {
   }
 
   /**
-   * Start a new session (spec §9.7), only after a failed resume: clear the session id, `session_reset`, drop the
-   * pending notices (they describe the old session), clear errored, and make pending human messages the new
-   * session's first turn (one attempt). The old session's JSONL stays on disk.
+   * Start over (spec §6.2), only after a failed resume: the broken conversation moves to an ended session
+   * (`moveToEndedSession`, after a failed process has exited), then, as before: drop the pending notices (they describe
+   * the old conversation), clear errored, and make pending human messages the new conversation's first turn (one attempt).
    */
-  resetSession(r: { by: string }): Promise<void> {
+  startOver(r: { by: string; byId: string }): Promise<{ endedSession: string }> {
     return this.apiJob(async () => {
       this.refuseTerminated();
       if (this.archived) throw new AgentArchivedError(this.agent.handle);
@@ -2585,9 +2604,30 @@ export class AgentRuntime {
           "Start a new session is only for an agent whose session couldn't be resumed.",
         );
       this.refuseWhileStopping();
-      const { by } = r;
-      await this.d.store.setSessionId(this.agent.id, null);
-      await this.append(null, { type: "session_reset", by });
+      const moveToEnded = this.d.moveToEndedSession;
+      if (!moveToEnded) throw new Error("Start over isn't wired in this runtime");
+      const { by, byId } = r;
+      let timedOut = false;
+      if (this.proc) {
+        // The failed start's process is still exiting: the move waits for its exit (spec §6.2: main has no open turn and
+        // its file is no longer written). Its exit job runs after this one, with the intent set below.
+        const exited = this.beginForceStop(
+          { kind: "failed_start" },
+          { graceMs: 0, termWaitMs: 3000 },
+        );
+        timedOut = (await exited?.catch(() => undefined))?.timedOut ?? false;
+      }
+      // Steps 1 and 2. A failure leaves main errored and unchanged (the stop's intent is `failed_start`: no wake).
+      const { ex: ended, marker } = await moveToEnded(
+        this.agent,
+        { id: byId, mention: by },
+        { skipFile: timedOut },
+      );
+      this.d.bus.publish(this.agent.id, {
+        type: "session_event",
+        agent: this.agentRef,
+        event: marker,
+      });
       await this.d.store.deletePendingNotices(this.agent.id);
       // Written to a failing start but never confirmed: still pending rows, so they are gone too (but a form's outcome).
       const dropped = (e: Entry) =>
@@ -2604,9 +2644,11 @@ export class AgentRuntime {
       await this.d.store.clearErrored(this.agent.id);
       const humans = this.queue.some((e) => e.kind === "message") || this.inFlight.length > 0;
       if (this.proc) {
-        // The failed start's process is still exiting: its exit makes the wake.
-        if (humans) await this.markAttempting("reset");
-        this.beginForceStop({ kind: "restart", by }, { graceMs: 0, termWaitMs: 3000 });
+        // The failed start's process is exiting: its exit makes the wake.
+        if (humans) {
+          await this.markAttempting("reset");
+          this.afterExit = { kind: "restart", by };
+        }
       } else if (humans) await this.beginAttempt("reset", false);
       // After the attempt began: a failed forward must not leave the pending human messages without one. The reset is
       // done, so the failure is logged rather than failing the human's call.
@@ -2614,6 +2656,7 @@ export class AgentRuntime {
         this.d.log.error({ err, agent: this.agent.handle }, "forwarding recovered failed"),
       );
       this.publishStatus();
+      return { endedSession: ended.ref };
     });
   }
 
@@ -2985,6 +3028,8 @@ export class AgentRuntime {
   acceptsWake(reason: WakeReason): boolean {
     if (this.terminated || this.archived || this.noStart || this.ownerDisabled) return false;
     if (this.attempting) return reason === this.attemptReason;
+    // A restored ex-main's resume is its own attempt (begun by `restored`): it starts an errored session too.
+    if (reason === "ex_main_restore") return true;
     if (!this.errored) return true;
     // A failed fork (Q90) is never retried by itself: only a Restart, which forks again, starts it.
     if (this.errorKind === "stop_failed" || this.errorKind === "fork_failed")
@@ -4966,6 +5011,8 @@ export class AgentRuntime {
         await this.append(this.openTurnId, e);
         if (await this.credentialFailure(proc, e)) break;
         if (!this.sessionStarted && (e.source === "resume" || e.source === "spawn")) {
+          // Read before `setErrored` clears it: only the restore's own failing attempt ends an ex-main again.
+          const restoreFailed = this.attempting && this.attemptReason === "ex_main_restore";
           // Spec §9.3: the failed result of whichever attempt started it; never an automatic attempt of its own.
           const kind: ErrorKind =
             e.source === "spawn"
@@ -4976,6 +5023,8 @@ export class AgentRuntime {
                 : "resume";
           await this.setErrored(e.message, kind);
           this.stopFailing(proc);
+          if (restoreFailed && (kind === "resume" || kind === "resume_unrecoverable"))
+            this.endFailedExMain();
         }
         break;
       case "exited": {
@@ -5019,6 +5068,18 @@ export class AgentRuntime {
     const closing = this.closingAfterLoop;
     this.closingAfterLoop = undefined;
     if (closing) this.chatChanged(closing);
+  }
+
+  /**
+   * A restored ex-main couldn't resume its conversation: the server ends it again. Not awaited: the archive stops this
+   * very runtime, and this job is the one that would wait for it. Its failure is logged; it stays errored.
+   */
+  private endFailedExMain() {
+    const ended = this.d.onExMainResumeFailed;
+    if (!ended) return;
+    void ended(this.agent.id).catch((err: unknown) =>
+      this.d.log.error({ err, agent: this.agent.handle }, "ending a failed ex-main restore failed"),
+    );
   }
 
   /**
@@ -5632,13 +5693,15 @@ export class AgentRuntime {
   private beginForceStop(
     intent: AfterExit,
     opts: { graceMs: number; termWaitMs?: number } = { graceMs: 0 },
-  ): void {
+  ): Promise<ExitInfo> | undefined {
     const proc = this.proc;
-    if (!proc) return;
+    if (!proc) return undefined;
     this.stopping = true;
     this.afterExit = intent;
     if (this.openTurnId) this.turnCut = true; // the open turn row is its durable record until the exit
-    this.watchStop(proc, proc.stop(opts), "force stop failed");
+    const stopping = proc.stop(opts);
+    this.watchStop(proc, stopping, "force stop failed");
+    return stopping;
   }
 
   /** Observes a deliberate stop outside the job (never awaited in one): a timed-out stop escalates (spec §9.6). */

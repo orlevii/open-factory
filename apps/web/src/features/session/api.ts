@@ -126,12 +126,13 @@ export const postInterrupt = (ref: string) =>
     schema: z.object({}),
   }).then(() => undefined);
 
-export const postResetSession = (ref: string) =>
-  apiFetch(`/api/agents/${encodeURIComponent(ref)}/reset-session`, {
+/** Start over (spec §6): resolves to the ref of the ended session that now holds the old conversation. */
+export const postStartOver = (ref: string) =>
+  apiFetch(`/api/agents/${encodeURIComponent(ref)}/start-over`, {
     method: "POST",
     body: {},
-    schema: z.object({}),
-  }).then(() => undefined);
+    schema: z.object({ endedSession: z.string() }),
+  }).then((r) => r.endedSession);
 
 /** I7 §9.4: what the restart did (a 409 `lost_work` throws, its lists in the error's `body.data`). */
 export const postRestart = (ref: string, { force }: { force?: boolean } = {}) =>

@@ -2,9 +2,11 @@ import type { AnyEvent, ServerEvent, SubagentProgress } from "@brownie/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { Isolated, UntrustedReason } from "@/components/untrusted-text";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
-import { RESTORED_WAKE } from "@/features/sessions/copy";
+import { usePrincipal } from "@/features/principals/use-principal";
+import { RESTORED_WAKE, START_OVER } from "@/features/sessions/copy";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { LocalRuntimeWhy } from "./agent-details";
 import { AgentText } from "./agent-text";
@@ -13,6 +15,7 @@ import { CompactionMarker } from "./compaction-marker";
 import { ConfigChangedLine } from "./config-changed-line";
 import { groupOpen } from "./display-passes";
 import { formatDuration, formatDurationShort, formatLastAt, formatTokens } from "./format";
+import { formatBy } from "./format-by";
 import { MessageBlock } from "./message-block";
 import { OutgoingMessage } from "./outgoing-message";
 import { PeerLine } from "./peer-line";
@@ -65,8 +68,8 @@ function startedText(e: Extract<AnyEvent, { type: "process_started" }>): string 
   if (e.reason === "crash_recovery") return "Resumed after a crash";
   if (e.reason === "restart" || e.reason === "auth_retry") return "Restarted";
   if (e.reason === "boot_resume") return "Resumed after the server restarted";
-  if (e.reason === "unarchived") return RESTORED_WAKE;
-  return e.resumed ? "Woke up" : "Started a new session";
+  if (e.reason === "unarchived" || e.reason === "ex_main_restore") return RESTORED_WAKE;
+  return e.resumed ? "Woke up" : "Started";
 }
 
 function lostText(e: Extract<AnyEvent, { type: "background_work_lost" }>): ReactNode {
@@ -176,12 +179,8 @@ export function quietText(e: AnyEvent, interrupted: boolean): ReactNode {
         <span className="text-foreground">The process stopped unexpectedly</span>
       );
     case "session_reset":
-      return (
-        <>
-          New session started by <Actor by={e.by} />. Earlier history stays above; the agent no
-          longer remembers it.
-        </>
-      );
+      // Its own line (`StartedOverLine`): the link and the Chief of Staff's variant.
+      return null;
     case "spawned":
       return (
         <>
@@ -401,10 +400,56 @@ function FixLink({
   );
 }
 
+/** Who started over: a person by their display name in plain text, an agent (or a word) as `Actor` does. */
+function Starter({ by }: { by: string }) {
+  const b = formatBy(by);
+  const found = usePrincipal(b.kind === "mention" ? b.ref : "");
+  if (found.status === "found" && found.principal.kind === "human" && !found.principal.deleted)
+    return <UntrustedReason text={found.principal.name} />;
+  return <Actor by={by} />;
+}
+
+/**
+ * The fresh conversation's first row after Start over (design §6.2): who did it, where the earlier conversation went and
+ * a ghost Open it. A Chief of Staff's names no place ("under Sessions"), only that it was done. A row Reset session wrote
+ * before Start over has no ended session (its conversation was dropped): it says only who started over.
+ */
+function StartedOverLine({
+  by,
+  chiefOfStaff,
+  endedSession,
+  rowProps,
+}: {
+  by: string;
+  chiefOfStaff?: boolean;
+  endedSession: string | undefined;
+  rowProps?: Record<string, unknown>;
+}) {
+  // Neutral (no "under Sessions") until the agent is known to be an ordinary one.
+  const tail = endedSession ? START_OVER.row(chiefOfStaff !== false) : "";
+  return (
+    <QuietLine rowProps={rowProps}>
+      Started over by <Starter by={by} />.{tail && ` ${tail}`}
+      {endedSession && (
+        <>
+          {" "}
+          <Button variant="ghost" size="xs" asChild>
+            <Link to="/agents/$ref/chat" params={{ ref: endedSession }}>
+              {START_OVER.openIt}
+            </Link>
+          </Button>
+        </>
+      )}
+    </QuietLine>
+  );
+}
+
 export interface TimelineRowProps {
   agentRef: string;
   /** The session's agent is a spawned one (no edit page). */
   spawned?: boolean;
+  /** The session's agent is a Chief of Staff; undefined while unknown. */
+  chiefOfStaff?: boolean;
   row: Row;
   expanded: ReadonlySet<string>;
   /** Flips a row's key; for a group, `inner` names its calls: closing it collapses them too. */
@@ -714,6 +759,15 @@ export function TimelineRow(props: TimelineRowProps) {
             by={row.event.by}
             changes={row.event.changes}
             requestedBy={row.event.requestedBy}
+            rowProps={rp}
+          />
+        );
+      if (row.event.type === "session_reset")
+        return (
+          <StartedOverLine
+            by={row.event.by}
+            chiefOfStaff={props.chiefOfStaff}
+            endedSession={row.event.endedSession}
             rowProps={rp}
           />
         );

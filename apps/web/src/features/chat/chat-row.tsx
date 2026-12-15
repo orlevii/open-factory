@@ -45,6 +45,7 @@ function useRecipientsView(
   recipients: MessageEntry["recipients"],
   agentRef: string,
   selfRef: string | undefined,
+  mainRef: string | undefined,
 ): RecipientsView {
   const { data } = useQuery({
     ...principalsQueryOptions,
@@ -53,7 +54,9 @@ function useRecipientsView(
         others:
           selfRef === undefined
             ? []
-            : recipients.filter((r) => r.ref !== agentRef && r.ref !== selfRef).map((r) => r.ref),
+            : recipients
+                .filter((r) => r.ref !== agentRef && r.ref !== selfRef && r.ref !== mainRef)
+                .map((r) => r.ref),
         text: recipients.map((r) => `@${handleText(cache, r.ref)}`).join(", "),
       };
     },
@@ -64,6 +67,9 @@ function useRecipientsView(
 export type ChatRowProps = {
   entry: MessageEntry;
   agentRef: string;
+  /** An ex-main's chat only: the agent it was main of. Its window's messages were addressed to it, so it is the
+   *  conversation's own address and never an "also to". */
+  mainRef?: string | undefined;
   /** The chat's agent: the pending line names it. */
   agentName: string;
   /** Why a pending message waits when it isn't the agent's step: "Waits until the browser is handed
@@ -97,7 +103,7 @@ export type ChatRowProps = {
  * Memoised on primitives and stable handlers, so a refetch that changes one entry renders one row.
  */
 export const ChatRow = memo(function ChatRow(p: ChatRowProps) {
-  const { entry, agentRef, self, selfRef } = p;
+  const { entry, agentRef, mainRef, self, selfRef } = p;
   const key = entryKey(entry);
   const mine = entry.from.kind === "human";
   // The sender's handle is the principals cache's, so a rename shows here without a refetch of the thread.
@@ -112,7 +118,12 @@ export const ChatRow = memo(function ChatRow(p: ChatRowProps) {
   const { menu, press } = useRowLongPress();
   const statusId = useId();
   const rejectedId = useId();
-  const { others, text: recipientsText } = useRecipientsView(entry.recipients, agentRef, selfRef);
+  const { others, text: recipientsText } = useRecipientsView(
+    entry.recipients,
+    agentRef,
+    selfRef,
+    mainRef,
+  );
   const chips = entry.attachments?.length ? entry.attachments : undefined;
   const shown = useMemo(() => stripAttachedLines(entry.body, chips), [entry.body, chips]);
   const queued = entry.state === "pending" && !sending;

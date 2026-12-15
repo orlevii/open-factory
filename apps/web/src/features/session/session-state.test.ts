@@ -146,6 +146,32 @@ test("loaded replaces everything, including needsReload; reset clears", () => {
   expect(sessionReducer(s, { type: "reset" })).toBe(initialSessionState);
 });
 
+test("a live session_reset asks for a reload, alone or in a batch, so the moved events leave the timeline", () => {
+  const reset: SessionEvent = {
+    ...ev(10),
+    event: { type: "session_reset", by: "@or", endedSession: "k7x2m9qd" },
+  };
+  const loaded = sessionReducer(initialSessionState, {
+    type: "loaded",
+    page: page([7, 8, 9]),
+    detail,
+    mode: "latest",
+  });
+  const one = sessionReducer(
+    loaded,
+    frame({ type: "session_event", agent: refFor("dev"), event: reset }),
+  );
+  expect(one.needsReload).toBe(true);
+  const batch = sessionReducer(loaded, {
+    type: "frames",
+    messages: [
+      { type: "session_event", agent: refFor("dev"), event: ev(10) },
+      { type: "session_event", agent: refFor("dev"), event: { ...reset, seq: 11 } },
+    ],
+  });
+  expect(batch.needsReload).toBe(true);
+});
+
 test("a duplicate in an earlier page is deduplicated", () => {
   let s = loadedLatest();
   s = sessionReducer(s, { type: "earlier", page: page([6, 7]) });

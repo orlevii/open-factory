@@ -1,6 +1,6 @@
 import { schema } from "@brownie/db";
 import type { Actor } from "@brownie/shared";
-import { and, eq, ne, or, type SQL } from "drizzle-orm";
+import { and, eq, ne, or, type SQL, sql } from "drizzle-orm";
 import { agentActor } from "./agent-actor.ts";
 import type { Tx } from "./principal-store.ts";
 
@@ -22,14 +22,25 @@ function userOf(v: Viewer): string | null {
 /**
  * A WHERE fragment over `agents`: undefined (no filter) for the system, else a Chief of Staff shows only to its owner
  * and to itself (vis §2: "the viewer is C's owner, or the viewer is C"; itself even while its owner is disabled).
+ * One general rule for sessions: a session is visible exactly when its agent (`reports_to`) is, so a Chief of Staff's
+ * sessions, its ex-main among them, are its owner's and its own alone.
  */
 export function visibleAgents(v: Viewer): SQL | undefined {
   if (v.kind === "system") return undefined;
   const user = userOf(v);
-  const shown: SQL[] = [ne(schema.agents.chiefOfStaff, true)];
-  if (user) shown.push(eq(schema.agents.reportsTo, user));
-  if (v.kind === "agent" && v.agentId) shown.push(eq(schema.agents.id, v.agentId));
-  return shown.length === 1 ? shown[0] : or(...shown);
+  const self = v.kind === "agent" && v.agentId ? v.agentId : null;
+  const { agents } = schema;
+  const shown: SQL[] = [ne(agents.chiefOfStaff, true)];
+  if (user) shown.push(eq(agents.reportsTo, user));
+  const parentShown: SQL[] = [sql`vp.chief_of_staff is not true`];
+  if (user) parentShown.push(sql`vp.reports_to = ${user}`);
+  if (self) parentShown.push(sql`vp.id = ${self}`);
+  const own = and(ne(agents.kind, "session"), shown.length === 1 ? shown[0] : or(...shown)) as SQL;
+  const session = and(
+    eq(agents.kind, "session"),
+    sql`exists (select 1 from agents vp where vp.id = ${agents.reportsTo} and (${sql.join(parentShown, sql` or `)}))`,
+  ) as SQL;
+  return self ? (or(own, session, eq(agents.id, self)) as SQL) : (or(own, session) as SQL);
 }
 
 /** The same for queries that left-join `agents` from `principals`: humans are always visible. */

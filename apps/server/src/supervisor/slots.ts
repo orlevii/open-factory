@@ -18,6 +18,7 @@ export type WakeReason =
   | "task_message" // a task message (S8 §7.4); never wakes an errored agent
   | "fact" // a report's errored, crashed or lost-work fact (spec §9.1); an errored agent makes one attempt
   | "reminder" // the end-of-loop hint (spec: end-of-loop reminder); never wakes an errored agent
+  | "ex_main_restore" // a restored ex-main's resume (Start over, spec §6.4): starts even when errored, one attempt
   | "unarchived" // a restored session's first wake (B3 §8.2); never wakes an errored agent
   | "agent_message"; // another agent's message (S6 spec §7.3); never wakes an errored agent
 

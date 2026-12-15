@@ -1884,7 +1884,9 @@ test("restart now and reset session are refused taken_over during a takeover", a
     code: "taken_over",
     message: `Or has @${h.rt.agent.handle}'s browser; hand back first.`,
   });
-  await expect(h.rt.resetSession({ by: ENDER })).rejects.toMatchObject({ code: "taken_over" });
+  await expect(h.rt.startOver({ by: ENDER, byId: "u1" })).rejects.toMatchObject({
+    code: "taken_over",
+  });
   expect(h.driver.last.stopped).toBe(false);
   expect(h.rt.takenOver()).toBe(true);
   expect((await events()).some((e) => e.type === "control" && e.cmd === "restart")).toBe(false);
@@ -1901,7 +1903,9 @@ test("restart now of an errored agent is refused taken_over during a takeover", 
   await expect(
     h.rt.restartNow({ by: ENDER, force: false, changes: [], runtimeAllowed: true }),
   ).rejects.toMatchObject({ code: "taken_over" });
-  await expect(h.rt.resetSession({ by: ENDER })).rejects.toMatchObject({ code: "taken_over" });
+  await expect(h.rt.startOver({ by: ENDER, byId: "u1" })).rejects.toMatchObject({
+    code: "taken_over",
+  });
   await h.rt.settled();
   expect(h.driver.starts).toHaveLength(starts);
   expect(h.rt.live().errorKind).toBe("resume");

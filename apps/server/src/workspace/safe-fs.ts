@@ -204,6 +204,20 @@ export class SafeFs {
     }
   }
 
+  /**
+   * Moves the file or folder at `from` to `to` (both relative to the root; one `rename`, so within the root's
+   * filesystem), creating `to`'s parents. Both parents are checked; a link at `from` is refused, never moved.
+   * False when `from` doesn't exist.
+   */
+  async move(from: string, to: string): Promise<boolean> {
+    const st = await this.entry(from);
+    if (!st) return false;
+    if (st.isSymbolicLink()) throw new WorkspaceError(`${this.abs(from)} is a link; not moved.`);
+    const dest = await this.ensureParent(to);
+    await rename(this.abs(from), dest);
+    return true;
+  }
+
   /** Only removes a symlink; missing is fine, anything else fails. */
   async removeLink(rel: string): Promise<void> {
     const st = await this.entry(rel);

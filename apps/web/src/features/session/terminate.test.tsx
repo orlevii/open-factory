@@ -454,7 +454,7 @@ test("an errored spawned agent: the recovery actions in the header, Terminate…
     .map((b) => b.getAttribute("aria-label") ?? b.textContent);
   expect(names.slice(-4)).toEqual([
     "Restart",
-    "Start a new session",
+    "Start over",
     "Agent details",
     "Actions for Tech Lead · ab12",
   ]);

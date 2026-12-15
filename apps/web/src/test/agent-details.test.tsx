@@ -1307,6 +1307,42 @@ test.each([
   },
 );
 
+test("an ex-main's Session block says only when it ended, never 'ended by' someone", async () => {
+  const live = sessionAgent();
+  const session = {
+    ...live,
+    archivedAt: new Date(2026, 11, 10, 19, 18).toISOString(),
+    session: {
+      name: null,
+      firstLine: "",
+      parentRef: refFor("of-cpo"),
+      startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
+      parentArchived: false,
+      wasMainUntil: new Date(2026, 11, 10, 19, 18).toISOString(),
+      endedHow: "human",
+      endedByName: "Or",
+    },
+  } satisfies AgentSummary;
+  mockApi({
+    [`GET /api/agents/${session.ref}/session-info`]: () =>
+      json({
+        startedBy: null,
+        startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
+        startedFrom: null,
+        wasMainUntil: new Date(2026, 11, 10, 19, 18).toISOString(),
+        firstMessage: null,
+      }),
+  });
+  setup({
+    agent: session,
+    seed: (qc) => qc.setQueryData(["agents", "exclude"], [agentSummary({ handle: "of-cpo" })]),
+  });
+  const block = (await screen.findByRole("heading", { name: "Session" }))
+    .parentElement as HTMLElement;
+  expect(await within(block).findByText("Ended 10 Dec, 19:18")).toBeInTheDocument();
+  expect(block).not.toHaveTextContent("ended by");
+});
+
 test("Agent details on a persistent agent keeps Configure and has no Session block", async () => {
   setup();
   await screen.findByRole("heading", { name: "Agent details" });

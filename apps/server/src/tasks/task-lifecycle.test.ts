@@ -218,7 +218,7 @@ test("start a new session with only a task_update queued starts an attempt (S5's
   await settle("dev");
   expect(procs("dev")).toHaveLength(0);
   const rt = await runtimeOf(h.app, "dev");
-  await rt?.resetSession({ by: "<@or>" });
+  await rt?.startOver({ by: "<@or>", byId: or.id });
   await settle("dev");
   expect(await reasons("dev")).toContain("reset");
   expect(procs("dev")).toHaveLength(1);

@@ -192,10 +192,10 @@ test("a Chief of Staff's Start over says the old conversation is kept, and its n
   ).toBeInTheDocument();
   await u.click(button);
   await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
-  expect((notify.mock.calls[0]?.[0] as Toast).text).toBe(
+  expect((notify.mock.calls[0]![0] as Toast).text).toBe(
     "Started over. The old conversation is kept.",
   );
-  expect((notify.mock.calls[0]?.[0] as Toast).action.label).toBe("Open");
+  expect((notify.mock.calls[0]![0] as Toast).action.label).toBe("Open");
   // Its notice names no Restore: it stays its owner's to read.
   expect(
     screen.getByText(/This was @of-cpo's main conversation until 14 Dec, 11:20/),

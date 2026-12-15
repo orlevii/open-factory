@@ -16,14 +16,14 @@ export const sessionOfSr = (parentName: string) => `, session of ${parentName}`;
 /** The brief's first line in curly quotes, as the server cut it (it adds its own "…"; the web never does). */
 export const quotedBrief = (firstLine: string) => `“${firstLine}”`;
 
-/** The Session button, its menu item and the End button (the reason is design §9 verbatim). */
-export const SESSION_LABEL = "Session";
+/** The New session button, its menu item and the End button (the reason is design §9 verbatim). */
+export const SESSION_LABEL = "New session";
 export const NEW_SESSION_ITEM = "New session…";
 /** The header button says "End" (the page is the session); the menus say "End session" (design §9). */
 export const END_LABEL = "End";
 export const END_SESSION_LABEL = "End session";
 /** The reason a disabled session control gives while the harness can't start sessions (CPO ruling 3: no per-harness copy). */
-export const UNAVAILABLE_REASON = "Not available for this agent yet.";
+export const UNAVAILABLE_REASON = "New sessions aren't available for this agent yet.";
 
 /** The New session sheet (design §2.3-2.5, §9). */
 export const NEW_SESSION = {

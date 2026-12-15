@@ -81,6 +81,8 @@ function Chips({
     // A link's own click (mouse or Enter): the dialog closes as the route changes.
     <span
       data-confirm-chips
+      // A chip never breaks inside its handle ("@of-" / "cpo-roadmap"): the line breaks between chips.
+      className="[&_[data-handle]]:whitespace-nowrap"
       onClickCapture={(e) => {
         // A modified or non-primary click opens elsewhere and leaves this page: the confirm stays.
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;

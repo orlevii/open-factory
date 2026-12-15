@@ -7,8 +7,8 @@ test("a session's head is trimmed and a doubled space before ' · ' collapses, s
     <AgentName agent={{ displayName: "Factory Chief  · pricing", kind: "session" }} />,
   );
   const [head, tail] = container.querySelectorAll("[aria-hidden=true]");
-  expect(head?.textContent).toBe("Factory Chief");
-  expect(tail?.textContent).toBe(" · pricing");
+  expect(head?.textContent).toBe("Factory Chief ");
+  expect(tail?.textContent).toBe("· pricing");
   expect(container.querySelector(".sr-only")?.textContent).toBe("Factory Chief  · pricing");
 });
 
@@ -17,6 +17,6 @@ test("the usual single space still splits as head and ' · tail'", () => {
     <AgentName agent={{ displayName: "Factory CPO · ab12", kind: "ephemeral" }} />,
   );
   const [head, tail] = container.querySelectorAll("[aria-hidden=true]");
-  expect(head?.textContent).toBe("Factory CPO");
-  expect(tail?.textContent).toBe(" · ab12");
+  expect(head?.textContent).toBe("Factory CPO ");
+  expect(tail?.textContent).toBe("· ab12");
 });

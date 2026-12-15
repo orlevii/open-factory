@@ -91,16 +91,16 @@ export function AgentName({ agent }: { agent: Pick<AgentSummary, "displayName" |
       ? agent.displayName.lastIndexOf(" · ")
       : -1;
   if (i <= 0) return <span className="block min-w-0 truncate">{agent.displayName}</span>;
-  // Spaces before " · " belong to neither part: in the truncated head they widen the gap after its ellipsis, and in
-  // the tail they widen the gap before the dot. The separator is always one space; the screen reader gets the name whole.
-  const head = agent.displayName.slice(0, i).trimEnd();
-  const tail = ` ·${agent.displayName.slice(i + 2)}`;
+  // The space before the dot ends the head, so a truncated head drops it with the cut text and the ellipsis is followed
+  // by the dot alone ("Fa…· roadmap" with a hair of margin), not by a space as well; whole, the name reads as written.
+  const head = `${agent.displayName.slice(0, i).trimEnd()} `;
+  const tail = `·${agent.displayName.slice(i + 2)}`;
   return (
     <span className="flex min-w-0">
-      <span aria-hidden="true" className="min-w-0 truncate">
+      <span aria-hidden="true" className="min-w-0 truncate whitespace-pre">
         {head}
       </span>
-      <span aria-hidden="true" className="shrink-0 whitespace-pre">
+      <span aria-hidden="true" className="ml-[0.15em] shrink-0 whitespace-pre">
         {tail}
       </span>
       <span className="sr-only">{agent.displayName}</span>

@@ -304,14 +304,14 @@ const sessionSummary = () =>
     },
   });
 
-test("the palette offers Session @dev… on the open agent, which opens the New session sheet", async () => {
+test("the palette offers New session for @dev… on the open agent, which opens the New session sheet", async () => {
   const a = sessionOn();
   api.on("GET /api/agents?ended=exclude", () =>
     json({ agents: [agentSummary(a)], running: { count: 0 } }),
   );
   api.on(`GET /api/agents/${refFor("dev")}`, () => json(detail(a)));
   const { actions } = await openOn(`/agents/${refFor("dev")}/chat`, "Message to Dev agent");
-  await userEvent.click(within(actions).getByRole("option", { name: "Session @dev…" }));
+  await userEvent.click(within(actions).getByRole("option", { name: "New session for @dev…" }));
   await waitFor(() =>
     expect(getSheetState().parent).toMatchObject({
       kind: "new-session",

@@ -271,7 +271,7 @@ function PaletteBody({ afterClose }: { afterClose: RefObject<(() => void) | null
     pageAgent && a.kind === "configure"
       ? `Configure @${(parentAgent ?? pageAgent).handle}`
       : pageAgent && a.kind === "session"
-        ? `Session @${pageAgent.handle}…`
+        ? `New session for @${pageAgent.handle}…`
         : pageAgent && a.kind === "save-as-profile"
           ? `Save @${pageAgent.handle} as profile`
           : a.label;

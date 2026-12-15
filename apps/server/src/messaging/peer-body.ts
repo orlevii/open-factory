@@ -43,7 +43,8 @@ export function peerBody(
 /** The parent's `peer_joined` note about a new session (B2 §7.3 step 5, the CPO's copy); never read back. */
 export function sessionStartedBody(ref: string, by: SessionStarter): string {
   const joined = `${mentionOf(ref)} joined as your session`;
-  if (by.kind === "human") return `${joined}, started by ${by.name}.`;
+  if (by.kind === "human")
+    return `${mentionOf(ref)} joined as one of your sessions, started by ${by.name}.`;
   if (by.kind === "session") return `${joined}, started by ${by.mention} from its session.`;
   return `${joined}.`;
 }

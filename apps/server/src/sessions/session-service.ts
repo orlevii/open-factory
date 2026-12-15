@@ -51,7 +51,9 @@ export const compactThreshold = (window?: number): number =>
 
 /** The CPO's copy (B2 plan header). */
 export const NO_COMPLETED_TURN = "You can start a session once this turn ends.";
-export const ANCHOR_MISSING = "Couldn't find the parent's last completed turn in its session file.";
+/** `handle` is the agent whose session is forked; unknown only when the parent row itself is gone. */
+export const anchorMissing = (handle?: string) =>
+  `Couldn't find ${handle ? `@${handle}` : "the parent"}'s last completed turn.`;
 const COPY_FAILED = "Couldn't copy the parent's session for the session; check the server log.";
 const SHUTTING_DOWN = "Brownie is shutting down; start the session after it restarts.";
 
@@ -255,7 +257,7 @@ export class SessionService {
     const parent = session.reportsTo
       ? await this.d.store.agentByIdSystem(session.reportsTo)
       : undefined;
-    if (!parent) return { ok: false, reason: ANCHOR_MISSING };
+    if (!parent) return { ok: false, reason: anchorMissing() };
     const harness = await this.d.resolver.harnessOf(parent, this.d.runtimes.startedOf(parent.id));
     if (!harness) return { ok: false, reason: COPY_FAILED };
     const lockRef = await ownerRef(this.d.db, parent);
@@ -435,7 +437,7 @@ export class SessionService {
     const safe = new SafeFs(workdir);
     const sourceDir = adapter.processDir(workdir, source.ref, source.id === parent.id);
     const sessionDir = adapter.processDir(workdir, session.ref, false);
-    const missing = { ok: false as const, reason: ANCHOR_MISSING };
+    const missing = { ok: false as const, reason: anchorMissing(source.handle) };
     if (!source.sessionId) return missing;
     if (harness === "codex") {
       const found = await findRollout(

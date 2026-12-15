@@ -38,7 +38,7 @@ let cpo: AgentRecord;
 let workdir: string;
 
 const ANCHOR = "a-1";
-const MISSING = "Couldn't find the parent's last completed turn in its session file.";
+const missing = (handle: string) => `Couldn't find @${handle}'s last completed turn.`;
 
 beforeEach(async () => {
   driver = new FakeDriver();
@@ -187,7 +187,7 @@ test("a session start sends peer_joined to the parent only, and a session_starte
       kind: "peer_joined",
       notice: "report",
       subject_agent_id: session.id,
-      body: `${mentionOf(session.ref)} joined as your session, started by Or.`,
+      body: `${mentionOf(session.ref)} joined as one of your sessions, started by Or.`,
     },
   ]);
   expect((await rows(t.sql, dev.id)).filter((r) => r.kind.startsWith("peer_"))).toEqual([]);
@@ -255,7 +255,7 @@ test("a session file with no finished turn errors the session with a clear reaso
   const { session, started } = await start();
   await started;
   const row = await agentRowOf(t.app, "cpo-pricing");
-  expect(row).toMatchObject({ status: "errored", lastError: MISSING });
+  expect(row).toMatchObject({ status: "errored", lastError: missing("cpo") });
   expect(driver.startsOf("cpo-pricing")).toEqual([]);
   await vi.waitFor(async () =>
     expect((await rows(t.sql, cpo.id)).filter((r) => r.notice === "errored")).toEqual([
@@ -537,7 +537,7 @@ test("a rollout with no completed turn errors the session with a clear reason an
   await run.started;
   expect(await agentRowOf(t.app, "cx-pricing")).toMatchObject({
     status: "errored",
-    lastError: MISSING,
+    lastError: missing("cx"),
   });
   await vi.waitFor(async () =>
     expect((await rows(t.sql, cx.id)).filter((r) => r.notice === "errored")).toHaveLength(1),
@@ -570,7 +570,7 @@ test("a Codex rollout is found only through real folders: a sessions folder or l
   await (await go("one")).started;
   expect(await agentRowOf(t.app, "cx-one")).toMatchObject({
     status: "errored",
-    lastError: MISSING,
+    lastError: missing("cx"),
   });
   unlinkSync(sessions);
   mkdirSync(sessions);
@@ -578,7 +578,7 @@ test("a Codex rollout is found only through real folders: a sessions folder or l
   await (await go("two")).started;
   expect(await agentRowOf(t.app, "cx-two")).toMatchObject({
     status: "errored",
-    lastError: MISSING,
+    lastError: missing("cx"),
   });
   expect(driver.startsOf("cx-one")).toEqual([]);
   expect(driver.startsOf("cx-two")).toEqual([]);
@@ -609,7 +609,7 @@ test("a fork failure is not retried, and a message doesn't start a blank session
   expect(rt?.live()).toMatchObject({
     status: "errored",
     errorKind: "fork_failed",
-    lastError: MISSING,
+    lastError: missing("cpo"),
   });
   // The brief waits for a fork, queued like any message to an errored agent.
   expect(await pendingTo(session.id)).toEqual(["Work out the pricing.\nThen tell me."]);
@@ -662,7 +662,7 @@ test("a restart whose fork still fails keeps the session errored fork_failed and
   await started;
   const res = await restart(session);
   expect(res.statusCode).toBe(409);
-  expect(res.json().error).toMatchObject({ code: "fork_failed", message: MISSING });
+  expect(res.json().error).toMatchObject({ code: "fork_failed", message: missing("cpo") });
   expect(driver.startsOf("cpo-pricing")).toEqual([]);
   expect((await runtimeOf(t.app, "cpo-pricing"))?.live()).toMatchObject({
     status: "errored",

@@ -367,13 +367,15 @@ function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {
  *
  * Measured: the leading group (sidebar button 28, avatar 24, the name at its 12ch floor 108, the short badge 83, a
  * session's glyph 16, 8px gaps) is 275px, 299px on a session. Actions: the 2-view switch 97, the 3-view nav 100 as icons
- * (below 52rem, its own) and 270 labelled, Session 91, Configure 109 (32 as an icon, below 36rem), End 70, Agent details
- * and ⋯ 32 and 28 (40 each on touch), with 8px gaps (4px on touch). The literals below are the smallest rem that fits
- * the sum on both pointers:
- * - Session on an agent gives way first, and below it everything is as it was before Session: 664px (668 on touch) with
- *   the switch or the nav's icons, so 42rem. With the nav labelled (from 52rem) it needs 837px (841): it also gives way
- *   from 52rem to 53rem, where the labels alone would push the row past its width.
- * - Session on a live session: 649px (653), the icons 652 (656), the labelled nav 822 (826, under 52rem): 41rem.
+ * (below 52rem, its own) and 270 labelled, New session 129 (91 when it said "Session": "New " is 38px more), Configure 109
+ * (32 as an icon, below 36rem), End 70, Agent details and ⋯ 32 and 28 (40 each on touch), with 8px gaps (4px on touch).
+ * The literals below are the smallest quarter-rem that fits the sum on both pointers:
+ * - New session on an agent gives way first, and below it everything is as it was before it: 702px (706 on touch) with
+ *   the switch or the nav's icons, so 44.25rem. With the nav labelled (from 52rem) it needs 875px (879): it also gives
+ *   way from 52rem to 55rem, where the labels alone would push the row past its width.
+ * - New session on a live session: 749px (753), the icons 752 (756), the labelled nav 919 (923: re-measured 2026-12-15 with
+ *   the wider label, the sibling's own row needs more than an agent's by the glyph and the longer name): 47.25rem, and from
+ *   52rem to 57.75rem with three views.
  * - End on a live session goes next: 550px (558), with the icons 553 (561): 35.5rem.
  * - Configure and Agent details, and the views, keep their thresholds (30rem, 36rem with three views; Configure is an
  *   icon below 36rem), on every header: an agent's, a live session's and an ended session's (which has only the toggle).
@@ -383,10 +385,13 @@ function LocalRiskSubtitle({ agent }: { agent: AgentSummary }) {
 const GIVE_WAY = {
   details: { two: "@max-[30rem]:hidden", three: "@max-[36rem]:hidden" },
   agentSession: {
-    two: "@max-[42rem]:hidden",
-    three: "@max-[42rem]:hidden @min-[52rem]:@max-[53rem]:hidden",
+    two: "@max-[44.25rem]:hidden",
+    three: "@max-[44.25rem]:hidden @min-[52rem]:@max-[55rem]:hidden",
   },
-  siblingSession: { two: "@max-[41rem]:hidden", three: "@max-[41rem]:hidden" },
+  siblingSession: {
+    two: "@max-[47.25rem]:hidden",
+    three: "@max-[47.25rem]:hidden @min-[52rem]:@max-[57.75rem]:hidden",
+  },
   end: { two: "@max-[35.5rem]:hidden", three: "@max-[35.5rem]:hidden" },
 } as const;
 const giveWayOf = (threeViews: boolean, control: keyof typeof GIVE_WAY) =>

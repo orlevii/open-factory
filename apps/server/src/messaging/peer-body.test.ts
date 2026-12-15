@@ -117,7 +117,7 @@ test.each<PeerBodyEvent & { kind: "peer_left" }>([
 test("a session's note to its parent names who started it (B2 §7.3), and is never read as a left body", () => {
   const sessionStarted = (startedBy: SessionStarter) => sessionStartedBody(dev.ref, startedBy);
   expect(sessionStarted({ kind: "human", name: "Or" })).toBe(
-    "<@k7x2m9qd> joined as your session, started by Or.",
+    "<@k7x2m9qd> joined as one of your sessions, started by Or.",
   );
   expect(sessionStarted({ kind: "session", mention: mention(HR) })).toBe(
     "<@k7x2m9qd> joined as your session, started by <@h4r5r6r7> from its session.",

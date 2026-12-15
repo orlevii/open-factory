@@ -945,10 +945,10 @@ test("an unavailable Session is a disabled New session… item naming the reason
   const menu = await openMenu(userEvent.setup());
   const item = within(menu).getByRole("menuitem", { name: /New session…/ });
   expect(item).toHaveAttribute("aria-disabled", "true");
-  expect(item).toHaveTextContent("Not available for this agent yet.");
+  expect(item).toHaveTextContent("New sessions aren't available for this agent yet.");
   // Under the label, its own line: the label never shares a row with it (a phone's sheet squeezed it into a column).
   const reason = item.querySelector("[data-menu-reason]") as HTMLElement;
-  expect(reason).toHaveTextContent(/^Not available for this agent yet\.$/);
+  expect(reason).toHaveTextContent(/^New sessions aren't available for this agent yet\.$/);
   expect(reason.parentElement).toHaveClass("flex-col");
   expect(reason.previousElementSibling).toHaveTextContent(/^New session…$/);
   expect(reason.previousElementSibling).toHaveClass("whitespace-nowrap");

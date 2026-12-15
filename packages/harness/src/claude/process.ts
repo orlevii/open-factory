@@ -3,7 +3,15 @@ import { boundVersion, type Command, type HarnessEvent, parseCommands } from "@b
 import { AsyncQueue } from "../async-queue.ts";
 import { renderEnvelopes } from "../envelope.ts";
 import type { LiveEvent } from "../live.ts";
-import { type DriverLog, exitWithin, StderrTail, silent } from "../process-support.ts";
+import {
+  BROWNIE_MCP_SERVER,
+  type DriverLog,
+  exitWithin,
+  MCP_NOT_READY_MSG,
+  MCP_READY_TIMEOUT_MS,
+  StderrTail,
+  silent,
+} from "../process-support.ts";
 import type { Transport } from "../transport/types.ts";
 import {
   type AgentRuntimeSpec,
@@ -22,6 +30,9 @@ import {
 
 /** U3 §13.3: how long `initialize` may take before the process goes on without a command list. */
 export const COMMANDS_TIMEOUT_MS = 5000;
+
+/** #425: how often the first input asks `mcp_status` again while the Brownie MCP server is pending. */
+const MCP_POLL_MS = 250;
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null;
@@ -51,7 +62,10 @@ export class ClaudeProcess implements HarnessProcess {
   /** Our control requests awaiting their `control_response`, by request id. */
   private readonly pending = new Map<string, (response: Json | undefined) => void>();
   private commandList: Promise<Command[] | undefined>;
+  /** #425: the first input's wait for the Brownie MCP server; every input line goes after it. */
+  private mcpReady: Promise<void> | undefined;
   harnessVersion: string | undefined;
+  private readonly ref: string;
 
   constructor(
     spec: AgentRuntimeSpec,
@@ -60,6 +74,7 @@ export class ClaudeProcess implements HarnessProcess {
     private readonly log: DriverLog = silent,
   ) {
     const ctx = { agent: spec.ref };
+    this.ref = spec.ref;
     this.mapper = createMapperState({
       // A fork's failure is a start failure: there is no session of the agent's own to call unrecoverable.
       resumed: Boolean(opts.resumeSessionId) && !opts.fork,
@@ -176,11 +191,43 @@ export class ClaudeProcess implements HarnessProcess {
     return false;
   }
 
+  /**
+   * #425: the CLI's first API call doesn't wait for MCP servers, so a first turn can run without Brownie's tools.
+   * Resolves once `mcp_status` shows the Brownie server out of `pending` (connected, failed or not configured), when the
+   * CLI can't tell (an error answer, an exit), or after MCP_READY_TIMEOUT_MS, logged. Asked once, at the first input.
+   */
+  private brownieMcpReady(): Promise<void> {
+    this.mcpReady ??= this.waitForBrownieMcp();
+    return this.mcpReady;
+  }
+
+  private async waitForBrownieMcp(): Promise<void> {
+    const started = Date.now();
+    const deadline = started + MCP_READY_TIMEOUT_MS;
+    for (;;) {
+      const left = deadline - Date.now();
+      const r = left > 0 ? await this.request({ subtype: "mcp_status" }, left) : undefined;
+      if (this.exited) return;
+      if (Date.now() >= deadline) {
+        this.log.warn({ agent: this.ref, waitedMs: Date.now() - started }, MCP_NOT_READY_MSG);
+        return;
+      }
+      if (!r) return;
+      const servers = Array.isArray(r.mcpServers) ? r.mcpServers : [];
+      const brownie = servers.find((s) => isObject(s) && s.name === BROWNIE_MCP_SERVER);
+      if (!isObject(brownie) || brownie.status !== "pending") return;
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(MCP_POLL_MS, deadline - Date.now())),
+      );
+    }
+  }
+
   commands(): Promise<Command[] | undefined> {
     return this.commandList;
   }
 
-  raw(text: string): Promise<void> {
+  async raw(text: string): Promise<void> {
+    await this.brownieMcpReady();
     return this.write({ type: "user", message: { role: "user", content: text } });
   }
 
@@ -204,17 +251,18 @@ export class ClaudeProcess implements HarnessProcess {
     return this.transport.write(JSON.stringify(obj));
   }
 
-  send(messages: BrownieMessage[]): Promise<void> {
+  async send(messages: BrownieMessage[]): Promise<void> {
     markInputPending(this.mapper);
+    await this.brownieMcpReady();
     return this.write({
       type: "user",
       message: { role: "user", content: renderEnvelopes(messages) },
     });
   }
 
-  control(cmd: "compact" | "clear" | "interrupt" | "stop_task", arg?: string): Promise<void> {
+  async control(cmd: "compact" | "clear" | "interrupt" | "stop_task", arg?: string): Promise<void> {
     if (cmd === "stop_task") {
-      if (!arg) return Promise.reject(new Error("stop_task needs a task id"));
+      if (!arg) throw new Error("stop_task needs a task id");
       return this.write({
         type: "control_request",
         request_id: randomUUID(),
@@ -228,6 +276,8 @@ export class ClaudeProcess implements HarnessProcess {
         request: { subtype: "interrupt" },
       });
     if (cmd === "compact") this.mapper.manualCompactPending = true;
+    // A user line like any input: it goes after the first input's wait, in order.
+    await this.brownieMcpReady();
     const text = cmd === "compact" ? (arg ? `/compact ${arg}` : "/compact") : "/clear";
     return this.write({ type: "user", message: { role: "user", content: text } });
   }

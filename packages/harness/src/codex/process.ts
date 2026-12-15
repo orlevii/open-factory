@@ -3,7 +3,15 @@ import { boundVersion, type Command, type HarnessEvent } from "@brownie/shared";
 import { AsyncQueue } from "../async-queue.ts";
 import { renderEnvelopes } from "../envelope.ts";
 import type { LiveEvent } from "../live.ts";
-import { type DriverLog, exitWithin, StderrTail, silent } from "../process-support.ts";
+import {
+  BROWNIE_MCP_SERVER,
+  type DriverLog,
+  exitWithin,
+  MCP_NOT_READY_MSG,
+  MCP_READY_TIMEOUT_MS,
+  StderrTail,
+  silent,
+} from "../process-support.ts";
 import type { Transport } from "../transport/types.ts";
 import {
   type AgentRuntimeSpec,
@@ -93,6 +101,8 @@ export class CodexProcess implements HarnessProcess {
   /** The turn that refused the head input: nothing more is sent until it ends. */
   private heldBy: string | undefined;
   private working = false;
+  /** #425: the first input's wait for the Brownie MCP server; every input goes after it. */
+  private mcpReady: Promise<void> | undefined;
   /** Inputs written and waiting for their `userMessage` item, by client id. */
   private readonly unconfirmed = new Map<string, Input>();
   private stopRequested = false;
@@ -410,6 +420,7 @@ export class CodexProcess implements HarnessProcess {
       for (const input of this.queue.splice(0)) input.reject(err as Error);
       return;
     }
+    await this.brownieMcpReady();
     while (this.queue.length > 0 && !this.heldBy && !this.exited) {
       const input = this.queue[0] as Input;
       try {
@@ -421,6 +432,33 @@ export class CodexProcess implements HarnessProcess {
       }
       this.queue.shift();
     }
+  }
+
+  /**
+   * #425: a turn doesn't wait for the thread's MCP servers, so a first turn can run without Brownie's tools. Asked once,
+   * before the first input: with the thread and the server's name, Codex answers once that connection is up or has
+   * failed, and at once when there is no such server. An error answer goes on; no answer within MCP_READY_TIMEOUT_MS
+   * goes on, logged. Never rejects.
+   */
+  private brownieMcpReady(): Promise<void> {
+    this.mcpReady ??= this.rpc
+      .request(
+        "mcpServerStatus/list",
+        { threadId: this.threadId, serverName: BROWNIE_MCP_SERVER, detail: "toolsAndAuthOnly" },
+        MCP_READY_TIMEOUT_MS,
+      )
+      .then(
+        () => {},
+        (err) => {
+          if (err instanceof RpcTimeoutError)
+            this.log.warn(
+              { agent: this.spec.ref, waitedMs: MCP_READY_TIMEOUT_MS },
+              MCP_NOT_READY_MSG,
+            );
+          else this.log.debug({ agent: this.spec.ref, err }, "no Brownie MCP server status");
+        },
+      );
+    return this.mcpReady;
   }
 
   /** Writes one input: a steer into the running turn, else a new turn. "held" when the running turn refused it. */

@@ -52,7 +52,9 @@ const body = (req) =>
     req.on("end", () => r(s));
   });
 
+const V = Date.now(); // cache-buster: edge caches key on the URL, so assets the shell loads carry it
 createServer(async (req, res) => {
+  res.setHeader("cache-control", "no-store");
   const url = new URL(req.url, "http://x");
   const m = url.pathname.match(/^\/(key|sub|send)\/(a|b)$/);
   if (m) {
@@ -116,11 +118,11 @@ createServer(async (req, res) => {
       return res.end("not found");
     }
   }
-  if (/^\/s\/[^/]+\/sw\.js$/.test(url.pathname)) { res.setHeader("content-type", "text/javascript"); res.setHeader("cache-control", "no-cache"); return res.end(await readFile(path.join(root, "shell-sw.js"))); }
+  if (/^\/s\/[^/]+\/sw\.js$/.test(url.pathname)) { res.setHeader("content-type", "text/javascript"); return res.end(await readFile(path.join(root, "shell-sw.js"))); }
   // Every /s/<id>/... URL is the client shell (SPA fallback).
   if (/^\/s\/[^/]+\//.test(url.pathname)) {
     res.setHeader("content-type", "text/html");
-    return res.end(await readFile(path.join(root, "shell.html")));
+    return res.end((await readFile(path.join(root, "shell.html"), "utf8")).replaceAll("__V__", String(V)));
   }
   const ic = url.pathname.match(/^\/icon-(192|512)\.png$/);
   if (ic) {
@@ -140,7 +142,6 @@ createServer(async (req, res) => {
   try {
     const data = await readFile(p);
     res.setHeader("content-type", types[path.extname(p)] ?? "application/octet-stream");
-    res.setHeader("cache-control", "no-cache");
     res.end(data);
   } catch {
     res.statusCode = 404;

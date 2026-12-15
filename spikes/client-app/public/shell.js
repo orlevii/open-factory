@@ -49,7 +49,7 @@ document.body.append(bar);
 const say = (t) => { document.getElementById("nb-msg").textContent = `${id} · ${build} · ${t}`; };
 const hdr = { authorization: `Bearer ${s.token}`, "content-type": "application/json" };
 const b64 = (x) => Uint8Array.from(atob(x.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-const reg = async () => { const r = await navigator.serviceWorker.register(`/s/${id}/sw.js`, { scope: `/s/${id}/` }); await navigator.serviceWorker.ready; return navigator.serviceWorker.getRegistration(`/s/${id}/`); };
+const reg = async () => { const r = await navigator.serviceWorker.register(`/s/${id}/sw.js?v=${new URL(import.meta.url).searchParams.get("v")}`, { scope: `/s/${id}/` }); await navigator.serviceWorker.ready; return navigator.serviceWorker.getRegistration(`/s/${id}/`); };
 document.getElementById("nb-on").onclick = async () => {
   try {
     if ((await Notification.requestPermission()) !== "granted") return say("permission denied");

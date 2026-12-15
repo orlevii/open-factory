@@ -21,6 +21,7 @@ import {
   END_SESSION_LABEL,
   ENDED_NOTICE,
   NEW_SESSION_ITEM,
+  SESSIONS_ITEM,
   UNAVAILABLE_REASON,
 } from "@/features/sessions/copy";
 import { showDeleteConfirm } from "@/features/sessions/delete-confirm";
@@ -193,6 +194,16 @@ export function AgentMenu({
             </>
           )}
         </span>
+      </AdaptiveMenuItem>,
+    );
+  // The Sessions page belongs to a main and its sessions, so a session's item goes to its main's page. Offered where
+  // New session is (the server draws `sessions` on those alone: not a Chief of Staff, a spawned or an ended agent).
+  if (live && agent.sessions !== undefined)
+    head.push(
+      <AdaptiveMenuItem key="sessions" asChild>
+        <Link to="/agents/$ref/sessions" params={{ ref: configureRef }}>
+          {SESSIONS_ITEM}
+        </Link>
       </AdaptiveMenuItem>,
     );
   const create: ReactElement[] = live

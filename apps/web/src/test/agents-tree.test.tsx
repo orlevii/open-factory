@@ -455,3 +455,31 @@ test("two live sessions with the same name get distinct titles and action labels
   expect(document.querySelector('[title="Dev agent · pricing · k7x2m"]')).not.toBeNull();
   expect(document.querySelector('[title="Dev agent · pricing · p3q9z"]')).not.toBeNull();
 });
+
+test("a repeated name on the Agents index shows its id once, in the handle", async () => {
+  mockWorld({
+    agents: [
+      agentSummary({ handle: "dev" }),
+      agentSummary({
+        handle: "dev-pricing-k7x2m",
+        displayName: "Dev agent · pricing",
+        kind: "session",
+        reportsTo: { kind: "agent", ref: refFor("dev"), handle: "dev" },
+        depth: 1,
+        session: {
+          name: "pricing",
+          nameRepeats: true,
+          firstLine: "",
+          parentRef: refFor("dev"),
+          startedAt: "2026-12-10T10:00:00.000Z",
+          parentArchived: false,
+        },
+      }),
+    ],
+  });
+  renderApp("/agents", alice);
+  const row = (await rows()).find((l) => l.textContent?.includes("pricing")) as HTMLElement;
+  // The handle is the one place the id shows: no " · k7x2m" after the name, visible or read aloud.
+  expect(row.textContent).toContain("@dev-pricing-k7x2m");
+  expect(row.textContent).not.toContain("· k7x2m");
+});

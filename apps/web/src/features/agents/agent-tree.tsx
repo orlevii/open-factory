@@ -89,14 +89,18 @@ function endedNote(a: AgentSummary, now: Date): string | null {
  *  from the server) adds its id after the name in muted text (`labelId`). */
 export function AgentName({
   agent,
+  idInHandle = false,
 }: {
   agent: Pick<Labelled, "displayName" | "kind" | "session"> & { handle?: string };
+  /** The handle is drawn beside the name and ends in the id (a row's chip): the name adds none. */
+  idInHandle?: boolean;
 }) {
   const i =
     agent.kind === "ephemeral" || agent.kind === "session"
       ? agent.displayName.lastIndexOf(" · ")
       : -1;
-  const id = agent.handle === undefined ? null : labelId({ ...agent, handle: agent.handle });
+  const id =
+    agent.handle === undefined || idInHandle ? null : labelId({ ...agent, handle: agent.handle });
   if (i <= 0) {
     if (id === null) return <span className="block min-w-0 truncate">{agent.displayName}</span>;
     // A repeated name with no " · " to split on still shows its id, and reads it aloud.
@@ -130,7 +134,7 @@ export function AgentName({
         </span>
       )}
       <span className="sr-only">
-        {agent.handle === undefined
+        {id === null || agent.handle === undefined
           ? agent.displayName
           : displayLabel({ ...agent, handle: agent.handle })}
       </span>
@@ -287,6 +291,7 @@ const AgentTreeRow = memo(function AgentTreeRow({
               <AgentChip
                 agent={a}
                 showHandle
+                idInHandle
                 afterName={
                   // Hugs the name (the chip's gap is 6px; the sidebar's star sits 4px after it).
                   a.chiefOfStaff ? <ChiefStar tip className="-ml-0.5" /> : undefined

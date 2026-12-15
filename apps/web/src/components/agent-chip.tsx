@@ -111,6 +111,7 @@ function ChipView({
   link,
   inline,
   handleInTooltip,
+  idInHandle,
   className,
   handleClassName,
   afterName,
@@ -122,6 +123,7 @@ function ChipView({
   link: boolean;
   inline: boolean;
   handleInTooltip: boolean;
+  idInHandle: boolean;
   className?: string;
   handleClassName?: string;
   afterName?: ReactNode;
@@ -166,6 +168,7 @@ function ChipView({
               handle: a.handle,
               session: a.session,
             }}
+            idInHandle={idInHandle}
           />
         </TruncTooltip>
         {afterName}
@@ -211,6 +214,8 @@ type ChipProps = {
   inline?: boolean;
   /** The handle shows in the name's tooltip, with no line of its own (a list row's chip). */
   handleInTooltip?: boolean;
+  /** The handle is drawn on this row and ends in the id, so a repeated name adds no id of its own. */
+  idInHandle?: boolean;
   /** Drawn on the name's line, right after it (the Chief of Staff's star). */
   afterName?: ReactNode;
 };
@@ -252,6 +257,7 @@ const chipViewProps = ({
   link = false,
   inline = false,
   handleInTooltip = false,
+  idInHandle = false,
   className,
   handleClassName,
 }: ChipProps) => ({
@@ -261,6 +267,7 @@ const chipViewProps = ({
   link,
   inline,
   handleInTooltip,
+  idInHandle,
   className,
   handleClassName,
 });
@@ -287,6 +294,7 @@ export function AgentChip(
       link = false,
       inline = false,
       handleInTooltip = false,
+      idInHandle = false,
       className,
       handleClassName,
       afterName,
@@ -300,6 +308,7 @@ export function AgentChip(
         link={link}
         inline={inline}
         handleInTooltip={handleInTooltip}
+        idInHandle={idInHandle}
         className={className}
         handleClassName={handleClassName}
         afterName={afterName}

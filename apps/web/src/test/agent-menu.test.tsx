@@ -85,7 +85,12 @@ function setup(
   const stub = (path: string) =>
     createRoute({ getParentRoute: () => root, path, component: () => null });
   const router = createRouter({
-    routeTree: root.addChildren([stub("/tasks"), stub("/agents/$ref"), stub("/agents/$ref/usage")]),
+    routeTree: root.addChildren([
+      stub("/tasks"),
+      stub("/agents/$ref"),
+      stub("/agents/$ref/usage"),
+      stub("/agents/$ref/sessions"),
+    ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -93,11 +98,14 @@ function setup(
   if (cached?.ended) qc.setQueryData(agentsListQueryOptions("only").queryKey, cached.ended);
   if (selfRef)
     qc.setQueryData(sessionQueryOptions.queryKey, { user: { ref: selfRef } } as unknown as Session);
-  return render(
-    <QueryClientProvider client={qc}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
+  return {
+    router,
+    ...render(
+      <QueryClientProvider client={qc}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    ),
+  };
 }
 
 const openMenu = async (u: ReturnType<typeof userEvent.setup>, name = "Dev agent") => {
@@ -383,7 +391,13 @@ test("Configure is the first menu item", async () => {
     const menu = await openMenu(userEvent.setup());
     expect(itemNames(menu)[0]).toBe("Configure");
     // Then New session…, ahead of the create group.
-    expect(layout(menu).slice(0, 4)).toEqual(["Configure", "New session…", "—", "New task"]);
+    expect(layout(menu).slice(0, 5)).toEqual([
+      "Configure",
+      "New session…",
+      "Sessions",
+      "—",
+      "New task",
+    ]);
     cleanup();
   }
 });
@@ -948,7 +962,13 @@ test("a persistent agent's menu has New session… right after Configure; it ope
   setup({ agent: agentSummary({ sessions: "offered" }), context: "session" });
   const u = userEvent.setup();
   const menu = await openMenu(u);
-  expect(layout(menu).slice(0, 4)).toEqual(["Configure", "New session…", "—", "New task"]);
+  expect(layout(menu).slice(0, 5)).toEqual([
+    "Configure",
+    "New session…",
+    "Sessions",
+    "—",
+    "New task",
+  ]);
   await u.click(within(menu).getByRole("menuitem", { name: "New session…" }));
   await waitFor(() =>
     expect(getSheetState().parent).toMatchObject({
@@ -997,6 +1017,46 @@ test("a session's menu has Configure (main's), New session… and End session, a
   expect(names).not.toContain("Archive…");
   expect(names).not.toContain("New report");
   expect(names).toContain("New task");
+});
+
+test("Sessions is in the menu on main and on a session, opens the Sessions page, and isn't on a Chief of Staff or a spawned agent", async () => {
+  // On main: right after New session…, to its own page.
+  const main = setup({ agent: agentSummary({ sessions: "offered" }), context: "session" });
+  const u = userEvent.setup();
+  let menu = await openMenu(u);
+  expect(layout(menu).slice(0, 5)).toEqual([
+    "Configure",
+    "New session…",
+    "Sessions",
+    "—",
+    "New task",
+  ]);
+  const onMain = within(menu).getByRole("menuitem", { name: "Sessions" });
+  expect(onMain).toHaveAttribute("href", `/agents/${refFor("dev")}/sessions`);
+  await u.click(onMain);
+  await waitFor(() =>
+    expect(main.router.state.location.pathname).toBe(`/agents/${refFor("dev")}/sessions`),
+  );
+  cleanup();
+
+  // On a session: its main's page, not the session's own.
+  const sess = setup({ agent: sessionSummary(), context: "session" }, undefined, {
+    live: [cpo()],
+  });
+  menu = await openMenu(u);
+  expect(layout(menu).slice(0, 3)).toEqual(["Configure @of-cpo", "New session…", "Sessions"]);
+  await u.click(within(menu).getByRole("menuitem", { name: "Sessions" }));
+  await waitFor(() =>
+    expect(sess.router.state.location.pathname).toBe(`/agents/${refFor("of-cpo")}/sessions`),
+  );
+  cleanup();
+
+  // Neither a Chief of Staff nor a spawned agent is offered sessions (the server draws no `sessions` for them).
+  for (const agent of [agentSummary({ chiefOfStaff: true }), agentSummary({ kind: "ephemeral" })]) {
+    setup({ agent, context: "session" });
+    expect(itemNames(await openMenu(userEvent.setup()))).not.toContain("Sessions");
+    cleanup();
+  }
 });
 
 test("an ended session's menu has Restore and no End session or Session", async () => {

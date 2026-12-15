@@ -19,6 +19,8 @@ export const quotedBrief = (firstLine: string) => `“${firstLine}”`;
 /** The New session button, its menu item and the End button (the reason is design §9 verbatim). */
 export const SESSION_LABEL = "New session";
 export const NEW_SESSION_ITEM = "New session…";
+/** The ⋯ menu's item for the parent's Sessions page (a session's item goes to its main's page). */
+export const SESSIONS_ITEM = "Sessions";
 /** The header button says "End" (the page is the session); the menus say "End session" (design §9). */
 export const END_LABEL = "End";
 export const END_SESSION_LABEL = "End session";

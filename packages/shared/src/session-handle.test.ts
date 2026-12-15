@@ -34,6 +34,14 @@ describe("a session handle", () => {
     expect(named.length).toBeLessThanOrEqual(40);
   });
 
+  test("a name that lowercases longer than itself still gives a valid handle", () => {
+    for (const agent of ["of-cpo", "a".repeat(39), "a".repeat(20)]) {
+      const handle = sessionHandle(agent, "İ".repeat(24), "k7x2m");
+      expect(handle).toMatch(/^[a-z0-9][a-z0-9-]*-k7x2m$/);
+      expect(handle.length).toBeLessThanOrEqual(40);
+    }
+  });
+
   test("the name limit shrinks with the agent's handle", () => {
     expect(SESSION_NAME_MAX).toBe(24);
     expect(sessionNameLimit("of-cpo")).toBe(24);

@@ -24,7 +24,11 @@ export const sessionHandle = (
   name: string | undefined,
   id: string,
 ): string => {
-  const slug = sessionSlug(name ?? "");
+  // A slug that lowercases longer than its name (24 "İ") is cut to what fits after `<agent>-` and `-<id>`; when the
+  // agent leaves no room the slug is capped at the name limit and the agent part gives way instead.
+  const full = sessionSlug(name ?? "");
+  const fit = HANDLE_MAX - agentHandle.length - id.length - 2;
+  const slug = full.slice(0, fit >= 1 ? fit : SESSION_NAME_MAX).replace(/-+$/, "");
   const tail = slug ? `-${slug}-${id}` : `-${id}`;
   const room = Math.max(HANDLE_MAX - tail.length, 0);
   return `${agentHandle.slice(0, room).replace(/-+$/, "")}${tail}`;

@@ -1871,6 +1871,37 @@ test("main's Chat shows the Started over row, the starter's name in plain text, 
   expect(screen.queryByText(/No messages with/)).toBeNull();
 });
 
+test("a live Start over replaces main's open Chat: the earlier messages go, the Started over row shows", async () => {
+  let reset = false;
+  stubChatApi({
+    principals: [principal(SESSION_REF, "dev-2")],
+    chat: () => page(reset ? [startedOver()] : [mine(1, { body: "Before the reset" })]),
+  });
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  expect(await screen.findByText("Before the reset")).toBeInTheDocument();
+  await waitFor(() => expect(ws.onMessage).toBeDefined());
+  reset = true;
+  act(() =>
+    ws.onMessage?.({
+      type: "session_event",
+      agent: refFor("dev"),
+      event: {
+        seq: 9,
+        agentRef: refFor("dev"),
+        turnId: null,
+        at: "2026-11-23T09:00:00.000Z",
+        event: { type: "session_reset" },
+      },
+    } as unknown as ServerMessage),
+  );
+  await waitFor(() =>
+    expect(actionLines()).toEqual([
+      "Started over by Or Levi. The earlier conversation is under Sessions. Open it",
+    ]),
+  );
+  expect(screen.queryByText("Before the reset")).toBeNull();
+});
+
 test("a Chief of Staff's Started over row names no place, and an agent starter keeps its chip", async () => {
   stubChatApi({
     principals: [principal(SESSION_REF, "dev-2"), principal(QA_REF, "qa")],

@@ -13,6 +13,7 @@ import {
   useRestartPending,
 } from "@/features/agents/lifecycle";
 import { useRestartHold } from "@/features/agents/restart-hold";
+import { replaceChat } from "@/features/chat/use-chat";
 import { START_OVER } from "@/features/sessions/copy";
 import { postStartOver } from "./api";
 import { focusComposer } from "./composer";
@@ -79,6 +80,7 @@ function StartOverButton({
         });
         void qc.invalidateQueries({ queryKey: ["agents"] });
         void qc.invalidateQueries({ queryKey: ["agent", agent.ref] });
+        replaceChat(qc, agent.ref);
         focusComposer();
       },
       (err) => {

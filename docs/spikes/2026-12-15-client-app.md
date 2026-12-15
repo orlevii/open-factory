@@ -55,7 +55,7 @@ One subscription for the client origin (one SW at `/`, one VAPID key owned by th
 ### End-to-end on a phone (Android, installed PWA; reported by the CTO from Or's test)
 Two real throwaway servers behind HTTPS, client shell at `/s/<id>/` (`servers.html` to add a server by URL + sign in, `shell-sw.js` per scope,
 `shell.js` notification bar): both servers added and signed in, each workspace subscribed with its own server's VAPID key, the server itself pushed
-(`POST /api/push/test`), notification shown by the installed app, no second permission prompt, tap opened the right workspace. Badge not observed.
+(`POST /api/push/test`), notification shown by the installed app (title "Brownie · <workspace id>", body "Test notification", app = the installed client, origin = the client origin; Samsung phone), no second permission prompt for the second workspace, tap opened the right workspace. Badge not observed.
 iPhone (two subscriptions in one Home Screen app): **not tested yet**, the only open unknown.
 Hosting lesson: the CDN in front of the client origin cached a `.js` URL's fallback `text/html` response for 4 h, so the worker failed to register
 ("unsupported MIME type"). The client host must send `Cache-Control: no-store` for workers/shell and use versioned URLs (done in `serve.mjs`).

@@ -74,9 +74,9 @@ function Name({ row, to }: { row: SessionRow; to: ReactNode }) {
   );
 }
 
-function Line1({ row }: { row: SessionRow }) {
+function Line1({ row, className }: { row: SessionRow; className?: string }) {
   return (
-    <p className="flex min-w-0 items-baseline gap-1.5">
+    <p className={cn("flex min-w-0 items-baseline gap-1.5", className)}>
       <Name
         row={row}
         to={
@@ -101,6 +101,9 @@ function Line1({ row }: { row: SessionRow }) {
 // One line on a wide screen; two (wrapped) at phone width, whatever the pointer (N5).
 const LINE2 =
   "min-w-0 truncate text-[0.8125rem] text-muted-foreground max-sm:line-clamp-2 max-sm:whitespace-normal max-sm:break-words";
+
+/** Phone width, an ended row's lines under the first span the text and the actions' columns. */
+const PHONE_FULL = "max-sm:col-span-2 max-sm:col-start-2";
 
 const Time = ({ iso }: { iso: string }) => (
   <time dateTime={iso} className="shrink-0 text-muted-foreground tabular-nums">
@@ -302,13 +305,15 @@ export function EndedRow({
       <div className="min-h-0 overflow-hidden">
         <div className={cn(ROW, "border-b-0")}>
           <Mark />
-          <div className="min-w-0">
-            <Line1 row={row} />
-            <p dir="auto" className={LINE2}>
+          {/* At phone width the text column dissolves into the row's grid: line one shares its row with the actions,
+              and the lines beneath span under both. */}
+          <div className="min-w-0 max-sm:contents">
+            <Line1 row={row} className="max-sm:col-start-2 max-sm:row-start-1" />
+            <p dir="auto" className={cn(LINE2, PHONE_FULL)}>
               <EndedLine2 row={row} parentHandle={parentHandle} again={state?.kind === "again"} />
             </p>
             {blocked && (
-              <p className="text-[0.8125rem] text-muted-foreground">
+              <p className={cn("text-[0.8125rem] text-muted-foreground", PHONE_FULL)}>
                 <Link
                   to="/agents/$ref/chat"
                   params={{ ref: parentRef }}
@@ -319,12 +324,12 @@ export function EndedRow({
               </p>
             )}
             {/* Mounted before the text, so a screen reader announces the line when it arrives. */}
-            <p role="status" className="text-[0.8125rem] text-muted-foreground">
+            <p role="status" className={cn("text-[0.8125rem] text-muted-foreground", PHONE_FULL)}>
               {state?.kind === "failed" &&
                 (state.exMain ? SESSIONS_PAGE.noResumeRetry : SESSIONS_PAGE.restoreFailed)}
             </p>
           </div>
-          <div className="relative z-10 flex items-center gap-1">
+          <div className="relative z-10 flex items-center gap-1 max-sm:col-start-3 max-sm:row-start-1">
             {row.endedAt && <Time iso={row.endedAt} />}
             <Button
               variant="ghost"

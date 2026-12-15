@@ -468,3 +468,13 @@ test("Restore moves keyboard focus to the next row, and the row stays until the 
   await waitFor(() => expect(screen.queryByText("aaa")).toBeNull());
   expect(screen.getByRole("link", { name: "bbb" })).toHaveFocus();
 });
+
+test("one hairline under the toolbar: the list has no rule of its own on top, and the empty line shares the rows' left edge", async () => {
+  server({ live: [], ended: [] });
+  setup();
+  const line = await screen.findByText(/^No other sessions yet\./);
+  const list = screen.getAllByRole("list")[0] as HTMLElement;
+  expect(list.className).not.toContain("border-t");
+  expect(list.className).toContain("-mx-2");
+  expect(line.closest("div.grid.items-center")?.className).toContain("-mx-2");
+});

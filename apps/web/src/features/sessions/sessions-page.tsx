@@ -1,7 +1,7 @@
 import { type AgentSummary, ApiError, type SessionRow } from "@brownie/shared";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Search } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { ErrorLine } from "@/components/error-line";
 import { PageBody, PageHeader } from "@/components/page-header";
@@ -9,6 +9,7 @@ import { ROW_GRID } from "@/components/row-grid";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { unarchiveAgent } from "@/features/agents/api";
 import { BackToAgent } from "@/features/agents/back-to-agent";
 import { isRunning, useAgent, useEndedAgent } from "@/features/agents/use-agent-index";
@@ -281,31 +282,14 @@ export function SessionsPage({
       <PageHeader
         title={SESSIONS_PAGE.title}
         documentTitle={`${SESSIONS_PAGE.title} · @${handle}`}
-        actions={
-          canStart && (
-            <Button
-              aria-disabled={unavailable || undefined}
-              title={unavailable ? UNAVAILABLE_REASON : undefined}
-              onClick={() => {
-                if (!unavailable) newSession();
-              }}
-            >
-              <Plus aria-hidden="true" />
-              {SESSION_LABEL}
-            </Button>
-          )
-        }
+        actions={canStart && <NewSessionAction unavailable={unavailable} onNew={newSession} />}
       />
       <PageBody>
         <div className="grid gap-3">
           <BackToAgent agentRef={agentRef} handle={parent?.handle} />
           <Toolbar q={q} show={show} counts={counts} onSearch={onSearch} search={search} />
           <div className="grid">
-            <ul
-              ref={listEl}
-              tabIndex={-1}
-              className="-mx-2 grid border-t border-border outline-none"
-            >
+            <ul ref={listEl} tabIndex={-1} className="-mx-2 grid outline-none">
               {show === "live" && (
                 <MainRow
                   parentRef={agentRef}
@@ -360,6 +344,40 @@ export function SessionsPage({
           </div>
         </div>
       </PageBody>
+    </>
+  );
+}
+
+/** The header's New session: when the harness can't start sessions it stays, `aria-disabled`, the reason on hover, focus and tap. */
+function NewSessionAction({ unavailable, onNew }: { unavailable: boolean; onNew: () => void }) {
+  const [open, setOpen] = useState(false);
+  const reasonId = useId();
+  const button = (
+    <Button
+      aria-disabled={unavailable || undefined}
+      aria-describedby={unavailable ? reasonId : undefined}
+      className={unavailable ? "opacity-50" : undefined}
+      onClick={(e) => {
+        if (!unavailable) return onNew();
+        // The trigger's own click closes the tooltip: a tap opens it instead.
+        e.preventDefault();
+        setOpen(true);
+      }}
+    >
+      <Plus aria-hidden="true" />
+      {SESSION_LABEL}
+    </Button>
+  );
+  if (!unavailable) return button;
+  return (
+    <>
+      <Tooltip open={open} onOpenChange={setOpen}>
+        <TooltipTrigger asChild>{button}</TooltipTrigger>
+        <TooltipContent>{UNAVAILABLE_REASON}</TooltipContent>
+      </Tooltip>
+      <span id={reasonId} className="sr-only">
+        {UNAVAILABLE_REASON}
+      </span>
     </>
   );
 }
@@ -583,7 +601,7 @@ function Toolbar({
 /** One muted line on the rows' grid (an empty state): its text starts where the rows' text does. */
 function Line({ children }: { children: React.ReactNode }) {
   return (
-    <div className={`grid ${ROW_GRID} items-center py-3 text-sm text-muted-foreground`}>
+    <div className={`-mx-2 grid ${ROW_GRID} items-center py-3 text-sm text-muted-foreground`}>
       <span aria-hidden="true" />
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">{children}</div>
     </div>

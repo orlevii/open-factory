@@ -38,7 +38,7 @@ export function startSessionTool(d: {
         "start_session",
         {
           description:
-            "Start an agent session for a topic that will take its own conversation. The brief becomes its first message, from you. From main means main's conversation, never the caller's: a brief from a session carries what the new session needs from it. Returns at once with the session's mention.",
+            'Start a session of your agent for one topic. `from: "main"` (default) forks your agent\'s main conversation (not the caller\'s), cut at its last finished turn; `from: "empty"` starts fresh in the same workspace. The brief is its first message.',
           inputSchema: startSessionToolSchema,
         },
         async (args: { name?: string; brief: string; from: SessionFrom }, tctx: ToolContext) => {

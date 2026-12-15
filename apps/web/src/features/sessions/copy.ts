@@ -300,3 +300,33 @@ export function shortAgo(iso: string, now: number = Date.now()): string {
   const day = `${MONTHS[at.getMonth()]} ${at.getDate()}`;
   return at.getFullYear() === new Date(now).getFullYear() ? day : `${day}, ${at.getFullYear()}`;
 }
+
+/** The Sessions page (design §2, §9; every string confirmed by the CPO). */
+export const SESSIONS_PAGE = {
+  title: "Sessions",
+  search: "Search sessions",
+  segments: "Show",
+  live: "Live",
+  ended: "Ended",
+  main: "Main",
+  mainLine: (parentHandle: string) => `Messages to @${parentHandle} go here.`,
+  noFirstMessage: "No first message yet.",
+  noOthers: "No other sessions yet. Start one to work on a topic alongside main.",
+  noEnded: "No ended sessions.",
+  noMatch: (q: string) => `No sessions match “${q}”.`,
+  noLiveMatch: (q: string) => `No live sessions match “${q}”.`,
+  otherDo: (n: number) => `${n} ended do.`,
+  showEnded: "Show ended",
+  showMore: "Show 50 more",
+  loadFailed: "Couldn't load sessions",
+  retry: "Retry",
+  /** An ex-main restore that ended again, and one the request refused (design §2.4, M4). */
+  noResume: "Couldn't resume this conversation.",
+  noResumeRetry: "Couldn't resume this conversation. Try again.",
+  restoreFailed: SESSIONS_SECTION.restoreFailed,
+  wasMain: (when: string) => `Was main until ${when}`,
+  couldntBeResumed: "couldn't be resumed",
+  afterIdle: "after 24 hours idle",
+  archivedMain: "Archived",
+  endedWord: "Ended",
+} as const;

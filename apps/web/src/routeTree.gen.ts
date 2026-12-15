@@ -39,6 +39,7 @@ import { Route as AppAgentsRefBrowserRouteImport } from './routes/_app/agents.$r
 import { Route as AppAgentsRefChatRouteImport } from './routes/_app/agents.$ref.chat'
 import { Route as AppAgentsRefSessionRouteImport } from './routes/_app/agents.$ref.session'
 import { Route as AppAgentsRefConfigRouteImport } from './routes/_app/agents.$ref_.config'
+import { Route as AppAgentsRefSessionsRouteImport } from './routes/_app/agents.$ref_.sessions'
 import { Route as AppAgentsRefUsageRouteImport } from './routes/_app/agents.$ref_.usage'
 import { Route as AppAgentsRefFilesSplatRouteImport } from './routes/_app/agents.$ref_.files.$'
 import { Route as AppSkillsGroupNameSplatRouteImport } from './routes/_app/skills.$group.$name.$'
@@ -192,6 +193,11 @@ const AppAgentsRefConfigRoute = AppAgentsRefConfigRouteImport.update({
   path: '/agents/$ref/config',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAgentsRefSessionsRoute = AppAgentsRefSessionsRouteImport.update({
+  id: '/agents/$ref_/sessions',
+  path: '/agents/$ref/sessions',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppAgentsRefUsageRoute = AppAgentsRefUsageRouteImport.update({
   id: '/agents/$ref_/usage',
   path: '/agents/$ref/usage',
@@ -237,6 +243,7 @@ export interface FileRoutesByFullPath {
   '/agents/$ref/chat': typeof AppAgentsRefChatRoute
   '/agents/$ref/session': typeof AppAgentsRefSessionRoute
   '/agents/$ref/config': typeof AppAgentsRefConfigRoute
+  '/agents/$ref/sessions': typeof AppAgentsRefSessionsRoute
   '/agents/$ref/usage': typeof AppAgentsRefUsageRoute
   '/agents/$ref/': typeof AppAgentsRefIndexRoute
   '/agents/$ref/files/$': typeof AppAgentsRefFilesSplatRoute
@@ -268,6 +275,7 @@ export interface FileRoutesByTo {
   '/agents/$ref/chat': typeof AppAgentsRefChatRoute
   '/agents/$ref/session': typeof AppAgentsRefSessionRoute
   '/agents/$ref/config': typeof AppAgentsRefConfigRoute
+  '/agents/$ref/sessions': typeof AppAgentsRefSessionsRoute
   '/agents/$ref/usage': typeof AppAgentsRefUsageRoute
   '/agents/$ref': typeof AppAgentsRefIndexRoute
   '/agents/$ref/files/$': typeof AppAgentsRefFilesSplatRoute
@@ -304,6 +312,7 @@ export interface FileRoutesById {
   '/_app/agents/$ref/chat': typeof AppAgentsRefChatRoute
   '/_app/agents/$ref/session': typeof AppAgentsRefSessionRoute
   '/_app/agents/$ref_/config': typeof AppAgentsRefConfigRoute
+  '/_app/agents/$ref_/sessions': typeof AppAgentsRefSessionsRoute
   '/_app/agents/$ref_/usage': typeof AppAgentsRefUsageRoute
   '/_app/agents/$ref/': typeof AppAgentsRefIndexRoute
   '/_app/agents/$ref_/files/$': typeof AppAgentsRefFilesSplatRoute
@@ -340,6 +349,7 @@ export interface FileRouteTypes {
     | '/agents/$ref/chat'
     | '/agents/$ref/session'
     | '/agents/$ref/config'
+    | '/agents/$ref/sessions'
     | '/agents/$ref/usage'
     | '/agents/$ref/'
     | '/agents/$ref/files/$'
@@ -371,6 +381,7 @@ export interface FileRouteTypes {
     | '/agents/$ref/chat'
     | '/agents/$ref/session'
     | '/agents/$ref/config'
+    | '/agents/$ref/sessions'
     | '/agents/$ref/usage'
     | '/agents/$ref'
     | '/agents/$ref/files/$'
@@ -406,6 +417,7 @@ export interface FileRouteTypes {
     | '/_app/agents/$ref/chat'
     | '/_app/agents/$ref/session'
     | '/_app/agents/$ref_/config'
+    | '/_app/agents/$ref_/sessions'
     | '/_app/agents/$ref_/usage'
     | '/_app/agents/$ref/'
     | '/_app/agents/$ref_/files/$'
@@ -631,6 +643,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAgentsRefConfigRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/agents/$ref_/sessions': {
+      id: '/_app/agents/$ref_/sessions'
+      path: '/agents/$ref/sessions'
+      fullPath: '/agents/$ref/sessions'
+      preLoaderRoute: typeof AppAgentsRefSessionsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/agents/$ref_/usage': {
       id: '/_app/agents/$ref_/usage'
       path: '/agents/$ref/usage'
@@ -725,6 +744,7 @@ interface AppRouteChildren {
   AppSchedulesIndexRoute: typeof AppSchedulesIndexRoute
   AppTasksIndexRoute: typeof AppTasksIndexRoute
   AppAgentsRefConfigRoute: typeof AppAgentsRefConfigRoute
+  AppAgentsRefSessionsRoute: typeof AppAgentsRefSessionsRoute
   AppAgentsRefUsageRoute: typeof AppAgentsRefUsageRoute
   AppAgentsRefFilesSplatRoute: typeof AppAgentsRefFilesSplatRoute
 }
@@ -745,6 +765,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSchedulesIndexRoute: AppSchedulesIndexRoute,
   AppTasksIndexRoute: AppTasksIndexRoute,
   AppAgentsRefConfigRoute: AppAgentsRefConfigRoute,
+  AppAgentsRefSessionsRoute: AppAgentsRefSessionsRoute,
   AppAgentsRefUsageRoute: AppAgentsRefUsageRoute,
   AppAgentsRefFilesSplatRoute: AppAgentsRefFilesSplatRoute,
 }

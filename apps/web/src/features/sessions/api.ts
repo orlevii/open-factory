@@ -6,7 +6,7 @@ import {
   sessionInfoSchema,
   sessionListSchema,
 } from "@brownie/shared";
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 /**
  * Starts a session (`POST /api/agents/:ref/sessions`): From main or Empty, with an optional first message and name.
@@ -48,3 +48,35 @@ export const sessionsQueryOptions = (parentRef: string) =>
       return { live: live.rows, archived: ended.rows };
     },
   });
+
+/** The Sessions page's page size (design §2.2); the panel asks for five. */
+export const SESSION_PAGE = 50;
+
+/**
+ * One segment of a parent's sessions, a page at a time (`GET /api/agents/:ref/sessions?show=&q=&limit=&cursor=`). The
+ * key sits under `sessionsQueryKey`, so every invalidation of a parent's sessions reaches it. `q` is the person's
+ * search as typed (the server trims and matches case-insensitively); an empty one is no search.
+ */
+export const sessionListQueryOptions = (
+  parentRef: string,
+  {
+    show,
+    q,
+    limit = SESSION_PAGE,
+  }: { show: "live" | "ended"; q?: string | undefined; limit?: number },
+) => {
+  const query = (q?.trim() ?? "").slice(0, 200);
+  return infiniteQueryOptions({
+    queryKey: [...sessionsQueryKey(parentRef), "list", show, query, limit] as const,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ show, limit: String(limit) });
+      if (query) params.set("q", query);
+      if (pageParam) params.set("cursor", pageParam);
+      return apiFetch(`/api/agents/${encodeURIComponent(parentRef)}/sessions?${params}`, {
+        schema: sessionListSchema,
+      });
+    },
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+};

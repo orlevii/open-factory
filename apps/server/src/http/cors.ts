@@ -1,0 +1,30 @@
+import type { FastifyInstance } from "fastify";
+import { trustedOrigins } from "../auth/origins.ts";
+
+/**
+ * Spike: CORS for the hosted client app. Bearer tokens travel in the Authorization header, so no
+ * credentials mode is needed (no Allow-Credentials). Only trusted origins are answered; preflights end here.
+ * Registered before the auth scope so an OPTIONS preflight needs no session.
+ */
+export function registerCors(app: FastifyInstance): void {
+  const allowed = new Set(trustedOrigins(app.config));
+  app.addHook("onRequest", async (request, reply) => {
+    const origin = request.headers.origin;
+    if (origin === undefined || !allowed.has(origin) || origin === app.config.publicOrigin) return;
+    reply.header("access-control-allow-origin", origin);
+    reply.header("vary", "Origin");
+    reply.header(
+      "access-control-expose-headers",
+      "set-auth-token, content-disposition, content-length",
+    );
+    if (request.method === "OPTIONS") {
+      reply.header("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, HEAD");
+      reply.header(
+        "access-control-allow-headers",
+        request.headers["access-control-request-headers"] ?? "authorization, content-type",
+      );
+      reply.header("access-control-max-age", "600");
+      return reply.code(204).send();
+    }
+  });
+}

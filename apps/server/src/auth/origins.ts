@@ -5,5 +5,9 @@ import type { Config } from "../config.ts";
  * DEV_WEB_ORIGIN (the Vite dev server) is trusted only outside production.
  */
 export function trustedOrigins(config: Config): string[] {
-  return [config.publicOrigin, ...(config.isProduction ? [] : [config.devWebOrigin])];
+  return [
+    config.publicOrigin,
+    ...config.clientOrigins,
+    ...(config.isProduction ? [] : [config.devWebOrigin]),
+  ];
 }

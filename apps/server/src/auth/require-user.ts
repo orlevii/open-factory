@@ -1,7 +1,10 @@
+import { schema } from "@brownie/db";
 import { fromNodeHeaders } from "better-auth/node";
+import { eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { principalById } from "../principals/principal-store.ts";
 import type { Viewer } from "../principals/viewer.ts";
+import { verifyLink } from "./signed-link.ts";
 
 export interface RequestUser {
   id: string;
@@ -52,7 +55,7 @@ export async function getUser(
   });
   const cookies = headers.getSetCookie();
   if (reply && cookies.length) reply.header("set-cookie", cookies);
-  if (!session) return null;
+  if (!session) return signedLinkUser(request);
   const u = session.user as {
     id: string;
     email: string;
@@ -73,4 +76,32 @@ export async function requireUser(request: FastifyRequest, reply: FastifyReply) 
     return reply.code(401).send({ error: { code: "unauthorized", message: "Not signed in" } });
   }
   request.user = user;
+}
+
+/** Spike: a GET/HEAD (or WebSocket upgrade) carrying a valid signed link (`uid`, `exp`, `sig`) acts as that user. */
+async function signedLinkUser(request: FastifyRequest): Promise<RequestUser | null> {
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  if (!request.url.includes("sig=")) return null;
+  const uid = verifyLink(request.server.config.secretKey, request.url);
+  if (!uid) return null;
+  const db = request.server.db;
+  const [row] = await db
+    .select({
+      id: schema.users.id,
+      email: schema.users.email,
+      name: schema.users.name,
+      disabledAt: schema.users.disabledAt,
+    })
+    .from(schema.users)
+    .where(eq(schema.users.id, uid));
+  if (!row || row.disabledAt) return null;
+  const principal = await principalById(db, uid);
+  if (!principal) return null;
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    handle: principal.handle,
+    ref: principal.ref,
+  };
 }

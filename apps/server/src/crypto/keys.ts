@@ -1,6 +1,11 @@
 import { hkdfSync } from "node:crypto";
 
-export type KeyPurpose = "better-auth" | "secret-encryption" | "web-push" | `web-push/${number}`;
+export type KeyPurpose =
+  | "better-auth"
+  | "secret-encryption"
+  | "web-push"
+  | "signed-link"
+  | `web-push/${number}`;
 // A cryptographic constant, deliberately brand-free so a rename never touches it. Changing it changes every subkey:
 // stored secrets and credentials no longer decrypt, sessions end and push subscriptions need renewing.
 const SALT = "keys/v1";

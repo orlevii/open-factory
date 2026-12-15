@@ -939,6 +939,7 @@ describe("I1 §6.3: the chat thread", () => {
     afterEach(async () => {
       await s.sql`update agents set chief_of_staff = false where chief_of_staff`;
       await s.sql`delete from agents where kind = 'session'`;
+      await s.sql`delete from session_events where type = 'session_reset'`;
     });
     const chatOf = async (ref: string, who: { cookie: string } = or) =>
       s.app.inject({
@@ -1012,6 +1013,74 @@ describe("I1 §6.3: the chat thread", () => {
       expect((await info(second.ref)).firstMessage.body).toBe("two");
       const empty = await exMain(5);
       expect((await info(empty.ref)).firstMessage).toBeNull();
+    });
+
+    /** Main's `session_reset` marker at `seq`, ending `ex` (the event the delivery rule compares against). */
+    async function marker(ex: { ref: string }, seq: number) {
+      await s.sql`insert into session_events (agent_id, seq, type, payload)
+        values (${agentId}, ${seq}, 'session_reset', ${JSON.stringify({ type: "session_reset", by: "x", endedSession: ex.ref })}::jsonb)`;
+    }
+    const firstOf = async (ref: string) =>
+      (
+        (
+          await s.app.inject({
+            method: "GET",
+            url: `/api/agents/${ref}/session-info`,
+            headers: { cookie: or.cookie },
+          })
+        ).json() as { firstMessage: { body: string } | null }
+      ).firstMessage?.body ?? null;
+
+    test("a human message pending at Start over shows in main's Chat, not the ex-main's, and isn't the ex-main's first message", async () => {
+      await msg("user", "delivered before", 1, { state: "delivered" });
+      await msg("user", "pending at start over", 2, { state: "pending" });
+      const ex = await exMain(3);
+      await marker(ex, 10);
+      expect(await texts(ex.ref)).toEqual(["delivered before"]);
+      expect(msgs(await page())).toEqual(["pending at start over"]);
+      expect(await firstOf(ex.ref)).toBe("delivered before");
+      // Only the pending one: the ex-main has no first message.
+      await s.sql`delete from messages where body = 'delivered before'`;
+      expect(await firstOf(ex.ref)).toBeNull();
+    });
+
+    test("a message created before the boundary but delivered past the marker is main's", async () => {
+      await msg("user", "old", 1);
+      const late = await msg("user", "delivered in main's turn", 2);
+      await s.sql`update messages set delivered_event_seq = 11 where id = ${late}`;
+      const ex = await exMain(3);
+      await marker(ex, 10);
+      expect(await texts(ex.ref)).toEqual(["old"]);
+      expect(msgs(await page())).toEqual(["delivered in main's turn"]);
+    });
+
+    test("the window compares at the database's microsecond precision", async () => {
+      const ex = await exMain(3);
+      await s.sql`update agents set was_main_until = ${at(3).replace("Z", "500Z")}::timestamptz where id = ${ex.id}`;
+      for (const [body, t] of [
+        ["before", "000"],
+        ["same ms, after", "900"],
+      ] as const)
+        await s.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body, state, created_at)
+          values (${randomUUID()}, 'message', ${or.id}, ${agentId}, ${[agentId]}, ${body}, 'delivered',
+            ${at(3).replace("Z", `${t}Z`)}::timestamptz)`;
+      expect(await texts(ex.ref)).toEqual(["before"]);
+      expect(msgs(await page())).toEqual(["same ms, after"]);
+      expect(await firstOf(ex.ref)).toBe("before");
+    });
+
+    test("main's reminder after the boundary does not hold the ex-main's working line", async () => {
+      const ex = await exMain(4);
+      const t1 = randomUUID();
+      await s.sql`insert into turns (id, agent_id, started_at, ended_at)
+        values (${t1}, ${ex.id}, ${at(2)}, ${at(3)})`;
+      await msg("user", "ask", 1, { turnId: t1 });
+      const rt = randomUUID();
+      await s.sql`insert into turns (id, agent_id, started_at) values (${rt}, ${agentId}, ${at(6)})`;
+      await reminder(5, rt);
+      const p = (await chatOf(ex.ref)).json() as { working: unknown; entries: Entry[] };
+      expect(p.working).toBeNull();
+      expect(p.entries.map((e) => e.kind)).toContain("turn_outcome");
     });
 
     test("a Chief of Staff's ex-main is 404 to anyone but its owner and listed nowhere", async () => {

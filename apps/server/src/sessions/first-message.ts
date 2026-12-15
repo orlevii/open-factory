@@ -1,6 +1,6 @@
 import { type Db, schema } from "@brownie/db";
-import { and, asc, eq, gte, inArray, isNotNull, lt } from "drizzle-orm";
-import { conversationWindow } from "./conversation-window.ts";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { conversationWindow, inWindow } from "./conversation-window.ts";
 
 /** A session's derived first message (spec §3.1.1, PL2): the earliest message to it, from whoever wrote first. */
 export type FirstMessage = {
@@ -49,8 +49,11 @@ export async function firstMessagesOf(
         and(
           eq(messages.toId, w.ownerId),
           eq(messages.kind, "message"),
-          w.from ? gte(messages.createdAt, w.from) : undefined,
-          w.until ? lt(messages.createdAt, w.until) : undefined,
+          inWindow(w, {
+            at: messages.createdAt,
+            state: messages.state,
+            seq: messages.deliveredEventSeq,
+          }),
         ),
       )
       .orderBy(asc(messages.createdAt), asc(messages.id))

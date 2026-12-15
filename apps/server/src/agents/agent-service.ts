@@ -58,6 +58,7 @@ import {
 import { resolveField } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfActor, visibleAgents } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
+import { afterStartOver } from "../sessions/conversation-window.ts";
 import { firstLine } from "../sessions/first-line.ts";
 import { firstMessagesOf } from "../sessions/first-message.ts";
 import { sessionDisplayName } from "../sessions/handle.ts";
@@ -934,12 +935,14 @@ export class AgentService {
     const term = query.q?.trim();
     const pattern = term ? `%${term.replace(/[\\%_]/g, "\\$&")}%` : null;
     // An ex-main's reads main's rows inside its window (after the Start over before it, before its own): conversationWindow's rule.
+    const row = { at: "m.created_at", state: "m.state", seq: "m.delivered_event_seq" };
+    const prevEx = sql`(select o.id from agents o where o.reports_to = a.reports_to and o.kind = 'session'
+      and o.was_main_until < a.was_main_until order by o.was_main_until desc limit 1)`;
     const firstMessage = sql`left join lateral (select m.body from messages m
       where m.to_id = case when a.was_main_until is not null then a.reports_to else a.id end
       and m.kind = 'message'
-      and (a.was_main_until is null or (m.created_at < a.was_main_until and m.created_at >= coalesce(
-        (select max(o.was_main_until) from agents o where o.reports_to = a.reports_to and o.kind = 'session'
-          and o.was_main_until < a.was_main_until), '-infinity'::timestamptz)))
+      and (a.was_main_until is null or (not ${afterStartOver(sql`a.id`, sql`a.reports_to`, row)}
+        and (${prevEx} is null or ${afterStartOver(prevEx, sql`a.reports_to`, row)})))
       order by m.created_at, m.id limit 1) fm on true`;
     // The first line as `firstLine` derives it: the first line of the trimmed body, cut at 80 characters.
     const line = sql`left(btrim(split_part(btrim(coalesce(fm.body, ''), chr(32) || chr(9) || chr(13) || chr(10)), chr(10), 1), chr(32) || chr(9) || chr(13)), 80)`;

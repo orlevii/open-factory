@@ -31,7 +31,7 @@ Desktop result (Chromium for Testing 1255 under Xvfb, persistent profile, real p
 - Unverified on desktop: notification click opening the right scope (cannot click a notification headless); app badge; "granted once for the
   origin" (permission is per origin by spec, so scope B should not prompt again; the device test checks it).
 
-Android Chrome and iPhone: steps for Or (2 minutes each) are in the report to the CTO and in `spikes/client-app/DEVICE-TEST.md`. Requires an HTTPS URL
+Android Chrome (done, see end-to-end below) and iPhone: steps for Or (2 minutes each) are in the report to the CTO and in `spikes/client-app/DEVICE-TEST.md`. Requires an HTTPS URL
 forwarding to the test origin. Results: **pending**.
 
 What the real app needs for push (from reading `apps/web/public/sw.js`, `push-state.ts`):
@@ -51,6 +51,14 @@ One subscription for the client origin (one SW at `/`, one VAPID key owned by th
   It never sees keys or plaintext; it sees metadata (which token, when, size).
 - Payload carries the workspace id so the single worker routes the click to `/w/<id>/...`. Size: relay ~300 lines + hosting (small stateless
   service + tiny KV), server "relay mode" sender ~100 lines, client ~100 lines. About 4 to 6 days with tests.
+
+### End-to-end on a phone (Android, installed PWA; reported by the CTO from Or's test)
+Two real throwaway servers behind HTTPS, client shell at `/s/<id>/` (`servers.html` to add a server by URL + sign in, `shell-sw.js` per scope,
+`shell.js` notification bar): both servers added and signed in, each workspace subscribed with its own server's VAPID key, the server itself pushed
+(`POST /api/push/test`), notification shown by the installed app, no second permission prompt, tap opened the right workspace. Badge not observed.
+iPhone (two subscriptions in one Home Screen app): **not tested yet**, the only open unknown.
+Hosting lesson: the CDN in front of the client origin cached a `.js` URL's fallback `text/html` response for 4 h, so the worker failed to register
+("unsupported MIME type"). The client host must send `Cache-Control: no-store` for workers/shell and use versioned URLs (done in `serve.mjs`).
 
 ## Q2 Cross-origin sign-in and API
 

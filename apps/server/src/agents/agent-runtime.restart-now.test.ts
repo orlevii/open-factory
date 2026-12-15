@@ -95,7 +95,7 @@ test("row 5: a session that can't be resumed is refused, even for a forced resta
   const e = await refusal(call({ force: true }));
   expect(e).toMatchObject({
     code: "resume_unrecoverable",
-    message: `@${rt.agent.handle}'s session can't be resumed; a human must start a new session.`,
+    message: `@${rt.agent.handle}'s conversation can't be resumed; a human must start over.`,
   });
   expect(h.driver.starts).toHaveLength(0);
 });

@@ -116,7 +116,7 @@ test("restart of resume_unrecoverable: 409 with the new-session hint", async () 
   expect(r.statusCode).toBe(409);
   expect(r.json().error).toEqual({
     code: "resume_unrecoverable",
-    message: `@${handle}'s session can't be resumed; a human must start a new session.`,
+    message: `@${handle}'s conversation can't be resumed; a human must start over.`,
   });
 });
 
@@ -247,6 +247,9 @@ test("start-over only for resume / resume_unrecoverable", async () => {
   const r0 = await post(`/api/agents/${await t.refOf(healthy.handle)}/start-over`);
   expect(r0.statusCode).toBe(409);
   expect(r0.json().error.code).toBe("reset_not_allowed");
+  expect(r0.json().error.message).toBe(
+    "It can only start over while its conversation can't be resumed.",
+  );
 
   // Errored by a crash (the automatic attempt failed too): Restart, not a new session.
   const crashed = await agent();
@@ -555,7 +558,7 @@ test("every start-over refusal has a readable message", async () => {
   gone.rt.markTerminated({ committed: true });
   await refuse("agent_terminated", await t.refOf(gone.handle), 409);
 
-  // A session's own (it can't start a new session) is a shared constant, not reachable without a forked session here.
+  // A session's own (it can't start over) is a shared constant, not reachable without a forked session here.
   const messages = [...Object.values(seen).map((e) => e.message), SESSION_RESET_REFUSED];
   expect(Object.keys(seen)).toHaveLength(6);
   for (const [name, { code, message }] of Object.entries(seen)) {

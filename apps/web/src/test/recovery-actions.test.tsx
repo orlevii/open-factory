@@ -214,7 +214,7 @@ test("a refused Start over toasts the server's sentence, never its code", async 
   await u.click(await screen.findByRole("button", { name: "Start over" }));
   await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
   const first = notify.mock.calls[0]?.[0] as Toast;
-  expect(first.text).toBe(`Couldn't start over @dev: ${sentence}`);
+  expect(first.text).toBe(`Couldn't start over @dev. ${sentence}`);
 
   // A refusal that arrives with a code only (or as a bare status): a plain sentence, never the code or the status.
   for (const body of [
@@ -227,7 +227,7 @@ test("a refused Start over toasts the server's sentence, never its code", async 
     await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
     const toast = notify.mock.calls[0]?.[0] as Toast;
     const text = toast.text;
-    expect(text).toBe("Couldn't start over @dev: Try again.");
+    expect(text).toBe("Couldn't start over @dev. Try again.");
     expect(text).not.toMatch(/attempt_in_progress|Conflict|HTTP|409/);
   }
 });

@@ -178,6 +178,14 @@ test("a parent with no sessions has no section and fetches nothing", async () =>
   expect(api.calls.filter((c) => c.url.includes("/sessions"))).toHaveLength(0);
 });
 
+test("a Chief of Staff shows no Sessions section and fetches nothing, whatever its count", async () => {
+  const a = agentSummary({ handle: "chiefy", chiefOfStaff: true, sessionCount: 1 });
+  const { api } = setup(a, list([], [row("chiefy-old", { name: "old" })]));
+  await act(async () => {});
+  expect(screen.queryByRole("heading", { name: /Sessions/ })).toBeNull();
+  expect(api.calls.filter((c) => c.url.includes("/sessions"))).toHaveLength(0);
+});
+
 test("while the list loads, the title and one muted line show", async () => {
   const a = parent(2);
   mockApi({ [`GET /api/agents/${a.ref}/sessions?`]: () => new Promise<Response>(() => {}) });

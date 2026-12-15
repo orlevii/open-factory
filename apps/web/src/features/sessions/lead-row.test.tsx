@@ -226,6 +226,15 @@ test("an agent that started the session reads Started by @of-cpo", async () => {
   expect(await screen.findByText("Started by @of-cpo · From main")).toBeInTheDocument();
 });
 
+test("an ex-main (nobody started it) shows no Started by in the first-message meta", async () => {
+  briefReply = () =>
+    json(info({ startedBy: null, startedFrom: null, wasMainUntil: "2026-12-04T11:20:00.000Z" }));
+  renderApp(`/agents/${DEV}/chat`, alice);
+  await userEvent.click(await showBrief());
+  await screen.findByRole("button", { name: "Hide first message" });
+  expect(screen.queryByText(/Started by/)).toBeNull();
+});
+
 test("the brief is fetched only once expanded, or prefetched on pointer-enter or focus of Show first message", async () => {
   renderApp(`/agents/${DEV}/chat`, alice);
   const u = userEvent.setup();

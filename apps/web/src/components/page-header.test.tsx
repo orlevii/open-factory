@@ -74,7 +74,8 @@ test("the header title keeps its word spaces", async () => {
   );
   const h1 = screen.getByRole("heading", { level: 1 });
   expect(h1).toHaveClass("tracking-[-0.01em]", "font-heading", "text-base");
-  expect(h1.className).toMatch(/\[word-spacing:0\.0625em\]/);
+  // The word spacing comes from the font-heading utility, not a class on the title.
+  expect(h1.className).not.toMatch(/word-spacing/);
   // The words keep their spaces: the head ends with one (preserved, so it survives the flex item), the dot follows it.
   const [head, tail] = [...h1.querySelectorAll<HTMLElement>('span[aria-hidden="true"]')];
   expect(head?.textContent).toBe("Dev toast ");

@@ -372,6 +372,11 @@ test.each([
   expect(layout(await openMenu(userEvent.setup()))).toEqual(items);
 });
 
+test("on main the first item stays Configure", async () => {
+  setup({ agent: agentSummary({ sessions: "offered" }), context: "session" });
+  expect(itemNames(await openMenu(userEvent.setup()))[0]).toBe("Configure");
+});
+
 test("Configure is the first menu item", async () => {
   for (const context of ["session", "sidebar", "list"] as const) {
     setup({ agent: agentSummary({ sessions: "offered" }), context });
@@ -983,8 +988,8 @@ test("a session's menu has Configure (main's), New session… and End session, a
   setup({ agent: sessionSummary(), context: "session" }, undefined, { live: [cpo()] });
   const menu = await openMenu(userEvent.setup());
   const names = itemNames(menu);
-  expect(names.slice(0, 2)).toEqual(["Configure", "New session…"]);
-  expect(within(menu).getByRole("menuitem", { name: "Configure" })).toHaveAttribute(
+  expect(names.slice(0, 2)).toEqual(["Configure @of-cpo", "New session…"]);
+  expect(within(menu).getByRole("menuitem", { name: "Configure @of-cpo" })).toHaveAttribute(
     "href",
     `/agents/${refFor("of-cpo")}/config`,
   );

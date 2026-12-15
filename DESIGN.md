@@ -258,6 +258,7 @@ Under `prefers-contrast: more`, the surfaces and the Pilot Light Rule stay the s
 ## Typography
 
 - **Archivo** (variable, self-hosted via `@fontsource-variable/archivo`) is the `font-heading` face. Use it for page titles (16px/600), auth titles (22px/700), error and not-found headings, card and sheet titles, and markdown headings. Tracking scales with size (see Named Rules).
+- Archivo headings add 0.0625em word spacing; its space is narrow at −0.01em tracking.
 - **Geist** covers all UI and body text. Base UI text is 14px, labels and secondary text are 13px, and reading prose (speech, task bodies, comments) is 15/24.
 - **Geist Mono** is only for things that are literally identifiers or code: code, handles (`@alice`), refs, keys. It is never a "technical" costume for labels.
 

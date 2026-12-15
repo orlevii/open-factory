@@ -340,10 +340,11 @@ function ArchivedGroup({
 
 /**
  * A parent's sessions in Agent details (design §6): live by latest activity, then the archived count. It exists only
- * when the parent has a session (no empty state), so a parent with none fetches nothing.
+ * when the parent has a session (no empty state) and is not a Chief of Staff, so a parent with none fetches nothing.
  */
 export function SessionsSection({ agent }: { agent: AgentSummary }) {
-  if (agent.sessionCount <= 0) return null;
+  // No sessions UI for a Chief of Staff (CPO ruling), whatever its count: its ended conversations are kept elsewhere.
+  if (agent.chiefOfStaff || agent.sessionCount <= 0) return null;
   return <SessionsBody agent={agent} />;
 }
 

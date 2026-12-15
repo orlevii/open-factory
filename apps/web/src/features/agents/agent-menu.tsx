@@ -117,6 +117,10 @@ export function AgentMenu({
   // A live session's goes to its main's configuration, the one it uses (design §5.2).
   const canConfigure = !endedInList && canConfigureAgent(agent);
   const configureRef = isSession ? (agent.session?.parentRef ?? agentRef) : agentRef;
+  // On a session the item names the main it opens ("Configure @dev"), as the Agent details strip does.
+  const configureHandle = isSession
+    ? (parentHandle ?? (agent.reportsTo?.kind === "agent" ? agent.reportsTo.handle : undefined))
+    : undefined;
   // A live session to restart: not hibernated, queued or errored (an errored agent has the header's Restart).
   const canRestart = isRunning(agent) && !archived;
   // A taken-over agent can't restart until the browser is handed back: the item stays, held, with the reason.
@@ -154,7 +158,7 @@ export function AgentMenu({
     head.push(
       <AdaptiveMenuItem key="configure" asChild>
         <Link to="/agents/$ref/config" params={{ ref: configureRef }}>
-          Configure
+          {configureHandle ? `Configure @${configureHandle}` : "Configure"}
         </Link>
       </AdaptiveMenuItem>,
     );

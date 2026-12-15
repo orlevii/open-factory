@@ -28,7 +28,7 @@ function PanelMark({ status }: { status: SessionRow["status"] }) {
 }
 
 /** One live session: a link to its Chat. Presentational: the row's data comes by props. */
-export function LiveSessionRow({ row, parentHandle }: { row: SessionRow; parentHandle: string }) {
+function LiveSessionRow({ row, parentHandle }: { row: SessionRow; parentHandle: string }) {
   const name = sessionLabel(row);
   const status = statusLabel(row.status, "short").toLowerCase();
   const message = row.latestToMain?.body;

@@ -11,7 +11,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { agentsListQueryOptions } from "@/features/session/api";
-import { sessionsQueryKey } from "@/features/sessions/api";
+import { sessionListQueryOptions } from "@/features/sessions/api";
 import { DeleteConfirmHost, showDeleteConfirm } from "@/features/sessions/delete-confirm";
 import { mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
@@ -114,13 +114,18 @@ test("Delete session… from another page (the parent's Sessions section) stays 
     [`DELETE /api/agents/${session.ref}`]: () => new Response(null, { status: 204 }),
   });
   const { qc, router } = setup(`/agents/${cpo.ref}/chat`);
-  qc.setQueryData(sessionsQueryKey(cpo.ref), { live: [], archived: [] });
+  qc.setQueryData(sessionListQueryOptions(cpo.ref, { show: "live" }).queryKey, {
+    pages: [{ rows: [], counts: { live: 0, ended: 0 }, nextCursor: null }],
+    pageParams: [undefined],
+  });
   const onDeleted = vi.fn();
   showDeleteConfirm(session, { onDeleted });
   const dialog = await screen.findByRole("alertdialog", { name: "Delete pricing?" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Delete session" }));
   await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
-  expect(qc.getQueryState(sessionsQueryKey(cpo.ref))?.isInvalidated).toBe(true);
+  expect(
+    qc.getQueryState(sessionListQueryOptions(cpo.ref, { show: "live" }).queryKey)?.isInvalidated,
+  ).toBe(true);
   expect(router.state.location.pathname).toBe(`/agents/${cpo.ref}/chat`);
   expect(notify).toHaveBeenCalledWith({ text: "Deleted pricing" });
 });

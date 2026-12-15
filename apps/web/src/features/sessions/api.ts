@@ -38,7 +38,7 @@ export const sessionsQueryKey = (parentRef: string) => ["sessions", parentRef] a
 export const PANEL_SESSIONS = 5;
 
 /** The Sessions page's page size (design §2.2); the panel asks for five. */
-export const SESSION_PAGE = 50;
+const SESSION_PAGE = 50;
 
 /**
  * One segment of a parent's sessions, a page at a time (`GET /api/agents/:ref/sessions?show=&q=&limit=&cursor=`). The

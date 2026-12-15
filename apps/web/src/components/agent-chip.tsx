@@ -137,7 +137,8 @@ function ChipView({
   const handleShown = showHandle && !a.stub;
   // The handle without its own line: only in the name's tooltip.
   const tipHandle = handleInTooltip && !handleShown && !a.stub;
-  const label = displayLabel(a);
+  // A row that draws the handle (it ends in the id) adds no id to the name, in the tooltip either.
+  const label = idInHandle ? a.displayName : displayLabel(a);
   // Each line is capped at the chip's width: stacked (items-start), a line would otherwise size to
   // its content and the name would never truncate.
   const body = (

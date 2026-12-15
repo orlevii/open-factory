@@ -225,7 +225,6 @@ const wasMain = () =>
 test("Restore on a Was main row reads Restoring… until it is running or ended again; ended again reads Couldn't resume this conversation.", async () => {
   const s = server({ live: [], ended: [wasMain()] });
   const target = s.lists.ended[0] as SessionRow;
-  s.api.on(`POST /api/agents/${target.ref}/unarchive`, () => json({ agent: cpo }));
   const { qc } = setup("/agents/x/sessions?show=ended");
   expect(
     await screen.findByText(/^Was main until 14 Dec, \d\d:\d\d · couldn't be resumed · /),
@@ -242,6 +241,11 @@ test("Restore on a Was main row reads Restoring… until it is running or ended 
   const resumed = (status: AgentSummary["status"]) => ({
     ...agentSummary({ handle: "of-cpo-k9d4p", status }),
     ref: target.ref,
+  });
+  // The server has it back (starting) when the request answers.
+  s.api.on(`POST /api/agents/${target.ref}/unarchive`, () => {
+    s.agents.list = [cpo, resumed("errored")];
+    return json({ agent: cpo });
   });
 
   // The request is accepted; the resume has not shown yet.
@@ -384,12 +388,19 @@ test("an ex-main's Restore that no frame answers resolves after the bounded wait
   try {
     const s = server({ live: [], ended: [wasMain()] });
     const target = s.lists.ended[0] as SessionRow;
-    s.api.on(`POST /api/agents/${target.ref}/unarchive`, () => json({ agent: cpo }));
+    // Starting when the request answers, archived again later, and no frame says so.
+    s.api.on(`POST /api/agents/${target.ref}/unarchive`, () => {
+      s.agents.list = [
+        cpo,
+        { ...agentSummary({ handle: "of-cpo-k9d4p", status: "errored" }), ref: target.ref },
+      ];
+      return json({ agent: cpo });
+    });
     setup("/agents/x/sessions?show=ended");
     await screen.findByText(/^Was main until/);
     await userEvent.click(screen.getByRole("button", { name: "Restore k9d4p" }));
     await screen.findByRole("button", { name: "Restoring k9d4p…" });
-    // Never shown live, and archived on the server (the agents list has only the parent).
+    s.agents.list = [cpo];
     await act(async () => {
       await vi.advanceTimersByTimeAsync(WAKE_TIMEOUT_MS + 100);
     });
@@ -398,4 +409,62 @@ test("an ex-main's Restore that no frame answers resolves after the bounded wait
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("an ex-main re-archived with the same endedAt and no frame reads Couldn't resume well before the bounded wait", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const s = server({ live: [], ended: [wasMain()] });
+    const target = s.lists.ended[0] as SessionRow;
+    // The resume failed before the agents list was read: archived again, its endedAt as it was.
+    s.api.on(`POST /api/agents/${target.ref}/unarchive`, () => json({ agent: cpo }));
+    setup("/agents/x/sessions?show=ended");
+    await screen.findByText(/^Was main until/);
+    await userEvent.click(screen.getByRole("button", { name: "Restore k9d4p" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(WAKE_TIMEOUT_MS).toBeGreaterThan(5000);
+    expect(await screen.findByText("Couldn't resume this conversation.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore k9d4p" })).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("switching Live to Ended never draws the live rows as ended rows while loading", async () => {
+  const s = server({ live: [live("of-cpo-pricing")], ended: [ended("of-cpo-done")] });
+  const gate = Promise.withResolvers<void>();
+  s.api.on(`GET /api/agents/${cpo.ref}/sessions?`, async (_b, url) => {
+    const u = new URL(url, "http://x").searchParams;
+    if (u.get("show") === "ended") await gate.promise;
+    const rows = u.get("show") === "ended" ? s.lists.ended : s.lists.live;
+    return json({
+      rows,
+      counts: { live: s.lists.live.length, ended: s.lists.ended.length },
+      nextCursor: null,
+    });
+  });
+  setup();
+  await screen.findByText("pricing");
+  await userEvent.click(screen.getByRole("radio", { name: /Ended/ }));
+  expect(screen.queryByText("pricing")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Restore/ })).toBeNull();
+  gate.resolve();
+  expect(await screen.findByText("done")).toBeInTheDocument();
+});
+
+test("Restore moves keyboard focus to the next row, and the row stays until the list drops it", async () => {
+  const s = server({ live: [], ended: [ended("of-cpo-aaa"), ended("of-cpo-bbb")] });
+  const first = s.lists.ended[0] as SessionRow;
+  s.api.on(`POST /api/agents/${first.ref}/unarchive`, () => {
+    s.lists.ended = s.lists.ended.slice(1);
+    return json({ agent: cpo });
+  });
+  setup("/agents/x/sessions?show=ended");
+  const btn = await screen.findByRole("button", { name: "Restore aaa" });
+  btn.focus();
+  await userEvent.click(btn);
+  await waitFor(() => expect(screen.queryByText("aaa")).toBeNull());
+  expect(screen.getByRole("link", { name: "bbb" })).toHaveFocus();
 });

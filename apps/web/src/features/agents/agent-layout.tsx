@@ -93,7 +93,7 @@ export function AgentLayout({
   const [sheetHost, setSheetHost] = useState<HTMLDivElement | null>(null);
   useEffect(() => rememberAgent(agentRef), [agentRef]);
   // A parent's sessions load with the page, under the key Agent details reads, so the panel opens on the cache.
-  const hasSessions = (agent?.sessionCount ?? 0) > 0;
+  const hasSessions = (agent?.sessionCount ?? 0) > 0 && !agent?.chiefOfStaff;
   useEffect(() => {
     if (hasSessions)
       void qc.prefetchInfiniteQuery({

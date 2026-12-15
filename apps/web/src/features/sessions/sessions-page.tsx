@@ -1,10 +1,5 @@
 import { type AgentSummary, ApiError, type SessionRow } from "@brownie/shared";
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
@@ -22,6 +17,7 @@ import { openSheet } from "@/features/sheets/sheet-store";
 import { sessionListQueryOptions, sessionsQueryKey } from "./api";
 import { SESSION_LABEL, SESSIONS_PAGE, UNAVAILABLE_REASON } from "./copy";
 import {
+  clearFailedRestores,
   getRestoreState,
   setRestoreState,
   useRestoreState,
@@ -35,10 +31,10 @@ export const sessionsSearchSchema = z.object({
   q: z.string().optional().catch(undefined),
   show: z.literal("ended").optional().catch(undefined),
 });
-export type SessionsSearch = z.infer<typeof sessionsSearchSchema>;
+type SessionsSearch = z.infer<typeof sessionsSearchSchema>;
 
 /** The wait after the last key before the server is asked (design §2.3). */
-export const SEARCH_DEBOUNCE_MS = 150;
+const SEARCH_DEBOUNCE_MS = 150;
 /** How long a restored row takes to collapse (N4); the list drops it once it has. */
 const COLLAPSE_MS = 200;
 /** How long an ex-main's resume is waited for before the page reads what is true (a frame may never say). */
@@ -128,11 +124,13 @@ export function SessionsPage({
 
   const list = useInfiniteQuery({
     ...sessionListQueryOptions(agentRef, { show, q }),
-    // Typing or switching segments keeps the rows and the counts on screen until the answer comes.
-    placeholderData: keepPreviousData,
+    // Typing keeps the rows and the counts on screen until the answer comes; a change of segment or of agent does not:
+    // the other segment's rows would be drawn in this one's shape. The key is ["sessions", parent, "list", show, ...].
+    placeholderData: (prev, pq) =>
+      pq?.queryKey[1] === agentRef && pq?.queryKey[3] === show ? prev : undefined,
   });
   const fetched = useRows(list.data?.pages);
-  const counts = list.data?.pages[0]?.counts;
+  const counts = useKeptCounts(agentRef, q, list.data?.pages[0]?.counts);
   const { rows, resort } = useStableRows(
     fetched,
     `${show}\u0000${q}`,
@@ -148,20 +146,98 @@ export function SessionsPage({
     return () => window.removeEventListener("focus", onFocus);
   }, [resort, refetch]);
 
-  useWake(agentRef, fetched, resort);
-
   const archived = parent?.archivedAt != null;
-  const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
+  // Restored rows on their way out: each keeps its <li> (and its place) until its collapse is over and the fetched rows
+  // no longer hold it, whatever refetch lands meanwhile.
+  const [leaving, setLeaving] = useState<ReadonlyMap<string, Leaving>>(() => new Map());
+  const leavingRef = useRef(leaving);
+  leavingRef.current = leaving;
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const listEl = useRef<HTMLUListElement>(null);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => {
+    // A page entered again starts without the old refusals.
+    clearFailedRestores();
     const t = timers.current;
     return () => {
       for (const id of t) clearTimeout(id);
+      // A row still collapsing when the page goes has its restore settled: nothing else would clear "Restoring…".
+      for (const ref of leavingRef.current.keys()) setRestoreState(ref, undefined);
     };
   }, []);
+  const collapse = useCallback(
+    (ref: string) => {
+      const index = rowsRef.current.findIndex((r) => r.ref === ref);
+      const found = rowsRef.current[index];
+      if (!found) {
+        setRestoreState(ref, undefined);
+        void qc.invalidateQueries({ queryKey: sessionsQueryKey(agentRef) });
+        return;
+      }
+      moveFocusOff(listEl.current, ref);
+      setLeaving((m) => new Map(m).set(ref, { row: found, index, collapsed: false }));
+      void qc.invalidateQueries({ queryKey: sessionsQueryKey(agentRef) });
+      const finish = () =>
+        setLeaving((m) => {
+          const e = m.get(ref);
+          return e ? new Map(m).set(ref, { ...e, collapsed: true }) : m;
+        });
+      if (reducedMotion()) finish();
+      else {
+        const id = setTimeout(() => {
+          timers.current.delete(id);
+          finish();
+        }, COLLAPSE_MS);
+        timers.current.add(id);
+      }
+    },
+    [qc, agentRef],
+  );
+  useEffect(() => {
+    if (list.isFetching || list.isPlaceholderData) return;
+    const held = new Set(fetched.map((r) => r.ref));
+    const gone = [...leaving.values()].filter(
+      (e) => e.collapsed && (show !== "ended" || !held.has(e.row.ref)),
+    );
+    if (gone.length === 0) return;
+    setLeaving((m) => {
+      const next = new Map(m);
+      for (const e of gone) next.delete(e.row.ref);
+      return next;
+    });
+    for (const e of gone) setRestoreState(e.row.ref, undefined);
+    resort();
+  }, [leaving, fetched, show, list.isFetching, list.isPlaceholderData, resort]);
+  // A row that is live again has no refusal to show.
+  useEffect(() => {
+    if (show !== "live") return;
+    for (const r of fetched)
+      if (getRestoreState(r.ref)?.kind === "failed") setRestoreState(r.ref, undefined);
+  }, [show, fetched]);
+  const shown = useMemo(() => {
+    if (show !== "ended" || leaving.size === 0) return rows;
+    const have = new Set(rows.map((r) => r.ref));
+    const out = [...rows];
+    for (const e of [...leaving.values()]
+      .filter((e) => !have.has(e.row.ref))
+      .sort((a, b) => a.index - b.index))
+      out.splice(Math.min(e.index, out.length), 0, e.row);
+    return out;
+  }, [rows, leaving, show]);
+
+  const endedAgain = useCallback(
+    (ref: string) => {
+      setRestoreState(ref, { kind: "again" });
+      resort();
+      void qc.invalidateQueries({ queryKey: sessionsQueryKey(agentRef) });
+    },
+    [qc, agentRef, resort],
+  );
+  useWake(endedAgain, collapse);
   const restore = async (row: SessionRow) => {
     const exMain = row.endedHow === "was_main";
-    setRestoreState(row.ref, { kind: "restoring", exMain, wake: false, endedAt: row.endedAt });
+    setRestoreState(row.ref, { kind: "restoring", exMain, wake: false });
     try {
       await unarchiveAgent(row.ref);
     } catch (err) {
@@ -172,33 +248,21 @@ export function SessionsPage({
       } else setRestoreState(row.ref, { kind: "failed", exMain });
       return;
     }
-    void qc.invalidateQueries({ queryKey: ["agents"] });
     void qc.invalidateQueries({ queryKey: ["agent", row.ref] });
+    const agents = qc.invalidateQueries({ queryKey: ["agents"] });
     if (exMain) {
       // Its resume is still to run: wait for the frame that shows it running, or ended again (PL1).
-      setRestoreState(row.ref, {
-        kind: "restoring",
-        exMain: true,
-        wake: true,
-        seenLive: false,
-        endedAt: row.endedAt,
-      });
+      setRestoreState(row.ref, { kind: "restoring", exMain: true, wake: true, seenLive: false });
+      // A resume that failed re-archives it with the very `endedAt` it had, so nothing on the list changes: the agents
+      // list, once it has settled, is what says it is not running. (Still live and starting: a frame will say.)
+      await agents;
+      const now = getRestoreState(row.ref);
+      if (now?.kind === "restoring" && now.wake && agentNow(qc, row.ref) === "archived")
+        endedAgain(row.ref);
       return;
     }
-    // The row stays until the list has it, never removed on a guess: it collapses first, then the list is read.
-    setLeaving((s) => new Set(s).add(row.ref));
-    const id = setTimeout(() => {
-      timers.current.delete(id);
-      setRestoreState(row.ref, undefined);
-      setLeaving((s) => {
-        const next = new Set(s);
-        next.delete(row.ref);
-        return next;
-      });
-      resort();
-      void qc.invalidateQueries({ queryKey: sessionsQueryKey(agentRef) });
-    }, COLLAPSE_MS);
-    timers.current.add(id);
+    // The row stays until the list no longer has it, never removed on a guess: it collapses, the list is read.
+    collapse(row.ref);
   };
 
   const newSession = () =>
@@ -237,7 +301,11 @@ export function SessionsPage({
           <BackToAgent agentRef={agentRef} handle={parent?.handle} />
           <Toolbar q={q} show={show} counts={counts} onSearch={onSearch} search={search} />
           <div className="grid">
-            <ul className="-mx-2 grid border-t border-border">
+            <ul
+              ref={listEl}
+              tabIndex={-1}
+              className="-mx-2 grid border-t border-border outline-none"
+            >
               {show === "live" && (
                 <MainRow
                   parentRef={agentRef}
@@ -246,7 +314,7 @@ export function SessionsPage({
                   archived={archived}
                 />
               )}
-              {rows.map((r) =>
+              {shown.map((r) =>
                 show === "live" ? (
                   <LiveRowWithState key={r.ref} row={r} />
                 ) : (
@@ -265,7 +333,7 @@ export function SessionsPage({
             <div aria-live="polite">
               <Below
                 list={list}
-                rows={rows}
+                rows={shown}
                 show={show}
                 q={q}
                 counts={counts}
@@ -275,6 +343,20 @@ export function SessionsPage({
                 onShowLive={() => onSearch({ ...search, show: undefined }, { replace: false })}
               />
             </div>
+            {shown.length > 0 && list.hasNextPage && (
+              <div className="py-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-disabled={list.isFetchingNextPage || undefined}
+                  onClick={() => {
+                    if (!list.isFetchingNextPage) void list.fetchNextPage();
+                  }}
+                >
+                  {SESSIONS_PAGE.showMore}
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </PageBody>
@@ -294,12 +376,53 @@ function EndedRowWithState(
   return <EndedRow {...p} state={state} />;
 }
 
+/** What the agents list says of a ref now: running or starting (live), archived (or gone), or not loaded. */
+function agentNow(
+  qc: ReturnType<typeof useQueryClient>,
+  ref: string,
+): "live" | "archived" | "unknown" {
+  const list = qc.getQueryData<AgentSummary[]>(agentsListQueryOptions("exclude").queryKey);
+  if (list === undefined) return "unknown";
+  const a = list.find((x) => x.ref === ref);
+  return a !== undefined && a.archivedAt === null ? "live" : "archived";
+}
+
+/** A restored row on its way out (see `collapse`). */
+type Leaving = { row: SessionRow; index: number; collapsed: boolean };
+
+const reducedMotion = () =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Keyboard focus leaves the row that is about to go (a restored one) for the next row's link, else the previous one's,
+ * else the list; only when it is in that row, so a person who moved on is not pulled back.
+ */
+function moveFocusOff(list: HTMLElement | null, ref: string): void {
+  if (!list) return;
+  const links = [...list.querySelectorAll<HTMLElement>("[data-session-link]")];
+  const at = links.findIndex((l) => l.dataset.sessionLink === ref);
+  const li = links[at]?.closest("li");
+  if (!li?.contains(document.activeElement)) return;
+  const stays = (l: HTMLElement) => !l.closest("[data-leaving]");
+  const next = links.slice(at + 1).find(stays) ?? links.slice(0, at).reverse().find(stays);
+  (next ?? list).focus();
+}
+
+/** The counts last answered for this agent and search: a change of segment keeps them on screen, and a new search not. */
+function useKeptCounts(agentRef: string, q: string, counts: Counts): Counts {
+  const kept = useRef<{ key: string; counts: Counts }>({ key: "", counts: undefined });
+  const key = `${agentRef}\u0000${q}`;
+  if (counts) kept.current = { key, counts };
+  return counts ?? (kept.current.key === key ? kept.current.counts : undefined);
+}
+
 /**
  * Ends the wait of an ex-main's Restore (PL1): its resume runs after the request answers, and the answer is a summary
- * frame showing it running, or archived again (its later `endedAt` on the list says the same when no frame showed it
- * live in between).
+ * frame showing it running (the row collapses), or archived again (`onAgain`). The page also reads the agents list once
+ * the request has settled, for a failure no frame reports; this is the backstop for when nothing does.
  */
-function useWake(parentRef: string, rows: readonly SessionRow[], resort: () => void) {
+function useWake(onAgain: (ref: string) => void, onRestored: (ref: string) => void) {
   const qc = useQueryClient();
   const agents = useQuery(agentsListQueryOptions("exclude")).data;
   const version = useRestoreVersion();
@@ -317,15 +440,11 @@ function useWake(parentRef: string, rows: readonly SessionRow[], resort: () => v
     for (const [ref, st] of wakeRefs()) {
       const a = agents?.find((x) => x.ref === ref);
       const live = a !== undefined && a.archivedAt === null;
-      const row = rows.find((r) => r.ref === ref);
-      const endedAgain = row?.endedAt !== undefined && row.endedAt !== st.endedAt;
-      const done = (next: "ok" | "again") => {
-        setRestoreState(ref, next === "ok" ? undefined : { kind: "again" });
-        resort();
-        void qc.invalidateQueries({ queryKey: sessionsQueryKey(parentRef) });
-      };
-      if (live && isRunning(a)) done("ok");
-      else if (endedAgain || (!live && st.seenLive)) done("again");
+      if (live && isRunning(a)) {
+        // Done waiting: the row leaves like any restored one.
+        setRestoreState(ref, { kind: "restoring", exMain: true, wake: false });
+        onRestored(ref);
+      } else if (!live && st.seenLive) onAgain(ref);
       else if (live && !st.seenLive) setRestoreState(ref, { ...st, seenLive: true });
       const now = getRestoreState(ref);
       if (now?.kind !== "restoring" || !now.wake || waits.current.has(ref)) continue;
@@ -333,19 +452,16 @@ function useWake(parentRef: string, rows: readonly SessionRow[], resort: () => v
         ref,
         setTimeout(() => {
           waits.current.delete(ref);
-          if (getRestoreState(ref)?.kind !== "restoring") return;
+          const cur = getRestoreState(ref);
+          if (cur?.kind !== "restoring" || !cur.wake) return;
           // Nothing said how the resume went: read what is true now. Archived (or gone from the list) is ended again.
           void qc.refetchQueries({ queryKey: ["agents"] }).then(() => {
-            const list = qc.getQueryData<AgentSummary[]>(
-              agentsListQueryOptions("exclude").queryKey,
-            );
-            const a = list?.find((x) => x.ref === ref);
-            setRestoreState(
-              ref,
-              a !== undefined && a.archivedAt === null ? undefined : { kind: "again" },
-            );
-            resort();
-            void qc.invalidateQueries({ queryKey: sessionsQueryKey(parentRef) });
+            const again = getRestoreState(ref);
+            if (again?.kind !== "restoring" || !again.wake) return;
+            if (agentNow(qc, ref) === "live") {
+              setRestoreState(ref, { kind: "restoring", exMain: true, wake: false });
+              onRestored(ref);
+            } else onAgain(ref);
           });
         }, WAKE_TIMEOUT_MS),
       );
@@ -357,7 +473,7 @@ function useWake(parentRef: string, rows: readonly SessionRow[], resort: () => v
         clearTimeout(id);
         waits.current.delete(ref);
       }
-  }, [agents, rows, version, parentRef, qc, resort]);
+  }, [agents, version, qc, onAgain, onRestored]);
 }
 
 type Counts = { live: number; ended: number } | undefined;
@@ -489,9 +605,6 @@ function Below({
   list: {
     isPending: boolean;
     isError: boolean;
-    hasNextPage: boolean;
-    isFetchingNextPage: boolean;
-    fetchNextPage: () => unknown;
     refetch: () => unknown;
   };
   rows: SessionRow[];
@@ -563,20 +676,6 @@ function Below({
       <Line>{SESSIONS_PAGE.noEnded}</Line>
     );
   }
-  // A search that matches no session in Live still leaves Main pinned, with "No sessions match" under it (S9); the
-  // rows above are then none, so this is the branch above. Here there are rows: only paging is left.
-  return list.hasNextPage ? (
-    <div className="py-2">
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-disabled={list.isFetchingNextPage || undefined}
-        onClick={() => {
-          if (!list.isFetchingNextPage) void list.fetchNextPage();
-        }}
-      >
-        {SESSIONS_PAGE.showMore}
-      </Button>
-    </div>
-  ) : null;
+  // Rows are there: paging (Show 50 more) is the page's, outside this live region.
+  return null;
 }

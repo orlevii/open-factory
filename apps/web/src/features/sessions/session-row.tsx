@@ -31,7 +31,8 @@ import type { RestoreState } from "./restore-state";
 const ROW =
   "group/row relative grid min-h-14 grid-cols-[0.75rem_minmax(7.5rem,1fr)_auto] items-center gap-x-2 border-b border-border px-2 py-2 pointer-coarse:min-h-16 hover:bg-muted/50";
 /** The name's link stretches over the row (`::after`); Restore and ⋯ sit above it (S6: never a link around buttons). */
-const STRETCH = "after:absolute after:inset-0 after:content-['']";
+const STRETCH =
+  "after:absolute after:inset-0 after:content-[''] focus-visible:outline-transparent focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring";
 
 /** The mark: Ended and idle rows draw none, but the slot is always there (M8). */
 function Mark({ status }: { status?: AgentStatus | undefined }) {
@@ -83,9 +84,13 @@ function Line1({ row }: { row: SessionRow }) {
             to="/agents/$ref/chat"
             params={{ ref: row.ref }}
             data-session-link={row.ref}
-            className={cn(STRETCH, "outline-offset-[-2px]")}
+            className={STRETCH}
           >
             <Isolated>{row.name ?? idOf(row.handle)}</Isolated>
+            {/* The id drawn beside the name is part of the link's name too, so two "pricing" rows differ. */}
+            {row.name !== null && row.nameRepeats && (
+              <span className="sr-only"> · {idOf(row.handle)}</span>
+            )}
           </Link>
         }
       />
@@ -121,11 +126,7 @@ export function MainRow({
       <div className="min-w-0">
         <p className="flex min-w-0 items-baseline gap-1.5">
           <span className="min-w-0 truncate font-medium">
-            <Link
-              to="/agents/$ref/chat"
-              params={{ ref: parentRef }}
-              className={cn(STRETCH, "outline-offset-[-2px]")}
-            >
+            <Link to="/agents/$ref/chat" params={{ ref: parentRef }} className={STRETCH}>
               {SESSIONS_PAGE.main}
             </Link>
           </span>
@@ -217,15 +218,7 @@ function RestoreLabel({ restoring }: { restoring: boolean }) {
 }
 
 /** The ⋯ on an ended row: Delete session… only. */
-function RowMenu({
-  row,
-  parentRef,
-  parentHandle,
-}: {
-  row: SessionRow;
-  parentRef: string;
-  parentHandle: string;
-}) {
+function RowMenu({ row, parentRef }: { row: SessionRow; parentRef: string }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const handoff = useRef<(() => void) | null>(null);
   const name = sessionLabel(row);
@@ -262,7 +255,6 @@ function RowMenu({
               showDeleteConfirm({
                 ref: row.ref,
                 handle: row.handle,
-                displayName: `${parentHandle} · ${name}`,
                 session: { name: row.name, nameRepeats: row.nameRepeats, parentRef },
               });
           }}
@@ -301,6 +293,7 @@ export function EndedRow({
   return (
     <li
       data-leaving={leaving || undefined}
+      inert={leaving || undefined}
       className={cn(
         "grid grid-rows-[1fr] border-b border-border transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
         leaving && "grid-rows-[0fr] opacity-0",
@@ -325,11 +318,11 @@ export function EndedRow({
                 </Link>
               </p>
             )}
-            {state?.kind === "failed" && (
-              <p role="status" className="text-[0.8125rem] text-muted-foreground">
-                {state.exMain ? SESSIONS_PAGE.noResumeRetry : SESSIONS_PAGE.restoreFailed}
-              </p>
-            )}
+            {/* Mounted before the text, so a screen reader announces the line when it arrives. */}
+            <p role="status" className="text-[0.8125rem] text-muted-foreground">
+              {state?.kind === "failed" &&
+                (state.exMain ? SESSIONS_PAGE.noResumeRetry : SESSIONS_PAGE.restoreFailed)}
+            </p>
           </div>
           <div className="relative z-10 flex items-center gap-1">
             {row.endedAt && <Time iso={row.endedAt} />}
@@ -350,7 +343,7 @@ export function EndedRow({
             >
               <RestoreLabel restoring={restoring} />
             </Button>
-            <RowMenu row={row} parentRef={parentRef} parentHandle={parentHandle} />
+            <RowMenu row={row} parentRef={parentRef} />
           </div>
         </div>
       </div>

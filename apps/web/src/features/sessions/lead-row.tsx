@@ -56,7 +56,7 @@ export function SessionLeadRow({ agent }: { agent: AgentSummary }) {
       </div>
       {open && hasFirstMessage && (
         <div id={panelId} data-testid="first-message-panel" className="pb-3">
-          <FirstMessagePanel agentRef={agent.ref} />
+          <FirstMessagePanel agentRef={agent.ref} parentRef={parentRef} />
         </div>
       )}
     </div>

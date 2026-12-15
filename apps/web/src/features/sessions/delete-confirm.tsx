@@ -36,7 +36,7 @@ const getState = () => state;
 /** Opens the confirm for the session. Focus returns to what has it now (the menu's trigger), if it's still there.
  *  `onDeleted` runs once the session is gone (a list that holds its rows lets the deleted one leave). */
 export function showDeleteConfirm(
-  agent: Pick<AgentSummary, "ref" | "handle" | "displayName"> & {
+  agent: Pick<AgentSummary, "ref" | "handle"> & {
     session?: { name: string | null; nameRepeats?: boolean; parentRef: string };
   },
   { onDeleted }: { onDeleted?: () => void } = {},

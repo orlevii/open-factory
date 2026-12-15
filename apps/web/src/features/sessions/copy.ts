@@ -19,6 +19,8 @@ export const quotedBrief = (firstLine: string) => `“${firstLine}”`;
 /** The New session button, its menu item and the End button (the reason is design §9 verbatim). */
 export const SESSION_LABEL = "New session";
 export const NEW_SESSION_ITEM = "New session…";
+/** The ⋯ menu's item for the parent's Sessions page (a session's item goes to its main's page). */
+export const SESSIONS_ITEM = "Sessions";
 /** The header button says "End" (the page is the session); the menus say "End session" (design §9). */
 export const END_LABEL = "End";
 export const END_SESSION_LABEL = "End session";
@@ -99,6 +101,8 @@ export const SESSION_DETAILS = {
   orgLabel: "Session of",
   idle: "Ends after 24 hours idle",
   shared: (parentHandle: string) => `Shared with @${parentHandle}.`,
+  /** An ex-main's line in place of "Started by …" (M5); `day` is "14 Dec". */
+  wasMainUntil: (parentHandle: string, day: string) => `Was @${parentHandle}'s main until ${day}.`,
 } as const;
 export const SESSION_CONFIG = {
   heading: (parentHandle: string) => `A session uses @${parentHandle}'s settings`,
@@ -252,8 +256,9 @@ export const SESSIONS_SECTION = {
   noMessage: (parentHandle: string) => `No message to @${parentHandle} yet.`,
   loadFailed: "Couldn't load sessions.",
   retry: "Try again.",
-  showMore: (n: number) => `Show ${n} more`,
-  archived: (n: number) => `Ended sessions · ${n}`,
+  noLive: "No live sessions.",
+  /** The link to the Sessions page; N counts live and ended, main excluded. The arrow is drawn after it. */
+  all: (n: number) => `All sessions · ${n}`,
   restore: "Restore",
   restoring: "Restoring…",
   restoreFailed: "Couldn't restore. Try again.",
@@ -290,13 +295,46 @@ export function shortDay(iso: string): string {
   return `${at.getDate()} ${MONTHS[at.getMonth()]}`;
 }
 
-/** A row's time at the right, short and muted: "now", "2m", "1h", then the day ("Dec 9", with the year when it differs). */
+/** A row's time at the right, short and muted: "now", "2m", "1h", then the day ("9 Dec", with the year when it differs). */
 export function shortAgo(iso: string, now: number = Date.now()): string {
   const at = new Date(iso);
   const s = Math.max(0, Math.round((now - at.getTime()) / 1000));
   if (s < 45) return "now";
   if (s < 3_600) return `${Math.max(1, Math.round(s / 60))}m`;
   if (s < 86_400) return `${Math.round(s / 3_600)}h`;
-  const day = `${MONTHS[at.getMonth()]} ${at.getDate()}`;
+  const day = `${at.getDate()} ${MONTHS[at.getMonth()]}`;
   return at.getFullYear() === new Date(now).getFullYear() ? day : `${day}, ${at.getFullYear()}`;
 }
+
+/** The Sessions page (design §2, §9; every string confirmed by the CPO). */
+export const SESSIONS_PAGE = {
+  title: "Sessions",
+  search: "Search sessions",
+  segments: "Show",
+  live: "Live",
+  ended: "Ended",
+  main: "Main",
+  mainLine: (parentHandle: string) => `Messages to @${parentHandle} go here.`,
+  noFirstMessage: "No first message yet.",
+  noOthers: "No other sessions yet. Start one to work on a topic alongside main.",
+  noEnded: "No ended sessions.",
+  noMatch: (q: string) => `No sessions match “${q}”.`,
+  noLiveMatch: (q: string) => `No live sessions match “${q}”.`,
+  otherDo: (n: number) => (n === 1 ? "1 ended does." : `${n} ended do.`),
+  noEndedMatch: (q: string) => `No ended sessions match “${q}”.`,
+  otherLiveDo: (n: number) => (n === 1 ? "1 live does." : `${n} live do.`),
+  showEnded: "Show ended",
+  showLive: "Show live",
+  showMore: "Show 50 more",
+  loadFailed: "Couldn't load sessions",
+  retry: "Retry",
+  /** An ex-main restore that ended again, and one the request refused (design §2.4, M4). */
+  noResume: "Couldn't resume this conversation.",
+  noResumeRetry: "Couldn't resume this conversation. Try again.",
+  restoreFailed: SESSIONS_SECTION.restoreFailed,
+  wasMain: (when: string) => `Was main until ${when}`,
+  couldntBeResumed: "couldn't be resumed",
+  afterIdle: "after 24 hours idle",
+  archivedMain: "Archived",
+  endedWord: "Ended",
+} as const;

@@ -4737,7 +4737,12 @@ export class AgentRuntime {
           }
         }
         const flight = this.inFlight.splice(0);
-        for (const batch of flight) await this.d.store.markDelivered(batch.map((m) => m.row.id));
+        for (const batch of flight)
+          await this.d.store.markDelivered(
+            batch.map((m) => m.row.id),
+            undefined,
+            this.agent.id,
+          );
         // A batch written before session_started was pending until now (I1 §6.5): its sender's chat changed.
         this.chatChanged(
           flight.flatMap((batch) =>
@@ -6210,13 +6215,13 @@ export class AgentRuntime {
           tx,
         );
         // Every write, before session_started too (S6 §11): the event that shows the rows to their recipient.
-        await this.d.store.setDeliveredEventSeq(ids, out.seq, tx);
+        await this.d.store.setDeliveredEventSeq(ids, out.seq, tx, this.agent.id);
         // S9 §8.2 rule 1: the row records exactly what was rendered (a replacement that landed since is coalesced).
         await this.d.store.writeBackScheduled(
           batch.filter((e) => e.row.kind === "scheduled").map((e) => e.row),
           tx,
         );
-        if (this.sessionStarted) await this.d.store.markDelivered(ids, tx);
+        if (this.sessionStarted) await this.d.store.markDelivered(ids, tx, this.agent.id);
         if (turnAtWrite) await this.d.store.setDeliveredTurn(ids, turnAtWrite, tx);
         return out;
       });

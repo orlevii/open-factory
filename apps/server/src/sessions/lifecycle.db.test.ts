@@ -1312,6 +1312,22 @@ test.each([
   },
 );
 
+test("a message already written to the session's process (delivered_event_seq set, still pending before session_started) isn't moved or cancelled, so main never gets it twice", async () => {
+  const { session } = await startSession("pricing");
+  await waitingFor(session);
+  await t.sql`update messages set delivered_event_seq = 5 where id = 'w-human'`;
+  vi.spyOn(t.app.runtimes, "deliver").mockResolvedValue(undefined);
+  const before = await snapshotOf();
+  await t.app.agents.archive(session.ref, human());
+  const after = await snapshotOf();
+  expect(after["w-human"]).toEqual(before["w-human"]);
+  expect(after["w-agent"]).toMatchObject({ to_id: cpo.id, redirected_from: session.id });
+  // The session's runtime marks its batch delivered afterwards: it can only flip its own rows.
+  await t.app.store.markDelivered(["w-human", "w-agent"], undefined, session.id);
+  expect((await stateOf("w-human"))?.state).toBe("delivered");
+  expect((await stateOf("w-agent"))?.state).toBe("pending");
+});
+
 test("the parent cascade moves nothing", async () => {
   const { session } = await startSession("pricing");
   await waitingFor(session);

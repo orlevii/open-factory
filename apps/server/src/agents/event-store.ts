@@ -1675,12 +1675,13 @@ export class EventStore {
       [sql`(${messages.kind} = 'system') desc`, asc(messages.createdAt), asc(messages.id)],
     );
   }
-  async markDelivered(ids: string[], tx: Exec = this.db) {
+  /** `toId`: only rows still addressed to the recipient flip, so a row an End moved to main is never marked by the session. */
+  async markDelivered(ids: string[], tx: Exec = this.db, toId?: string) {
     if (ids.length)
       await tx
         .update(messages)
         .set({ state: "delivered", deliveredAt: new Date() })
-        .where(inArray(messages.id, ids));
+        .where(and(inArray(messages.id, ids), toId ? eq(messages.toId, toId) : undefined));
   }
   async markPending(ids: string[], tx: Exec = this.db) {
     if (ids.length)
@@ -1699,9 +1700,12 @@ export class EventStore {
       await tx.update(messages).set({ deliveredTurnId: turnId }).where(inArray(messages.id, ids));
   }
   /** The recipient's session event that carries the delivered batch (spec §11); written with the batch. */
-  async setDeliveredEventSeq(ids: string[], seq: number, tx: Exec = this.db) {
+  async setDeliveredEventSeq(ids: string[], seq: number, tx: Exec = this.db, toId?: string) {
     if (ids.length)
-      await tx.update(messages).set({ deliveredEventSeq: seq }).where(inArray(messages.id, ids));
+      await tx
+        .update(messages)
+        .set({ deliveredEventSeq: seq })
+        .where(and(inArray(messages.id, ids), toId ? eq(messages.toId, toId) : undefined));
   }
   /** One message row as stored, whatever its state; undefined when there is none. */
   async messageRow(id: string): Promise<MessageRow | undefined> {

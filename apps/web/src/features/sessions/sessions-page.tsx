@@ -21,7 +21,13 @@ import { agentDetailQueryOptions, agentsListQueryOptions } from "@/features/sess
 import { openSheet } from "@/features/sheets/sheet-store";
 import { sessionListQueryOptions, sessionsQueryKey } from "./api";
 import { SESSION_LABEL, SESSIONS_PAGE, UNAVAILABLE_REASON } from "./copy";
-import { setRestoreState, useRestoreState, useRestoreVersion, wakeRefs } from "./restore-state";
+import {
+  getRestoreState,
+  setRestoreState,
+  useRestoreState,
+  useRestoreVersion,
+  wakeRefs,
+} from "./restore-state";
 import { EndedRow, LiveRow, MainRow } from "./session-row";
 
 /** The page's search params: `q` is the search, `show=ended` the Ended segment (Live is no param). */
@@ -35,6 +41,8 @@ export type SessionsSearch = z.infer<typeof sessionsSearchSchema>;
 export const SEARCH_DEBOUNCE_MS = 150;
 /** How long a restored row takes to collapse (N4); the list drops it once it has. */
 const COLLAPSE_MS = 200;
+/** How long an ex-main's resume is waited for before the page reads what is true (a frame may never say). */
+export const WAKE_TIMEOUT_MS = 20_000;
 
 /** The parent: its live summary, else its ended one, else its detail (a page opened cold on an archived agent). */
 function useParent(ref: string): AgentSummary | undefined {
@@ -57,6 +65,45 @@ function useRows(pages: readonly { rows: SessionRow[] }[] | undefined): SessionR
         }
     return out;
   }, [pages]);
+}
+
+/**
+ * Keeps the shown order steady (S8): fresh data lands in place on the rows already shown, new ones come last and gone
+ * ones drop; the list re-sorts only on a trigger: mount, window focus, a change of segment or search, or an explicit
+ * refetch (`resort`). A status frame's refetch never moves a row under the pointer.
+ */
+function useStableRows(
+  rows: SessionRow[],
+  key: string,
+  settled: boolean,
+): { rows: SessionRow[]; resort: () => void } {
+  const order = useRef<{ key: string; refs: string[] }>({ key, refs: [] });
+  const pending = useRef(true);
+  const [epoch, bump] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `epoch` is a resort asked for
+  const shown = useMemo(() => {
+    if (order.current.key !== key) {
+      order.current = { key, refs: [] };
+      pending.current = true;
+    }
+    if (pending.current) {
+      // Until the answer is in, the server's order is the order.
+      order.current.refs = rows.map((r) => r.ref);
+      if (settled) pending.current = false;
+      return rows;
+    }
+    const at = new Map(order.current.refs.map((ref, i) => [ref, i]));
+    const pos = (r: SessionRow) => at.get(r.ref) ?? 0;
+    const known = rows.filter((r) => at.has(r.ref)).sort((a, b) => pos(a) - pos(b));
+    const out = [...known, ...rows.filter((r) => !at.has(r.ref))];
+    order.current.refs = out.map((r) => r.ref);
+    return out;
+  }, [rows, key, settled, epoch]);
+  const resort = useCallback(() => {
+    pending.current = true;
+    bump((n) => n + 1);
+  }, []);
+  return { rows: shown, resort };
 }
 
 /**
@@ -84,15 +131,36 @@ export function SessionsPage({
     // Typing or switching segments keeps the rows and the counts on screen until the answer comes.
     placeholderData: keepPreviousData,
   });
-  const rows = useRows(list.data?.pages);
+  const fetched = useRows(list.data?.pages);
   const counts = list.data?.pages[0]?.counts;
+  const { rows, resort } = useStableRows(
+    fetched,
+    `${show}\u0000${q}`,
+    !list.isFetching && !list.isPlaceholderData,
+  );
+  const { refetch } = list;
+  useEffect(() => {
+    const onFocus = () => {
+      resort();
+      void refetch();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [resort, refetch]);
 
-  useWake(agentRef, rows);
+  useWake(agentRef, fetched, resort);
 
   const archived = parent?.archivedAt != null;
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const t = timers.current;
+    return () => {
+      for (const id of t) clearTimeout(id);
+    };
+  }, []);
   const restore = async (row: SessionRow) => {
-    const exMain = row.wasMainUntil !== null;
+    const exMain = row.endedHow === "was_main";
     setRestoreState(row.ref, { kind: "restoring", exMain, wake: false, endedAt: row.endedAt });
     try {
       await unarchiveAgent(row.ref);
@@ -119,15 +187,18 @@ export function SessionsPage({
     }
     // The row stays until the list has it, never removed on a guess: it collapses first, then the list is read.
     setLeaving((s) => new Set(s).add(row.ref));
-    setTimeout(() => {
+    const id = setTimeout(() => {
+      timers.current.delete(id);
       setRestoreState(row.ref, undefined);
       setLeaving((s) => {
         const next = new Set(s);
         next.delete(row.ref);
         return next;
       });
+      resort();
       void qc.invalidateQueries({ queryKey: sessionsQueryKey(agentRef) });
     }, COLLAPSE_MS);
+    timers.current.add(id);
   };
 
   const newSession = () =>
@@ -165,7 +236,7 @@ export function SessionsPage({
         <div className="grid gap-3">
           <BackToAgent agentRef={agentRef} handle={parent?.handle} />
           <Toolbar q={q} show={show} counts={counts} onSearch={onSearch} search={search} />
-          <div aria-live="polite" className="grid">
+          <div className="grid">
             <ul className="-mx-2 grid border-t border-border">
               {show === "live" && (
                 <MainRow
@@ -191,16 +262,19 @@ export function SessionsPage({
                 ),
               )}
             </ul>
-            <Below
-              list={list}
-              rows={rows}
-              show={show}
-              q={q}
-              counts={counts}
-              onShowEnded={() => onSearch({ ...search, show: "ended" }, { replace: false })}
-              onNewSession={newSession}
-              canStart={canStart && !unavailable}
-            />
+            <div aria-live="polite">
+              <Below
+                list={list}
+                rows={rows}
+                show={show}
+                q={q}
+                counts={counts}
+                onShowEnded={() => onSearch({ ...search, show: "ended" }, { replace: false })}
+                onNewSession={newSession}
+                canStart={canStart && !unavailable}
+                onShowLive={() => onSearch({ ...search, show: undefined }, { replace: false })}
+              />
+            </div>
           </div>
         </div>
       </PageBody>
@@ -225,10 +299,19 @@ function EndedRowWithState(
  * frame showing it running, or archived again (its later `endedAt` on the list says the same when no frame showed it
  * live in between).
  */
-function useWake(parentRef: string, rows: readonly SessionRow[]) {
+function useWake(parentRef: string, rows: readonly SessionRow[], resort: () => void) {
   const qc = useQueryClient();
   const agents = useQuery(agentsListQueryOptions("exclude")).data;
   const version = useRestoreVersion();
+  // The bounded wait per ref: a frame that never shows it live must not leave "Restoring…" for good.
+  const waits = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const t = waits.current;
+    return () => {
+      for (const id of t.values()) clearTimeout(id);
+      t.clear();
+    };
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the store's change, read through `wakeRefs`
   useEffect(() => {
     for (const [ref, st] of wakeRefs()) {
@@ -238,13 +321,43 @@ function useWake(parentRef: string, rows: readonly SessionRow[]) {
       const endedAgain = row?.endedAt !== undefined && row.endedAt !== st.endedAt;
       const done = (next: "ok" | "again") => {
         setRestoreState(ref, next === "ok" ? undefined : { kind: "again" });
+        resort();
         void qc.invalidateQueries({ queryKey: sessionsQueryKey(parentRef) });
       };
       if (live && isRunning(a)) done("ok");
       else if (endedAgain || (!live && st.seenLive)) done("again");
       else if (live && !st.seenLive) setRestoreState(ref, { ...st, seenLive: true });
+      const now = getRestoreState(ref);
+      if (now?.kind !== "restoring" || !now.wake || waits.current.has(ref)) continue;
+      waits.current.set(
+        ref,
+        setTimeout(() => {
+          waits.current.delete(ref);
+          if (getRestoreState(ref)?.kind !== "restoring") return;
+          // Nothing said how the resume went: read what is true now. Archived (or gone from the list) is ended again.
+          void qc.refetchQueries({ queryKey: ["agents"] }).then(() => {
+            const list = qc.getQueryData<AgentSummary[]>(
+              agentsListQueryOptions("exclude").queryKey,
+            );
+            const a = list?.find((x) => x.ref === ref);
+            setRestoreState(
+              ref,
+              a !== undefined && a.archivedAt === null ? undefined : { kind: "again" },
+            );
+            resort();
+            void qc.invalidateQueries({ queryKey: sessionsQueryKey(parentRef) });
+          });
+        }, WAKE_TIMEOUT_MS),
+      );
     }
-  }, [agents, rows, version, parentRef, qc]);
+    // A state that has ended needs no wait.
+    const open = new Set(wakeRefs().map(([r]) => r));
+    for (const [ref, id] of waits.current)
+      if (!open.has(ref)) {
+        clearTimeout(id);
+        waits.current.delete(ref);
+      }
+  }, [agents, rows, version, parentRef, qc, resort]);
 }
 
 type Counts = { live: number; ended: number } | undefined;
@@ -369,6 +482,7 @@ function Below({
   q,
   counts,
   onShowEnded,
+  onShowLive,
   onNewSession,
   canStart,
 }: {
@@ -385,6 +499,7 @@ function Below({
   q: string;
   counts: Counts;
   onShowEnded: () => void;
+  onShowLive: () => void;
   onNewSession: () => void;
   canStart: boolean;
 }) {
@@ -413,8 +528,9 @@ function Below({
     );
   if (rows.length === 0) {
     if (q !== "") {
-      const other = show === "live" ? (counts?.ended ?? 0) : 0;
-      return other > 0 ? (
+      const other = (show === "live" ? counts?.ended : counts?.live) ?? 0;
+      if (other === 0) return <Line>{SESSIONS_PAGE.noMatch(q)}</Line>;
+      return show === "live" ? (
         <Line>
           <span>
             {SESSIONS_PAGE.noLiveMatch(q)} {SESSIONS_PAGE.otherDo(other)}
@@ -424,7 +540,14 @@ function Below({
           </Button>
         </Line>
       ) : (
-        <Line>{SESSIONS_PAGE.noMatch(q)}</Line>
+        <Line>
+          <span>
+            {SESSIONS_PAGE.noEndedMatch(q)} {SESSIONS_PAGE.otherLiveDo(other)}
+          </span>
+          <Button variant="ghost" size="sm" onClick={onShowLive}>
+            {SESSIONS_PAGE.showLive}
+          </Button>
+        </Line>
       );
     }
     return show === "live" ? (

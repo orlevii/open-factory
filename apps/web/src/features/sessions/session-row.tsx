@@ -29,7 +29,7 @@ import type { RestoreState } from "./restore-state";
 
 /** A row's box: the Inbox's two-line grid (mark slot, text, then the time and actions), 56px, 64px on touch. */
 const ROW =
-  "group/row relative grid min-h-14 grid-cols-[0.75rem_minmax(0,1fr)_auto] items-center gap-x-2 border-b border-border px-2 py-2 pointer-coarse:min-h-16 hover:bg-muted/50";
+  "group/row relative grid min-h-14 grid-cols-[0.75rem_minmax(7.5rem,1fr)_auto] items-center gap-x-2 border-b border-border px-2 py-2 pointer-coarse:min-h-16 hover:bg-muted/50";
 /** The name's link stretches over the row (`::after`); Restore and ⋯ sit above it (S6: never a link around buttons). */
 const STRETCH = "after:absolute after:inset-0 after:content-['']";
 
@@ -93,8 +93,9 @@ function Line1({ row }: { row: SessionRow }) {
   );
 }
 
+// One line on a wide screen; two (wrapped) at phone width, whatever the pointer (N5).
 const LINE2 =
-  "min-w-0 truncate text-[0.8125rem] text-muted-foreground pointer-coarse:whitespace-normal";
+  "min-w-0 truncate text-[0.8125rem] text-muted-foreground max-sm:line-clamp-2 max-sm:whitespace-normal max-sm:break-words";
 
 const Time = ({ iso }: { iso: string }) => (
   <time dateTime={iso} className="shrink-0 text-muted-foreground tabular-nums">
@@ -176,9 +177,10 @@ function EndedLine2({
   parentHandle: string;
   again: boolean;
 }) {
-  const exMain = row.wasMainUntil !== null;
+  const exMain = row.endedHow === "was_main";
   // A resume that ended it again, or an ordinary session that couldn't be resumed, says so in place of how it ended.
-  if (again || (!exMain && resumeFailed(row))) return <>{SESSIONS_PAGE.noResume}</>;
+  if (again || (!exMain && row.wasMainUntil === null && resumeFailed(row)))
+    return <>{SESSIONS_PAGE.noResume}</>;
   if (exMain && row.wasMainUntil)
     return (
       <>

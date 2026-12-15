@@ -16,8 +16,9 @@ import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
+import { shortAgo } from "./copy";
 import { resetRestoreStates } from "./restore-state";
-import { SessionsPage, sessionsSearchSchema } from "./sessions-page";
+import { SessionsPage, sessionsSearchSchema, WAKE_TIMEOUT_MS } from "./sessions-page";
 
 beforeEach(() => fakeMatchMedia.install(false));
 afterEach(() => {
@@ -295,4 +296,106 @@ test("the URL holds q and show", async () => {
   expect(screen.getByRole("radio", { name: /Ended · 1/ })).toBeChecked();
   await userEvent.click(screen.getByRole("radio", { name: /Live/ }));
   await waitFor(() => expect(search(router)).toEqual({ q: "old" }));
+});
+
+test("the time column reads 9 Dec, day first", () => {
+  expect(shortAgo("2026-12-09T10:00:00", new Date("2026-12-20T10:00:00").getTime())).toBe("9 Dec");
+});
+
+test("a former main that ended another way reads the normal Ended line, not Was main", async () => {
+  server({
+    live: [],
+    ended: [
+      ended("of-cpo-k9d4p", {
+        name: null,
+        wasMainUntil: "2026-12-14T11:20:00.000Z",
+        endedHow: "handed_back",
+        errorKind: "resume",
+        firstLine: "Welcome",
+      }),
+    ],
+  });
+  setup("/agents/x/sessions?show=ended");
+  expect(await screen.findByText(/^Ended \d+ \w+ · handed back · /)).toHaveTextContent("“Welcome”");
+  expect(screen.queryByText(/Was main until/)).toBeNull();
+});
+
+test("no ended match but live ones shows the reverse hint and Show live; singular reads does", async () => {
+  server({
+    live: [live("of-cpo-pricing"), live("of-cpo-pricing2")],
+    ended: [ended("of-cpo-other")],
+  });
+  const { router } = setup("/agents/x/sessions?q=pricing&show=ended");
+  expect(
+    await screen.findByText(/No ended sessions match “pricing”\. 2 live do\./),
+  ).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Show live" }));
+  expect(await screen.findByText("pricing2")).toBeInTheDocument();
+  expect(search(router)).toEqual({ q: "pricing" });
+});
+
+test("the hints say 1 live does and 1 ended does", async () => {
+  server({ live: [live("of-cpo-pricing")], ended: [ended("of-cpo-other"), ended("of-cpo-zzz")] });
+  setup("/agents/x/sessions?q=pricing&show=ended");
+  expect(
+    await screen.findByText(/No ended sessions match “pricing”\. 1 live does\./),
+  ).toBeInTheDocument();
+  cleanup();
+  server({ live: [live("of-cpo-other")], ended: [ended("of-cpo-pricing")] });
+  setup("/agents/x/sessions?q=pricing");
+  expect(
+    await screen.findByText(/No live sessions match “pricing”\. 1 ended does\./),
+  ).toBeInTheDocument();
+});
+
+test("a frame's refetch updates rows in place without reordering; focus re-sorts", async () => {
+  const s = server({
+    live: [
+      live("of-cpo-aaa", { lastActivityAt: minutesAgo(1) }),
+      live("of-cpo-bbb", { lastActivityAt: minutesAgo(2) }),
+    ],
+    ended: [],
+  });
+  const { qc } = setup();
+  await screen.findByText("aaa");
+  const names = () =>
+    items()
+      .slice(1)
+      .map((li) => li.textContent?.match(/aaa|bbb/)?.[0]);
+  expect(names()).toEqual(["aaa", "bbb"]);
+  // bbb becomes the most recent, and goes working; a status frame invalidates the parent's sessions.
+  s.lists.live = [
+    live("of-cpo-bbb", { lastActivityAt: minutesAgo(0), status: "working" }),
+    live("of-cpo-aaa", { lastActivityAt: minutesAgo(1) }),
+  ];
+  void qc.invalidateQueries({ queryKey: ["sessions", cpo.ref] });
+  await new Promise((r) => setTimeout(r, 300));
+  expect(within(items()[2] as HTMLElement).getByText(/Working/)).toBeInTheDocument();
+  expect(names()).toEqual(["aaa", "bbb"]);
+  // Window focus is a trigger: the list re-sorts.
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(names()).toEqual(["bbb", "aaa"]));
+});
+
+test("an ex-main's Restore that no frame answers resolves after the bounded wait", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const s = server({ live: [], ended: [wasMain()] });
+    const target = s.lists.ended[0] as SessionRow;
+    s.api.on(`POST /api/agents/${target.ref}/unarchive`, () => json({ agent: cpo }));
+    setup("/agents/x/sessions?show=ended");
+    await screen.findByText(/^Was main until/);
+    await userEvent.click(screen.getByRole("button", { name: "Restore k9d4p" }));
+    await screen.findByRole("button", { name: "Restoring k9d4p…" });
+    // Never shown live, and archived on the server (the agents list has only the parent).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(WAKE_TIMEOUT_MS + 100);
+    });
+    expect(await screen.findByText("Couldn't resume this conversation.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore k9d4p" })).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });

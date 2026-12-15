@@ -290,14 +290,14 @@ export function shortDay(iso: string): string {
   return `${at.getDate()} ${MONTHS[at.getMonth()]}`;
 }
 
-/** A row's time at the right, short and muted: "now", "2m", "1h", then the day ("Dec 9", with the year when it differs). */
+/** A row's time at the right, short and muted: "now", "2m", "1h", then the day ("9 Dec", with the year when it differs). */
 export function shortAgo(iso: string, now: number = Date.now()): string {
   const at = new Date(iso);
   const s = Math.max(0, Math.round((now - at.getTime()) / 1000));
   if (s < 45) return "now";
   if (s < 3_600) return `${Math.max(1, Math.round(s / 60))}m`;
   if (s < 86_400) return `${Math.round(s / 3_600)}h`;
-  const day = `${MONTHS[at.getMonth()]} ${at.getDate()}`;
+  const day = `${at.getDate()} ${MONTHS[at.getMonth()]}`;
   return at.getFullYear() === new Date(now).getFullYear() ? day : `${day}, ${at.getFullYear()}`;
 }
 
@@ -315,8 +315,11 @@ export const SESSIONS_PAGE = {
   noEnded: "No ended sessions.",
   noMatch: (q: string) => `No sessions match “${q}”.`,
   noLiveMatch: (q: string) => `No live sessions match “${q}”.`,
-  otherDo: (n: number) => `${n} ended do.`,
+  otherDo: (n: number) => (n === 1 ? "1 ended does." : `${n} ended do.`),
+  noEndedMatch: (q: string) => `No ended sessions match “${q}”.`,
+  otherLiveDo: (n: number) => (n === 1 ? "1 live does." : `${n} live do.`),
   showEnded: "Show ended",
+  showLive: "Show live",
   showMore: "Show 50 more",
   loadFailed: "Couldn't load sessions",
   retry: "Retry",

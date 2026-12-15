@@ -1044,6 +1044,26 @@ describe("I1 §6.3: the chat thread", () => {
       expect(await firstOf(ex.ref)).toBeNull();
     });
 
+    test("after a second Start over, a message pending at the first stays in the window it was delivered in", async () => {
+      await msg("user", "delivered before", 1, { state: "delivered" });
+      const pending = await msg("user", "pending at start over 1", 2, { state: "pending" });
+      const ex1 = await exMain(3);
+      await marker(ex1, 10);
+      // It is delivered in main's fresh first turn, past marker 1.
+      await s.sql`update messages set state = 'delivered', delivered_event_seq = 11 where id = ${pending}`;
+      await msg("user", "between", 3.5, { state: "delivered" });
+      await s.sql`update messages set delivered_event_seq = 12 where body = 'between'`;
+      // Start over 2: the first marker moves with main's events to the second ex-main; main gets marker 2.
+      const ex2 = await exMain(5);
+      await s.sql`update session_events set agent_id = ${ex2.id} where agent_id = ${agentId} and type = 'session_reset'`;
+      await marker(ex2, 20);
+      expect(await texts(ex1.ref)).toEqual(["delivered before"]);
+      expect(await texts(ex2.ref)).toEqual(["pending at start over 1", "between"]);
+      expect(msgs(await page())).toEqual([]);
+      expect(await firstOf(ex1.ref)).toBe("delivered before");
+      expect(await firstOf(ex2.ref)).toBe("pending at start over 1");
+    });
+
     test("a message created before the boundary but delivered past the marker is main's", async () => {
       await msg("user", "old", 1);
       const late = await msg("user", "delivered in main's turn", 2);

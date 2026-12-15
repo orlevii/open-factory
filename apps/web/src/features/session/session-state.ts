@@ -772,6 +772,8 @@ export function sessionReducer(s: SessionState, a: SessionAction): SessionState 
       if (m.type === "session_event") {
         // Gaps are the server's job: on a missed range it sends `resync`, so no gap detection here.
         if (s.events.has(m.event.seq)) return s;
+        // Start over moved every earlier event to the ended session: reload, or they'd stay above the marker.
+        if (m.event.event.type === "session_reset") return { ...s, needsReload: true };
         if (s.windowed) {
           if (m.event.seq <= s.maxSeenSeq) return s;
           return {
@@ -824,7 +826,12 @@ export function sessionReducer(s: SessionState, a: SessionAction): SessionState 
         }
       };
       for (const m of a.messages) {
-        if (m.type === "session_event" && m.agent === next.agentRef && !next.windowed) {
+        if (
+          m.type === "session_event" &&
+          m.agent === next.agentRef &&
+          !next.windowed &&
+          m.event.event.type !== "session_reset"
+        ) {
           pending.push(m.event);
           continue;
         }

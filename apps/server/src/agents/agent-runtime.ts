@@ -5011,6 +5011,8 @@ export class AgentRuntime {
         await this.append(this.openTurnId, e);
         if (await this.credentialFailure(proc, e)) break;
         if (!this.sessionStarted && (e.source === "resume" || e.source === "spawn")) {
+          // Read before `setErrored` clears it: only the restore's own failing attempt ends an ex-main again.
+          const restoreFailed = this.attempting && this.attemptReason === "ex_main_restore";
           // Spec §9.3: the failed result of whichever attempt started it; never an automatic attempt of its own.
           const kind: ErrorKind =
             e.source === "spawn"
@@ -5021,7 +5023,7 @@ export class AgentRuntime {
                 : "resume";
           await this.setErrored(e.message, kind);
           this.stopFailing(proc);
-          if (this.agent.wasMainUntil && (kind === "resume" || kind === "resume_unrecoverable"))
+          if (restoreFailed && (kind === "resume" || kind === "resume_unrecoverable"))
             this.endFailedExMain();
         }
         break;

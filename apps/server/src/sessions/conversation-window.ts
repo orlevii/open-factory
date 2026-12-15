@@ -61,18 +61,19 @@ export const part = (p: Part): SQL => (typeof p === "string" ? sql.raw(p) : sql`
 export type RowParts = { at: Part; state?: Part; seq?: Part };
 
 /**
- * "The row is after the Start over that ended session `endedId` (an agent id expression), owned by main `ownerId`."
+ * "The row is after the Start over that ended session `endedId` (an agent id expression)."
  * A message belongs to the window it was DELIVERED in: a row delivered past the `session_reset` marker's seq is after
  * it; a row still pending is after it (it is delivered at once in main's fresh first turn); every other row goes by
  * `created_at` against `was_main_until`. Without `state` / `seq` (a row the agent wrote) only `created_at` decides.
  */
-export function afterStartOver(endedId: Part, ownerId: Part, row: RowParts): SQL {
+export function afterStartOver(endedId: Part, row: RowParts): SQL {
   const ended = part(endedId);
   const at = sql`(select was_main_until from agents where id = ${ended})`;
   const byTime = sql`${part(row.at)} >= ${at}`;
   if (!row.state || !row.seq) return byTime;
-  const marker = sql`(select e.seq from session_events e where e.agent_id = ${part(ownerId)}
-    and e.type = 'session_reset'
+  // Looked up by the ended session's ref (unique), not by owner: a later Start over re-keys this marker to the newer ex-main.
+  const marker = sql`(select e.seq from session_events e
+    where e.type = 'session_reset'
     and e.payload->>'endedSession' = (select ref from principals where id = ${ended}))`;
   return sql`(case
     when ${part(row.seq)} is not null and ${marker} is not null then ${part(row.seq)} > ${marker}
@@ -82,7 +83,7 @@ export function afterStartOver(endedId: Part, ownerId: Part, row: RowParts): SQL
 
 /** "The row is in window `w`" (rows of the owner; the caller has matched the owner column). */
 export function inWindow(w: ConversationWindow, row: RowParts): SQL {
-  return sql`(${w.fromId ? afterStartOver(sql`${w.fromId}`, sql`${w.ownerId}`, row) : sql`true`} and ${
-    w.untilId ? sql`not ${afterStartOver(sql`${w.untilId}`, sql`${w.ownerId}`, row)}` : sql`true`
+  return sql`(${w.fromId ? afterStartOver(sql`${w.fromId}`, row) : sql`true`} and ${
+    w.untilId ? sql`not ${afterStartOver(sql`${w.untilId}`, row)}` : sql`true`
   })`;
 }

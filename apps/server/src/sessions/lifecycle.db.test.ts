@@ -1682,6 +1682,44 @@ test("an ex-main whose resume succeeds is live and its idle clock restarts", asy
   expect(await activity()).toBeGreaterThan(was);
 });
 
+/** Restore the ex-main and let its resume succeed: it is live, an ordinary session again. */
+async function restoredAndLive() {
+  const made = await exMain();
+  await restoreRoute(made.ex.ref);
+  const p = await procOf(made.ex.handle);
+  await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
+  p.emit(ev.session("sess-p"), ev.turn(), ev.usage(), ev.end());
+  await (await runtimeOf(t.app, made.ex.handle))?.settled();
+  expect((await archivedOf(made.ex.id))?.archived_at).toBeNull();
+  return made;
+}
+
+test("a restored ex-main's summary has no wasMainUntil, so it reads as an ordinary session", async () => {
+  const { ex } = await restoredAndLive();
+  const list = await t.app.inject({ method: "GET", url: "/api/agents", headers: { cookie } });
+  const row = (
+    list.json() as { agents: { ref: string; session?: { wasMainUntil?: string } }[] }
+  ).agents.find((a) => a.ref === ex.ref);
+  expect(row?.session).toBeDefined();
+  expect(row?.session?.wasMainUntil).toBeUndefined();
+});
+
+test("a later ordinary resume failure of a restored ex-main does not end it again", async () => {
+  const { ex } = await restoredAndLive();
+  const rt = await runtimeOf(t.app, ex.handle);
+  await rt?.hibernate("apply_changes");
+  await rt?.settled();
+  const starts = driver.startsOf(ex.handle).length;
+  await t.app.router.send({ userId: or.id, handle: "or" }, [`<@${ex.ref}>`], "hello again", false);
+  await vi.waitFor(() => expect(driver.startsOf(ex.handle).length).toBe(starts + 1));
+  await failResume(ex.handle);
+  await rt?.settled();
+  await vi.waitFor(async () => expect(await errorOf(ex.id)).toMatch(/^resume/));
+  // Handled like any session's: errored and still live, not re-archived as an ex-main.
+  await new Promise((r) => setTimeout(r, 200));
+  expect((await archivedOf(ex.id))?.archived_at).toBeNull();
+});
+
 test("restoring an ex-main with no pending message starts a resume", async () => {
   const { ex } = await exMain();
   const starts = driver.startsOf(ex.handle).length;

@@ -17,11 +17,10 @@ import { sheetBodies } from "@/features/sheets/sheet-bodies";
 import { closeSheet, getSheetState, openSheet, useSheet } from "@/features/sheets/sheet-store";
 import { createQueryClient } from "@/lib/query-client";
 import { fakeMatchMedia } from "@/test/fake-match-media";
-import { checkSessionHandle, startSession } from "./api";
-import { slug } from "./copy";
+import { startSession } from "./api";
 import NewSessionSheet from "./new-session-sheet";
 
-vi.mock("./api", () => ({ checkSessionHandle: vi.fn(), startSession: vi.fn() }));
+vi.mock("./api", () => ({ startSession: vi.fn() }));
 
 type Spec = {
   kind: "new-session";
@@ -52,7 +51,6 @@ const OTHER: Spec = {
   parentHandle: "of-other",
 };
 
-const check = vi.mocked(checkSessionHandle);
 const start = vi.mocked(startSession);
 let router: ReturnType<typeof makeRouter>;
 
@@ -101,9 +99,6 @@ async function open(spec: Spec = AGENT) {
 
 beforeEach(() => {
   fakeMatchMedia.install(false);
-  check
-    .mockReset()
-    .mockImplementation(async (_p, name) => ({ handle: `of-cpo-${slug(name)}`, nameLimit: 24 }));
   start.mockReset();
 });
 afterEach(() => {
@@ -171,16 +166,6 @@ it("from a session, the handle is built from the original parent", async () => {
   expect(d).not.toHaveTextContent("of-cpo-pricing-pricing");
 });
 
-it("the blur check replaces the local handle with the server's answer", async () => {
-  check.mockResolvedValue({ handle: "of-cpo-pricing-x7", nameLimit: 24 });
-  const d = await open();
-  const u = user();
-  await u.type(nameBox(d), "Pricing");
-  await leave(u, d);
-  expect(check).toHaveBeenCalledWith("A-cpo", "Pricing");
-  await waitFor(() => expect(d).toHaveTextContent("Handle @of-cpo-pricing-x7"));
-});
-
 it("the counter shows 6 left at 18 characters with the default limit", async () => {
   const d = await open();
   const u = user();
@@ -188,22 +173,6 @@ it("the counter shows 6 left at 18 characters with the default limit", async () 
   expect(d).not.toHaveTextContent("left");
   await u.type(nameBox(d), "a");
   expect(d).toHaveTextContent("6 left");
-});
-
-it("with a nameLimit of 14, the counter starts at 8 characters and the error names the limit", async () => {
-  check.mockResolvedValue({ handle: "of-cpo-aaaaaaaaaaaaaaaa", nameLimit: 14 });
-  const d = await open();
-  const u = user();
-  await u.type(nameBox(d), "aaaa");
-  await leave(u, d); // the check learns nameLimit 14
-  await waitFor(() => expect(check).toHaveBeenCalled());
-  await u.click(nameBox(d));
-  await u.type(nameBox(d), "aaaa"); // 8 characters
-  expect(d).toHaveTextContent("6 left");
-  await u.type(nameBox(d), "aaaaaaa"); // 15
-  await leave(u, d);
-  expect(d).toHaveTextContent("−1");
-  expect(d).toHaveTextContent("Use 14 characters or fewer with @of-cpo-");
 });
 
 it("a 30-character paste is kept whole; the counter shows −6 and the error waits for blur", async () => {
@@ -219,47 +188,13 @@ it("a 30-character paste is kept whole; the counter shows −6 and the error wai
   expect(d).toHaveTextContent("Use 24 characters or fewer.");
 });
 
-it("a name with no letters or numbers reads Use letters or numbers in the name.", async () => {
+it("a name with no letters or numbers is never refused: no error, and it is sent", async () => {
   const d = await open();
   const u = user();
   await u.type(nameBox(d), "!!!");
   await leave(u, d);
-  expect(d).toHaveTextContent("Use letters or numbers in the name.");
-});
-
-it("blur on a name held by a live session shows its line", async () => {
-  check.mockResolvedValue({
-    handle: "of-cpo-pricing",
-    nameLimit: 24,
-    conflict: { state: "live", ref: "A-p" },
-  });
-  const d = await open();
-  const u = user();
-  await u.type(nameBox(d), "pricing");
-  await leave(u, d);
-  expect(
-    await within(d).findByText("There's already a session called pricing. Pick another name."),
-  ).toBeVisible();
-});
-
-it("blur on a name taken by an archived session shows its line with Restore it, linking to that session", async () => {
-  check.mockResolvedValue({
-    handle: "of-cpo-pricing",
-    nameLimit: 24,
-    conflict: { state: "archived", ref: "A-arch" },
-  });
-  const d = await open();
-  const u = user();
-  await u.type(nameBox(d), "pricing");
-  await leave(u, d);
-  const link = await within(d).findByRole("link", { name: "Restore it" });
-  expect(link).toHaveAttribute("href", "/agents/A-arch/chat");
-  // Inline at the end of the note line, right after the message; not in the label row.
-  const line = link.closest("p");
-  expect(line?.id).toBe("field-name-error");
-  expect(line).toHaveTextContent(/^There's an ended session called pricing\. Restore it$/);
-  expect(link).toHaveClass("underline");
-  expect(link.closest(".justify-between")).toBeNull();
+  expect(nameBox(d)).not.toHaveAttribute("aria-invalid");
+  expect(d).not.toHaveTextContent("Use letters");
 });
 
 it("the brief grows by itself and has no resize handle", async () => {
@@ -272,19 +207,6 @@ it("submit with an empty brief shows Write a brief to start the session. and sen
   await user().click(primary(d));
   expect(await within(d).findByText("Write a brief to start the session.")).toBeVisible();
   expect(start).not.toHaveBeenCalled();
-});
-
-it("a lost race shows the taken line above the buttons and focuses Name", async () => {
-  start.mockRejectedValue(new ApiError(409, "handle_taken", "x", { state: "live", ref: "A-p" }));
-  const d = await open();
-  const u = user();
-  await u.type(briefBox(d), "Look at pricing");
-  await u.type(nameBox(d), "pricing");
-  await u.click(primary(d));
-  expect(
-    await within(d).findByText("@of-cpo-pricing was just taken. Pick another name."),
-  ).toBeVisible();
-  expect(document.activeElement).toBe(nameBox(d));
 });
 
 it("a source with no completed turn shows the line above the buttons", async () => {
@@ -414,39 +336,6 @@ it("⌘+Enter in the brief submits; Enter adds a line", async () => {
   await waitFor(() => expect(start).toHaveBeenCalledWith("A-cpo", { brief: "one\ntwo" }));
 });
 
-it("a still-shown conflict blocks submit", async () => {
-  check.mockResolvedValue({
-    handle: "of-cpo-pricing",
-    nameLimit: 24,
-    conflict: { state: "live", ref: "A-p" },
-  });
-  const d = await open();
-  const u = user();
-  await u.type(briefBox(d), "Look");
-  await u.type(nameBox(d), "pricing");
-  await leave(u, d);
-  await within(d).findByText("There's already a session called pricing. Pick another name.");
-  await u.click(primary(d));
-  expect(start).not.toHaveBeenCalled();
-  expect(d).toHaveTextContent("There's already a session called pricing. Pick another name.");
-});
-
-it("a name edited while its check is in flight is not given the old name's conflict", async () => {
-  let release!: (v: Awaited<ReturnType<typeof checkSessionHandle>>) => void;
-  check.mockReturnValueOnce(new Promise((r) => (release = r)));
-  const d = await open();
-  const u = user();
-  await u.type(nameBox(d), "pricing");
-  await leave(u, d);
-  await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
-  await u.type(nameBox(d), "-two");
-  await act(async () =>
-    release({ handle: "of-cpo-pricing", nameLimit: 24, conflict: { state: "live", ref: "A-p" } }),
-  );
-  expect(d).not.toHaveTextContent("There's already a session");
-  expect(d).toHaveTextContent("Handle @of-cpo-pricing-two");
-});
-
 it("the limit counts the trimmed name, as the server does", async () => {
   const d = await open();
   const u = user();
@@ -458,33 +347,17 @@ it("the limit counts the trimmed name, as the server does", async () => {
   expect(d).not.toHaveTextContent("Use 24 characters or fewer.");
 });
 
-it("a nameLimit of 6 still shows the counter from 0 characters", async () => {
-  check.mockResolvedValue({ handle: "of-cpo-aaaaaaaa", nameLimit: 6 });
-  const d = await open();
+it("a parent handle that leaves no room says there is no room for a name and offers the short code", async () => {
+  const d = await open({ ...AGENT, parentHandle: "a".repeat(39) });
   const u = user();
-  await u.type(nameBox(d), "a");
-  await leave(u, d);
-  await waitFor(() => expect(check).toHaveBeenCalled());
-  expect(d).toHaveTextContent("5 left");
-});
-
-it("a nameLimit of 0 says there is no room for a name and offers the short code", async () => {
-  check.mockResolvedValue({ handle: "of-cpo-a", nameLimit: 0 });
-  const d = await open();
-  const u = user();
-  await u.type(nameBox(d), "a");
-  await leave(u, d);
-  await waitFor(() => expect(check).toHaveBeenCalled()); // the check learns nameLimit 0
-  await u.click(nameBox(d));
   await u.type(nameBox(d), "a");
   await leave(u, d);
   expect(d).toHaveTextContent(
-    "No room for a name after @of-cpo-. Leave it empty and a short code is added.",
+    `No room for a name after @${"a".repeat(39)}-. Leave it empty and a short code is added.`,
   );
-  expect(d).not.toHaveTextContent("Use 0 characters");
 });
 
-// A 25-character parent handle leaves 40 - 25 - 1 = 14 characters for the name (the server's sessionNameLimit).
+// A 25-character parent handle leaves 40 - 25 - 7 = 8 characters for the name (the shared sessionNameLimit).
 const LONG_PARENT: Spec = {
   ...AGENT,
   sourceRef: "A-long",
@@ -496,20 +369,19 @@ const LONG_PARENT: Spec = {
 it("the limit is known before any check: with a long parent handle the counter starts at limit − 6 on first typing", async () => {
   const d = await open(LONG_PARENT);
   const u = user();
-  await u.type(nameBox(d), "a".repeat(7));
+  await u.type(nameBox(d), "a");
   expect(d).not.toHaveTextContent("left");
-  await u.type(nameBox(d), "a"); // 8 = 14 - 6
+  await u.type(nameBox(d), "a"); // 2 = 8 - 6
   expect(d).toHaveTextContent("6 left");
-  await u.type(nameBox(d), "a".repeat(7)); // 15
+  await u.type(nameBox(d), "a".repeat(7)); // 9
   expect(d).toHaveTextContent("−1");
-  expect(check).not.toHaveBeenCalled();
   await leave(u, d);
-  expect(d).toHaveTextContent("Use 14 characters or fewer with @of-chief-product-officer1-");
+  expect(d).toHaveTextContent("Use 8 characters or fewer with @of-chief-product-officer1-");
 });
 
 it("a limit under 6 from the parent's handle shows the counter from the first character, and the red −N past it", async () => {
-  // 40 - 36 - 1 = 3
-  const d = await open({ ...LONG_PARENT, parentHandle: "a".repeat(36) });
+  // 40 - 30 - 7 = 3
+  const d = await open({ ...LONG_PARENT, parentHandle: "a".repeat(30) });
   const u = user();
   expect(d).not.toHaveTextContent("left");
   await u.type(nameBox(d), "a");
@@ -519,7 +391,7 @@ it("a limit under 6 from the parent's handle shows the counter from the first ch
 });
 
 it("a parent handle that leaves no room counts from the first character too", async () => {
-  // 40 - 39 - 1 = 0
+  // 40 - 39 - 7 < 0, so 0
   const d = await open({ ...LONG_PARENT, parentHandle: "a".repeat(39) });
   const u = user();
   await u.type(nameBox(d), "ab");

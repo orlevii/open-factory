@@ -25,7 +25,6 @@ import {
   queueItemResponseSchema,
   restartAgentBodySchema,
   restartAgentResponseSchema,
-  sessionHandleCheckSchema,
   sessionInfoSchema,
   sessionListSchema,
   startSessionBodySchema,
@@ -54,12 +53,11 @@ import {
   NotSenderError,
 } from "../agents/message-cancel.ts";
 import { restartChanges, restartRuntimeAllowed } from "../agents/restart-changes.ts";
-import { ownerRef, workspaceOwner } from "../agents/workspace-owner.ts";
+import { ownerRef } from "../agents/workspace-owner.ts";
 import { signedInUser } from "../auth/scope.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import { principalById } from "../principals/principal-store.ts";
-import { handleHolderOf, previewSessionHandle } from "../sessions/handle.ts";
 import { NO_AGENT_AT_REF, refParams, refSchema } from "./ref-params.ts";
 import { parseDays } from "./usage.ts";
 
@@ -258,25 +256,6 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       .header("ETag", `"${avatar.version}"`)
       .send(avatar.body);
   });
-
-  // B2 §10: the Session sheet's blur check. A session's own sessions go to its owner's handle, so the owner's is checked.
-  app.get(
-    "/api/agents/:ref/sessions/handle",
-    {
-      schema: {
-        params: refParams,
-        querystring: z.object({ name: z.string().optional() }),
-        response: { 200: sessionHandleCheckSchema },
-      },
-    },
-    async (req, reply) => {
-      const row = await app.store.agentByRef(req.params.ref, req.viewer);
-      if (!row) return notFound(reply);
-      const owner = await principalById(app.db, workspaceOwner(row));
-      if (!owner) return notFound(reply);
-      return previewSessionHandle(owner.handle, req.query.name, handleHolderOf(app.db));
-    },
-  );
 
   /**
    * B2 §7.2: a human's Session request. The parent must be visible to them; asked of a session, the new one is its sibling

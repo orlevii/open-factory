@@ -558,14 +558,6 @@ export const configureAgentResponseSchema = z.object({
 });
 export type ConfigureAgentResponse = z.infer<typeof configureAgentResponseSchema>;
 
-/** `GET /api/agents/:ref/sessions/handle?name=`: the handle a session name gives, the real name limit, and who holds that handle. */
-export const sessionHandleCheckSchema = z.object({
-  handle: z.string(),
-  nameLimit: z.number().int().nonnegative(),
-  conflict: z.object({ state: z.enum(["live", "archived"]), ref: z.string() }).optional(),
-});
-export type SessionHandleCheck = z.infer<typeof sessionHandleCheckSchema>;
-
 /** B2 §5: a brief is 1 to 20,000 characters; a tool's name 1 to 24 (the real limit can be lower, spec §5). */
 export const BRIEF_MAX = 20_000;
 const briefSchema = z

@@ -59,14 +59,7 @@ export function startSessionTool(d: {
             }));
           } catch (err) {
             if (!(err instanceof ApiError)) throw err;
-            // The CPO's copy (Q92): an archived session can be restored instead; another archived agent can't.
-            return toolError(
-              err.code === "handle_taken" &&
-                err.extra.state === "archived" &&
-                err.extra.session === true
-                ? `${err.message} Restore it with unarchive_agent, or pick another name.`
-                : err.message,
-            );
+            return toolError(err.message);
           }
           const mention = await store.agentMention(session.id);
           return textResult({

@@ -78,6 +78,14 @@ const start = (o: Partial<Parameters<typeof t.app.sessions.start>[0]> = {}) =>
     brief: "Work out the pricing.\nThen tell me.",
     ...o,
   });
+/** The handle a session named `name` got: its suffix is random, so a test finds the session by its name. */
+const handleNamed = async (name: string): Promise<string> => {
+  const [r] = await t.sql<{ handle: string }[]>`
+    select p.handle from agents a join principals p on p.id = a.id
+    where a.session_name = ${name} order by a.created_at desc limit 1`;
+  if (!r) throw new Error(`no session named ${name}`);
+  return r.handle;
+};
 const procOf = async (handle: string): Promise<FakeProcess> => {
   await vi.waitFor(() => {
     if (!driver.startsOf(handle).length) throw new Error(`${handle} not started`);
@@ -111,12 +119,12 @@ test("a human's Session request makes a session forked at the parent's last comp
   expect(session).toMatchObject({
     kind: "session",
     reportsTo: cpo.id,
-    handle: "cpo-pricing",
+    handle: expect.stringMatching(/^cpo-pricing-/),
     sessionName: "pricing",
     brief: "Work out the pricing.\nThen tell me.",
     displayName: "Test agent · pricing",
   });
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   const fork = p.opts.fork as { snapshotId: string };
   expect(fork.snapshotId).toBe(session.id); // named by the session, so a restart finds it (Q90)
   // The snapshot is the cut copy (bookkeeping after the anchor dropped), in the session's own config dir.
@@ -130,7 +138,7 @@ test("a human's Session request makes a session forked at the parent's last comp
   expect(p.spec.env.CLAUDE_CONFIG_DIR).toBe(sessionCfg);
   p.emit(ev.session("sess-b"));
   await vi.waitFor(async () =>
-    expect((await agentRowOf(t.app, "cpo-pricing"))?.sessionId).toBe("sess-b"),
+    expect((await agentRowOf(t.app, await handleNamed("pricing")))?.sessionId).toBe("sess-b"),
   );
   // The brief is the first input, from the human.
   await vi.waitFor(() => expect(p.sent.length).toBe(1));
@@ -155,7 +163,7 @@ test("the session's runtime holds its fork before it is published; a failed publ
   const { session, started } = await start();
   await started;
   expect(forkHeld).toEqual([true]);
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   expect(p.opts).toEqual({ fork: { snapshotId: session.id } });
   p.emit(ev.session("sess-b"));
   await vi.waitFor(() => expect(p.sent.length).toBe(1));
@@ -165,7 +173,7 @@ test("the session's runtime holds its fork before it is published; a failed publ
 test("a session's brief from a human, unanswered at loop end, earns the session a reminder", async () => {
   await parentRan();
   await (await start()).started;
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   p.emit(ev.session("sess-b"), ev.turn(), ev.usage());
   await vi.waitFor(() => expect(p.sent.length).toBe(1));
   p.emit(ev.end());
@@ -212,9 +220,9 @@ test("the parent's instruction file and config dirs are unchanged by a session s
   const config = tree(agentConfigDir(t.brownieHome, t.seededRef("cpo")));
   expect(Object.keys(own)).toContain("CLAUDE.md");
   await (await start()).started;
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
-  await (await runtimeOf(t.app, "cpo-pricing"))?.settled();
+  await (await runtimeOf(t.app, await handleNamed("pricing")))?.settled();
   // The one addition: the shared memory folder the session links to, created (empty) in the parent's project folder.
   const memory = path.relative(cfgOf(), path.join(claudeProjectDir(cfgOf(), workdir), "memory"));
   expect(own).not.toHaveProperty(memory);
@@ -233,7 +241,9 @@ test("the session shares the parent's memory folder, and gets a copy of the sess
   expect(lstatSync(memory).isSymbolicLink()).toBe(true);
   expect(path.resolve(sessionProject, readlinkSync(memory))).toBe(path.join(project, "memory"));
   expect(statSync(path.join(project, "memory")).isDirectory()).toBe(true);
-  const { snapshotId } = (await procOf("cpo-pricing")).opts.fork as { snapshotId: string };
+  const { snapshotId } = (await procOf(await handleNamed("pricing"))).opts.fork as {
+    snapshotId: string;
+  };
   expect(
     readFileSync(path.join(sessionProject, snapshotId, "subagents", "agent-1.jsonl"), "utf8"),
   ).toBe('{"uuid":"s"}\n');
@@ -253,9 +263,9 @@ test("a session file with no finished turn errors the session with a clear reaso
   await parentRan({ unfinished: true });
   const { session, started } = await start();
   await started;
-  const row = await agentRowOf(t.app, "cpo-pricing");
+  const row = await agentRowOf(t.app, await handleNamed("pricing"));
   expect(row).toMatchObject({ status: "errored", lastError: missing("cpo") });
-  expect(driver.startsOf("cpo-pricing")).toEqual([]);
+  expect(driver.startsOf(await handleNamed("pricing"))).toEqual([]);
   await vi.waitFor(async () =>
     expect((await rows(t.sql, cpo.id)).filter((r) => r.notice === "errored")).toEqual([
       expect.objectContaining({ kind: "system", subject_agent_id: session.id }),
@@ -272,7 +282,7 @@ test("a session started right after a manual compact is cut at the compaction's 
   );
   const { session, started } = await start();
   await started;
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   const fork = p.opts.fork as { snapshotId: string };
   const copy = readFileSync(
     path.join(sessionProjectOf(session), `${fork.snapshotId}.jsonl`),
@@ -298,7 +308,7 @@ test("a large context starts with a compact around the brief; a small one doesn'
   await parentRan({ contextTokens: COMPACT_THRESHOLD });
   const { session, started } = await start();
   await started;
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   await vi.waitFor(() => expect(p.controls.length).toBe(1));
   const mention = await t.app.store.agentMention(session.id);
   const parent = await t.app.store.agentMention(cpo.id);
@@ -318,7 +328,7 @@ test("a large context starts with a compact around the brief; a small one doesn'
     claudeSession(ANCHOR, COMPACT_THRESHOLD - 1),
   );
   await (await start({ name: "small" })).started;
-  const q = await procOf("cpo-small");
+  const q = await procOf(await handleNamed("small"));
   await vi.waitFor(() => expect(q.sent.length).toBe(1));
   expect(q.controls).toEqual([]);
 });
@@ -327,9 +337,9 @@ test("a session's start makes a sibling under the original, forked from the sess
   await parentRan();
   const first = await start();
   await first.started;
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
-  await (await runtimeOf(t.app, "cpo-pricing"))?.settled();
+  await (await runtimeOf(t.app, await handleNamed("pricing")))?.settled();
   writeFile(
     path.join(
       claudeProjectDir(cfgOf(`.claude-config-${first.session.ref}`), workdir),
@@ -337,7 +347,7 @@ test("a session's start makes a sibling under the original, forked from the sess
     ),
     claudeSession("b-1"),
   );
-  const pricing = (await agentRowOf(t.app, "cpo-pricing")) as AgentRecord;
+  const pricing = (await agentRowOf(t.app, await handleNamed("pricing"))) as AgentRecord;
   const before = (await rows(t.sql, cpo.id)).length;
   const sib = await start({
     source: pricing,
@@ -346,8 +356,11 @@ test("a session's start makes a sibling under the original, forked from the sess
     brief: "Plan the launch.",
   });
   await sib.started;
-  expect(sib.session).toMatchObject({ handle: "cpo-launch", reportsTo: cpo.id });
-  const q = await procOf("cpo-launch");
+  expect(sib.session).toMatchObject({
+    handle: expect.stringMatching(/^cpo-launch-/),
+    reportsTo: cpo.id,
+  });
+  const q = await procOf(await handleNamed("launch"));
   const sessionCfg = cfgOf(`.claude-config-${sib.session.ref}`);
   const { snapshotId } = q.opts.fork as { snapshotId: string };
   expect(
@@ -372,21 +385,30 @@ test("a session's start makes a sibling under the original, forked from the sess
   });
 });
 
-test("a taken name is refused with its state and ref", async () => {
+test("two sessions named pricing get different handles", async () => {
   await parentRan();
-  const { session, started } = await start();
-  await started;
-  await expect(start()).rejects.toMatchObject({
-    status: 409,
-    code: "handle_taken",
-    extra: { state: "live", ref: session.ref },
-  });
+  const a = await start();
+  await a.started;
+  const b = await start();
+  await b.started;
+  expect(a.session.handle).toMatch(/^cpo-pricing-[a-z0-9]{5}$/);
+  expect(b.session.handle).toMatch(/^cpo-pricing-[a-z0-9]{5}$/);
+  expect(b.session.handle).not.toBe(a.session.handle);
+  expect(b.session.sessionName).toBe("pricing");
   await expect(start({ name: "x".repeat(25) })).rejects.toMatchObject({
     status: 422,
     code: "name_too_long",
     extra: { nameLimit: 24 },
   });
-  await expect(start({ name: "!!" })).rejects.toMatchObject({ status: 422, code: "name_unusable" });
+});
+
+test("a name with no usable slug keeps its display name and gets the agent-id handle", async () => {
+  await parentRan();
+  const { session, started } = await start({ name: "🙂🙂" });
+  await started;
+  expect(session.handle).toMatch(/^cpo-[a-z0-9]{5}$/);
+  expect(session.sessionName).toBe("🙂🙂");
+  expect(session.displayName).toBe(`${cpo.displayName} · 🙂🙂`);
 });
 
 test("a Chief of Staff, a spawned agent, or a Codex agent with sessions off can't have sessions", async () => {
@@ -451,7 +473,7 @@ test("a Codex session copies the rollout into its own CODEX_HOME and forks the s
     brief: "Price it.",
   });
   await run.started;
-  const p = await procOf("cx-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   expect(p.opts.fork).toEqual({ threadId: "thread-1", lastTurnId: "turn-1" });
   expect(readFileSync(path.join(cxDir, `.codex-home-${run.session.ref}`, rel), "utf8")).toBe(
     codexRollout("turn-1"),
@@ -496,7 +518,7 @@ test("a Codex session started right after a compact forks at the compaction's tu
     brief: "Price it.",
   });
   await run.started;
-  expect((await procOf("cx-pricing")).opts.fork).toEqual({
+  expect((await procOf(await handleNamed("pricing"))).opts.fork).toEqual({
     threadId: "thread-1",
     lastTurnId: "turn-compact",
   });
@@ -531,7 +553,7 @@ test("a rollout with no completed turn errors the session with a clear reason an
     brief: "Price it.",
   });
   await run.started;
-  expect(await agentRowOf(t.app, "cx-pricing")).toMatchObject({
+  expect(await agentRowOf(t.app, await handleNamed("pricing"))).toMatchObject({
     status: "errored",
     lastError: missing("cx"),
   });
@@ -563,7 +585,7 @@ test("a Codex rollout is found only through real folders: a sessions folder or l
   const go = (name: string) =>
     t.app.sessions.start({ parent: cx, source: cx, starter: human(), name, brief: "Price it." });
   await (await go("one")).started;
-  expect(await agentRowOf(t.app, "cx-one")).toMatchObject({
+  expect(await agentRowOf(t.app, await handleNamed("one"))).toMatchObject({
     status: "errored",
     lastError: missing("cx"),
   });
@@ -571,12 +593,12 @@ test("a Codex rollout is found only through real folders: a sessions folder or l
   mkdirSync(sessions);
   symlinkSync(path.join(outside, "2026"), path.join(sessions, "2026"));
   await (await go("two")).started;
-  expect(await agentRowOf(t.app, "cx-two")).toMatchObject({
+  expect(await agentRowOf(t.app, await handleNamed("two"))).toMatchObject({
     status: "errored",
     lastError: missing("cx"),
   });
-  expect(driver.startsOf("cx-one")).toEqual([]);
-  expect(driver.startsOf("cx-two")).toEqual([]);
+  expect(driver.startsOf(await handleNamed("one"))).toEqual([]);
+  expect(driver.startsOf(await handleNamed("two"))).toEqual([]);
 });
 
 const sessionProjectOf = (session: AgentRecord) =>
@@ -600,7 +622,7 @@ test("a fork failure is not retried, and a message doesn't start a blank session
   await parentRan({ unfinished: true });
   const { session, started } = await start();
   await started;
-  const rt = await runtimeOf(t.app, "cpo-pricing");
+  const rt = await runtimeOf(t.app, await handleNamed("pricing"));
   expect(rt?.live()).toMatchObject({
     status: "errored",
     errorKind: "fork_failed",
@@ -611,7 +633,7 @@ test("a fork failure is not retried, and a message doesn't start a blank session
   // A human's message queues too: nothing starts, so no session without the parent's context.
   expect((await messageSession(session)).statusCode).toBeLessThan(300);
   await rt?.settled();
-  expect(driver.startsOf("cpo-pricing")).toEqual([]);
+  expect(driver.startsOf(await handleNamed("pricing"))).toEqual([]);
   expect(await pendingTo(session.id)).toHaveLength(2);
   expect(rt?.live()).toMatchObject({ status: "errored", errorKind: "fork_failed" });
 });
@@ -636,14 +658,14 @@ test("a restart after a fork failure forks again, cut at the parent's current la
   // The parent's session file now has a finished turn to cut at.
   writeFile(path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"), claudeSession(ANCHOR));
   expect((await restart(session)).statusCode).toBe(202);
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   expect(p.opts).toEqual({ fork: { snapshotId: session.id } });
   expect(readFileSync(path.join(sessionProjectOf(session), `${session.id}.jsonl`), "utf8")).toBe(
     `${claudeSession(ANCHOR).split("\n").slice(0, 2).join("\n")}\n`,
   );
   p.emit(ev.session("sess-b"));
   await vi.waitFor(async () =>
-    expect((await agentRowOf(t.app, "cpo-pricing"))?.sessionId).toBe("sess-b"),
+    expect((await agentRowOf(t.app, await handleNamed("pricing")))?.sessionId).toBe("sess-b"),
   );
   // The queued brief is its first input.
   await vi.waitFor(() => expect(p.sent.length).toBe(1));
@@ -658,8 +680,8 @@ test("a restart whose fork still fails keeps the session errored fork_failed and
   const res = await restart(session);
   expect(res.statusCode).toBe(409);
   expect(res.json().error).toMatchObject({ code: "fork_failed", message: missing("cpo") });
-  expect(driver.startsOf("cpo-pricing")).toEqual([]);
-  expect((await runtimeOf(t.app, "cpo-pricing"))?.live()).toMatchObject({
+  expect(driver.startsOf(await handleNamed("pricing"))).toEqual([]);
+  expect((await runtimeOf(t.app, await handleNamed("pricing")))?.live()).toMatchObject({
     status: "errored",
     errorKind: "fork_failed",
   });
@@ -686,14 +708,14 @@ test("a fork that carried the parent's in-flight turn errors the session after i
   await parentRan();
   const { session, started } = await start();
   await started;
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   const project = sessionProjectOf(session);
   writeFile(
     path.join(project, "sess-b.jsonl"),
     sessionTranscript(ANCHOR, "sess-b", { foreign: true }),
   );
   p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
-  const rt = await runtimeOf(t.app, "cpo-pricing");
+  const rt = await runtimeOf(t.app, await handleNamed("pricing"));
   await vi.waitFor(() =>
     expect(rt?.live()).toMatchObject({
       status: "errored",
@@ -704,12 +726,13 @@ test("a fork that carried the parent's in-flight turn errors the session after i
   expect(p.stopped).toBe(true);
   await rt?.settled();
   // D62: the failure drops the bad session, so the Restart forks again instead of resuming it.
-  expect((await agentRowOf(t.app, "cpo-pricing"))?.sessionId).toBeNull();
+  expect((await agentRowOf(t.app, await handleNamed("pricing")))?.sessionId).toBeNull();
   // M1: the kept snapshot is the copy that carried the turn, so the Restart cuts again at the parent's current turn.
   await parentMovedOn("a-2");
   expect((await restart(session)).statusCode).toBe(202);
-  await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(2));
-  const q = driver.startsOf("cpo-pricing").at(-1) as FakeProcess;
+  const pricingHandle = await handleNamed("pricing");
+  await vi.waitFor(() => expect(driver.startsOf(pricingHandle)).toHaveLength(2));
+  const q = driver.startsOf(await handleNamed("pricing")).at(-1) as FakeProcess;
   expect(q.opts).toEqual({ fork: { snapshotId: session.id } });
   expect(readFileSync(path.join(project, `${session.id}.jsonl`), "utf8")).toContain('"uuid":"a-2"');
   // D59: the brief went to the dropped session, so the re-fork sends it again, once, from the human who started it.
@@ -729,9 +752,9 @@ test("each successful re-fork resends the brief once; a re-fork whose brief stil
   await parentRan();
   const { session, started } = await start({ starter: { kind: "agent", id: cpo.id } });
   await started;
-  const rt = await runtimeOf(t.app, "cpo-pricing");
+  const rt = await runtimeOf(t.app, await handleNamed("pricing"));
   for (const n of [1, 2]) {
-    const p = await procOf("cpo-pricing");
+    const p = await procOf(await handleNamed("pricing"));
     writeFile(
       path.join(sessionProjectOf(session), `sess-b${n}.jsonl`),
       sessionTranscript(n === 1 ? ANCHOR : "a-2", `sess-b${n}`, { foreign: true }),
@@ -743,7 +766,8 @@ test("each successful re-fork resends the brief once; a re-fork whose brief stil
     await rt?.settled();
     if (n === 1) await parentMovedOn("a-2");
     expect((await restart(session)).statusCode).toBe(202);
-    await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(n + 1));
+    const pricingHandle = await handleNamed("pricing");
+    await vi.waitFor(() => expect(driver.startsOf(pricingHandle)).toHaveLength(n + 1));
   }
   // From the agent that started it, once per re-fork: the first plus two.
   expect(await briefsTo(session.id)).toEqual([cpo.id, cpo.id, cpo.id]);
@@ -760,7 +784,7 @@ test("a carried turn whose lines took the session's own session id is caught by 
   await parentRan();
   const { session, started } = await start();
   await started;
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   // The parent kept going after the cut: its in-flight prompt `p-2` follows the anchor in its own file.
   writeFile(
     path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"),
@@ -771,7 +795,7 @@ test("a carried turn whose lines took the session's own session id is caught by 
     sessionTranscript(ANCHOR, "sess-b", { foreign: "rewritten" }),
   );
   p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
-  const rt = await runtimeOf(t.app, "cpo-pricing");
+  const rt = await runtimeOf(t.app, await handleNamed("pricing"));
   await vi.waitFor(() =>
     expect(rt?.live()).toMatchObject({ errorKind: "fork_failed", lastError: CARRIED }),
   );
@@ -783,7 +807,7 @@ test("after a compact, the fork check still reads the source's own file: a carri
   writeFile(path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"), compacted);
   const { session, started } = await start();
   await started;
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   // The copy up to the summary, then the parent's running prompt carried in under the session's own session id.
   const copy = compacted.split("\n").slice(0, 5);
   writeFile(
@@ -805,7 +829,7 @@ test("after a compact, the fork check still reads the source's own file: a carri
     ].join("\n")}\n`,
   );
   p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
-  const rt = await runtimeOf(t.app, "cpo-pricing");
+  const rt = await runtimeOf(t.app, await handleNamed("pricing"));
   await vi.waitFor(() =>
     expect(rt?.live()).toMatchObject({ errorKind: "fork_failed", lastError: CARRIED }),
   );
@@ -815,13 +839,13 @@ test("a fork from a sibling is checked against the sibling's own file: a carried
   await parentRan();
   const first = await start();
   await first.started;
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
-  await (await runtimeOf(t.app, "cpo-pricing"))?.settled();
+  await (await runtimeOf(t.app, await handleNamed("pricing")))?.settled();
   // The sibling's own file: a finished turn `b-1`, then its next prompt `s-2`, still running when the cut is taken.
   const siblingFile = path.join(sessionProjectOf(first.session), "sess-b.jsonl");
   writeFile(siblingFile, claudeSession("b-1"));
-  const pricing = (await agentRowOf(t.app, "cpo-pricing")) as AgentRecord;
+  const pricing = (await agentRowOf(t.app, await handleNamed("pricing"))) as AgentRecord;
   const sib = await start({
     source: pricing,
     starter: { kind: "agent", id: pricing.id },
@@ -829,7 +853,7 @@ test("a fork from a sibling is checked against the sibling's own file: a carried
     brief: "Plan the launch.",
   });
   await sib.started;
-  const q = await procOf("cpo-launch");
+  const q = await procOf(await handleNamed("launch"));
   writeFile(
     siblingFile,
     `${claudeSession("b-1")}${JSON.stringify({ type: "user", uuid: "s-2", sessionId: "sess-b" })}\n`,
@@ -854,7 +878,7 @@ test("a fork from a sibling is checked against the sibling's own file: a carried
     ].join("\n")}\n`,
   );
   q.emit(ev.session("sess-l"), ev.turn(), ev.usage(), ev.end());
-  const rt = await runtimeOf(t.app, "cpo-launch");
+  const rt = await runtimeOf(t.app, await handleNamed("launch"));
   await vi.waitFor(() =>
     expect(rt?.live()).toMatchObject({ errorKind: "fork_failed", lastError: CARRIED }),
   );
@@ -864,14 +888,14 @@ test("a restart of a session with a session of its own resumes it and never fork
   await parentRan();
   const { session, started } = await start();
   await started;
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   const snapshot = path.join(sessionProjectOf(session), `${session.id}.jsonl`);
   writeFile(
     path.join(sessionProjectOf(session), "sess-b.jsonl"),
     sessionTranscript(ANCHOR, "sess-b"),
   );
   p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
-  const rt = await runtimeOf(t.app, "cpo-pricing");
+  const rt = await runtimeOf(t.app, await handleNamed("pricing"));
   await rt?.settled();
   const kept = readFileSync(snapshot, "utf8");
   await parentMovedOn("a-2");
@@ -879,8 +903,9 @@ test("a restart of a session with a session of its own resumes it and never fork
   expect((await restart(session)).statusCode).toBe(202);
   await rt?.settled();
   await messageSession(session);
-  await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(2));
-  expect((driver.startsOf("cpo-pricing").at(-1) as FakeProcess).opts).toEqual({
+  const pricingHandle = await handleNamed("pricing");
+  await vi.waitFor(() => expect(driver.startsOf(pricingHandle)).toHaveLength(2));
+  expect((driver.startsOf(await handleNamed("pricing")).at(-1) as FakeProcess).opts).toEqual({
     resumeSessionId: "sess-b",
   });
   expect(readFileSync(snapshot, "utf8")).toBe(kept);
@@ -907,13 +932,13 @@ test("a clean first turn passes the fork check", async () => {
   await parentRan();
   const { session, started } = await start();
   await started;
-  const p = await procOf("cpo-pricing");
+  const p = await procOf(await handleNamed("pricing"));
   writeFile(
     path.join(sessionProjectOf(session), "sess-b.jsonl"),
     sessionTranscript(ANCHOR, "sess-b"),
   );
   p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
-  const rt = await runtimeOf(t.app, "cpo-pricing");
+  const rt = await runtimeOf(t.app, await handleNamed("pricing"));
   await rt?.settled();
   expect(rt?.live().status).not.toBe("errored");
   expect(p.stopped).toBe(false);
@@ -985,7 +1010,7 @@ test("a refused brief: no resend, and session-info has startedBy null", async ()
   // The Restart forks again and sends nothing: dev's message never stands in for the brief.
   writeFile(path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"), claudeSession(ANCHOR));
   expect((await restart(session)).statusCode).toBe(202);
-  await procOf("cpo-pricing");
+  await procOf(await handleNamed("pricing"));
   expect(await bodiesTo(session.id)).toEqual(["Hi from dev."]);
 });
 
@@ -1000,9 +1025,10 @@ test("a carried fork that later fails with FORK_LOST still cuts again on Restart
     .catch(() => undefined);
   await rt?.settled();
   expect(rt?.live()).toMatchObject({ errorKind: "fork_failed", lastError: CARRIED });
-  expect(driver.startsOf("cpo-pricing")).toHaveLength(1);
+  expect(driver.startsOf(await handleNamed("pricing"))).toHaveLength(1);
   expect((await restart(session)).statusCode).toBe(202);
-  await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(2));
+  const pricingHandle = await handleNamed("pricing");
+  await vi.waitFor(() => expect(driver.startsOf(pricingHandle)).toHaveLength(2));
   // Cut again at the parent's current turn, not the kept snapshot that carried its turn.
   expect(
     readFileSync(path.join(sessionProjectOf(session), `${session.id}.jsonl`), "utf8"),
@@ -1016,7 +1042,8 @@ test("two Restarts at once send the brief once", async () => {
   await forkCarried(session);
   const codes = (await Promise.all([restart(session), restart(session)])).map((r) => r.statusCode);
   expect(codes).toContain(202);
-  await vi.waitFor(() => expect(driver.startsOf("cpo-pricing")).toHaveLength(2));
+  const pricingHandle = await handleNamed("pricing");
+  await vi.waitFor(() => expect(driver.startsOf(pricingHandle)).toHaveLength(2));
   expect(await briefsTo(session.id)).toEqual([or.id, or.id]);
 });
 

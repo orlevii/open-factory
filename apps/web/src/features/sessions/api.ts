@@ -2,21 +2,12 @@ import {
   type AgentSummary,
   agentResponseSchema,
   apiFetch,
-  type SessionHandleCheck,
-  sessionHandleCheckSchema,
   sessionInfoSchema,
   sessionListSchema,
 } from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 
-/** The blur check (`GET /api/agents/:ref/sessions/handle?name=`): the handle, the real name limit, who holds it. */
-export const checkSessionHandle = (parentRef: string, name: string): Promise<SessionHandleCheck> =>
-  apiFetch(
-    `/api/agents/${encodeURIComponent(parentRef)}/sessions/handle?${new URLSearchParams({ name })}`,
-    { schema: sessionHandleCheckSchema },
-  );
-
-/** Starts a session (`POST /api/agents/:ref/sessions`). 409 `handle_taken` / `no_completed_turn`, 422 `name_too_long` / `name_unusable` arrive as `ApiError`. */
+/** Starts a session (`POST /api/agents/:ref/sessions`). 409 `no_completed_turn`, 422 `name_too_long` arrive as `ApiError`. */
 export const startSession = (
   sourceRef: string,
   body: { brief: string; name?: string },

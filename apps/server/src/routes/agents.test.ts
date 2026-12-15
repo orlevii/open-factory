@@ -101,74 +101,6 @@ test("an unloaded agent with the Browser setting on lists a sleeping browser", a
   expect(listed.find((a) => a.handle === "dev")).toMatchObject({ browser: null });
 });
 
-describe("GET /api/agents/:ref/sessions/handle", () => {
-  const check = async (ref: string, name?: string) => {
-    const res = await req(
-      "GET",
-      `/api/agents/${ref}/sessions/handle${name === undefined ? "" : `?name=${encodeURIComponent(name)}`}`,
-    );
-    return { status: res.statusCode, body: res.json() };
-  };
-
-  test("gives the handle, the real name limit and no conflict for a free name", async () => {
-    expect(await check(await t.refOf("dev"), "Pricing page")).toEqual({
-      status: 200,
-      body: { handle: "dev-pricing-page", nameLimit: 24 },
-    });
-  });
-
-  test("a blank or unusable name shows the bare prefix, and a name over the limit its uncut handle", async () => {
-    const ref = await t.refOf("dev");
-    expect((await check(ref)).body).toEqual({ handle: "dev-", nameLimit: 24 });
-    expect((await check(ref, "!!!")).body).toEqual({ handle: "dev-", nameLimit: 24 });
-    expect((await check(ref, "n".repeat(30))).body).toEqual({
-      handle: `dev-${"n".repeat(30)}`,
-      nameLimit: 24,
-    });
-  });
-
-  test("names the live or archived agent that holds the handle, with its ref", async () => {
-    const dev = (await principalsByHandles(t.db, ["dev"], SYSTEM)).get("dev");
-    if (!dev) throw new Error("no dev");
-    await insertAgent(t.sql, {
-      id: "id-dev-live",
-      handle: "dev-live",
-      kind: "session",
-      reportsTo: dev.id,
-    });
-    await insertAgent(t.sql, {
-      id: "id-dev-gone",
-      handle: "dev-gone",
-      kind: "session",
-      reportsTo: dev.id,
-      archived: true,
-    });
-    const live = await check(await t.refOf("dev"), "live");
-    expect(live.body).toEqual({
-      handle: "dev-live",
-      nameLimit: 24,
-      conflict: { state: "live", ref: await t.refOf("dev-live") },
-    });
-    expect((await check(await t.refOf("dev"), "GONE")).body.conflict).toEqual({
-      state: "archived",
-      ref: await t.refOf("dev-gone"),
-    });
-  });
-
-  test("asked of a session, it checks the session's owner's handle; an unknown ref is 404", async () => {
-    expect((await check(await t.refOf("dev-live"), "pricing")).body.handle).toBe("dev-pricing");
-    expect((await check(UNKNOWN_REF, "x")).status).toBe(404);
-  });
-
-  test("a long parent handle lowers the limit", async () => {
-    const long = await t.seedAgent({ handle: "p".repeat(30) });
-    expect((await check(await t.refOf(long.handle), "x")).body).toEqual({
-      handle: `${"p".repeat(30)}-x`,
-      nameLimit: 9,
-    });
-  });
-});
-
 test("a session has no config: reading it or configuring it answers 409 session_config", async () => {
   const dev = (await principalsByHandles(t.db, ["dev"], SYSTEM)).get("dev");
   if (!dev) throw new Error("no dev");
@@ -212,13 +144,14 @@ describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info",
   test("starts a session from the parent's session and returns its summary; the brief is the human's message", async () => {
     const res = await session(leadRef, { name: "pricing", brief: "Price it.\nAll of it." });
     expect(res.statusCode).toBe(201);
+    const handle = res.json().agent.handle as string;
+    expect(handle).toMatch(/^lead-b-pricing-[a-z0-9]{5}$/);
     expect(res.json().agent).toMatchObject({
-      handle: "lead-b-pricing",
       kind: "session",
       session: { name: "pricing", firstLine: "Price it.", parentRef: leadRef },
     });
-    await vi.waitFor(() => expect(driver.startsOf("lead-b-pricing").length).toBe(1));
-    const p = driver.startsOf("lead-b-pricing")[0];
+    await vi.waitFor(() => expect(driver.startsOf(handle).length).toBe(1));
+    const p = driver.startsOf(handle)[0];
     p?.emit(ev.session("sess-lb"));
     await vi.waitFor(() => expect(p?.sent.length).toBe(1));
     expect(p?.sent[0]?.[0]).toMatchObject({
@@ -244,22 +177,26 @@ describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info",
     expect(res.json().agent.session.name).toBeNull();
   });
 
-  test("the error contract: handle_taken, name_too_long, name_unusable, no_completed_turn, sessions_unavailable", async () => {
-    await vi.waitFor(async () =>
-      expect((await session(leadRef, { name: "pricing", brief: "Again." })).statusCode).toBe(409),
-    );
-    const taken = await session(leadRef, { name: "pricing", brief: "Again." });
-    expect(taken.json().error).toMatchObject({
-      code: "handle_taken",
-      state: "live",
-      ref: await t.refOf("lead-b-pricing"),
-    });
+  test("two sessions named pricing get different handles", async () => {
+    const first = await session(leadRef, { name: "pricing", brief: "One." });
+    const second = await session(leadRef, { name: "pricing", brief: "Two." });
+    expect([first.statusCode, second.statusCode]).toEqual([201, 201]);
+    expect(second.json().agent.handle).toMatch(/^lead-b-pricing-[a-z0-9]{5}$/);
+    expect(second.json().agent.handle).not.toBe(first.json().agent.handle);
+    expect(second.json().agent.session.name).toBe("pricing");
+  });
+
+  test("the error contract: name_too_long, no_completed_turn, sessions_unavailable", async () => {
     const long = await session(leadRef, { name: "n".repeat(25), brief: "x" });
     expect(long.statusCode).toBe(422);
     expect(long.json().error).toMatchObject({ code: "name_too_long", nameLimit: 24 });
-    const bad = await session(leadRef, { name: "!!", brief: "x" });
-    expect(bad.statusCode).toBe(422);
-    expect(bad.json().error.code).toBe("name_unusable");
+    // A name with no slug keeps its name and gets the agent-id handle (never refused).
+    const noSlug = await session(leadRef, { name: "!!", brief: "x" });
+    expect(noSlug.statusCode).toBe(201);
+    expect(noSlug.json().agent).toMatchObject({
+      handle: expect.stringMatching(/^lead-b-[a-z0-9]{5}$/),
+      session: { name: "!!" },
+    });
     expect((await session(leadRef, { brief: "" })).statusCode).toBe(400);
     await t.seedAgent({ handle: "fresh-b" });
     const fresh = await session(await t.refOf("fresh-b"), { brief: "x" });

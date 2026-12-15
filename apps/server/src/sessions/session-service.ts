@@ -24,23 +24,13 @@ import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { SessionStarter } from "../messaging/peer-body.ts";
 import type { Router, Sender } from "../messaging/router.ts";
 import type { PublishPrincipal } from "../principals/principal-events.ts";
-import {
-  type AgentRecord,
-  createPrincipal,
-  HandleTakenError,
-  principalById,
-} from "../principals/principal-store.ts";
+import { type AgentRecord, createPrincipal, principalById } from "../principals/principal-store.ts";
 import { resolveText } from "../principals/principal-text.ts";
 import { type Viewer, viewerOfAgent } from "../principals/viewer.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
 import { agentWorkdir } from "../workspace/paths.ts";
 import { SafeFs } from "../workspace/safe-fs.ts";
-import {
-  claimSessionHandle,
-  handleHolderOf,
-  type SessionHandleFailure,
-  sessionDisplayName,
-} from "./handle.ts";
+import { claimSessionHandle, type SessionHandleFailure, sessionDisplayName } from "./handle.ts";
 
 /**
  * Spec §7.7 (Q91): a forked context at least this long (tokens, at the cut) is compacted around the brief first. Half
@@ -191,7 +181,7 @@ export class SessionService {
           : `@${source.handle} can start a session once it finishes a turn.`,
       );
     await this.checkedBrief(i);
-    const named = await claimSessionHandle(parent.handle, i.name, handleHolderOf(db), (handle) =>
+    const named = await claimSessionHandle(parent.handle, i.name, (handle) =>
       this.insert(parent, handle, i.name, i.starter),
     );
     if (!named.ok) throw handleRefusal(named);
@@ -376,13 +366,13 @@ export class SessionService {
     return (await resolveText(this.d.db, i.brief, i.starter.kind, viewer)).text;
   }
 
-  /** Step 2: the session's principal and row; undefined when another start took the handle first (M6). */
+  /** Step 2: the session's principal and row; a handle another principal holds throws `HandleTakenError` (retried). */
   private async insert(
     parent: AgentRecord,
     handle: string,
     name: string | undefined,
     starter: Starter,
-  ): Promise<AgentRecord | undefined> {
+  ): Promise<AgentRecord> {
     const sessionName = name?.trim() ? name.trim() : null;
     const at = new Date();
     const id = await this.d.db.transaction(async (tx) => {
@@ -397,11 +387,7 @@ export class SessionService {
         .for("no key update");
       if (!p || p.archivedAt || p.terminatedAt)
         throw unavailable(`@${parent.handle} has ended, so it can't have sessions.`);
-      const principal = await createPrincipal(tx, "agent", handle).catch((e) => {
-        if (e instanceof HandleTakenError) return null;
-        throw e;
-      });
-      if (!principal) return null;
+      const principal = await createPrincipal(tx, "agent", handle);
       await tx.insert(schema.agents).values({
         id: principal.id,
         displayName: sessionDisplayName(parent.displayName, sessionName, handle),
@@ -416,7 +402,6 @@ export class SessionService {
       });
       return principal.id;
     });
-    if (!id) return undefined;
     const row = await this.d.store.agentByIdSystem(id);
     if (!row) throw new Error(`the session ${handle} wasn't stored`);
     return row;
@@ -711,17 +696,9 @@ export class SessionService {
   }
 }
 
-/** The spec §10 refusal for a name: 409 `handle_taken` with the holder, 422 `name_too_long` with the limit, 422 `name_unusable`. */
+/** The refusal for a name over the limit: 422 `name_too_long` with the limit. */
 function handleRefusal(f: SessionHandleFailure): ApiError {
-  if (f.code === "handle_taken")
-    return refuse(409, "handle_taken", f.message, {
-      state: f.state,
-      ref: f.ref,
-      session: f.session,
-    });
-  if (f.code === "name_too_long")
-    return refuse(422, "name_too_long", f.message, { nameLimit: f.limit });
-  return refuse(422, "name_unusable", f.message);
+  return refuse(422, "name_too_long", f.message, { nameLimit: f.limit });
 }
 
 /** A cut's context size, and the model's window when the session file names it (Q91). */

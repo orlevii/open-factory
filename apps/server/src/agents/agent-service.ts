@@ -1948,12 +1948,13 @@ export class AgentService {
     const rt = await runtimes.get(row.id);
     // Only this agent's process stops (B1): a session's parent shares its workspace and keeps running.
     rt?.markArchived(actor ? actorMention(actor) : "@brownie");
+    // Before the stop (up to ~13 s): the rows moved to the parent must not be handed to this runtime meanwhile.
+    rt?.dropQueuedRows([...moved.moved.map((m) => m.id), ...moved.cancelled]);
     try {
       await rt?.stop({ graceMs: 3000, termWaitMs: 10_000 });
     } catch (err) {
       this.d.log.error({ err, agent: row.id }, "Stopping an archived agent failed");
     }
-    rt?.dropQueuedRows([...moved.moved.map((m) => m.id), ...moved.cancelled]);
     await runtimes.refresh(row.id);
     await this.handOffMoved(row, moved.moved);
     await this.peerEvents(

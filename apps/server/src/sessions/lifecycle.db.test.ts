@@ -1421,6 +1421,53 @@ test.each([
   expect(rows).toEqual([{ to_id: cpo.id, redirected_from: session.id, state: "pending" }]);
 });
 
+test("a send naming a session and its main, the session ended between resolve and lock, writes one row to main", async () => {
+  const { session } = await startSession("pricing");
+  vi.spyOn(t.app.runtimes, "deliver").mockResolvedValue(undefined);
+  let release = () => {};
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let holding = () => {};
+  const isHolding = new Promise<void>((r) => {
+    holding = r;
+  });
+  const holder = t.sql.begin(async (sql) => {
+    await sql`select id from agents where id in (${cpo.id}, ${session.id}) order by id for no key update`;
+    holding();
+    await held;
+  });
+  await isHolding;
+  const ended = t.app.agents.archive(session.ref, human());
+  await vi.waitFor(async () => expect(await lockWaiters("for no key update")).toBe(1));
+  const result = t.app.router.send(
+    { userId: or.id, handle: "or" },
+    [`<@${session.ref}>`, "@cpo"],
+    "Both",
+    false,
+  );
+  await vi.waitFor(async () => expect(await lockWaiters("for share")).toBe(1));
+  release();
+  await holder;
+  const [r] = await Promise.all([result, ended]);
+  expect(r.results).toHaveLength(2);
+  const rows = await t.sql<{ to_id: string; redirected_from: string | null }[]>`
+    select to_id, redirected_from from messages where body = 'Both'`;
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.to_id).toBe(cpo.id);
+});
+
+test("with main not live, the End moves nothing: the rows stay pending on the ended session (Q74)", async () => {
+  const { session } = await startSession("pricing");
+  await t.sql`insert into messages (id, kind, from_id, to_id, recipient_ids, body)
+    values ('w-stay', 'message', ${or.id}, ${session.id}, ${[session.id]}, 'Stays')`;
+  await t.sql`update agents set archived_at = now() where id = ${cpo.id}`;
+  await t.app.agents.archive(session.ref, human());
+  const [row] = await t.sql<{ to_id: string; state: string; redirected_from: string | null }[]>`
+    select to_id, state, redirected_from from messages where id = 'w-stay'`;
+  expect(row).toEqual({ to_id: session.id, state: "pending", redirected_from: null });
+});
+
 /** The rendered envelope of a message main was handed, with what differs per session and per row blanked out. */
 const shapeOf = (m: BrownieMessage, s: { ref: string; handle: string }) =>
   renderEnvelopes([m])

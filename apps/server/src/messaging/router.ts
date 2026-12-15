@@ -609,6 +609,23 @@ export class Router {
       if (d.redirectedFrom) t.redirectedFrom = d.redirectedFrom;
       else delete t.redirectedFrom;
     }
+    // Repointing can leave two targets on one agent (`resolveTargets` deduplicated before the lock): one row, written by
+    // main's own unmarked target when it has one, otherwise by the first; the other shares its result.
+    const kept = new Map<string, Target>();
+    for (const t of [...accepted]) {
+      if (!t.agent) continue;
+      const prior = kept.get(t.agent.id);
+      if (!prior) {
+        kept.set(t.agent.id, t);
+        continue;
+      }
+      const keep = prior.redirectedFrom && !t.redirectedFrom ? t : prior;
+      const drop = keep === t ? prior : t;
+      for (const o of accepted) if (o.sharedWith === drop) o.sharedWith = keep;
+      drop.sharedWith = keep;
+      accepted.splice(accepted.indexOf(drop), 1);
+      kept.set(t.agent.id, keep);
+    }
   }
 
   /** Resolves every target in input order; a repeat of one principal (`bob`, `@bob`, its mention) is dropped. */

@@ -668,7 +668,7 @@ test("a session idle for 24 hours is archived by Brownie and its parent told wit
   const [n, ...rest] = await idleNotices(s);
   expect(rest).toEqual([]);
   expect(n?.body).toBe(
-    `${mentionOf(await refOfId(s, id))} was archived after 24 hours idle. Its last message to you:\n> Prices are in the sheet.`,
+    `${mentionOf(await refOfId(s, id))} ended after 24 hours idle. Its last message to you:\n> Prices are in the sheet.`,
   );
   // A message-like notice wakes the parent: it reaches the parent's process, not left passive in the queue.
   await vi.waitFor(() =>
@@ -676,7 +676,7 @@ test("a session idle for 24 hours is archived by Brownie and its parent told wit
       JSON.stringify(
         s.driver.starts.filter((p) => p.spec.agentId === s.lead.id).map((p) => p.sent),
       ),
-    ).toContain("was archived after 24 hours idle"),
+    ).toContain("ended after 24 hours idle"),
   );
 });
 
@@ -685,7 +685,7 @@ test("a session with no message to its parent says none", async () => {
   const id = await idleSession(s, "quiet", day + 1000);
   await s.reaper.run();
   expect((await idleNotices(s))[0]?.body).toBe(
-    `${mentionOf(await refOfId(s, id))} was archived after 24 hours idle. Its last message to you: none`,
+    `${mentionOf(await refOfId(s, id))} ended after 24 hours idle. Its last message to you: none`,
   );
 });
 

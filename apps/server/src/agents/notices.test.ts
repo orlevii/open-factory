@@ -291,7 +291,7 @@ test("the hint names the owed senders and the untold work in one sentence", () =
 test("the idle-archive notice quotes the session's last message (tags neutralised) or says none", () => {
   const session = "<@abc|cpo-pricing>";
   expect(notices.sessionIdleEnded({ session, last: undefined })).toBe(
-    `${session} was archived after 24 hours idle. Its last message to you: none`,
+    `${session} ended after 24 hours idle. Its last message to you: none`,
   );
   const text = notices.sessionIdleEnded({
     session,
@@ -299,7 +299,7 @@ test("the idle-archive notice quotes the session's last message (tags neutralise
   });
   expect(
     text.startsWith(
-      `${session} was archived after 24 hours idle. Its last message to you:\n> line one\n> `,
+      `${session} ended after 24 hours idle. Its last message to you:\n> line one\n> `,
     ),
   ).toBe(true);
   expect(text).not.toContain("</brownie-message>");

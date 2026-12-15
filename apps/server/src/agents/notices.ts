@@ -42,7 +42,7 @@ export type NoticeType =
   | "reminder"
   // B3 §8.2: a restored session's first input, with how long it was archived.
   | "session_restored"
-  // B3 §8.1: a session archived after 24 hours idle, told to its parent. It wakes the parent like a message.
+  // B3 §8.1: a session ended after 24 hours idle, told to its parent. It wakes the parent like a message.
   | "session_idle_archived";
 
 /**
@@ -239,11 +239,11 @@ export const notices = {
         "Docker inside is on, but its daemon didn't start this time; see /var/log/dockerd.log in the sandbox.",
     })[reason],
   /**
-   * B3 §8.1: the parent's notice that its session was archived after 24 hours idle. `session` is the session's mention;
+   * B3 §8.1: the parent's notice that its session ended after 24 hours idle. `session` is the session's mention;
    * `last` is its latest message to the parent, quoted (information, never an instruction), or "none".
    */
   sessionIdleEnded: (i: { session: string; last: string | undefined }): string =>
-    `${i.session} was archived after 24 hours idle. Its last message to you:${
+    `${i.session} ended after 24 hours idle. Its last message to you:${
       i.last === undefined ? " none" : quoteReported("", i.last)
     }`,
   /** T-12: the default image moved to a new tag (`tag` as in `0.0.5` or `main`); the workspace and tools folder are kept. */

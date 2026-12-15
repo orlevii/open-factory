@@ -335,6 +335,35 @@ test.each([
   expect(within(actions).queryByRole("option", { name: /^Session/ })).toBeNull();
 });
 
+test("the palette lists no sessions and offers New session for @agent…", async () => {
+  const a = sessionSummary();
+  const ended = agentSummary({
+    ...a,
+    handle: "of-cpo-old-b2c3d",
+    displayName: "Factory CPO · pricing old",
+    archivedAt: "2026-12-11T00:00:00.000Z",
+  });
+  api.on("GET /api/agents?ended=exclude", () =>
+    json({ agents: [agentSummary(a), parentSummary()], running: { count: 0 } }),
+  );
+  api.on("GET /api/agents?ended=only", () =>
+    json({ agents: [ended], more: false, running: { count: 0 } }),
+  );
+  api.on(`GET /api/agents/${refFor("dev")}`, () => json(detail(a)));
+  const { dialog, actions } = await openOn(`/agents/${refFor("dev")}/chat`, "Message to Dev agent");
+  // On a session's page the command names the agent, not the session.
+  expect(
+    within(actions).getByRole("option", { name: "New session for @of-cpo…" }),
+  ).toBeInTheDocument();
+  const input = within(dialog).getByRole("combobox");
+  await userEvent.type(input, "pricing");
+  await userEvent.clear(input);
+  await userEvent.type(input, "of-cpo");
+  await waitFor(() => expect(options(dialog).some((o) => o?.includes("@of-cpo"))).toBe(true));
+  // Neither the live session nor the ended one is a row: "dev" is the live session's handle, "of-cpo-old" the ended's.
+  expect(options(dialog).filter((o) => /@dev\b|of-cpo-old|pricing/.test(o ?? ""))).toEqual([]);
+});
+
 test("the palette's Configure on a session reads Configure @of-cpo and opens @of-cpo's Configure", async () => {
   const a = sessionSummary();
   api.on("GET /api/agents?ended=exclude", () =>

@@ -1,6 +1,7 @@
 import type { AgentSummary } from "@brownie/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { archiveAgent } from "@/features/agents/lifecycle";
+import { sessionLabel } from "./label";
 import { claimRestoreFocus } from "./restore-focus";
 
 /**
@@ -9,12 +10,14 @@ import { claimRestoreFocus } from "./restore-focus";
  */
 export function endSession(
   agent: Pick<AgentSummary, "ref" | "handle" | "displayName"> & {
-    session?: { name: string | null };
+    session?: { name: string | null; nameRepeats?: boolean };
   },
   qc: QueryClient,
   opts?: { onChanged?: () => void },
 ): Promise<void> {
-  const name = agent.session?.name ?? agent.displayName;
+  const name = agent.session
+    ? sessionLabel({ ...agent.session, handle: agent.handle })
+    : agent.displayName;
   return archiveAgent(agent, qc, {
     ...opts,
     as: { kind: "session", name },

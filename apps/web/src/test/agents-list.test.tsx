@@ -351,7 +351,15 @@ test("Ended view: an archived row's menu restores it and toasts; a terminated ro
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   await u.click(within(main).getByRole("button", { name: "Actions for Old one" }));
   const menu = await screen.findByRole("menu");
-  expect(menuLayout(menu)).toEqual(["Configure", "Usage", "Files", "Open tasks", "—", "Restore"]);
+  expect(menuLayout(menu)).toEqual([
+    "Configure",
+    "—",
+    "Usage",
+    "Files",
+    "Open tasks",
+    "—",
+    "Restore",
+  ]);
   await u.click(within(menu).getByRole("menuitem", { name: "Restore" }));
   expect(await screen.findByText("Restored @old.")).toBeInTheDocument();
   expect(

@@ -842,13 +842,11 @@ test("Org: a spawned agent says 'Spawned by'; a human-managed agent names the hu
   expect(within(await section("Org")).getByText("@or")).toBeInTheDocument();
 });
 
-test("Configure is an outline button that navigates to the Configuration page, with no sheet opened", async () => {
+test("Configure is a ghost link in the strip that navigates to the Configuration page, with no sheet opened", async () => {
   const { router } = setup();
-  await screen.findByRole("heading", { name: "Agent details" });
-  const configure = screen
-    .getAllByRole("link", { name: "Configure" })
-    .find((l) => l.getAttribute("data-variant") === "outline") as HTMLElement;
-  expect(configure).toBeDefined();
+  const strip = (await screen.findByRole("heading", { name: "Agent details" })).parentElement;
+  const configure = within(strip as HTMLElement).getByRole("link", { name: "Configure" });
+  expect(configure).toHaveAttribute("data-variant", "ghost");
   expect(configure).toHaveAttribute("href", `/agents/${refFor("dev")}/config`);
   await userEvent.click(configure);
   await vi.waitFor(() =>
@@ -864,8 +862,11 @@ test.each([
 ])("Configure shows for %s too (the page is read-only there)", async (_n, agent) => {
   setup({ agent });
   await screen.findByRole("heading", { name: "Agent details" });
-  const links = screen.getAllByRole("link", { name: "Configure" });
-  expect(links.some((l) => l.getAttribute("data-variant") === "outline")).toBe(true);
+  const strip = screen.getByRole("heading", { name: "Agent details" }).parentElement;
+  expect(within(strip as HTMLElement).getByRole("link", { name: "Configure" })).toHaveAttribute(
+    "data-variant",
+    "ghost",
+  );
 });
 
 test("a terminated agent has no Configure, and its handle and manager rows are plain text", async () => {
@@ -1187,7 +1188,7 @@ const sessionAgent = () =>
     },
   });
 
-test("Agent details on a session: Session of, Started by, Ends after 24 hours idle, Shared with @of-cpo., and no Configure", async () => {
+test("Agent details on a session: Session of, Started by, Ends after 24 hours idle, Shared with @of-cpo., and Configure @of-cpo in the strip", async () => {
   const session = sessionAgent();
   const parent = agentSummary({ handle: "of-cpo", displayName: "Factory CPO" });
   mockApi({
@@ -1237,7 +1238,11 @@ test("Agent details on a session: Session of, Started by, Ends after 24 hours id
   expect(await within(runtime).findByText("Shared with @of-cpo.")).toHaveClass(
     "text-muted-foreground",
   );
-  expect(screen.queryByRole("link", { name: /Configure/ })).toBeNull();
+  // The strip's link goes to main's configuration, named for it.
+  const strip = screen.getByRole("heading", { name: "Agent details" }).parentElement;
+  expect(
+    within(strip as HTMLElement).getByRole("link", { name: "Configure @of-cpo" }),
+  ).toHaveAttribute("href", `/agents/${parent.ref}/config`);
   // The handle at the top is plain text, not a link to Configure.
   expect(screen.getByText("@of-cpo-pricing").closest("a")).toBeNull();
 });

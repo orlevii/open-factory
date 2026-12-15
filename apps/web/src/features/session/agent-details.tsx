@@ -31,7 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { closeInstantly, Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useHandle } from "@/features/agents/use-agent-index";
+import { useHandle, useKnownHandle } from "@/features/agents/use-agent-index";
 import { toolsUsageQueryOptions } from "@/features/config/api";
 import { MEASURE_BUDGET_MS, useOverBudget } from "@/features/config/measure";
 import {
@@ -57,7 +57,7 @@ import { useShortcut } from "@/lib/shortcuts";
 import { isTerminated } from "../agents/is-terminated";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "../agents/local-risk";
 import { sessionInfoQueryOptions } from "../sessions/api";
-import { ENDED_NOTICE, endedHow, SESSION_DETAILS } from "../sessions/copy";
+import { ENDED_NOTICE, endedHow, SESSION_CONFIG, SESSION_DETAILS } from "../sessions/copy";
 import { startedByLine } from "../sessions/started-by";
 import { agentsListQueryOptions } from "./api";
 import { BackgroundTaskRow } from "./background-task-row";
@@ -884,6 +884,24 @@ function Runtime({ agent }: { agent: AgentSummary }) {
 }
 
 /**
+ * The strip's ghost Configure link (design §5.2): "Configure" on an agent; on a session "Configure @of-cpo", which goes to
+ * its main's configuration (a session uses its settings). Nothing until a session's parent is known.
+ */
+function ConfigureLink({ agent }: { agent: AgentSummary }) {
+  const parentRef = agent.session?.parentRef ?? agent.ref;
+  const known = useKnownHandle(parentRef);
+  const session = agent.kind === "session";
+  if (session && known === undefined) return null;
+  return (
+    <Button variant="ghost" size="sm" asChild className="truncate">
+      <Link to="/agents/$ref/config" params={{ ref: parentRef }} data-configure="">
+        {session ? SESSION_CONFIG.link(known ?? "") : CONFIG_PAGE_COPY.configure}
+      </Link>
+    </Button>
+  );
+}
+
+/**
  * The agent's facts, the same in the in-flow column, the sheet and the drawer (U2 §8.3). Mounted
  * only while open, so its task and schedule queries fire only then.
  */
@@ -902,18 +920,27 @@ export function AgentDetails({
 }) {
   // Configure is the one way to change an agent (spawned and archived ones open it read-only); a terminated agent's
   // configuration is gone.
-  // A session has none: its parent's is the one.
+  // A session has no Configure of its own (the handle and manager links need one): its parent's is the one, which the
+  // strip's link opens.
   const session = agent.kind === "session";
   const canConfigure = !isTerminated(agent) && !session;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-[calc(3rem_+_env(safe-area-inset-top))] shrink-0 items-center justify-between gap-2 border-b border-border px-4 pt-[env(safe-area-inset-top)]">
         <h2 className="text-sm font-medium">Agent details</h2>
-        {onClose && (
-          <Button variant="ghost" size="icon-sm" aria-label="Close agent details" onClick={onClose}>
-            <X aria-hidden="true" />
-          </Button>
-        )}
+        <div className="flex min-w-0 items-center gap-1">
+          {!isTerminated(agent) && <ConfigureLink agent={agent} />}
+          {onClose && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close agent details"
+              onClick={onClose}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          )}
+        </div>
       </div>
       {/* `relative`: absolute descendants (the sr-only full text of a truncated image ref, a task's status label) are
           held and clipped here. Without it they escape to an outer box at their unscrolled place and stretch the page
@@ -944,15 +971,6 @@ export function AgentDetails({
         <Usage agent={agent} />
         <Runtime agent={agent} />
       </div>
-      {canConfigure && (
-        <div className="flex shrink-0 justify-end border-t border-border px-4 py-3">
-          <Button variant="outline" asChild>
-            <Link to="/agents/$ref/config" params={{ ref: agent.ref }}>
-              {CONFIG_PAGE_COPY.configure}
-            </Link>
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { AgentName } from "@/features/agents/agent-tree";
 import { useAgent, useEndedAgent } from "@/features/agents/use-agent-index";
 import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
 import { DeletedName } from "@/features/sessions/deleted-name";
+import { displayLabel } from "@/features/sessions/label";
 import { cn } from "@/lib/utils";
 
 export type AgentChipAgent = Pick<
@@ -91,7 +92,7 @@ export type ChipAgent = {
   /** The name is the `@handle` stand-in: never repeat it as the handle. */
   stub?: boolean;
   /** A session's parent: its face is the parent's, with no cache read (a list no cache holds: archived sessions). */
-  session?: { parentRef: string };
+  session?: { parentRef: string; name?: string | null; nameRepeats?: boolean };
 };
 
 /** The chip's handle is hidden (a narrow speaker line hides it below 20rem): the name's tooltip
@@ -134,6 +135,7 @@ function ChipView({
   const handleShown = showHandle && !a.stub;
   // The handle without its own line: only in the name's tooltip.
   const tipHandle = handleInTooltip && !handleShown && !a.stub;
+  const label = displayLabel(a);
   // Each line is capped at the chip's width: stacked (items-start), a line would otherwise size to
   // its content and the name would never truncate.
   const body = (
@@ -148,7 +150,7 @@ function ChipView({
           status={badge ? a.status : undefined}
         />
         <TruncTooltip
-          text={handleShown || tipHandle ? `${a.displayName} @${a.handle}` : a.displayName}
+          text={handleShown || tipHandle ? `${label} @${a.handle}` : label}
           dir="auto"
           className="min-w-[min(8rem,45%)]"
           {...(handleShown
@@ -157,7 +159,14 @@ function ChipView({
               ? { alsoWhen: () => true }
               : {})}
         >
-          <AgentName agent={{ displayName: a.displayName, kind: a.kind ?? "persistent" }} />
+          <AgentName
+            agent={{
+              displayName: a.displayName,
+              kind: a.kind ?? "persistent",
+              handle: a.handle,
+              session: a.session,
+            }}
+          />
         </TruncTooltip>
         {afterName}
       </span>

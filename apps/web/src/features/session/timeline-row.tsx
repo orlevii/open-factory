@@ -411,7 +411,7 @@ function Starter({ by }: { by: string }) {
 
 /**
  * The fresh conversation's first row after Start over (design §6.2): who did it, where the earlier conversation went and
- * a ghost Open it. A Chief of Staff's names no place ("under Sessions"), only that it was done. A row Reset session wrote
+ * a ghost Open it. A Chief of Staff's says it is kept, where another agent's says it is under Sessions. A row Reset session wrote
  * before Start over has no ended session (its conversation was dropped): it says only who started over.
  */
 function StartedOverLine({
@@ -425,8 +425,10 @@ function StartedOverLine({
   endedSession: string | undefined;
   rowProps?: Record<string, unknown>;
 }) {
-  // Neutral (no "under Sessions") until the agent is known to be an ordinary one.
-  const tail = endedSession ? START_OVER.row(chiefOfStaff !== false) : "";
+  // Neutral (no tail) until the agent's kind is known.
+  const tail = endedSession
+    ? START_OVER.row(chiefOfStaff === undefined ? undefined : chiefOfStaff ? "chief" : "other")
+    : "";
   return (
     <QuietLine rowProps={rowProps}>
       Started over by <Starter by={by} />.{tail && ` ${tail}`}

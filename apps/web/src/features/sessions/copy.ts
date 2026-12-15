@@ -91,6 +91,9 @@ export const LEAD_ROW = {
 export const startedByHuman = (name: string, when: string) => `Started by ${name} · ${when}`;
 export const startedByAgent = (handle: string) => `Started by @${handle}`;
 
+/** How a session started, the meta's last part: "Started by Or · 10 Dec, 14:02 · From main". */
+export const startedFrom = { main: "From main", empty: "Empty" } as const;
+
 /** Agent details and the config route on a session (design §4.2, §9). */
 export const SESSION_DETAILS = {
   orgLabel: "Session of",
@@ -195,8 +198,16 @@ export const START_OVER = {
       : "Started over. The old conversation is under Sessions.",
   failed: (handle: string, why: string) => `Couldn't start over @${handle}: ${why}`,
   waits: "Messages wait until you start over.",
-  /** The timeline row's tail after "Started over by <who>." */
-  row: (chief: boolean) => (chief ? "" : "The earlier conversation is under Sessions."),
+  /**
+   * The timeline row's tail after "Started over by <who>." `kind` is the agent's: a Chief of Staff's conversation is kept
+   * (CPO), any other's is under Sessions, and while the kind is unknown the row stays neutral, with no tail.
+   */
+  row: (kind: "chief" | "other" | undefined) =>
+    kind === "chief"
+      ? "The earlier conversation is kept."
+      : kind === "other"
+        ? "The earlier conversation is under Sessions."
+        : "",
 } as const;
 /** How an ended session ended, in the notice's words ("handed back"); `parent` is the parent's handle. */
 export function endedHow(b: Pick<SessionInfo, "endedHow" | "endedByName">, parent: string): string {
@@ -268,10 +279,6 @@ export function shortHow(
       return "";
   }
 }
-
-/** A session's name, or for an unnamed one the handle's last segment ("of-cpo-k7x2m" is "k7x2m"). */
-export const sessionName = (b: { name: string | null; handle: string }): string =>
-  b.name ?? b.handle.slice(b.handle.lastIndexOf("-") + 1);
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "3 Dec": the day an archived row ended. */

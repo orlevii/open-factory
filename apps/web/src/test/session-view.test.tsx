@@ -670,12 +670,9 @@ test("header: avatar without badge, name, StatusBadge, one live fact, no Stop (i
   expect(form).not.toBeNull();
   expect(within(form as HTMLElement).getByRole("button", { name: "Stop" })).toBeInTheDocument();
   expect(within(header).getByRole("button", { name: "Actions for Dev agent" })).toBeInTheDocument();
-  // Compact and Terminate live in the ⋯ menu; Configure is the header's own ghost, and there's no Edit.
+  // Compact, Terminate and Configure live in the ⋯ menu; the header has no Configure and no Edit.
   expect(within(header).queryByRole("link", { name: /Edit/ })).not.toBeInTheDocument();
-  expect(within(header).getByRole("link", { name: "Configure @dev" })).toHaveAttribute(
-    "href",
-    `/agents/${refFor("dev")}/config`,
-  );
+  expect(within(header).queryByRole("link", { name: /^Configure/ })).toBeNull();
   expect(within(header).queryByRole("button", { name: /Compact/ })).not.toBeInTheDocument();
 });
 

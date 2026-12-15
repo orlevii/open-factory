@@ -1902,14 +1902,18 @@ test("a live Start over replaces main's open Chat: the earlier messages go, the 
   expect(screen.queryByText("Before the reset")).toBeNull();
 });
 
-test("a Chief of Staff's Started over row names no place, and an agent starter keeps its chip", async () => {
+test("a Chief of Staff's Started over row says the earlier conversation is kept, with Open it, and an agent starter keeps its chip", async () => {
   stubChatApi({
     principals: [principal(SESSION_REF, "dev-2"), principal(QA_REF, "qa")],
     agent: { chiefOfStaff: true },
     chat: () => page([startedOver({ actor: { kind: "agent" }, detail: QA_REF })]),
   });
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  await waitFor(() => expect(actionLines()).toEqual(["Started over by @qa. Open it"]));
+  await waitFor(() =>
+    expect(actionLines()).toEqual([
+      "Started over by @qa. The earlier conversation is kept. Open it",
+    ]),
+  );
 });
 
 describe("an ex-main's Chat", () => {

@@ -24,31 +24,37 @@ export function SessionLeadRow({ agent }: { agent: AgentSummary }) {
   const panelId = useId();
   const parentRef = agent.session?.parentRef;
   if (!parentRef) return null;
+  // Only a session with a first message has one to show: an empty session has no toggle and no separator.
+  const hasFirstMessage = agent.session?.firstLine !== "";
   const prefetch = () => void qc.prefetchQuery(sessionInfoQueryOptions(agent.ref));
   return (
     <div data-session-lead className="shrink-0 border-b border-border px-4 md:px-6">
       <div className="flex min-h-9 flex-nowrap items-center gap-1 whitespace-nowrap text-[0.8125rem] leading-[1.125rem]">
         <span className="shrink-0">{LEAD_ROW.sessionOf} </span>
         <MiddleMention principalRef={parentRef} />
-        <span aria-hidden="true" className="shrink-0 text-muted-foreground">
-          {" · "}
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          // A disclosure, not a menu: no plate while it is open (a click would leave one), only on hover and on a
-          // keyboard focus.
-          className="shrink-0 text-[0.8125rem] aria-expanded:bg-transparent aria-expanded:hover:bg-muted aria-expanded:focus-visible:bg-muted dark:aria-expanded:hover:bg-muted/50 dark:aria-expanded:focus-visible:bg-muted/50"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onPointerEnter={prefetch}
-          onFocus={prefetch}
-          onClick={() => setOpen((o) => !o)}
-        >
-          {open ? LEAD_ROW.hide : LEAD_ROW.show}
-        </Button>
+        {hasFirstMessage && (
+          <>
+            <span aria-hidden="true" className="shrink-0 text-muted-foreground">
+              {" · "}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              // A disclosure, not a menu: no plate while it is open (a click would leave one), only on hover and on a
+              // keyboard focus.
+              className="shrink-0 text-[0.8125rem] aria-expanded:bg-transparent aria-expanded:hover:bg-muted aria-expanded:focus-visible:bg-muted dark:aria-expanded:hover:bg-muted/50 dark:aria-expanded:focus-visible:bg-muted/50"
+              aria-expanded={open}
+              aria-controls={panelId}
+              onPointerEnter={prefetch}
+              onFocus={prefetch}
+              onClick={() => setOpen((o) => !o)}
+            >
+              {open ? LEAD_ROW.hide : LEAD_ROW.show}
+            </Button>
+          </>
+        )}
       </div>
-      {open && (
+      {open && hasFirstMessage && (
         <div id={panelId} data-testid="first-message-panel" className="pb-3">
           <FirstMessagePanel agentRef={agent.ref} />
         </div>

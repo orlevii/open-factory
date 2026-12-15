@@ -17,6 +17,7 @@ import {
 } from "@/features/session/status-badge";
 import { UnsandboxedBadge } from "@/features/session/unsandboxed-badge";
 import { sessionOfSr } from "@/features/sessions/copy";
+import { displayLabel, type Labelled, labelId } from "@/features/sessions/label";
 import { isSession, SessionGlyph } from "@/features/sessions/session-glyph";
 import { formatCostTotal } from "@/features/usage/format";
 import { useLongPress } from "@/hooks/use-long-press";
@@ -84,12 +85,18 @@ function endedNote(a: AgentSummary, now: Date): string | null {
 }
 
 /** The display name; a spawned agent's or session's " · ab12" tail never truncates (S7 UI design §3), since it is
- *  what tells siblings apart: the head gives way first. */
-export function AgentName({ agent }: { agent: Pick<AgentSummary, "displayName" | "kind"> }) {
+ *  what tells siblings apart: the head gives way first. A session whose name repeats under its agent (`nameRepeats`,
+ *  from the server) adds its id after the name in muted text (`labelId`). */
+export function AgentName({
+  agent,
+}: {
+  agent: Pick<Labelled, "displayName" | "kind" | "session"> & { handle?: string };
+}) {
   const i =
     agent.kind === "ephemeral" || agent.kind === "session"
       ? agent.displayName.lastIndexOf(" · ")
       : -1;
+  const id = agent.handle === undefined ? null : labelId({ ...agent, handle: agent.handle });
   if (i <= 0) return <span className="block min-w-0 truncate">{agent.displayName}</span>;
   // The space before the dot ends the head, so a truncated head drops it with the cut text and the ellipsis is followed
   // by the dot alone ("Fa…· roadmap" with a hair of margin), not by a space as well; whole, the name reads as written.
@@ -103,7 +110,19 @@ export function AgentName({ agent }: { agent: Pick<AgentSummary, "displayName" |
       <span aria-hidden="true" className="ml-[0.15em] shrink-0 whitespace-pre">
         {tail}
       </span>
-      <span className="sr-only">{agent.displayName}</span>
+      {id !== null && (
+        <span
+          aria-hidden="true"
+          className="ml-[0.4em] shrink-0 whitespace-pre text-muted-foreground"
+        >
+          {id}
+        </span>
+      )}
+      <span className="sr-only">
+        {agent.handle === undefined
+          ? agent.displayName
+          : displayLabel({ ...agent, handle: agent.handle })}
+      </span>
     </span>
   );
 }

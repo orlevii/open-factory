@@ -1077,10 +1077,12 @@ test("the Started over row links the ended session", async () => {
   );
 });
 
-test("a Chief of Staff's Started over row names no place for the earlier conversation", async () => {
+test("a Chief of Staff's Started over row says the earlier conversation is kept, with Open it", async () => {
   const { container } = renderStartedOver(true);
   expect(await screen.findByRole("link", { name: "Open it" })).toBeInTheDocument();
-  expect(container.textContent).toBe("Started over by @or. Open it");
+  expect(container.textContent).toBe(
+    "Started over by @or. The earlier conversation is kept. Open it",
+  );
 });
 
 test("a reset stored before Start over says who started over, with no place and no link", async () => {

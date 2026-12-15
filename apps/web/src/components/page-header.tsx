@@ -60,7 +60,9 @@ export function PageHeader({
         {leading}
         <h1
           className={cn(
-            "font-heading text-base leading-5 font-semibold tracking-[-0.01em]",
+            // Archivo's space is 0.1875em (Geist's is 0.25em) and the tracking narrows it further, so the word gap
+            // is topped up by 0.0625em: a word space reads as wide as the body font's.
+            "font-heading text-base leading-5 font-semibold tracking-[-0.01em] [word-spacing:0.0625em]",
             // Give-way order: the meta name (it never takes room from the title), then a data title (to a
             // floor), then nothing else shrinks.
             // Below a 22rem header the floor drops to 1.5rem: at 320px a long name, the Hibernated badge and

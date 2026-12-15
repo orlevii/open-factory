@@ -1,6 +1,6 @@
 import { mentionOf } from "@brownie/shared/mentions";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import type { AgentRuntime } from "../agents/agent-runtime.ts";
+import { type AgentRuntime, SESSION_RESET_REFUSED } from "../agents/agent-runtime.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { testRef, UNKNOWN_REF } from "../test/principals.ts";
@@ -502,3 +502,69 @@ test.each(["restart", "start-over"])(
     await park(rt);
   },
 );
+
+// The web toast shows the server's sentence after "Couldn't start over @x:", so no refusal may come as a bare code.
+test("every start-over refusal has a readable message", async () => {
+  const seen: Record<string, { code: string; message: string }> = {};
+  const refuse = async (name: string, ref: string, status: number) => {
+    const r = await post(`/api/agents/${ref}/start-over`);
+    expect(r.statusCode, name).toBe(status);
+    seen[name] = r.json().error;
+  };
+
+  // Not errored: reset_not_allowed.
+  await refuse("not_errored", await t.refOf((await agent()).handle), 409);
+
+  // Mid-attempt: attempt_in_progress.
+  const attempt = await resumeErrored();
+  expect((await post(`/api/agents/${await t.refOf(attempt.handle)}/restart`)).statusCode).toBe(202);
+  await attempt.rt.settled();
+  await refuse("attempt_in_progress", await t.refOf(attempt.handle), 409);
+  lastProc(attempt.rt).emit(ev.session(), ev.turn(), ev.end());
+  await attempt.rt.settled();
+
+  // A human has the browser: taken_over.
+  const taken = await agent();
+  await send(taken.handle, "hi");
+  lastProc(taken.rt).emit(...ev.fullTurn());
+  await taken.rt.settled();
+  await taken.rt.beginTakeover({ by: orAgentMention, name: "Or Levi" });
+  await refuse("taken_over", await t.refOf(taken.handle), 409);
+  await taken.rt.endTakeover({ by: orAgentMention, reason: "agent_ended" });
+  await park(taken.rt);
+
+  // Being stopped: agent_start_failed.
+  const stopping = await agent();
+  await send(stopping.handle, "hi");
+  const p = lastProc(stopping.rt);
+  p.holdStop = true;
+  p.emit({ type: "error", source: "resume", message: "API Error: 500 overloaded" });
+  await stopping.rt.settled();
+  const stopped = stopping.rt.stop({ graceMs: 0 });
+  await refuse("agent_start_failed", await t.refOf(stopping.handle), 503);
+  p.releaseStop();
+  await stopped;
+
+  // Archived, then terminated.
+  const archived = await resumeErrored();
+  expect((await post(`/api/agents/${await t.refOf(archived.handle)}/archive`)).statusCode).toBe(
+    200,
+  );
+  await refuse("agent_archived", await t.refOf(archived.handle), 409);
+  const gone = await agent();
+  gone.rt.markTerminated({ committed: true });
+  await refuse("agent_terminated", await t.refOf(gone.handle), 409);
+
+  // A session's own (it can't start a new session) is a shared constant, not reachable without a forked session here.
+  const messages = [...Object.values(seen).map((e) => e.message), SESSION_RESET_REFUSED];
+  expect(Object.keys(seen)).toHaveLength(6);
+  for (const [name, { code, message }] of Object.entries(seen)) {
+    expect(message, name).not.toBe(code);
+  }
+  for (const message of messages) {
+    expect(message).toMatch(/^[A-Z@]/);
+    expect(message).toMatch(/\.$/);
+    expect(message).not.toContain("_");
+    expect(message).toContain(" ");
+  }
+});

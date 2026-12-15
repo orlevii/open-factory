@@ -1,1 +1,6 @@
-<!doctype html><title>client</title><h1>client origin</h1>
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<link rel=manifest href="/manifest.webmanifest"><link rel=apple-touch-icon href="/icon-192.png"><meta name=apple-mobile-web-app-capable content=yes>
+<title>Spike client</title><body style="font:16px system-ui;margin:16px"><h2>Client shell (one installed app)</h2>
+<p>Install / Add to Home Screen from THIS page, then open each workspace inside the app.</p>
+<p><a href="/w/a/">Workspace A</a> · <a href="/w/b/">Workspace B</a></p><p id=m></p>
+<script>document.getElementById("m").textContent = (matchMedia("(display-mode: standalone)").matches || navigator.standalone) ? "running installed" : "browser tab";</script>

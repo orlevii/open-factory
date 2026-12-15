@@ -1,0 +1,11 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Add server</title>
+<body style="font:16px system-ui;margin:16px;max-width:420px"><h2>Add server</h2>
+<form id=f style="display:grid;gap:8px"><input name=id placeholder="id (a, b…)" required><input name=url placeholder="https://server" required><input name=email placeholder=email required><input name=password type=password placeholder=password required><button>Sign in &amp; add</button></form><pre id=out></pre>
+<script>
+f.onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(f)); const url = v.url.replace(/\/$/, "");
+  const st = await (await fetch(url + "/api/status")).json();
+  const r = await fetch(url + "/api/auth/sign-in/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: v.email, password: v.password }) });
+  const token = r.headers.get("set-auth-token"); if (!token) { out.textContent = "sign-in failed " + r.status; return; }
+  const all = JSON.parse(localStorage.getItem("servers") ?? "{}"); all[v.id] = { url, token }; localStorage.setItem("servers", JSON.stringify(all));
+  out.innerHTML = `added ${v.id} (server version ${st.version}) → <a href="/s/${v.id}/">open</a>`; };
+</script>

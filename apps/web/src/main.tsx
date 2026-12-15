@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { startInstallWatch } from "./features/install/install-state";
 import { installInputModality } from "./lib/input-modality";
 import { createQueryClient } from "./lib/query-client";
+import { isHosted } from "./lib/runtime-config";
 import { registerServiceWorker } from "./lib/service-worker";
 import { initTheme } from "./lib/theme";
 import { createAppRouter } from "./router";
@@ -27,4 +28,5 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-registerServiceWorker();
+// The hosted client shell owns the service workers (one per workspace scope).
+if (!isHosted) registerServiceWorker();

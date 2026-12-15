@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { type AnyRouter, createRouter, type RouterHistory } from "@tanstack/react-router";
 import { AppPending, NotFound, RouteError } from "./components/route-states";
+import { runtimeConfig } from "./lib/runtime-config";
 import { routeTree } from "./routeTree.gen";
 
 export function createAppRouter(
@@ -11,6 +12,7 @@ export function createAppRouter(
 ) {
   const router = createRouter({
     routeTree: tree,
+    basepath: runtimeConfig.basePath,
     // `router` is filled in below; beforeLoad hooks (sheet redirects) need the live instance.
     context: { queryClient, router: undefined as unknown as AnyRouter },
     history,

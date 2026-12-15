@@ -2,7 +2,7 @@
 // Serves ./public. /w/<id>/... falls back to public/w/index.html is NOT used; each scope has its own dir.
 
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -23,8 +23,15 @@ if (!existsSync(keysFile)) {
   );
 }
 const keys = JSON.parse(await readFile(keysFile, "utf8"));
+const buildsDir = process.argv[4] ?? "/tmp/dev-spike-client/builds";
 const subs = { a: null, b: null };
 const types = {
+  ".css": "text/css",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ico": "image/x-icon",
+  ".map": "application/json",
+  ".txt": "text/plain",
   ".html": "text/html",
   ".js": "text/javascript",
   ".json": "application/json",
@@ -32,6 +39,12 @@ const types = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
 };
+// PNG icons are rendered on request so no binary is committed.
+const resvg = createRequire(new URL("../../apps/web/package.json", import.meta.url))(
+  "@resvg/resvg-js",
+);
+const iconSvg = (n) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}" viewBox="0 0 100 100"><rect width="100" height="100" fill="#15171A"/><circle cx="50" cy="50" r="34" fill="#C0702A"/></svg>`;
 const body = (req) =>
   new Promise((r) => {
     let s = "";
@@ -44,6 +57,7 @@ createServer(async (req, res) => {
   const m = url.pathname.match(/^\/(key|sub|send)\/(a|b)$/);
   if (m) {
     const [, op, id] = m;
+    const signer = keys[url.searchParams.get("as") ?? id]; // ?as=b signs a push for scope a with b's key (negative test)
     res.setHeader("content-type", "application/json");
     if (op === "key") return res.end(JSON.stringify({ key: keys[id].publicKey }));
     if (op === "sub") {
@@ -82,6 +96,39 @@ createServer(async (req, res) => {
         JSON.stringify({ error: String(e.message), status: e.statusCode, body: e.body }),
       );
     }
+  }
+  // Release builds live under /builds/<version>/; /builds/index.json lists them (main is always the fallback).
+  if (url.pathname === "/builds/index.json") {
+    const names = (await readdir(buildsDir)).filter((n) => n !== "index.json");
+    res.setHeader("content-type", "application/json");
+    return res.end(
+      JSON.stringify({ releases: names.filter((n) => n !== "main"), main: names.includes("main") }),
+    );
+  }
+  const bm = url.pathname.match(/^\/builds\/(.+)$/);
+  if (bm && !bm[1].includes("..")) {
+    try {
+      const data = await readFile(path.join(buildsDir, bm[1]));
+      res.setHeader("content-type", types[path.extname(bm[1])] ?? "application/octet-stream");
+      return res.end(data);
+    } catch {
+      res.statusCode = 404;
+      return res.end("not found");
+    }
+  }
+  // Every /s/<id>/... URL is the client shell (SPA fallback).
+  if (/^\/s\/[^/]+\//.test(url.pathname)) {
+    res.setHeader("content-type", "text/html");
+    return res.end(await readFile(path.join(root, "shell.html")));
+  }
+  const ic = url.pathname.match(/^\/icon-(192|512)\.png$/);
+  if (ic) {
+    res.setHeader("content-type", "image/png");
+    return res.end(
+      new resvg.Resvg(iconSvg(+ic[1]), { fitTo: { mode: "width", value: +ic[1] } })
+        .render()
+        .asPng(),
+    );
   }
   let p = path.join(root, decodeURIComponent(url.pathname));
   if (!p.startsWith(root)) {

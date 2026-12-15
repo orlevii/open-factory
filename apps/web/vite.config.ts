@@ -6,6 +6,8 @@ import { defineConfig } from "vitest/config";
 import { pwaIcons } from "./vite/pwa-icons";
 
 export default defineConfig({
+  // Hosted client app: each release is built with its own asset base (for example /builds/0.0.1/).
+  base: process.env.BROWNIE_WEB_BASE ?? "/",
   plugins: [
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),

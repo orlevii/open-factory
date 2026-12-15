@@ -13,6 +13,12 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Where calls go and who they are: empty for the same-origin web app; the hosted client app sets both once per
+ * workspace (an absolute server URL and that server's bearer token).
+ */
+export const apiConfig: { baseUrl: string; token?: () => string | undefined } = { baseUrl: "" };
+
 export interface ApiFetchOptions<T> {
   baseUrl?: string;
   token?: string;
@@ -31,10 +37,11 @@ export async function apiFetch<T>(path: string, opts: ApiFetchOptions<T>): Promi
     throw new Error("apiFetch takes body or text, not both");
   }
   const headers = new Headers();
-  if (opts.token) headers.set("authorization", `Bearer ${opts.token}`);
+  const token = opts.token ?? apiConfig.token?.();
+  if (token) headers.set("authorization", `Bearer ${token}`);
   if (opts.body !== undefined) headers.set("content-type", "application/json");
   if (opts.text !== undefined) headers.set("content-type", "text/plain; charset=utf-8");
-  const res = await (opts.fetchImpl ?? fetch)(`${opts.baseUrl ?? ""}${path}`, {
+  const res = await (opts.fetchImpl ?? fetch)(`${opts.baseUrl ?? apiConfig.baseUrl}${path}`, {
     method: opts.method ?? "GET",
     headers,
     body:
@@ -43,7 +50,8 @@ export async function apiFetch<T>(path: string, opts: ApiFetchOptions<T>): Promi
         : opts.body === undefined
           ? undefined
           : JSON.stringify(opts.body),
-    credentials: "include",
+    // A hosted client talks to another origin with a bearer token: no cookies (and no CORS credentials mode).
+    credentials: (opts.baseUrl ?? apiConfig.baseUrl) ? "omit" : "include",
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
   const text = await res.text();

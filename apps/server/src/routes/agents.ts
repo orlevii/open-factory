@@ -26,6 +26,7 @@ import {
   restartAgentBodySchema,
   restartAgentResponseSchema,
   sessionInfoSchema,
+  sessionListQuerySchema,
   sessionListSchema,
   startSessionBodySchema,
   stopCronsResponseSchema,
@@ -288,11 +289,17 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     },
   );
 
-  // B3 §10: a parent's Sessions section: live by latest activity, archived newest end first, deleted ones left out.
+  // Spec §7.1: a page of an agent's live or ended sessions, searchable, with the counts of both; deleted ones are left out.
   app.get(
     "/api/agents/:ref/sessions",
-    { schema: { params: refParams, response: { 200: sessionListSchema } } },
-    async (req) => app.agents.sessionList(req.params.ref, req.viewer),
+    {
+      schema: {
+        params: refParams,
+        querystring: sessionListQuerySchema,
+        response: { 200: sessionListSchema },
+      },
+    },
+    async (req) => app.agents.sessionList(req.params.ref, req.viewer, req.query),
   );
 
   // Spec §7: who started a session (the `started_by` column, whoever wrote first), when and from where, and its first

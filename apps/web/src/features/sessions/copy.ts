@@ -238,7 +238,7 @@ export const SESSIONS_SECTION = {
 
 /** How an archived row says it ended, short (design §9): "handed back", "ended by Or", "ended with @of-cpo". */
 export function shortHow(
-  row: { endedHow?: SessionEndedHow; endedByName?: string },
+  row: { endedHow?: SessionEndedHow | "was_main"; endedByName?: string },
   parentHandle: string,
 ): string {
   switch (row.endedHow) {

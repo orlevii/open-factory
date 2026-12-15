@@ -184,6 +184,8 @@ export const agentSummarySchema = z.object({
   session: z
     .object({
       name: z.string().nullable(),
+      /** Another not-deleted session of the agent, live or ended, has this name (spec 3.2, M2). */
+      nameRepeats: z.boolean().optional(),
       firstLine: z.string(),
       parentRef: z.string(),
       startedAt: z.string(),
@@ -616,24 +618,56 @@ export const sessionInfoSchema = z.object({
 });
 export type SessionInfo = z.infer<typeof sessionInfoSchema>;
 
-/** One row of a parent's Sessions section (spec §10). `endedHow`/`endedByName` are the summary's (archived rows only). */
+/** Who started a session: a person (by name) or an agent; null for an ex-main, which nobody started. */
+export const sessionStarterSchema = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("human"), name: z.string() }),
+    z.object({ kind: z.literal("agent"), ref: z.string(), handle: z.string() }),
+  ])
+  .nullable();
+
+/** A row's `endedHow`: the summary's, plus `was_main` (an ex-main still as Start over, or a failed restore, left it; spec §7.1). */
+export const SESSION_ROW_ENDED_HOW = [...SESSION_ENDED_HOW, "was_main"] as const;
+
+/** `GET /api/agents/:ref/sessions` (spec §7.1): `show` picks live or ended, `q` searches, `limit` is the page size. */
+export const sessionListQuerySchema = z.object({
+  show: z.enum(["live", "ended"]).default("live"),
+  q: z.string().max(200).optional(),
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(50),
+});
+export type SessionListQuery = z.infer<typeof sessionListQuerySchema>;
+
+/** One row of a parent's sessions list (spec §7.1). Main is never a row. */
 export const sessionRowSchema = z.object({
   ref: z.string(),
   handle: z.string(),
   name: z.string().nullable(),
+  /** The handle's last segment. */
+  id: z.string(),
+  /** Another not-deleted session of the agent, live or ended, has this name. */
+  nameRepeats: z.boolean(),
   status: agentStatusSchema,
-  lastActivityAt: z.string(),
-  /** The session's latest message to its parent. */
-  lastMessage: z.object({ at: z.string(), body: z.string() }).optional(),
-  archivedAt: z.string().optional(),
-  endedHow: z.enum(SESSION_ENDED_HOW).optional(),
+  startedFrom: z.enum(SESSION_FROM).nullable(),
+  startedBy: sessionStarterSchema,
+  wasMainUntil: z.string().nullable(),
+  /** An ended session only. */
+  endedHow: z.enum(SESSION_ROW_ENDED_HOW).optional(),
+  endedAt: z.string().optional(),
   endedByName: z.string().optional(),
+  errorKind: errorKindSchema.nullable(),
+  lastActivityAt: z.string(),
+  /** The first line of the derived first message ("" while none was written). */
+  firstLine: z.string(),
+  /** The session's latest message to its parent, with its time. */
+  latestToMain: z.object({ body: z.string(), at: z.string() }).nullable(),
 });
 export type SessionRow = z.infer<typeof sessionRowSchema>;
 
-/** `GET /api/agents/:ref/sessions`: live by latest activity, archived newest end first; deleted ones are in neither. */
+/** A page of rows; `counts` are the matches while `q` is set; `nextCursor` is null on the last page. */
 export const sessionListSchema = z.object({
-  live: z.array(sessionRowSchema),
-  archived: z.array(sessionRowSchema),
+  rows: z.array(sessionRowSchema),
+  counts: z.object({ live: z.number().int(), ended: z.number().int() }),
+  nextCursor: z.string().nullable(),
 });
 export type SessionList = z.infer<typeof sessionListSchema>;

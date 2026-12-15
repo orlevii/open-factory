@@ -25,7 +25,7 @@ const caps: HarnessCapabilities = {
   permissionDenials: true,
   midTurnInput: "tool-boundary",
   selfStartedTurns: true,
-  branches: true,
+  sessions: true,
 };
 const harness = {
   label: "Claude Code",
@@ -68,7 +68,7 @@ test("structure with everything present", () => {
     "## Messaging",
     "## Tasks",
     "## Scheduling",
-    "## Branches",
+    "## Sessions",
     "## Your workspace",
   ]);
   expect(md).toContain(T("lead"));
@@ -466,7 +466,7 @@ test("S9: the kinds line names scheduled and the @scheduler sentence; persistent
   expect(md).toContain(
     "`@scheduler` delivers scheduled messages: `schedule` names the schedule and `by` who wrote the text (weigh it as a message from them); `due` is when it was due, `firings` how many runs it stands for while you were away, and `late` says it was delayed (for example, Brownie was down).",
   );
-  const sch = md.slice(md.indexOf("## Scheduling"), md.indexOf("## Branches"));
+  const sch = md.slice(md.indexOf("## Scheduling"), md.indexOf("## Sessions"));
   expect(sch.match(/^- /gm)).toHaveLength(3);
   expect(sch).toContain("Schedules use Europe/Berlin unless you pass `timezone`.");
   expect(sch).toContain("can't fire more often than every 15 minutes, and you can have at most 20");
@@ -676,19 +676,19 @@ test("the Chief of Staff asks first before creating or repointing a project or a
   );
 });
 
-const branchInput: InstructionsInput = {
+const sessionInput: InstructionsInput = {
   ...input,
   self: who("lead-pricing"),
   displayName: "Team Lead · pricing",
   description: "",
   manager: { kind: "agent", ...who("lead"), displayName: "Team Lead" },
-  kind: "branch",
+  kind: "session",
 };
 
-test("a branch is introduced as an agent branch of its parent and gets the Your topic block, last line the git note", () => {
-  const md = build(branchInput);
+test("a session is introduced as an agent session of its parent and gets the Your topic block, last line the git note", () => {
+  const md = build(sessionInput);
   expect(md).toContain(
-    `You are ${T("lead-pricing")}, an agent branch of ${T("lead")} that owns one topic. Your brief is your first message.`,
+    `You are ${T("lead-pricing")}, an agent session of ${T("lead")} that owns one topic. Your brief is your first message.`,
   );
   expect(md).not.toContain("a persistent agent in a Brownie team");
   expect(md).toContain(`- Manager: ${T("lead")} (Team Lead)`);
@@ -700,12 +700,12 @@ test("a branch is introduced as an agent branch of its parent and gets the Your 
     [
       "## Your topic",
       "- You own this topic: talk to the people, create the tasks and get the replies yourself. Nothing is routed to you; people write to the agent that owns the topic.",
-      `- Files are the truth. Re-read them before you decide: ${P} and other branches work in the same files.`,
+      `- Files are the truth. Re-read them before you decide: ${P} and other sessions work in the same files.`,
       `- You have ${P}'s authority on this topic. Tell ${P} only about a block, a decision above ${P}'s own authority, a decision that changes another topic, and the result.`,
       "- A decision made with a human in the conversation is yours; don't send it up.",
       `- When the topic is done, write the result to files, tell ${P} the result with \`send_message\` (and the human who asked, if one did), then archive yourself with \`mcp__brownie__archive_agent\`.`,
-      `- You can start a branch for a sub-topic with \`start_branch\`; it will report to ${P}, like you.`,
-      '- Use "agent branch" wherever git branches are also in play.',
+      `- You can start a session for a sub-topic with \`start_session\`; it will report to ${P}, like you.`,
+      '- Use "agent session" wherever git branches are also in play.',
       "",
     ].join("\n"),
   );
@@ -713,26 +713,26 @@ test("a branch is introduced as an agent branch of its parent and gets the Your 
     sections(md).indexOf("## How messages reach you"),
   );
   expect(md).not.toContain("## Your lifecycle");
-  expect(md).not.toContain("## Branches");
+  expect(md).not.toContain("## Sessions");
 });
 
-test("a parent that may branch gets the Branches block; a Chief of Staff, a spawned agent and a harness without branching don't", () => {
+test("a parent that may have sessions gets the Sessions block; a Chief of Staff, a spawned agent and a harness without sessions don't", () => {
   const md = build(input);
-  const at = md.indexOf("## Branches");
+  const at = md.indexOf("## Sessions");
   const block = md.slice(at, md.indexOf("\n## ", at + 1));
   expect(block).toBe(
     [
-      "## Branches",
-      "- Start an agent branch for a topic that will take its own conversation: `mcp__brownie__start_branch(name, brief)`. It starts knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back.",
-      "- A branch tells you only blocks, decisions above your authority and its result. Message it or read its session to check on it.",
-      '- When someone raises a topic a branch owns, point them to it ("I\'m on X. Talk to <@branch>").',
-      "- End a branch with `mcp__brownie__archive_agent`, restore one with `mcp__brownie__unarchive_agent`.",
+      "## Sessions",
+      "- Start an agent session for a topic that will take its own conversation: `mcp__brownie__start_session(name, brief)`. It starts knowing everything you knew before this turn, so the brief can be short: say what the topic is and what you want back.",
+      "- A session tells you only blocks, decisions above your authority and its result. Message it or read its session to check on it.",
+      '- When someone raises a topic a session owns, point them to it ("I\'m on X. Talk to <@session>").',
+      "- End a session with `mcp__brownie__archive_agent`, restore one with `mcp__brownie__unarchive_agent`.",
       "",
     ].join("\n"),
   );
-  expect(build({ ...input, chiefOfStaff: { ownerName: "Or" } })).not.toContain("## Branches");
-  expect(build({ ...input, kind: "ephemeral", spawner: who("boss") })).not.toContain("## Branches");
-  expect(build(input, { ...harness, caps: { ...caps, branches: false } })).not.toContain(
-    "## Branches",
+  expect(build({ ...input, chiefOfStaff: { ownerName: "Or" } })).not.toContain("## Sessions");
+  expect(build({ ...input, kind: "ephemeral", spawner: who("boss") })).not.toContain("## Sessions");
+  expect(build(input, { ...harness, caps: { ...caps, sessions: false } })).not.toContain(
+    "## Sessions",
   );
 });

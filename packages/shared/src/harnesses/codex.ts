@@ -22,7 +22,7 @@ export const CODEX: HarnessMeta = {
     midTurnInput: "steer",
     selfStartedTurns: false,
     // B0 passed on the real backend (2026-12-10, spike doc "Real backend").
-    branches: true,
+    sessions: true,
   },
   runtimes: ["docker", "local"],
   localRisk: "codex-local",

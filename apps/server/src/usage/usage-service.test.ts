@@ -44,7 +44,7 @@ type AgentFixture = {
   id: string;
   handle: string;
   displayName: string;
-  kind: "persistent" | "ephemeral" | "branch";
+  kind: "persistent" | "ephemeral" | "session";
   reportsTo?: string;
   archived?: boolean;
   terminated?: boolean;
@@ -64,14 +64,14 @@ const AGENTS: AgentFixture[] = [
     id: "a-br1",
     handle: "lead-pricing",
     displayName: "Lead · pricing",
-    kind: "branch",
+    kind: "session",
     reportsTo: "a-lead",
   },
-  // spawned by the branch: it rolls into lead's total too (I2)
+  // spawned by the session: it rolls into lead's total too (I2)
   {
     id: "a-brkid",
     handle: "brkid",
-    displayName: "Branch kid",
+    displayName: "Session kid",
     kind: "ephemeral",
     reportsTo: "a-br1",
   },
@@ -147,7 +147,7 @@ turn("a-lead", "2026-07-01T10:00:00Z", 1_000_000);
 turn("a-kid1", "2026-11-19T12:00:00Z", 2_000_000, { task: "task1" });
 turn("a-kid1", "2026-11-05T12:00:00Z", 400_000, { cred: "c-b", model: "claude-sonnet" });
 turn("a-kid2", "2026-11-10T12:00:00Z", 3_000_000, { task: "task1" });
-// a branch of lead: its usage names lead as its spawner and rolls into lead's total (Q77)
+// a session of lead: its usage names lead as its spawner and rolls into lead's total (Q77)
 turn("a-br1", "2026-11-19T14:00:00Z", 1_250_000);
 turn("a-brkid", "2026-11-19T15:00:00Z", 650_000);
 turn("a-dev", "2026-11-19T13:00:00Z", 5_000_000, { task: "task2" });
@@ -237,13 +237,13 @@ function windowDays(days: UsageDays): string[] {
   );
 }
 const byId = new Map(AGENTS.map((a) => [a.id, a]));
-/** A persistent agent's spawned agents and branches, and those its branches spawned (I2). */
+/** A persistent agent's spawned agents and sessions, and those its sessions spawned (I2). */
 const childrenOf = (id: string): string[] => {
   const direct = AGENTS.filter((a) => a.kind !== "persistent" && a.reportsTo === id);
-  const viaBranch = AGENTS.filter((a) =>
-    direct.some((d) => d.kind === "branch" && a.kind !== "persistent" && a.reportsTo === d.id),
+  const viaSession = AGENTS.filter((a) =>
+    direct.some((d) => d.kind === "session" && a.kind !== "persistent" && a.reportsTo === d.id),
   );
-  return [...direct, ...viaBranch].map((a) => a.id);
+  return [...direct, ...viaSession].map((a) => a.id);
 };
 const scopeOf = (id: string) =>
   byId.get(id)?.kind === "persistent" ? [id, ...childrenOf(id)] : [id];
@@ -401,7 +401,7 @@ test("a spawner's total is own plus spawned and excludes its persistent reports"
   expect(r.agents.find((a) => a.handle === "gone")?.archived).toBe(true);
 });
 
-test("the top-level rows' totals add up to the team total, an agent spawned by a branch included (I2)", async () => {
+test("the top-level rows' totals add up to the team total, an agent spawned by a session included (I2)", async () => {
   for (const days of [7, 30, 90] as const) {
     const r = await usage.agents({ kind: "calendar", days }, SYSTEM);
     const tops = r.agents.filter((a) => a.kind === "persistent" || !a.spawner);
@@ -550,28 +550,28 @@ test("agent(lead, 30): spawner scope, by model, by task, spawned", async () => {
     {
       ref: testRef("a-brkid"),
       handle: "brkid",
-      displayName: "Branch kid",
+      displayName: "Session kid",
       terminated: false,
       ...reference((s) => pred(s) && s.agentId === "a-brkid"),
     },
   ]);
 });
 
-test("a branch's usage row is kind branch and names its parent as spawner, and its page's kind is branch", async () => {
+test("a session's usage row is kind session and names its parent as spawner, and its page's kind is session", async () => {
   const r = await usage.agents({ kind: "calendar", days: 30 }, SYSTEM);
   const br = r.agents.find((a) => a.handle === "lead-pricing");
   expect(br).toMatchObject({
-    kind: "branch",
+    kind: "session",
     spawner: { ref: testRef("a-lead"), handle: "lead" },
     own: { turns: 1, costUsd: 1.25 },
   });
   expect(br?.spawned).toBeUndefined();
   const page = await usage.agent(await refOfHandle(t.db, "lead-pricing"), 30);
-  expect(page?.agent.kind).toBe("branch");
+  expect(page?.agent.kind).toBe("session");
   expect(page?.total.turns).toBe(1);
 });
 
-test("a deleted branch is shown by its display name with deleted: true, never its ~ref handle", async () => {
+test("a deleted session is shown by its display name with deleted: true, never its ~ref handle", async () => {
   const ref = await refOfHandle(t.db, "lead-pricing");
   await t.sql`update principals set handle = ${`~${ref}`} where ref = ${ref}`;
   await t.sql`update agents set deleted_at = now() where id = 'a-br1'`;

@@ -10,10 +10,10 @@ import { z } from "zod";
 import { notify } from "@/components/ui/toaster";
 import * as api from "@/features/agents/api";
 import { restartOutcomeText, showRestartConfirm } from "@/features/agents/restart-confirm";
-import { showArchiveConfirm } from "@/features/branches/archive-confirm";
-import { endedToast } from "@/features/branches/copy";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { agentDetailQueryOptions, postRestart } from "@/features/session/api";
+import { showArchiveConfirm } from "@/features/sessions/archive-confirm";
+import { endedToast } from "@/features/sessions/copy";
 
 /**
  * An agent's lifecycle actions (U4 §6.5): Archive and Restore. They run from
@@ -44,8 +44,8 @@ export type AgentKey = Pick<AgentSummary, "ref" | "handle">;
 const refresh = (qc: QueryClient, ref: string) =>
   Promise.all([
     qc.invalidateQueries({ queryKey: ["agents"] }),
-    // A parent's Branches section (an ended or restored branch moves between its groups).
-    qc.invalidateQueries({ queryKey: ["branches"] }),
+    // A parent's Sessions section (an ended or restored session moves between its groups).
+    qc.invalidateQueries({ queryKey: ["sessions"] }),
     qc.invalidateQueries({ queryKey: ["agent", ref] }),
     qc.invalidateQueries({ queryKey: agentConfigQueryOptions(ref).queryKey, exact: true }),
   ]);
@@ -64,20 +64,20 @@ async function pendingNote(qc: QueryClient, ref: string): Promise<string> {
 
 /** What an archive is, for its confirm and toast. */
 export type ArchiveAs =
-  /** An agent, which may have branches: the parent confirm and "Archived @handle.". */
+  /** An agent, which may have sessions: the parent confirm and "Archived @handle.". */
   | { kind: "agent" }
-  /** A live branch being ended: its own confirm and "Ended <name>" (its name, not the handle). */
-  | { kind: "branch"; name: string };
+  /** A live session being ended: its own confirm and "Ended <name>" (its name, not the handle). */
+  | { kind: "session"; name: string };
 const AS_AGENT: ArchiveAs = { kind: "agent" };
 
-const confirmData = z.object({ branches: z.array(z.string()), working: z.array(z.string()) });
+const confirmData = z.object({ sessions: z.array(z.string()), working: z.array(z.string()) });
 
 /**
  * Archives the agent and toasts "Archived @handle." with Undo. Today's behaviour has no confirmation;
  * `confirm`, when given, is asked first and a false answer cancels. A 409 `confirm_required` (the archive would
- * end live branches or working spawned agents too) opens the lost-work confirm; its button re-posts with
- * `confirm: true`. `as` says which confirm and toast: an agent (the parent confirm, which names its branches) by
- * default, or a live branch being ended (its own confirm, "Ended <name>").
+ * end live sessions or working spawned agents too) opens the lost-work confirm; its button re-posts with
+ * `confirm: true`. `as` says which confirm and toast: an agent (the parent confirm, which names its sessions) by
+ * default, or a live session being ended (its own confirm, "Ended <name>").
  */
 export async function archiveAgent(
   agent: AgentKey & { displayName?: string },
@@ -105,7 +105,7 @@ export async function archiveAgent(
       onArchived?.();
       onChanged?.();
       notify({
-        text: as.kind === "branch" ? endedToast(as.name) : `Archived @${handle}.`,
+        text: as.kind === "session" ? endedToast(as.name) : `Archived @${handle}.`,
         // A failure throws to the toaster, which toasts the server's message.
         undo: async () => {
           await api.unarchiveAgent(ref);
@@ -124,8 +124,8 @@ export async function archiveAgent(
     showArchiveConfirm({
       ref,
       handle,
-      name: as.kind === "branch" ? as.name : (agent.displayName ?? handle),
-      kind: as.kind === "branch" ? "branch" : "parent",
+      name: as.kind === "session" ? as.name : (agent.displayName ?? handle),
+      kind: as.kind === "session" ? "session" : "parent",
       ...lists,
       fresh,
       confirm: async () => {
@@ -172,7 +172,7 @@ export async function restoreAgent(
   }: {
     inline?: boolean;
     onChanged?: () => void;
-    /** An inline Restore of a branch whose parent was archived meanwhile (409 `parent_archived`): the view says it itself. */
+    /** An inline Restore of a session whose parent was archived meanwhile (409 `parent_archived`): the view says it itself. */
     onParentArchived?: (parentRef: string) => void;
   } = {},
 ): Promise<string | undefined> {

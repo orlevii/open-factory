@@ -56,7 +56,7 @@ beforeEach(() => {
     "GET /api/library/skills": () => json(lib),
     "GET /api/agents?ended=exclude": () => json({ agents: live, running: { count: 0 } }),
     "GET /api/agents?ended=only": () => json({ agents: ended, more: false, running: { count: 0 } }),
-    "GET /api/agents?ended=branches": () =>
+    "GET /api/agents?ended=sessions": () =>
       json({ agents: [], more: false, running: { count: 0 } }),
     "GET /api/tasks?": validQuery(taskListQuerySchema, (_b, url) => {
       const q = new URL(url, "http://x").searchParams;
@@ -285,36 +285,36 @@ test.each(["chat", "session"] as const)(
   },
 );
 
-const branchOn = (over: Parameters<typeof agentSummary>[0] = {}) => ({
+const sessionOn = (over: Parameters<typeof agentSummary>[0] = {}) => ({
   handle: "dev",
   displayName: "Dev agent",
-  branching: "offered" as const,
+  sessions: "offered" as const,
   ...over,
 });
 const parentSummary = () => agentSummary({ handle: "of-cpo", displayName: "Factory CPO" });
-const branchSummary = () =>
-  branchOn({
-    kind: "branch",
-    branch: {
+const sessionSummary = () =>
+  sessionOn({
+    kind: "session",
+    session: {
       name: "pricing",
-      briefLine: "look at pricing",
+      firstLine: "look at pricing",
       parentRef: refFor("of-cpo"),
       startedAt: "2026-12-10T10:00:00.000Z",
       parentArchived: false,
     },
   });
 
-test("the palette offers Branch @dev… on the open agent, which opens the New branch sheet", async () => {
-  const a = branchOn();
+test("the palette offers New session for @dev… on the open agent, which opens the New session sheet", async () => {
+  const a = sessionOn();
   api.on("GET /api/agents?ended=exclude", () =>
     json({ agents: [agentSummary(a)], running: { count: 0 } }),
   );
   api.on(`GET /api/agents/${refFor("dev")}`, () => json(detail(a)));
   const { actions } = await openOn(`/agents/${refFor("dev")}/chat`, "Message to Dev agent");
-  await userEvent.click(within(actions).getByRole("option", { name: "Branch @dev…" }));
+  await userEvent.click(within(actions).getByRole("option", { name: "New session for @dev…" }));
   await waitFor(() =>
     expect(getSheetState().parent).toMatchObject({
-      kind: "new-branch",
+      kind: "new-session",
       sourceRef: refFor("dev"),
       parentRef: refFor("dev"),
     }),
@@ -322,23 +322,23 @@ test("the palette offers Branch @dev… on the open agent, which opens the New b
   act(() => closeSheet());
 });
 
-// The server owns who can branch (no `branching` on a Chief of Staff or a spawned agent); the client draws only
+// The server owns who can start sessions (no `sessions` on a Chief of Staff or a spawned agent); the client draws only
 // what it is given, so these carry none. An archived page has no composer here to open the palette on; the header and menu tests cover the archived rule.
 test.each([
-  ["a Chief of Staff", { chiefOfStaff: true, branching: undefined }],
-  ["a spawned agent", { kind: "ephemeral" as const, branching: undefined }],
-])("the palette offers no Branch on %s", async (_n, over) => {
-  const a = branchOn(over);
+  ["a Chief of Staff", { chiefOfStaff: true, sessions: undefined }],
+  ["a spawned agent", { kind: "ephemeral" as const, sessions: undefined }],
+])("the palette offers no Session on %s", async (_n, over) => {
+  const a = sessionOn(over);
   api.on("GET /api/agents?ended=exclude", () =>
     json({ agents: [agentSummary(a)], running: { count: 0 } }),
   );
   api.on(`GET /api/agents/${refFor("dev")}`, () => json(detail(a)));
   const { actions } = await openOn(`/agents/${refFor("dev")}/chat`, "Message to Dev agent");
-  expect(within(actions).queryByRole("option", { name: /^Branch/ })).toBeNull();
+  expect(within(actions).queryByRole("option", { name: /^Session/ })).toBeNull();
 });
 
-test("the palette's Configure on a branch reads Configure @of-cpo and opens @of-cpo's Configure", async () => {
-  const a = branchSummary();
+test("the palette's Configure on a session reads Configure @of-cpo and opens @of-cpo's Configure", async () => {
+  const a = sessionSummary();
   api.on("GET /api/agents?ended=exclude", () =>
     json({ agents: [agentSummary(a), parentSummary()], running: { count: 0 } }),
   );
@@ -351,8 +351,8 @@ test("the palette's Configure on a branch reads Configure @of-cpo and opens @of-
   );
 });
 
-test("the palette's Configure on a branch falls back to the ended list for an archived parent", async () => {
-  const a = branchSummary();
+test("the palette's Configure on a session falls back to the ended list for an archived parent", async () => {
+  const a = sessionSummary();
   api.on("GET /api/agents?ended=exclude", () =>
     json({ agents: [agentSummary(a)], running: { count: 0 } }),
   );
@@ -754,16 +754,16 @@ test("Skills: a kit-bundled row is labelled 'kit k1'", async () => {
   expect(within(group).getByText("kit k1")).toBeInTheDocument();
 });
 
-test("the palette finds an archived branch under its name, under Archived, with the subtitle Archived · Factory CPO", async () => {
+test("the palette finds an archived session under its name, under Archived, with the subtitle Archived · Factory CPO", async () => {
   const parent = parentSummary();
-  const branch = agentSummary({
+  const session = agentSummary({
     handle: "of-cpo-pricing",
     displayName: "Factory CPO · pricing",
-    kind: "branch",
+    kind: "session",
     archivedAt: "2026-12-03T10:00:00.000Z",
-    branch: {
+    session: {
       name: "pricing",
-      briefLine: "look at pricing",
+      firstLine: "look at pricing",
       parentRef: parent.ref,
       startedAt: "2026-12-01T10:00:00.000Z",
       parentArchived: false,
@@ -773,8 +773,8 @@ test("the palette finds an archived branch under its name, under Archived, with 
   api.on("GET /api/agents?ended=exclude", () =>
     json({ agents: [...live, parent], running: { count: 0 } }),
   );
-  api.on("GET /api/agents?ended=branches", () =>
-    json({ agents: [branch], more: false, running: { count: 0 } }),
+  api.on("GET /api/agents?ended=sessions", () =>
+    json({ agents: [session], more: false, running: { count: 0 } }),
   );
   const { dialog, input } = await openFromInput();
   await userEvent.type(input, "pricing");
@@ -785,16 +785,16 @@ test("the palette finds an archived branch under its name, under Archived, with 
   expect(options(dialog)[0]).toContain("pricing");
 });
 
-test("an archived branch's row wears its parent's face, dimmed as an ended chip is", async () => {
+test("an archived session's row wears its parent's face, dimmed as an ended chip is", async () => {
   const parent = parentSummary();
-  const branch = agentSummary({
+  const session = agentSummary({
     handle: "of-cpo-pricing",
     displayName: "Factory CPO · pricing",
-    kind: "branch",
+    kind: "session",
     archivedAt: "2026-12-03T10:00:00.000Z",
-    branch: {
+    session: {
       name: "pricing",
-      briefLine: "look at pricing",
+      firstLine: "look at pricing",
       parentRef: parent.ref,
       startedAt: "2026-12-01T10:00:00.000Z",
       parentArchived: false,
@@ -804,8 +804,8 @@ test("an archived branch's row wears its parent's face, dimmed as an ended chip 
   api.on("GET /api/agents?ended=exclude", () =>
     json({ agents: [...live, parent], running: { count: 0 } }),
   );
-  api.on("GET /api/agents?ended=branches", () =>
-    json({ agents: [branch], more: false, running: { count: 0 } }),
+  api.on("GET /api/agents?ended=sessions", () =>
+    json({ agents: [session], more: false, running: { count: 0 } }),
   );
   const { dialog, input } = await openFromInput();
   const face = (option: Element) => option.querySelector("[data-agent-avatar] svg")?.outerHTML;

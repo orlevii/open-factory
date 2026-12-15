@@ -101,15 +101,15 @@ test("a Chief of Staff can archive and unarchive an agent that isn't a Chief of 
   await h.svc.create(body("plain"), human);
   await expect(h.svc.archive(await refOf("plain"), hr)).rejects.toThrow(
     new OrgRefusedError(
-      "You can archive only your own branches, or yourself if you are a branch. Ask a human to archive @plain.",
+      "You can archive only your own sessions, or yourself if you are a session. Ask a human to archive @plain.",
     ),
   );
   expect(await h.svc.archive(await refOf("plain"), chief)).toMatchObject({
     archivedAt: expect.any(String),
   });
-  // B3 §8.2: a non-Chief-of-Staff agent may unarchive only its own branches.
+  // B3 §8.2: a non-Chief-of-Staff agent may unarchive only its own sessions.
   await expect(h.svc.unarchive(await refOf("plain"), hr)).rejects.toThrow(
-    new OrgRefusedError("You can restore only your own branches. Ask a human to restore @plain."),
+    new OrgRefusedError("You can restore only your own sessions. Ask a human to restore @plain."),
   );
   expect((await rowOf("plain"))?.archivedAt).not.toBeNull();
   expect(await h.svc.unarchive(await refOf("plain"), chief)).toMatchObject({ archivedAt: null });
@@ -207,11 +207,11 @@ test.each(actors)("unarchive a local-runtime agent: %s", async (_n, who, allowed
   await h.svc.archive(ref, human);
   if (allowed) expect(await h.svc.unarchive(ref, actor)).toMatchObject({ archivedAt: null });
   else {
-    // B3 §8.2: a regular agent is refused before the local-runtime rule: it may unarchive only its own branches.
+    // B3 §8.2: a regular agent is refused before the local-runtime rule: it may unarchive only its own sessions.
     await expect(h.svc.unarchive(ref, actor)).rejects.toThrow(
       new OrgRefusedError(
         who === "hr-bot"
-          ? "You can restore only your own branches. Ask a human to restore @loc."
+          ? "You can restore only your own sessions. Ask a human to restore @loc."
           : LOCAL_RUNTIME_REFUSAL,
       ),
     );
@@ -435,7 +435,7 @@ test("a manager in the agent's own subtree is refused with the cycle copy", asyn
   ).rejects.toMatchObject({ extra: { fields: { reportsTo: "Can't report to its own report." } } });
 });
 
-const addBranch = async (
+const addSession = async (
   parent: string,
   handle: string,
   name: string | null,
@@ -444,16 +444,16 @@ const addBranch = async (
   insertAgent(h.sql, {
     id: `id-${handle}`,
     handle,
-    kind: "branch",
+    kind: "session",
     reportsTo: (await rowOf(parent))?.id ?? "",
     displayName,
-    branchName: name,
+    sessionName: name,
     brief: "Look into it.\nThen report.",
   });
 
-test("an agent can't be created under, or moved under, a branch", async () => {
+test("an agent can't be created under, or moved under, a session", async () => {
   await h.svc.create(body("br-parent"), human);
-  await addBranch("br-parent", "br-parent-pricing", "pricing", "Dev agent · pricing");
+  await addSession("br-parent", "br-parent-pricing", "pricing", "Dev agent · pricing");
   await expect(
     h.svc.create({ ...body("br-kid"), reportsTo: "br-parent-pricing" }, human),
   ).rejects.toMatchObject({ extra: { fields: { reportsTo: FIELD_MSG.chooseManager } } });
@@ -464,13 +464,13 @@ test("an agent can't be created under, or moved under, a branch", async () => {
   expect((await rowOf("target"))?.reportsTo).not.toBe((await rowOf("br-parent-pricing"))?.id);
 });
 
-test("a parent rename renames its branches in the same transaction", async () => {
+test("a parent rename renames its sessions in the same transaction", async () => {
   await h.svc.create({ ...body("rn-parent"), displayName: "Old name" }, human);
-  await addBranch("rn-parent", "rn-parent-pricing", "pricing", "Old name · pricing");
-  await addBranch("rn-parent", "rn-parent-k7x2m", null, "Old name · k7x2m");
+  await addSession("rn-parent", "rn-parent-pricing", "pricing", "Old name · pricing");
+  await addSession("rn-parent", "rn-parent-k7x2m", null, "Old name · k7x2m");
   const displayOf = async (handle: string) => (await rowOf(handle))?.displayName;
   const plan = await h.svc.planUpdate(await refOf("rn-parent"), { displayName: "New name" }, human);
-  // A write that rolls back leaves the branches' names alone: the rewrite is in the parent's transaction.
+  // A write that rolls back leaves the sessions' names alone: the rewrite is in the parent's transaction.
   await expect(
     h.db.transaction(async (tx) => {
       await plan.write(tx);
@@ -484,78 +484,78 @@ test("a parent rename renames its branches in the same transaction", async () =>
   expect(await displayOf("rn-parent-k7x2m")).toBe("New name · k7x2m");
 });
 
-test("a branch's summary names its branch, and its parent counts it in branchCount, not in reports", async () => {
+test("a session's summary names its session, and its parent counts it in sessionCount, not in reports", async () => {
   await h.svc.create(body("sm-parent"), human);
   await h.svc.create({ ...body("sm-rep"), reportsTo: "sm-parent" }, human);
-  await addBranch("sm-parent", "sm-parent-long", "long", "Dev agent · long");
-  const [parent, branch] = await h.svc.summaries(
+  await addSession("sm-parent", "sm-parent-long", "long", "Dev agent · long");
+  const [parent, session] = await h.svc.summaries(
     [await refOf("sm-parent"), await refOf("sm-parent-long")],
     SYSTEM,
   );
-  expect(parent).toMatchObject({ reports: 1, branchCount: 1, branching: "offered" });
-  expect(parent?.branch).toBeUndefined();
-  expect(branch).toMatchObject({
-    kind: "branch",
-    branchCount: 0,
-    branching: "offered",
-    branch: {
+  expect(parent).toMatchObject({ reports: 1, sessionCount: 1, sessions: "offered" });
+  expect(parent?.session).toBeUndefined();
+  expect(session).toMatchObject({
+    kind: "session",
+    sessionCount: 0,
+    sessions: "offered",
+    session: {
       name: "long",
-      briefLine: "Look into it.",
+      firstLine: "Look into it.",
       parentRef: await refOf("sm-parent"),
     },
   });
-  expect(branch?.branch?.startedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+  expect(session?.session?.startedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
 });
 
-test("a branch's summary carries its parent's colour and avatar version, and its avatar route serves the parent's", async () => {
+test("a session's summary carries its parent's colour and avatar version, and its avatar route serves the parent's", async () => {
   await h.svc.create(body("av-parent"), human);
-  await addBranch("av-parent", "av-parent-pricing", "pricing", "Dev agent · pricing");
+  await addSession("av-parent", "av-parent-pricing", "pricing", "Dev agent · pricing");
   const parentRef = await refOf("av-parent");
-  const branchRef = await refOf("av-parent-pricing");
+  const sessionRef = await refOf("av-parent-pricing");
   await h.sql`update agents set color = 5 where id = ${(await rowOf("av-parent"))?.id ?? ""}`;
   writeFileSync(path.join(h.configDir(parentRef), "avatar.svg"), "<svg/>");
-  const [parent, branch] = await h.svc.summaries([parentRef, branchRef], SYSTEM);
+  const [parent, session] = await h.svc.summaries([parentRef, sessionRef], SYSTEM);
   expect(parent?.color).toBe(5);
   expect(parent?.avatarVersion).toMatch(/^\d+-6$/);
-  expect(branch?.color).toBe(5);
-  expect(branch?.avatarVersion).toBe(parent?.avatarVersion);
-  expect((await h.svc.avatar(branchRef, SYSTEM))?.body.toString()).toBe("<svg/>");
+  expect(session?.color).toBe(5);
+  expect(session?.avatarVersion).toBe(parent?.avatarVersion);
+  expect((await h.svc.avatar(sessionRef, SYSTEM))?.body.toString()).toBe("<svg/>");
 });
 
-test("changing a parent's colour republishes its branches' principals too", async () => {
+test("changing a parent's colour republishes its sessions' principals too", async () => {
   await h.svc.create(body("co-parent"), human);
-  await addBranch("co-parent", "co-parent-pricing", "pricing", "Dev agent · pricing");
+  await addSession("co-parent", "co-parent-pricing", "pricing", "Dev agent · pricing");
   const parentId = (await rowOf("co-parent"))?.id ?? "";
-  const branchId = (await rowOf("co-parent-pricing"))?.id ?? "";
+  const sessionAgentId = (await rowOf("co-parent-pricing"))?.id ?? "";
   h.publishPrincipal.mockClear();
   await updateIdentity(h.svc, await refOf("co-parent"), { color: 4 }, human);
   const ids = h.publishPrincipal.mock.calls.map((c) => c[0]);
   expect(ids).toContain(parentId);
-  expect(ids).toContain(branchId);
+  expect(ids).toContain(sessionAgentId);
 });
 
-test("branching is unavailable on a harness that can't start branches", async () => {
+test("sessions is unavailable on a harness that can't start sessions", async () => {
   await h.svc.create(body("nb-parent"), human);
-  h.defaults.branches = false;
+  h.defaults.sessions = false;
   try {
     const [parent] = await h.svc.summaries([await refOf("nb-parent")], SYSTEM);
-    expect(parent).toMatchObject({ branching: "unavailable" });
+    expect(parent).toMatchObject({ sessions: "unavailable" });
   } finally {
-    h.defaults.branches = true;
+    h.defaults.sessions = true;
   }
 });
 
 test("a long brief's first line is cut at 80 characters in the summary", async () => {
   await h.svc.create(body("bl-parent"), human);
   await insertAgent(h.sql, {
-    id: "id-bl-branch",
+    id: "id-bl-session",
     handle: "bl-parent-x",
-    kind: "branch",
+    kind: "session",
     reportsTo: (await rowOf("bl-parent"))?.id ?? "",
     brief: "x".repeat(100),
   });
   const s = await h.svc.summary(await refOf("bl-parent-x"), SYSTEM);
-  expect(s.branch).toMatchObject({ name: null, briefLine: `${"x".repeat(80)}…` });
+  expect(s.session).toMatchObject({ name: null, firstLine: `${"x".repeat(80)}…` });
 });
 
 // ---------- Kits at create: the local-kit refusal (Or §18a item 3) and an explicit empty list ----------

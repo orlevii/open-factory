@@ -65,7 +65,7 @@ const ITEM_KINDS: (typeof inboxItems.$inferSelect.kind)[] = [
 const knownRows = () =>
   and(inArray(inboxItems.kind, ITEM_KINDS), inArray(messages.kind, [...MESSAGE_KINDS]));
 
-/** B4 Q132: a deleted branch's parent's ref (null for any other principal): where its Inbox rows open. */
+/** B4 Q132: a deleted session's parent's ref (null for any other principal): where its Inbox rows open. */
 const parentRefOf = (p: { id: AnyColumn; handle: AnyColumn }) =>
   sql<
     string | null
@@ -299,7 +299,7 @@ export class InboxStore {
       .select({
         item: inboxItems,
         m: messages,
-        // B4 Q117: a deleted branch's stored name, bare, with its flag; Q132: its parent, which the web opens instead.
+        // B4 Q117: a deleted session's stored name, bare, with its flag; Q132: its parent, which the web opens instead.
         fromHandle: plainHandle(fu),
         fromRef: fu.ref,
         fromKind: fu.kind,
@@ -393,7 +393,7 @@ export class InboxStore {
       const fromAgent = r.fromKind === "agent" ? r.fromRef : null;
       const agentRef =
         sender?.agentRef ?? (fromSystem ? r.subjectRef : fromAgent) ?? r.subjectRef ?? "";
-      // Q132: the item's agent (its sender, or the subject of a Brownie notice) is a deleted branch: the web opens its
+      // Q132: the item's agent (its sender, or the subject of a Brownie notice) is a deleted session: the web opens its
       // parent's Chat, or nothing when the viewer can't see the parent.
       const fromItsAgent = !fromSystem && fromAgent !== null;
       const gone = fromItsAgent ? r.fromDeleted : r.subjectRef !== null && r.subjectDeleted;

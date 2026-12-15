@@ -8,9 +8,9 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorLine } from "@/components/error-line";
 import { usePlainMentions } from "@/components/mention/plain-mentions";
 import { Button } from "@/components/ui/button";
-import { deletedName } from "@/features/branches/copy";
-import { DeletedName } from "@/features/branches/deleted-name";
 import { formatInboxTime } from "@/features/session/format";
+import { deletedName } from "@/features/sessions/copy";
+import { DeletedName } from "@/features/sessions/deleted-name";
 import { onRowKeyDown, skipFocusPreload } from "@/lib/row-nav";
 import { runInstantOn } from "@/lib/run-instant";
 import { shouldIgnore } from "@/lib/shortcuts";
@@ -31,7 +31,7 @@ function Assignee({ t }: { t: TaskSummary }) {
         />
       </span>
     );
-  // A deleted branch: its marked name, no chip (no avatar, no link).
+  // A deleted session: its marked name, no chip (no avatar, no link).
   const chip = t.assignee.deleted ? (
     <DeletedName name={t.assignee.handle} />
   ) : (

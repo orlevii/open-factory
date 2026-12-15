@@ -11,10 +11,10 @@ import { AgentEndedError } from "../agents/message-cancel.ts";
 import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
-import { claudeProjectDir, claudeSession, completeTurn, writeFile } from "../branching/testing.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
+import { claudeProjectDir, claudeSession, completeTurn, writeFile } from "../sessions/testing.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { principalSql, seedTestUser, UNKNOWN_REF } from "../test/principals.ts";
@@ -101,11 +101,11 @@ test("an unloaded agent with the Browser setting on lists a sleeping browser", a
   expect(listed.find((a) => a.handle === "dev")).toMatchObject({ browser: null });
 });
 
-describe("GET /api/agents/:ref/branches/handle", () => {
+describe("GET /api/agents/:ref/sessions/handle", () => {
   const check = async (ref: string, name?: string) => {
     const res = await req(
       "GET",
-      `/api/agents/${ref}/branches/handle${name === undefined ? "" : `?name=${encodeURIComponent(name)}`}`,
+      `/api/agents/${ref}/sessions/handle${name === undefined ? "" : `?name=${encodeURIComponent(name)}`}`,
     );
     return { status: res.statusCode, body: res.json() };
   };
@@ -133,13 +133,13 @@ describe("GET /api/agents/:ref/branches/handle", () => {
     await insertAgent(t.sql, {
       id: "id-dev-live",
       handle: "dev-live",
-      kind: "branch",
+      kind: "session",
       reportsTo: dev.id,
     });
     await insertAgent(t.sql, {
       id: "id-dev-gone",
       handle: "dev-gone",
-      kind: "branch",
+      kind: "session",
       reportsTo: dev.id,
       archived: true,
     });
@@ -155,7 +155,7 @@ describe("GET /api/agents/:ref/branches/handle", () => {
     });
   });
 
-  test("asked of a branch, it checks the branch's owner's handle; an unknown ref is 404", async () => {
+  test("asked of a session, it checks the session's owner's handle; an unknown ref is 404", async () => {
     expect((await check(await t.refOf("dev-live"), "pricing")).body.handle).toBe("dev-pricing");
     expect((await check(UNKNOWN_REF, "x")).status).toBe(404);
   });
@@ -169,13 +169,13 @@ describe("GET /api/agents/:ref/branches/handle", () => {
   });
 });
 
-test("a branch has no config: reading it or configuring it answers 409 branch_config", async () => {
+test("a session has no config: reading it or configuring it answers 409 session_config", async () => {
   const dev = (await principalsByHandles(t.db, ["dev"], SYSTEM)).get("dev");
   if (!dev) throw new Error("no dev");
   await insertAgent(t.sql, {
     id: "id-dev-cfg",
     handle: "dev-cfg",
-    kind: "branch",
+    kind: "session",
     reportsTo: dev.id,
   });
   const ref = await t.refOf("dev-cfg");
@@ -185,11 +185,11 @@ test("a branch has no config: reading it or configuring it answers 409 branch_co
   ] as const) {
     const res = await req(m, `/api/agents/${ref}${url}`, payload);
     expect(res.statusCode, `${m} ${url}`).toBe(409);
-    expect(res.json().error.code, `${m} ${url}`).toBe("branch_config");
+    expect(res.json().error.code, `${m} ${url}`).toBe("session_config");
   }
 });
 
-describe("POST /api/agents/:ref/branches and GET /api/agents/:ref/branch-info", () => {
+describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info", () => {
   let leadRef: string;
   beforeAll(async () => {
     await t.seedAgent({ handle: "lead-b" });
@@ -207,16 +207,16 @@ describe("POST /api/agents/:ref/branches and GET /api/agents/:ref/branch-info", 
       claudeSession("a-1"),
     );
   });
-  const branch = (ref: string, payload: Record<string, unknown>) =>
-    req("POST", `/api/agents/${ref}/branches`, payload);
+  const session = (ref: string, payload: Record<string, unknown>) =>
+    req("POST", `/api/agents/${ref}/sessions`, payload);
 
-  test("starts a branch from the parent's session and returns its summary; the brief is the human's message", async () => {
-    const res = await branch(leadRef, { name: "pricing", brief: "Price it.\nAll of it." });
+  test("starts a session from the parent's session and returns its summary; the brief is the human's message", async () => {
+    const res = await session(leadRef, { name: "pricing", brief: "Price it.\nAll of it." });
     expect(res.statusCode).toBe(201);
     expect(res.json().agent).toMatchObject({
       handle: "lead-b-pricing",
-      kind: "branch",
-      branch: { name: "pricing", briefLine: "Price it.", parentRef: leadRef },
+      kind: "session",
+      session: { name: "pricing", firstLine: "Price it.", parentRef: leadRef },
     });
     await vi.waitFor(() => expect(driver.startsOf("lead-b-pricing").length).toBe(1));
     const p = driver.startsOf("lead-b-pricing")[0];
@@ -227,56 +227,56 @@ describe("POST /api/agents/:ref/branches and GET /api/agents/:ref/branch-info", 
       from: expect.stringMatching(/\|or>$/),
     });
     const me = (await req("GET", "/api/me")).json();
-    const info = await req("GET", `/api/agents/${res.json().agent.ref}/branch-info`);
+    const info = await req("GET", `/api/agents/${res.json().agent.ref}/session-info`);
     expect(info.statusCode).toBe(200);
     expect(info.json()).toEqual({
       brief: "Price it.\nAll of it.",
       startedBy: { kind: "human", name: me.name },
-      startedAt: res.json().agent.branch.startedAt,
+      startedAt: res.json().agent.session.startedAt,
       firstMessageId: p?.sent[0]?.[0]?.id,
     });
-    // Asked of an agent that isn't a branch.
-    expect((await req("GET", `/api/agents/${leadRef}/branch-info`)).statusCode).toBe(409);
+    // Asked of an agent that isn't a session.
+    expect((await req("GET", `/api/agents/${leadRef}/session-info`)).statusCode).toBe(409);
   });
 
-  test("an unnamed branch gets the parent's handle and a suffix", async () => {
-    const res = await branch(leadRef, { brief: "Look into it." });
+  test("an unnamed session gets the parent's handle and a suffix", async () => {
+    const res = await session(leadRef, { brief: "Look into it." });
     expect(res.statusCode).toBe(201);
     expect(res.json().agent.handle).toMatch(/^lead-b-[a-z0-9]{5}$/);
-    expect(res.json().agent.branch.name).toBeNull();
+    expect(res.json().agent.session.name).toBeNull();
   });
 
-  test("the error contract: handle_taken, name_too_long, name_unusable, no_completed_turn, branching_unavailable", async () => {
+  test("the error contract: handle_taken, name_too_long, name_unusable, no_completed_turn, sessions_unavailable", async () => {
     await vi.waitFor(async () =>
-      expect((await branch(leadRef, { name: "pricing", brief: "Again." })).statusCode).toBe(409),
+      expect((await session(leadRef, { name: "pricing", brief: "Again." })).statusCode).toBe(409),
     );
-    const taken = await branch(leadRef, { name: "pricing", brief: "Again." });
+    const taken = await session(leadRef, { name: "pricing", brief: "Again." });
     expect(taken.json().error).toMatchObject({
       code: "handle_taken",
       state: "live",
       ref: await t.refOf("lead-b-pricing"),
     });
-    const long = await branch(leadRef, { name: "n".repeat(25), brief: "x" });
+    const long = await session(leadRef, { name: "n".repeat(25), brief: "x" });
     expect(long.statusCode).toBe(422);
     expect(long.json().error).toMatchObject({ code: "name_too_long", nameLimit: 24 });
-    const bad = await branch(leadRef, { name: "!!", brief: "x" });
+    const bad = await session(leadRef, { name: "!!", brief: "x" });
     expect(bad.statusCode).toBe(422);
     expect(bad.json().error.code).toBe("name_unusable");
-    expect((await branch(leadRef, { brief: "" })).statusCode).toBe(400);
+    expect((await session(leadRef, { brief: "" })).statusCode).toBe(400);
     await t.seedAgent({ handle: "fresh-b" });
-    const fresh = await branch(await t.refOf("fresh-b"), { brief: "x" });
+    const fresh = await session(await t.refOf("fresh-b"), { brief: "x" });
     expect(fresh.statusCode).toBe(409);
     expect(fresh.json().error).toMatchObject({
       code: "no_completed_turn",
-      message: "@fresh-b can branch once it finishes a turn.",
+      message: "@fresh-b can start a session once it finishes a turn.",
     });
     // Or's own Chief of Staff (another human's would be hidden from Or: 404).
     const me = (await req("GET", "/api/me")).json();
     await t.sql`update agents set chief_of_staff = true, reports_to = ${me.id} where id = (select id from principals where handle = 'fresh-b')`;
-    const chief = await branch(await t.refOf("fresh-b"), { brief: "x" });
+    const chief = await session(await t.refOf("fresh-b"), { brief: "x" });
     expect(chief.statusCode).toBe(409);
-    expect(chief.json().error.code).toBe("branching_unavailable");
-    expect((await branch(UNKNOWN_REF, { brief: "x" })).statusCode).toBe(404);
+    expect(chief.json().error.code).toBe("sessions_unavailable");
+    expect((await session(UNKNOWN_REF, { brief: "x" })).statusCode).toBe(404);
   });
 });
 
@@ -1703,8 +1703,8 @@ describe("GET /api/agents/:ref/docker-usage (T-11 spec §6.6)", () => {
   });
 });
 
-describe("GET /api/agents/:ref/branches", () => {
-  const list = (ref: string) => req("GET", `/api/agents/${ref}/branches`);
+describe("GET /api/agents/:ref/sessions", () => {
+  const list = (ref: string) => req("GET", `/api/agents/${ref}/sessions`);
   const T = (s: string) => new Date(`2026-12-01T${s}Z`);
   let parentRef: string;
   const ids = {} as Record<string, string>;
@@ -1721,9 +1721,9 @@ describe("GET /api/agents/:ref/branches", () => {
       await insertAgent(t.sql, {
         id: `bl-${key}`,
         handle: `bl-par-${key}`,
-        kind: "branch",
+        kind: "session",
         reportsTo: "bl-par",
-        branchName: o.name ?? null,
+        sessionName: o.name ?? null,
         brief: "b",
         ...(o.archivedAt ? { archivedAt: o.archivedAt } : {}),
       });
@@ -1747,7 +1747,7 @@ describe("GET /api/agents/:ref/branches", () => {
     await msg("bm-4", "bl-peer", "bl-par", "a peer's", "01:40:00");
   });
 
-  test("splits live from archived and orders each; lastMessage is the branch's latest to the parent", async () => {
+  test("splits live from archived and orders each; lastMessage is the session's latest to the parent", async () => {
     const res = await list(parentRef);
     expect(res.statusCode).toBe(200);
     const { live, archived } = res.json();
@@ -1772,14 +1772,14 @@ describe("GET /api/agents/:ref/branches", () => {
     expect(archived[0].archivedAt).toBe(T("04:00:00").toISOString());
   });
 
-  test("a deleted branch is in neither list", async () => {
+  test("a deleted session is in neither list", async () => {
     const { live, archived } = (await list(parentRef)).json();
     expect([...live, ...archived].map((r: { handle: string }) => r.handle)).not.toContain(
       "bl-par-gone",
     );
   });
 
-  test("no branches: empty arrays; an unknown ref: 404", async () => {
+  test("no sessions: empty arrays; an unknown ref: 404", async () => {
     expect((await list(await t.refOf("bl-peer"))).json()).toEqual({ live: [], archived: [] });
     expect((await list(UNKNOWN_REF)).statusCode).toBe(404);
   });

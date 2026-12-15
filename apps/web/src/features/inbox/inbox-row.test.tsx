@@ -187,7 +187,7 @@ test("an access request row's reason line follows its own text direction", async
   expect(within(r).getByText("نحتاج إلى تسجيل الدخول")).toHaveAttribute("dir", "auto");
 });
 
-// B4 Q117, Q132: a row whose agent is a deleted branch. Its sender is the stored name, marked, never "@"; it opens the
+// B4 Q117, Q132: a row whose agent is a deleted session. Its sender is the stored name, marked, never "@"; it opens the
 // parent's Chat, or nothing when the viewer can't see the parent. Never a 404.
 const deletedItem = (o: { parentRef?: string; kind?: "notice" | "mention" } = {}) => ({
   id: "d1",
@@ -227,7 +227,7 @@ async function deletedRow(item: ReturnType<typeof deletedItem>) {
   });
 }
 
-test("an Inbox row for a deleted branch has parentRef and opens the parent's Chat; its sender reads 'Factory CPO · pricing (deleted)' with no @", async () => {
+test("an Inbox row for a deleted session has parentRef and opens the parent's Chat; its sender reads 'Factory CPO · pricing (deleted)' with no @", async () => {
   const r = await deletedRow(deletedItem({ parentRef: refFor("cpo") }));
   expect(r.tagName).toBe("A");
   expect(r).toHaveAttribute("href", `/agents/${refFor("cpo")}/chat`);
@@ -238,7 +238,7 @@ test("an Inbox row for a deleted branch has parentRef and opens the parent's Cha
   expect(r).toHaveAccessibleName(/From Factory CPO · pricing \(deleted\) to @alice/);
 });
 
-test("an Inbox row for a deleted branch without parentRef has no link", async () => {
+test("an Inbox row for a deleted session without parentRef has no link", async () => {
   const r = await deletedRow(deletedItem());
   expect(r.tagName).not.toBe("A");
   expect(r).not.toHaveAttribute("href");
@@ -247,7 +247,7 @@ test("an Inbox row for a deleted branch without parentRef has no link", async ()
   expect(r).toHaveTextContent("Prices are in.");
 });
 
-test("a deleted branch's mention still opens its task, its sender marked", async () => {
+test("a deleted session's mention still opens its task, its sender marked", async () => {
   const r = await deletedRow(deletedItem({ kind: "mention", parentRef: refFor("cpo") }));
   expect(r).toHaveAttribute("href", "/tasks/T-1?comment=c1");
   expect(within(r).getByTitle("Factory CPO · pricing (deleted)")).toBeInTheDocument();

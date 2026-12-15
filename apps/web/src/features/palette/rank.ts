@@ -4,8 +4,8 @@ import type { SheetSpec } from "@/features/sheets/sheet-store";
 export interface RankedAgent {
   agent: AgentSummary;
   ended: boolean;
-  /** An archived branch: listed under "Archived", after the other ended agents. */
-  archivedBranch: boolean;
+  /** An archived session: listed under "Archived", after the other ended agents. */
+  archivedSession: boolean;
   /** An exact, prefix or recent match (or a recent agent for the empty query), never cut from a
    *  capped list; substring matches are. */
   strong: boolean;
@@ -26,7 +26,7 @@ const SUBSTRING = 4;
 interface Hit {
   agent: AgentSummary;
   ended: boolean;
-  archivedBranch: boolean;
+  archivedSession: boolean;
   tier: number;
   order: number;
 }
@@ -52,7 +52,7 @@ export function rankAgents(
   ended: AgentSummary[],
   recent: string[],
   treeOrder: string[],
-  branches: AgentSummary[] = [],
+  sessions: AgentSummary[] = [],
 ): RankedAgent[] {
   let q = query.trim().toLowerCase();
   if (q.startsWith("@")) q = q.slice(1);
@@ -60,12 +60,12 @@ export function rankAgents(
   if (q === "") {
     if (recent.length === 0) return [];
     const byRef = new Map<string, RankedAgent>();
-    for (const agent of branches)
-      byRef.set(agent.ref, { agent, ended: true, archivedBranch: true, strong: true });
+    for (const agent of sessions)
+      byRef.set(agent.ref, { agent, ended: true, archivedSession: true, strong: true });
     for (const agent of ended)
-      byRef.set(agent.ref, { agent, ended: true, archivedBranch: false, strong: true });
+      byRef.set(agent.ref, { agent, ended: true, archivedSession: false, strong: true });
     for (const agent of live)
-      byRef.set(agent.ref, { agent, ended: false, archivedBranch: false, strong: true });
+      byRef.set(agent.ref, { agent, ended: false, archivedSession: false, strong: true });
     const out: RankedAgent[] = [];
     const seen = new Set<string>();
     for (const agentRef of recent) {
@@ -84,7 +84,7 @@ export function rankAgents(
   const hits: Hit[] = [];
   let n = 0;
 
-  const collect = (list: AgentSummary[], isEnded: boolean, isBranch = false) => {
+  const collect = (list: AgentSummary[], isEnded: boolean, isSession = false) => {
     for (const agent of list) {
       if (seen.has(agent.ref)) continue;
       const handle = agent.handle.toLowerCase();
@@ -100,7 +100,7 @@ export function rankAgents(
       hits.push({
         agent,
         ended: isEnded,
-        archivedBranch: isBranch,
+        archivedSession: isSession,
         tier,
         order: tree.get(agent.ref) ?? treeOrder.length + n,
       });
@@ -109,19 +109,19 @@ export function rankAgents(
   };
   collect(live, false);
   collect(ended, true);
-  collect(branches, true, true);
+  collect(sessions, true, true);
 
   hits.sort(
     (x, y) =>
       Number(x.ended) - Number(y.ended) ||
-      Number(x.archivedBranch) - Number(y.archivedBranch) ||
+      Number(x.archivedSession) - Number(y.archivedSession) ||
       x.tier - y.tier ||
       x.order - y.order,
   );
-  return hits.map(({ agent, ended, archivedBranch, tier }) => ({
+  return hits.map(({ agent, ended, archivedSession, tier }) => ({
     agent,
     ended,
-    archivedBranch,
+    archivedSession,
     strong: tier < SUBSTRING,
   }));
 }
@@ -154,7 +154,7 @@ export type ActionKind =
   | "open-sheet"
   | "agent-details"
   | "configure"
-  | "branch"
+  | "session"
   | "save-as-profile"
   | "files"
   | "switch-view"
@@ -183,8 +183,8 @@ export const ACTIONS: readonly ActionItem[] = [
   { id: "agent-details", label: "Agent details", kind: "agent-details", on: "agent" },
   // Shown as "Configure @dev" (the page's agent); never for a terminated agent (its configuration is gone).
   { id: "configure", label: "Configure", kind: "configure", on: "agent" },
-  // Shown as "Branch @dev…" on the open agent when it is offered.
-  { id: "branch", label: "Branch…", kind: "branch", on: "agent" },
+  // Shown as "New session for @dev…" on the open agent when it is offered.
+  { id: "session", label: "New session…", kind: "session", on: "agent" },
   // Shown as "Save @dev as profile"; on the Chat, the Session and the Configure page, never for a terminated agent or
   // a Chief of Staff (its role is built in).
   { id: "save-as-profile", label: "Save as profile", kind: "save-as-profile", on: "agent-page" },

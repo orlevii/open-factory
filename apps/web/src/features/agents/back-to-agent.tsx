@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useHandle } from "@/features/agents/use-agent-index";
-import { DeletedName } from "@/features/branches/deleted-name";
+import { DeletedName } from "@/features/sessions/deleted-name";
 
 /** The way back from an agent's own page (Usage, Configuration) to its Chat: "← @ana". */
 export function BackToAgent({
@@ -10,7 +10,7 @@ export function BackToAgent({
 }: {
   agentRef: string;
   handle?: string | undefined;
-  /** A deleted branch has no page to go back to: its name, muted. */
+  /** A deleted session has no page to go back to: its name, muted. */
   deleted?: true | undefined;
 }) {
   const looked = useHandle(agentRef);

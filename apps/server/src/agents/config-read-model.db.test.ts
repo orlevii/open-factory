@@ -70,18 +70,18 @@ test("agentsListing reads each agent's own file, spawned ones included", async (
   ).toEqual(["lead", "lead-kid"]);
 });
 
-test("a branch has no config: it is no user, and no agent the read model lists", async () => {
+test("a session has no config: it is no user, and no agent the read model lists", async () => {
   const parent = await seedConfigAgent(t.db, home, {
     handle: "bparent",
     yaml: "harness: claude\nruntime: docker\ncredential: bteam\n",
   });
-  const branch = await seedConfigAgent(t.db, home, {
+  const session = await seedConfigAgent(t.db, home, {
     handle: "bparent-x",
-    kind: "branch",
+    kind: "session",
     reportsTo: parent.id,
     yaml: null,
   });
-  expect((await model.agents(SYSTEM)).map((a) => a.id)).not.toContain(branch.id);
+  expect((await model.agents(SYSTEM)).map((a) => a.id)).not.toContain(session.id);
   expect(await model.agentsUsing(usesCredential("bteam"))).toEqual([
     { id: parent.id, handle: "bparent", archived: false },
   ]);

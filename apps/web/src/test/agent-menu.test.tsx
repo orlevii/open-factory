@@ -13,9 +13,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { AgentMenu } from "@/features/agents/agent-menu";
 import { resetRestartLatch, restoreAgent } from "@/features/agents/lifecycle";
 import { RestartConfirmHost } from "@/features/agents/restart-confirm";
-import { DeleteConfirmHost } from "@/features/branches/delete-confirm";
 import { agentsListQueryOptions } from "@/features/session/api";
 import { CronsStopLayer, useStopCrons } from "@/features/session/stop-crons";
+import { DeleteConfirmHost } from "@/features/sessions/delete-confirm";
 import { getSheetState, resetSheets } from "@/features/sheets/sheet-store";
 import { type Session, sessionQueryOptions } from "@/lib/session";
 import { fakeMatchMedia } from "@/test/fake-match-media";
@@ -875,13 +875,13 @@ test("the menu's Files item opens the agent's Files page", async () => {
   );
 });
 
-const branchSummary = (over: Partial<AgentSummary> = {}) =>
+const sessionSummary = (over: Partial<AgentSummary> = {}) =>
   agentSummary({
-    kind: "branch",
-    branching: "offered",
-    branch: {
+    kind: "session",
+    sessions: "offered",
+    session: {
       name: "pricing",
-      briefLine: "look at pricing",
+      firstLine: "look at pricing",
       parentRef: refFor("of-cpo"),
       startedAt: "2026-12-10T10:00:00.000Z",
       parentArchived: false,
@@ -892,14 +892,14 @@ const branchSummary = (over: Partial<AgentSummary> = {}) =>
 const cpo = () =>
   agentSummary({ ref: refFor("of-cpo"), handle: "of-cpo", displayName: "Factory CPO" });
 
-test("a branch's New branch… is a sibling: the parent is the branch's own, named by the live or the ended list", async () => {
+test("a session's New session… is a sibling: the parent is the session's own, named by the live or the ended list", async () => {
   for (const cached of [{ live: [cpo()] }, { ended: [cpo()] }]) {
-    setup({ agent: branchSummary(), context: "session" }, undefined, cached);
+    setup({ agent: sessionSummary(), context: "session" }, undefined, cached);
     const u = userEvent.setup();
-    await u.click(within(await openMenu(u)).getByRole("menuitem", { name: /New branch…/ }));
+    await u.click(within(await openMenu(u)).getByRole("menuitem", { name: /New session…/ }));
     await waitFor(() =>
       expect(getSheetState().parent).toMatchObject({
-        kind: "new-branch",
+        kind: "new-session",
         sourceRef: refFor("dev"),
         parentRef: refFor("of-cpo"),
         parentHandle: "of-cpo",
@@ -910,94 +910,94 @@ test("a branch's New branch… is a sibling: the parent is the branch's own, nam
   }
 });
 
-test("a branch whose parent is in neither list has no New branch… (never the branch's own handle)", async () => {
-  setup({ agent: branchSummary(), context: "session" });
+test("a session whose parent is in neither list has no New session… (never the session's own handle)", async () => {
+  setup({ agent: sessionSummary(), context: "session" });
   const menu = await openMenu(userEvent.setup());
-  expect(itemNames(menu)).not.toContain("New branch…");
-  expect(itemNames(menu)).toContain("End branch");
+  expect(itemNames(menu)).not.toContain("New session…");
+  expect(itemNames(menu)).toContain("End session");
 });
 
-test("an archived agent's menu has no New branch… even when branching says offered", async () => {
+test("an archived agent's menu has no New session… even when sessions says offered", async () => {
   setup({
-    agent: agentSummary({ branching: "offered", archivedAt: "2026-12-10T11:00:00.000Z" }),
+    agent: agentSummary({ sessions: "offered", archivedAt: "2026-12-10T11:00:00.000Z" }),
     context: "session",
   });
-  expect(itemNames(await openMenu(userEvent.setup()))).not.toContain("New branch…");
+  expect(itemNames(await openMenu(userEvent.setup()))).not.toContain("New session…");
 });
 
-test("a persistent agent's menu leads the create group with New branch…; unavailable shows it disabled with the reason", async () => {
-  setup({ agent: agentSummary({ branching: "offered" }), context: "session" });
+test("a persistent agent's menu leads the create group with New session…; unavailable shows it disabled with the reason", async () => {
+  setup({ agent: agentSummary({ sessions: "offered" }), context: "session" });
   const u = userEvent.setup();
   const menu = await openMenu(u);
-  expect(layout(menu).slice(0, 3)).toEqual(["New branch…", "New task", "New schedule"]);
-  await u.click(within(menu).getByRole("menuitem", { name: "New branch…" }));
+  expect(layout(menu).slice(0, 3)).toEqual(["New session…", "New task", "New schedule"]);
+  await u.click(within(menu).getByRole("menuitem", { name: "New session…" }));
   await waitFor(() =>
     expect(getSheetState().parent).toMatchObject({
-      kind: "new-branch",
+      kind: "new-session",
       sourceRef: refFor("dev"),
       parentRef: refFor("dev"),
     }),
   );
 });
 
-test("an unavailable Branch is a disabled New branch… item naming the reason", async () => {
-  setup({ agent: agentSummary({ branching: "unavailable" }), context: "session" });
+test("an unavailable Session is a disabled New session… item naming the reason", async () => {
+  setup({ agent: agentSummary({ sessions: "unavailable" }), context: "session" });
   const menu = await openMenu(userEvent.setup());
-  const item = within(menu).getByRole("menuitem", { name: /New branch…/ });
+  const item = within(menu).getByRole("menuitem", { name: /New session…/ });
   expect(item).toHaveAttribute("aria-disabled", "true");
-  expect(item).toHaveTextContent("Branching isn't available for Codex agents yet.");
+  expect(item).toHaveTextContent("New sessions aren't available for this agent yet.");
   // Under the label, its own line: the label never shares a row with it (a phone's sheet squeezed it into a column).
   const reason = item.querySelector("[data-menu-reason]") as HTMLElement;
-  expect(reason).toHaveTextContent(/^Branching isn't available for Codex agents yet\.$/);
+  expect(reason).toHaveTextContent(/^New sessions aren't available for this agent yet\.$/);
   expect(reason.parentElement).toHaveClass("flex-col");
-  expect(reason.previousElementSibling).toHaveTextContent(/^New branch…$/);
+  expect(reason.previousElementSibling).toHaveTextContent(/^New session…$/);
   expect(reason.previousElementSibling).toHaveClass("whitespace-nowrap");
 });
 
-test("phone: the disabled New branch… keeps its reason under the label on the action sheet", async () => {
+test("phone: the disabled New session… keeps its reason under the label on the action sheet", async () => {
   fakeMatchMedia.install(true, { coarse: true });
-  setup({ agent: agentSummary({ branching: "unavailable" }), context: "session" });
+  setup({ agent: agentSummary({ sessions: "unavailable" }), context: "session" });
   const drawer = await openDrawer();
-  const item = within(drawer).getByRole("button", { name: /^New branch…/ });
+  const item = within(drawer).getByRole("button", { name: /^New session…/ });
   expect(item).toHaveAttribute("aria-disabled", "true");
   const reason = item.querySelector("[data-menu-reason]") as HTMLElement;
   expect(reason.parentElement).toHaveClass("flex-col");
-  expect(reason.previousElementSibling).toHaveTextContent(/^New branch…$/);
+  expect(reason.previousElementSibling).toHaveTextContent(/^New session…$/);
 });
 
-test("a branch's menu has New branch… and End branch, and no Configure, Archive… or New report", async () => {
-  setup({ agent: branchSummary(), context: "session" }, undefined, { live: [cpo()] });
+test("a session's menu has New session… and End session, and no Configure, Archive… or New report", async () => {
+  setup({ agent: sessionSummary(), context: "session" }, undefined, { live: [cpo()] });
   const menu = await openMenu(userEvent.setup());
   const names = itemNames(menu);
-  expect(names[0]).toBe("New branch…");
-  expect(names).toContain("End branch");
+  expect(names[0]).toBe("New session…");
+  expect(names).toContain("End session");
   expect(names).not.toContain("Configure");
   expect(names).not.toContain("Archive…");
   expect(names).not.toContain("New report");
   expect(names).toContain("New task");
 });
 
-test("an ended branch's menu has Restore and no End branch or Branch", async () => {
+test("an ended session's menu has Restore and no End session or Session", async () => {
   setup({
-    agent: branchSummary({ branching: undefined, archivedAt: "2026-12-10T11:00:00.000Z" }),
+    agent: sessionSummary({ sessions: undefined, archivedAt: "2026-12-10T11:00:00.000Z" }),
     context: "session",
   });
   const menu = await openMenu(userEvent.setup());
   const names = itemNames(menu);
   expect(names).toContain("Restore");
-  expect(names).not.toContain("End branch");
-  expect(names).not.toContain("New branch…");
+  expect(names).not.toContain("End session");
+  expect(names).not.toContain("New session…");
 });
 
-test("an ended branch of an archived parent whose handle is unknown keeps Restore disabled, with a generic reason", async () => {
+test("an ended session of an archived parent whose handle is unknown keeps Restore disabled, with a generic reason", async () => {
   setup({
-    agent: branchSummary({
-      branching: undefined,
+    agent: sessionSummary({
+      sessions: undefined,
       archivedAt: "2026-12-10T11:00:00.000Z",
       reportsTo: undefined,
-      branch: {
+      session: {
         name: "pricing",
-        briefLine: "",
+        firstLine: "",
         parentRef: refFor("of-cpo"),
         startedAt: "2026-12-10T10:00:00.000Z",
         parentArchived: true,
@@ -1011,27 +1011,27 @@ test("an ended branch of an archived parent whose handle is unknown keeps Restor
   expect(item).toHaveTextContent("Restore its parent first.");
 });
 
-test("Delete is in the menu of an archived branch only", async () => {
+test("Delete is in the menu of an archived session only", async () => {
   const archivedAt = "2026-12-10T11:00:00.000Z";
   const check = async (agent: AgentSummary, context: "session" | "list", has: boolean) => {
     setup({ agent, context });
     const names = itemNames(await openMenu(userEvent.setup()));
-    expect(names.includes("Delete branch…")).toBe(has);
+    expect(names.includes("Delete session…")).toBe(has);
     cleanup();
   };
-  await check(branchSummary({ branching: undefined, archivedAt }), "session", true);
-  await check(branchSummary({ branching: undefined, archivedAt }), "list", true);
-  await check(branchSummary(), "session", false);
+  await check(sessionSummary({ sessions: undefined, archivedAt }), "session", true);
+  await check(sessionSummary({ sessions: undefined, archivedAt }), "list", true);
+  await check(sessionSummary(), "session", false);
   await check(agentSummary({ archivedAt }), "session", false);
   await check(agentSummary(), "session", false);
 });
 
-test("Delete branch… opens the Delete pricing? confirm", async () => {
+test("Delete session… opens the Delete pricing? confirm", async () => {
   setup({
-    agent: branchSummary({ branching: undefined, archivedAt: "2026-12-10T11:00:00.000Z" }),
+    agent: sessionSummary({ sessions: undefined, archivedAt: "2026-12-10T11:00:00.000Z" }),
     context: "session",
   });
   const u = userEvent.setup();
-  await u.click(within(await openMenu(u)).getByRole("menuitem", { name: "Delete branch…" }));
+  await u.click(within(await openMenu(u)).getByRole("menuitem", { name: "Delete session…" }));
   expect(await screen.findByRole("alertdialog", { name: "Delete pricing?" })).toBeInTheDocument();
 });

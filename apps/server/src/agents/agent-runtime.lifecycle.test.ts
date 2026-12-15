@@ -419,7 +419,7 @@ test("unexpected exit mid-turn: open turn closed as process_exited; the recovery
   expect(driver.last.opts).toEqual({ resumeSessionId: "sess-5" });
 });
 
-test("a forked branch's first session_started id becomes its session_id", async () => {
+test("a forked session's first session_started id becomes its session_id", async () => {
   rt.forkOnStart({ snapshotId: "snap-1", contextTokens: 1200 });
   await send("Look into pricing.");
   expect(driver.last.opts).toEqual({ fork: { snapshotId: "snap-1" } });
@@ -430,7 +430,7 @@ test("a forked branch's first session_started id becomes its session_id", async 
   await rt.settled();
   const [agent] = await t.sql`select session_id from agents where id = ${agentId}`;
   expect(agent?.session_id).toBe("sess-fork");
-  // Every later start resumes the branch's own session; the fork is spent.
+  // Every later start resumes the session's own session; the fork is spent.
   driver.last.exit(1, "boom");
   await rt.settled();
   await send("again");

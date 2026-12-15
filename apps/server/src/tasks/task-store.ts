@@ -263,7 +263,7 @@ export class TaskStore {
         title: taskLinks.title,
         agentId: taskLinks.agentId,
         agentRef: principals.ref,
-        // B4 Q117: the web's handle (a deleted branch's stored name, bare) and its flag.
+        // B4 Q117: the web's handle (a deleted session's stored name, bare) and its flag.
         agentHandle: plainHandle(principals),
         agentDeleted: isDeleted(principals),
         agentDisplayName: agents.displayName,

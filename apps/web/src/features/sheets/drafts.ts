@@ -8,7 +8,7 @@ export type DraftKey =
   | "new-kit"
   | "add-skills"
   | `inline:${string}`
-  | `new-branch:${string}`
+  | `new-session:${string}`
   | `edit-schedule:${string}`;
 
 const drafts = new Map<DraftKey, unknown>();

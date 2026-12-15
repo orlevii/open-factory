@@ -73,7 +73,7 @@ export type RecoveryRefusal =
   | "runtime_disabled"
   | "reset_not_allowed"
   | "taken_over"
-  /** B2 Q90: a branch's Restart forks again first, and that fork failed (the reason is the branch's error). */
+  /** B2 Q90: a session's Restart forks again first, and that fork failed (the reason is the session's error). */
   | "fork_failed";
 
 export class RecoveryRefusedError extends Error {

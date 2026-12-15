@@ -70,7 +70,7 @@ test("a spawner lists the spawn tools only while its process runs with them", as
       ...base,
       "archive_agent",
       "spawn_agent",
-      "start_branch",
+      "start_session",
       "terminate_agent",
       "unarchive_agent",
     ].sort(),

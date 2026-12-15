@@ -21,7 +21,6 @@ import { AgentArchivedNotice } from "@/features/agents/archived-notice";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { useAgentSummary } from "@/features/agents/use-agent-summary";
 import { readViewPosition, useRememberPosition } from "@/features/agents/view-memory";
-import { BranchArchivedNotice } from "@/features/branches/branch-archived-notice";
 import { cancelQueued, restoreQueued } from "@/features/session/api";
 import { NETWORK_ERROR } from "@/features/session/composer";
 import { JumpPill } from "@/features/session/jump-pill";
@@ -30,6 +29,7 @@ import { SpeakerProvider } from "@/features/session/speaker-line";
 import { holderOf, waitsForHandback } from "@/features/session/status-badge";
 import { useStickToBottom } from "@/features/session/stick-to-bottom";
 import { useReadFrom } from "@/features/session/use-read-from";
+import { SessionEndedNotice } from "@/features/sessions/session-ended-notice";
 import { useLocalDay } from "@/features/viewport/clock";
 import { sessionQueryOptions } from "@/lib/session";
 import { INBOX_DWELL_MS } from "@/lib/timing";
@@ -133,8 +133,8 @@ export function ChatBody({
         />
       </SpeakerProvider>
       {archived && agent ? (
-        agent.kind === "branch" ? (
-          <BranchArchivedNotice agent={agent} onRestored={onRestored} />
+        agent.kind === "session" ? (
+          <SessionEndedNotice agent={agent} onRestored={onRestored} />
         ) : (
           <AgentArchivedNotice agent={agent} onRestored={onRestored} />
         )

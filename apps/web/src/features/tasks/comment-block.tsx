@@ -2,10 +2,10 @@ import type { TaskActivity } from "@brownie/shared";
 import { mentionOf } from "@brownie/shared/mentions";
 import { PrincipalChip } from "@/components/agent-chip";
 import { Button } from "@/components/ui/button";
-import { deletedName } from "@/features/branches/copy";
 import { formatInboxTime } from "@/features/session/format";
 import { ClampedMarkdown } from "@/features/session/message-block";
 import { RowMenu, type RowMenuItem } from "@/features/session/row-menu";
+import { deletedName } from "@/features/sessions/copy";
 
 type Comment = Extract<TaskActivity, { type: "comment" }>;
 
@@ -56,7 +56,7 @@ export function CommentBlock({
         <time dateTime={comment.at} title={at.toLocaleString()} className="text-muted-foreground">
           {formatInboxTime(at, now)}
         </time>
-        {/* A hidden Chief of Staff's ref is no mention this viewer may send (vis §5.1), nor a deleted branch's
+        {/* A hidden Chief of Staff's ref is no mention this viewer may send (vis §5.1), nor a deleted session's
             (B4 Q117): no Reply. */}
         {!("private" in comment.author) && !comment.author.deleted && (
           <Button

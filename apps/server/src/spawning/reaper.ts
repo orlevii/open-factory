@@ -7,8 +7,8 @@ import type { AgentRuntimes } from "../agents/runtimes.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import type { Workspace } from "../workspace/workspace.ts";
 import {
-  BRANCH_IDLE_MS,
   EPHEMERAL_TTL_MS,
+  SESSION_IDLE_MS,
   SWEEP_INTERVAL_MS,
   WORKSPACE_GRACE_MS,
 } from "./lifecycle.ts";
@@ -18,7 +18,7 @@ export interface ReaperDeps {
   store: Pick<
     EventStore,
     | "ttlCandidates"
-    | "idleBranchCandidates"
+    | "idleSessionCandidates"
     | "liveEphemeralReports"
     | "lastMessageBody"
     | "createNotice"
@@ -32,7 +32,7 @@ export interface ReaperDeps {
   >;
   runtimes: Pick<AgentRuntimes, "load" | "recordedRuntime" | "statusOf" | "deliver">;
   terminator: Pick<TerminateService, "terminate">;
-  /** The idle branch archive (B3 §8.1): Brownie is the actor, so it never needs `confirm`. */
+  /** The idle session archive (B3 §8.1): Brownie is the actor, so it never needs `confirm`. */
   agents: Pick<AgentService, "archiveByServer">;
   workspace: Pick<Workspace, "deleteWorkspace">;
   /**
@@ -48,7 +48,7 @@ export interface ReaperDeps {
 
 /**
  * The spawned-agent sweep (S7 §10.3): every `SWEEP_INTERVAL_MS`, plus one run at the end of boot. In order: the TTL,
- * idle branches, stuck terminations, workspace deletion. One run at a time; a failure is logged and retried by the next run.
+ * idle sessions, stuck terminations, workspace deletion. One run at a time; a failure is logged and retried by the next run.
  */
 export class Reaper {
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -89,7 +89,7 @@ export class Reaper {
   private async sweep(): Promise<void> {
     const now = this.d.now();
     await this.ttl(now);
-    await this.branches(now);
+    await this.sessions(now);
     const { still, dockerUnchecked } = await this.stuck(now);
     await this.workspaces(now, still, dockerUnchecked);
   }
@@ -120,21 +120,21 @@ export class Reaper {
   }
 
   /**
-   * B3 §8.1: branches idle for `BRANCH_IDLE_MS` are archived by Brownie and their parent told. A branch whose
+   * B3 §8.1: sessions idle for `SESSION_IDLE_MS` are archived by Brownie and their parent told. A session whose
    * process isn't idle or hibernated, or with a spawned agent still working or waiting, is left for a later sweep.
    */
-  private async branches(now: number) {
-    const cutoff = now - BRANCH_IDLE_MS;
+  private async sessions(now: number) {
+    const cutoff = now - SESSION_IDLE_MS;
     // A stale persisted last_activity_at (a lost write) only delays or hastens the candidate read; the runtime is rechecked below.
-    for (const b of await this.d.store.idleBranchCandidates(new Date(cutoff))) {
+    for (const b of await this.d.store.idleSessionCandidates(new Date(cutoff))) {
       if (this.stopped) return;
       try {
         if (!b.reportsTo) {
-          this.d.log.warn({ agent: b.handle }, "an idle branch has no parent; not archiving it");
+          this.d.log.warn({ agent: b.handle }, "an idle session has no parent; not archiving it");
           continue;
         }
         const kids = await this.d.store.liveEphemeralReports(b.id);
-        // Read last, after the final await: input that arrived since the candidate read keeps the branch.
+        // Read last, after the final await: input that arrived since the candidate read keeps the session.
         const status = this.d.runtimes.statusOf(b);
         if (status !== "idle" && status !== "hibernated") continue;
         if (
@@ -148,26 +148,29 @@ export class Reaper {
       } catch (err) {
         this.d.log.error(
           { err, agent: b.handle },
-          "archiving an idle branch failed; retrying next sweep",
+          "archiving an idle session failed; retrying next sweep",
         );
       }
     }
   }
 
-  /** The parent's `branch_idle_archived` notice; it wakes the parent like a message. Logged, never thrown. */
-  private async tellParent(branchId: string, parentId: string) {
+  /** The parent's `session_idle_archived` notice; it wakes the parent like a message. Logged, never thrown. */
+  private async tellParent(sessionAgentId: string, parentId: string) {
     try {
       const notice = await this.d.store.createNotice({
         toAgentId: parentId,
-        notice: "branch_idle_archived",
-        body: notices.branchIdleArchived({
-          branch: mentionOf(await this.d.store.refOfAgent(branchId)),
-          last: await this.d.store.lastMessageBody(branchId, parentId),
+        notice: "session_idle_archived",
+        body: notices.sessionIdleEnded({
+          session: mentionOf(await this.d.store.refOfAgent(sessionAgentId)),
+          last: await this.d.store.lastMessageBody(sessionAgentId, parentId),
         }),
       });
       await this.d.runtimes.deliver(await this.d.store.pendingRow(notice.id), "agent");
     } catch (err) {
-      this.d.log.error({ err, agent: branchId }, "telling a parent its branch was archived failed");
+      this.d.log.error(
+        { err, agent: sessionAgentId },
+        "telling a parent its session was archived failed",
+      );
     }
   }
 

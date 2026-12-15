@@ -104,7 +104,7 @@ async function placeCredentialFiles(
  */
 export async function prepareCodexWorkspace(ctx: WorkspaceContext): Promise<PreparedWorkspace> {
   const { workdir, safe } = ctx;
-  // This process's own `CODEX_HOME`: the owner's `.codex-home`, a branch's `.codex-home-<ref>`.
+  // This process's own `CODEX_HOME`: the owner's `.codex-home`, a session's `.codex-home-<ref>`.
   const home = ctx.processDir;
   const homeRel = path.relative(workdir, home);
   const prepared = {

@@ -1,9 +1,9 @@
 import type { AgentDetail, AgentSummary, ServerMessage, TaskEnded } from "@brownie/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { branchesQueryKey } from "@/features/branches/api";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { runningQueryKey } from "@/features/session/api";
+import { sessionsQueryKey } from "@/features/sessions/api";
 
 /** A hidden tab pauses requestAnimationFrame, so frames flush on a timer there. */
 const HIDDEN_FLUSH_MS = 100;
@@ -170,12 +170,12 @@ export function applyStatusFrames(qc: QueryClient, frames: ServerMessage[]): voi
     }
   }
   if (invalidateLists) void qc.invalidateQueries({ queryKey: ["agents"] });
-  // A branch's status or activity changed: its parent's Branches section refetches (only a mounted one fetches).
+  // A session's status or activity changed: its parent's Sessions section refetches (only a mounted one fetches).
   const parents = new Set<string>();
   for (const rows of before.values())
-    for (const a of rows) if (a.branch) parents.add(a.branch.parentRef);
-  if (invalidateLists) void qc.invalidateQueries({ queryKey: ["branches"] });
-  else for (const p of parents) void qc.invalidateQueries({ queryKey: branchesQueryKey(p) });
+    for (const a of rows) if (a.session) parents.add(a.session.parentRef);
+  if (invalidateLists) void qc.invalidateQueries({ queryKey: ["sessions"] });
+  else for (const p of parents) void qc.invalidateQueries({ queryKey: sessionsQueryKey(p) });
   for (const [ref, p] of patches) refreshConfigStatus(qc, ref, p);
 }
 

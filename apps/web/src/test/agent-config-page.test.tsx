@@ -1082,15 +1082,15 @@ test("a Chief of Staff's agent.yaml raw tab stays editable: it holds the keys it
   expect(await fileText("agent.yaml")).not.toHaveAttribute("readonly");
 });
 
-test("the config route of a branch shows A branch uses @of-cpo's settings with Configure @of-cpo", async () => {
+test("the config route of a session shows A session uses @of-cpo's settings with Configure @of-cpo", async () => {
   const cpo = refFor("of-cpo");
   agent = {
     handle: "ana",
     displayName: "Factory CPO · pricing",
-    kind: "branch",
-    branch: {
+    kind: "session",
+    session: {
       name: "pricing",
-      briefLine: "Look at pricing",
+      firstLine: "Look at pricing",
       parentRef: cpo,
       startedAt: "2026-12-10T10:00:00.000Z",
       parentArchived: false,
@@ -1101,7 +1101,7 @@ test("the config route of a branch shows A branch uses @of-cpo's settings with C
   );
   renderApp(`/agents/${refFor("ana")}/config`, alice);
   expect(
-    await screen.findByRole("heading", { name: "A branch uses @of-cpo's settings" }),
+    await screen.findByRole("heading", { name: "A session uses @of-cpo's settings" }),
   ).toBeInTheDocument();
   const link = await screen.findByRole("link", { name: "Configure @of-cpo" });
   expect(link).toHaveAttribute("href", `/agents/${cpo}/config`);
@@ -1109,7 +1109,7 @@ test("the config route of a branch shows A branch uses @of-cpo's settings with C
   // No editor and no Save as profile.
   expect(screen.queryByRole("region", { name: "Run settings" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Save as profile" })).toBeNull();
-  // A cold deep link cannot know the agent is a branch before its detail lands, so the route's parallel prefetch asks
-  // once (the server's 409 is ignored); the page itself never asks again. A branch the cached lists know is never asked.
+  // A cold deep link cannot know the agent is a session before its detail lands, so the route's parallel prefetch asks
+  // once (the server's 409 is ignored); the page itself never asks again. A session the cached lists know is never asked.
   expect(api.calls.filter((c) => c.url.endsWith("/config")).length).toBeLessThanOrEqual(1);
 });

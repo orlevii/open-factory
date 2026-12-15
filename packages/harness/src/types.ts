@@ -62,7 +62,7 @@ export interface BrownieMessage {
   clientMessageId?: string;
   /** U3 §13.5: the message's confirmed uploads, for the UI only; the model reads the body's `[attached: …]` lines. */
   attachments?: Envelope["attachments"];
-  /** B3 §8.3: the archived branch this was meant for, as a mention: the envelope's `for` and its body note. */
+  /** B3 §8.3: the archived session this was meant for, as a mention: the envelope's `for` and its body note. */
   redirectedFrom?: string;
 }
 
@@ -98,14 +98,14 @@ export interface HarnessProcess {
 }
 
 /**
- * Where a branch's first session forks from (spec §7.5). Claude Code: the cut copy of the source session, written as
- * `<snapshotId>.jsonl` in the branch's config dir (`--resume <snapshotId> --fork-session`). Codex: the source thread,
- * cut after the turn `lastTurnId` (`thread/fork`). The process's `session_started` carries the branch's own session id.
+ * Where a session's first harness session forks from (spec §7.5). Claude Code: the cut copy of the source session, written as
+ * `<snapshotId>.jsonl` in the session's config dir (`--resume <snapshotId> --fork-session`). Codex: the source thread,
+ * cut after the turn `lastTurnId` (`thread/fork`). The process's `session_started` carries the session's own harness session id.
  */
 export type ForkPoint = { snapshotId: string } | { threadId: string; lastTurnId: string };
 /**
- * A branch's pending fork as the server holds it: the point, the source's context size at the cut (spec §7.7), and for
- * Claude the anchor (the snapshot's last entry), which the §7.5 step 5 check looks after in the branch's own session,
+ * A session's pending fork as the server holds it: the point, the source's context size at the cut (spec §7.7), and for
+ * Claude the anchor (the snapshot's last entry), which the §7.5 step 5 check looks after in the session's own harness session,
  * and the agent the cut was taken from (`sourceId`), whose current session file the check compares with.
  * `contextWindow` is the source model's context window at the cut, when the session file names it (B3 Q91).
  */
@@ -118,7 +118,7 @@ export type ForkFrom = ForkPoint & {
 
 export type HarnessStartOptions = {
   resumeSessionId?: string;
-  /** A branch's first start; ignored by the caller once the agent has a session of its own. */
+  /** A session's first start; ignored by the caller once the agent has a harness session id of its own. */
   fork?: ForkPoint;
 };
 

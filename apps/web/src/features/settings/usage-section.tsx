@@ -12,8 +12,8 @@ import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
 import { ErrorLine } from "@/components/error-line";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { deletedName } from "@/features/branches/copy";
-import { DeletedName } from "@/features/branches/deleted-name";
+import { deletedName } from "@/features/sessions/copy";
+import { DeletedName } from "@/features/sessions/deleted-name";
 import { agentsUsageQuery, credentialsUsageQuery, dailyUsageQuery } from "@/features/usage/api";
 import { EstimateLine } from "@/features/usage/estimate-line";
 import { formatCostTotal } from "@/features/usage/format";
@@ -72,7 +72,7 @@ function Table({
   );
 }
 
-/** An agent's usage page as a link; a deleted branch (B4 Q117) its marked name, with no "@" and no link. */
+/** An agent's usage page as a link; a deleted session (B4 Q117) its marked name, with no "@" and no link. */
 function AgentLink({
   agentRef,
   handle,
@@ -133,16 +133,16 @@ function Chevron({ open }: { open: boolean }) {
   );
 }
 
-/** Spawned agents and branches sit under their spawner (one level, S7; a branch's is its parent, Q77); one a branch
- *  spawned sits under the branch's parent, whose total holds it (I2); one whose spawner isn't listed stands alone.
+/** Spawned agents and sessions sit under their spawner (one level, S7; a session's is its parent, Q77); one a session
+ *  spawned sits under the session's parent, whose total holds it (I2); one whose spawner isn't listed stands alone.
  *  Children keep only those with usage, sorted like the top level. */
 export function groupAgents(agents: AgentUsageRow[]) {
   const byRef = new Map(agents.map((a) => [a.ref, a]));
-  /** The listed row `a` sits under: its spawner, or for a branch's spawned agent the branch's own spawner. */
+  /** The listed row `a` sits under: its spawner, or for a session's spawned agent the session's own spawner. */
   const topOf = (a: AgentUsageRow): string | undefined => {
     const spawner = a.spawner && byRef.get(a.spawner.ref);
     if (!spawner) return undefined;
-    if (spawner.kind !== "branch") return spawner.ref;
+    if (spawner.kind !== "session") return spawner.ref;
     return spawner.spawner && byRef.has(spawner.spawner.ref) ? spawner.spawner.ref : spawner.ref;
   };
   const children = new Map<string, AgentUsageRow[]>();

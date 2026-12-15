@@ -32,7 +32,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { closeInstantly, Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useHandle } from "@/features/agents/use-agent-index";
-import { BranchesSection } from "@/features/branches/branches-section";
 import { toolsUsageQueryOptions } from "@/features/config/api";
 import { MEASURE_BUDGET_MS, useOverBudget } from "@/features/config/measure";
 import {
@@ -43,6 +42,7 @@ import {
 import { formatModified, formatSize } from "@/features/files/format";
 import { schedulesListOptions } from "@/features/schedules/api";
 import { ScheduleTime } from "@/features/schedules/schedule-time";
+import { SessionsSection } from "@/features/sessions/sessions-section";
 import { harnessesQueryOptions, usersQueryOptions } from "@/features/settings/api";
 import { preloadSheet } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
@@ -56,9 +56,9 @@ import { useViewerIsHuman } from "@/lib/session";
 import { useShortcut } from "@/lib/shortcuts";
 import { isTerminated } from "../agents/is-terminated";
 import { LocalFullAccessBadge, useLocalRiskLabel } from "../agents/local-risk";
-import { branchInfoQueryOptions } from "../branches/api";
-import { BRANCH_DETAILS, ENDED_NOTICE, endedHow } from "../branches/copy";
-import { startedByLine } from "../branches/started-by";
+import { sessionInfoQueryOptions } from "../sessions/api";
+import { ENDED_NOTICE, endedHow, SESSION_DETAILS } from "../sessions/copy";
+import { startedByLine } from "../sessions/started-by";
 import { agentsListQueryOptions } from "./api";
 import { BackgroundTaskRow } from "./background-task-row";
 import { CronsSegment } from "./crons-popover";
@@ -313,9 +313,9 @@ function Org({ agent, canConfigure }: { agent: AgentSummary; canConfigure: boole
   const agentRef = agent.ref;
   const select = useCallback(
     (l: AgentSummary[]) =>
-      // A branch reports to its parent but isn't a report: the Branches section lists it, and `reports` doesn't count it.
+      // A session reports to its parent but isn't a report: the Sessions section lists it, and `reports` doesn't count it.
       l.filter(
-        (a) => a.kind !== "branch" && a.reportsTo.kind === "agent" && a.reportsTo.ref === agentRef,
+        (a) => a.kind !== "session" && a.reportsTo.kind === "agent" && a.reportsTo.ref === agentRef,
       ),
     [agentRef],
   );
@@ -326,14 +326,14 @@ function Org({ agent, canConfigure }: { agent: AgentSummary; canConfigure: boole
     select,
   }).data;
   const shown = reports?.slice(0, MAX_REPORTS) ?? [];
-  const branchParent = agent.kind === "branch" ? agent.branch?.parentRef : undefined;
+  const sessionParent = agent.kind === "session" ? agent.session?.parentRef : undefined;
   return (
     <Section title="Org">
       <div className="flex flex-wrap items-center gap-x-2 @container">
         {/* The manager is set on Configure's Identity: the label goes there (the chip opens the manager). */}
-        {branchParent ? (
-          // A plain label: a branch has no Configure, so no manager to set there.
-          <span className="text-muted-foreground">{BRANCH_DETAILS.orgLabel}</span>
+        {sessionParent ? (
+          // A plain label: a session has no Configure, so no manager to set there.
+          <span className="text-muted-foreground">{SESSION_DETAILS.orgLabel}</span>
         ) : canConfigure ? (
           <Link
             to="/agents/$ref/config"
@@ -348,8 +348,8 @@ function Org({ agent, canConfigure }: { agent: AgentSummary; canConfigure: boole
             {agent.kind === "ephemeral" ? "Spawned by" : "Reports to"}
           </span>
         )}
-        {branchParent ? (
-          <AgentChip agentRef={branchParent} link size={16} />
+        {sessionParent ? (
+          <AgentChip agentRef={sessionParent} link size={16} />
         ) : agent.reportsTo.kind === "agent" ? (
           <AgentChip agentRef={agent.reportsTo.ref} link size={16} />
         ) : (
@@ -379,27 +379,27 @@ function Org({ agent, canConfigure }: { agent: AgentSummary; canConfigure: boole
 }
 
 /**
- * A branch's own facts (design §4.2), directly under Org: who started it and when, then its idle rule while it is live,
- * or how it ended once it has, in the notice's words ("Ended 10 Dec, 19:18 · handed back to @of-cpo").
+ * A session's own facts (design §4.2), directly under Org: who started it and when, then its idle rule while it is live,
+ * or how it ended once it has, in the notice's words ("Ended 10 Dec, 19:18 · handed back").
  */
-function BranchBlock({ agent }: { agent: AgentSummary }) {
-  const info = useQuery(branchInfoQueryOptions(agent.ref));
-  const parentHandle = useHandle(agent.branch?.parentRef ?? "");
+function SessionBlock({ agent }: { agent: AgentSummary }) {
+  const info = useQuery(sessionInfoQueryOptions(agent.ref));
+  const parentHandle = useHandle(agent.session?.parentRef ?? "");
   const started = info.data
     ? startedByLine(info.data.startedBy, formatModified(info.data.startedAt, new Date()))
     : undefined;
   const ended =
-    agent.archivedAt && agent.branch
+    agent.archivedAt && agent.session
       ? ENDED_NOTICE.line(
           formatModified(agent.archivedAt, new Date()),
-          endedHow(agent.branch, parentHandle),
+          endedHow(agent.session, parentHandle),
         )
       : undefined;
   return (
-    <Section title="Branch">
-      {/* The line's height is kept while the brief's facts load; a branch nobody started (a refused brief) has none. */}
+    <Section title="Session">
+      {/* The line's height is kept while the brief's facts load; a session nobody started (a refused brief) has none. */}
       {(info.isPending || started) && <p className="min-h-[1.125rem]">{started}</p>}
-      <p>{ended ?? BRANCH_DETAILS.idle}</p>
+      <p>{ended ?? SESSION_DETAILS.idle}</p>
     </Section>
   );
 }
@@ -772,7 +772,7 @@ function DockerInsideRow({
 }
 
 function Runtime({ agent }: { agent: AgentSummary }) {
-  const parentHandle = useHandle(agent.branch?.parentRef ?? "");
+  const parentHandle = useHandle(agent.session?.parentRef ?? "");
   const riskLabel = useLocalRiskLabel(agent.harness, agent.runtime);
   // The restart that is pending applies these lines ("model: sonnet → opus"); a row says so only for its own.
   const pendingFor = (field: "model" | "effort") =>
@@ -791,7 +791,7 @@ function Runtime({ agent }: { agent: AgentSummary }) {
     <Section title="Runtime">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         {/* A terminated agent has nothing to configure (AgentMenu hides Configure for it too). */}
-        {!isTerminated(agent) && agent.kind !== "branch" && (
+        {!isTerminated(agent) && agent.kind !== "session" && (
           <>
             <dt className="text-muted-foreground">Configuration</dt>
             <dd className="min-w-0">
@@ -875,8 +875,8 @@ function Runtime({ agent }: { agent: AgentSummary }) {
           </>
         )}
       </dl>
-      {agent.kind === "branch" && (
-        <p className="text-muted-foreground">{BRANCH_DETAILS.shared(parentHandle)}</p>
+      {agent.kind === "session" && (
+        <p className="text-muted-foreground">{SESSION_DETAILS.shared(parentHandle)}</p>
       )}
     </Section>
   );
@@ -901,9 +901,9 @@ export function AgentDetails({
 }) {
   // Configure is the one way to change an agent (spawned and archived ones open it read-only); a terminated agent's
   // configuration is gone.
-  // A branch has none: its parent's is the one.
-  const branch = agent.kind === "branch";
-  const canConfigure = !isTerminated(agent) && !branch;
+  // A session has none: its parent's is the one.
+  const session = agent.kind === "session";
+  const canConfigure = !isTerminated(agent) && !session;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-[calc(3rem_+_env(safe-area-inset-top))] shrink-0 items-center justify-between gap-2 border-b border-border px-4 pt-[env(safe-area-inset-top)]">
@@ -936,9 +936,9 @@ export function AgentDetails({
           {agent.description && <Description text={agent.description} />}
         </div>
         <Now agent={agent} stop={stop} onAgent={onAgent} />
-        <BranchesSection agent={agent} />
+        <SessionsSection agent={agent} />
         <Org agent={agent} canConfigure={canConfigure} />
-        {branch && <BranchBlock agent={agent} />}
+        {session && <SessionBlock agent={agent} />}
         <Work agent={agent} onClose={onClose} />
         <Usage agent={agent} />
         <Runtime agent={agent} />

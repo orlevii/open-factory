@@ -15,7 +15,7 @@ export const harnessCapabilitiesSchema = z.object({
   permissionDenials: z.boolean(),
   midTurnInput: z.enum(["tool-boundary", "steer"]),
   selfStartedTurns: z.boolean(),
-  branches: z.boolean(),
+  sessions: z.boolean(),
 });
 
 // Compile-time only: the schema's output and HarnessCapabilities are mutually assignable.

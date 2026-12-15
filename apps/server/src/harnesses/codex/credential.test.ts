@@ -124,7 +124,7 @@ test("a ref that is not one path segment is refused", () => {
 });
 
 test("two processes of one workspace: one mount, a file each, and a release touches only its own", async () => {
-  const branch = deliverCodexKey({
+  const session = deliverCodexKey({
     stateDir: st(),
     ownerRef: "r1",
     ref: "r2",
@@ -134,8 +134,8 @@ test("two processes of one workspace: one mount, a file each, and a release touc
   });
   const owner = deliver("sk-test-FAKE-1");
   const sibling = path.join(path.dirname(file()), "r2.json");
-  expect(branch.files.map(({ keys, ...m }) => m)).toEqual(owner.files.map(({ keys, ...m }) => m));
-  expect(branch.files[0]?.keys).toEqual({ file: "r2.json", link: "/ws/.codex-home-r2/auth.json" });
+  expect(session.files.map(({ keys, ...m }) => m)).toEqual(owner.files.map(({ keys, ...m }) => m));
+  expect(session.files[0]?.keys).toEqual({ file: "r2.json", link: "/ws/.codex-home-r2/auth.json" });
   expect(statSync(sibling).mode & 0o777).toBe(0o600);
   // Each process's CODEX_HOME in the owner's workspace holds a file Codex left in place of its link.
   const ws = path.join(state, "fh", "agents", "r1", "workspace");

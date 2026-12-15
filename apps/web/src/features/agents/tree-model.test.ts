@@ -114,8 +114,8 @@ test("rail keeps active, unread and badge-worthy agents in tree order", () => {
   );
 });
 
-test("a branch with unread is in the rail, like any agent", () => {
-  const n = buildTree([...rows, { ...row("br", "A · pricing", "a"), kind: "branch" as const }]);
+test("a session with unread is in the rail, like any agent", () => {
+  const n = buildTree([...rows, { ...row("br", "A · pricing", "a"), kind: "session" as const }]);
   expect(
     railRefs(n, { active: null, unread: (s) => (s === "br" ? 1 : 0), statusOf: () => "idle" }),
   ).toEqual(["br"]);
@@ -133,16 +133,16 @@ test("pruneStored drops refs that no longer exist", () => {
   expect(pruneStored({ a: true, gone: false }, new Set(["a"]))).toEqual({ a: true });
 });
 
-test("buildTree puts a parent's branches after its reports, oldest first, whatever their names", () => {
-  const branch = (ref: string, name: string, startedAt: string) => ({
+test("buildTree puts a parent's sessions after its reports, oldest first, whatever their names", () => {
+  const session = (ref: string, name: string, startedAt: string) => ({
     ...row(ref, name, "a"),
-    kind: "branch" as const,
+    kind: "session" as const,
     startedAt,
   });
   const n = buildTree([
     row("a", "A"),
-    branch("x", "A · aaa", "2026-12-10T12:00:00Z"),
-    branch("y", "A · zzz", "2026-12-10T09:00:00Z"),
+    session("x", "A · aaa", "2026-12-10T12:00:00Z"),
+    session("y", "A · zzz", "2026-12-10T09:00:00Z"),
     row("r", "Zed", "a"),
   ]);
   expect(n.map((v) => v.ref)).toEqual(["a", "r", "y", "x"]);

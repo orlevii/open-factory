@@ -18,7 +18,7 @@ export const CLAUDE_HARNESS: HarnessMeta = {
     permissionDenials: true,
     midTurnInput: "tool-boundary",
     selfStartedTurns: true,
-    branches: true,
+    sessions: true,
   },
   runtimes: ["docker", "local"],
   credentialKinds: ["oauth_token", "api_key"],

@@ -377,57 +377,57 @@ test("Org: no link to all reports when they all fit", async () => {
   expect(org.queryByRole("link", { name: /All \d+ reports/ })).toBeNull();
 });
 
-test("Org leaves a branch out of its list even beside a report the count says it has", async () => {
-  // reports: 1 so the list is drawn: the branch must be filtered out, not hidden by an empty count.
-  const lead = agentSummary({ handle: "lead", reports: 1, branchCount: 1 });
-  const branch = agentSummary({
+test("Org leaves a session out of its list even beside a report the count says it has", async () => {
+  // reports: 1 so the list is drawn: the session must be filtered out, not hidden by an empty count.
+  const lead = agentSummary({ handle: "lead", reports: 1, sessionCount: 1 });
+  const session = agentSummary({
     handle: "lead-pricing",
     displayName: "Lead pricing",
-    kind: "branch",
+    kind: "session",
     reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
   });
-  setup({ agent: lead, seed: (qc) => qc.setQueryData(["agents", "exclude"], [lead, branch]) });
+  setup({ agent: lead, seed: (qc) => qc.setQueryData(["agents", "exclude"], [lead, session]) });
   const org = within(await section("Org"));
   expect(org.getByRole("list")).toBeInTheDocument();
   expect(org.queryAllByRole("listitem")).toHaveLength(0);
   expect(org.queryByRole("link", { name: /Lead pricing/ })).toBeNull();
 });
 
-test("a parent's Branches section sits between Now and Org", async () => {
+test("a parent's Sessions section sits between Now and Org", async () => {
   mockApi({});
   // A waiting background task gives it a Now section.
   const lead = agentSummary({
     handle: "lead",
     reports: 0,
-    branchCount: 1,
+    sessionCount: 1,
     background: {
       tasks: [{ taskId: "t0", kind: "shell", description: "vite", startedAt: minutesAgo(3) }],
       crons: 0,
     },
   });
   setup({ agent: lead });
-  await screen.findByRole("heading", { name: /^Branches/ });
+  await screen.findByRole("heading", { name: /^Sessions/ });
   const order = screen
     .getAllByRole("heading")
     .map((h) => h.textContent ?? "")
-    .filter((t) => ["Now", "Org"].includes(t) || t.startsWith("Branches"));
-  expect(order).toEqual(["Now", "Branches", "Org"]);
+    .filter((t) => ["Now", "Org"].includes(t) || t.startsWith("Sessions"));
+  expect(order).toEqual(["Now", "Sessions", "Org"]);
 });
 
-test("Org lists a report but not the branch beside it", async () => {
-  const lead = agentSummary({ handle: "lead", reports: 1, branchCount: 1 });
+test("Org lists a report but not the session beside it", async () => {
+  const lead = agentSummary({ handle: "lead", reports: 1, sessionCount: 1 });
   const r = agentSummary({
     handle: "r",
     displayName: "Report",
     reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
   });
-  const branch = agentSummary({
+  const session = agentSummary({
     handle: "lead-pricing",
     displayName: "Lead pricing",
-    kind: "branch",
+    kind: "session",
     reportsTo: { kind: "agent", ref: refFor("lead"), handle: "lead" },
   });
-  setup({ agent: lead, seed: (qc) => qc.setQueryData(["agents", "exclude"], [lead, r, branch]) });
+  setup({ agent: lead, seed: (qc) => qc.setQueryData(["agents", "exclude"], [lead, r, session]) });
   const org = within(await section("Org"));
   expect(org.getByRole("link", { name: /^Report(?!s to)/ })).toBeInTheDocument();
   expect(org.queryByRole("link", { name: /Lead pricing/ })).toBeNull();
@@ -1172,26 +1172,26 @@ test("Runtime: the Browser setting turned on is already true on the row: no hint
   expect(await rowOf("Browser")).toHaveTextContent(/^Sleeping$/);
 });
 
-const branchAgent = () =>
+const sessionAgent = () =>
   agentSummary({
     handle: "of-cpo-pricing",
     ref: refFor("of-cpo-pricing"),
     displayName: "Factory CPO · pricing",
-    kind: "branch",
-    branch: {
+    kind: "session",
+    session: {
       name: "pricing",
-      briefLine: "Look at pricing",
+      firstLine: "Look at pricing",
       parentRef: refFor("of-cpo"),
       startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
       parentArchived: false,
     },
   });
 
-test("Agent details on a branch: Branch of, Started by, Ends after 24 hours idle, Shared with @of-cpo., and no Configure", async () => {
-  const branch = branchAgent();
+test("Agent details on a session: Session of, Started by, Ends after 24 hours idle, Shared with @of-cpo., and no Configure", async () => {
+  const session = sessionAgent();
   const parent = agentSummary({ handle: "of-cpo", displayName: "Factory CPO" });
   mockApi({
-    [`GET /api/agents/${branch.ref}/branch-info`]: () =>
+    [`GET /api/agents/${session.ref}/session-info`]: () =>
       json({
         brief: "Look at pricing",
         startedBy: { kind: "human", name: "Or" },
@@ -1214,16 +1214,16 @@ test("Agent details on a branch: Branch of, Started by, Ends after 24 hours idle
       }),
   });
   setup({
-    agent: branch,
-    seed: (qc) => qc.setQueryData(["agents", "exclude"], [branch, parent]),
+    agent: session,
+    seed: (qc) => qc.setQueryData(["agents", "exclude"], [session, parent]),
   });
   const org = within(await section("Org"));
-  const label = org.getByText("Branch of");
-  // A plain label: no link to Configure, since a branch has none.
+  const label = org.getByText("Session of");
+  // A plain label: no link to Configure, since a session has none.
   expect(label.closest("a")).toBeNull();
   expect(await org.findByRole("link", { name: /Factory CPO/ })).toBeInTheDocument();
-  // The Branch block sits directly under Org.
-  const block = (await screen.findByRole("heading", { name: "Branch" }))
+  // The Session block sits directly under Org.
+  const block = (await screen.findByRole("heading", { name: "Session" }))
     .parentElement as HTMLElement;
   expect(block.previousElementSibling).toBe((await section("Org")).closest("section"));
   expect(await within(block).findByText("Started by Or · 10 Dec, 14:02")).toBeInTheDocument();
@@ -1237,10 +1237,10 @@ test("Agent details on a branch: Branch of, Started by, Ends after 24 hours idle
   expect(screen.getByText("@of-cpo-pricing").closest("a")).toBeNull();
 });
 
-test("a branch nobody started (a refused brief) has no Started by line, not an empty one", async () => {
-  const branch = branchAgent();
+test("a session nobody started (a refused brief) has no Started by line, not an empty one", async () => {
+  const session = sessionAgent();
   mockApi({
-    [`GET /api/agents/${branch.ref}/branch-info`]: () =>
+    [`GET /api/agents/${session.ref}/session-info`]: () =>
       json({
         brief: "Look at pricing",
         startedBy: null,
@@ -1248,29 +1248,29 @@ test("a branch nobody started (a refused brief) has no Started by line, not an e
         firstMessageId: null,
       }),
   });
-  setup({ agent: branch, seed: (qc) => qc.setQueryData(["agents", "exclude"], [branch]) });
-  const block = (await screen.findByRole("heading", { name: "Branch" }))
+  setup({ agent: session, seed: (qc) => qc.setQueryData(["agents", "exclude"], [session]) });
+  const block = (await screen.findByRole("heading", { name: "Session" }))
     .parentElement as HTMLElement;
   await waitFor(() => expect(block.querySelectorAll("p")).toHaveLength(1));
   expect(block.querySelector("p")).toHaveTextContent("Ends after 24 hours idle");
 });
 
 test.each([
-  ["handed_back", undefined, "Ended 10 Dec, 19:18 · handed back to @of-cpo"],
+  ["handed_back", undefined, "Ended 10 Dec, 19:18 · handed back"],
   ["parent", undefined, "Ended 10 Dec, 19:18 · ended by @of-cpo"],
   ["human", "Or", "Ended 10 Dec, 19:18 · ended by Or"],
   ["idle", undefined, "Ended 10 Dec, 19:18 · ended after 24 hours idle"],
-  ["with_parent", undefined, "Ended 10 Dec, 19:18 · archived with @of-cpo"],
+  ["with_parent", undefined, "Ended 10 Dec, 19:18 · ended with @of-cpo"],
 ] as const)(
-  "an ended branch's Branch block reads how it ended (%s) in place of the idle rule",
+  "an ended session's Session block reads how it ended (%s) in place of the idle rule",
   async (how, by, line) => {
-    const live = branchAgent();
-    const branch = {
+    const live = sessionAgent();
+    const session = {
       ...live,
       archivedAt: new Date(2026, 11, 10, 19, 18).toISOString(),
-      branch: {
+      session: {
         name: "pricing",
-        briefLine: "Look at pricing",
+        firstLine: "Look at pricing",
         parentRef: refFor("of-cpo"),
         startedAt: new Date(2026, 11, 10, 14, 2).toISOString(),
         parentArchived: how === "with_parent",
@@ -1280,7 +1280,7 @@ test.each([
     } satisfies AgentSummary;
     const parent = agentSummary({ handle: "of-cpo", displayName: "Factory CPO" });
     mockApi({
-      [`GET /api/agents/${branch.ref}/branch-info`]: () =>
+      [`GET /api/agents/${session.ref}/session-info`]: () =>
         json({
           brief: "Look at pricing",
           startedBy: { kind: "human", name: "Or" },
@@ -1288,17 +1288,17 @@ test.each([
           firstMessageId: "m1",
         }),
     });
-    setup({ agent: branch, seed: (qc) => qc.setQueryData(["agents", "exclude"], [parent]) });
-    const block = (await screen.findByRole("heading", { name: "Branch" }))
+    setup({ agent: session, seed: (qc) => qc.setQueryData(["agents", "exclude"], [parent]) });
+    const block = (await screen.findByRole("heading", { name: "Session" }))
       .parentElement as HTMLElement;
     expect(await within(block).findByText(line)).toBeInTheDocument();
     expect(block).not.toHaveTextContent("Ends after 24 hours idle");
   },
 );
 
-test("Agent details on a persistent agent keeps Configure and has no Branch block", async () => {
+test("Agent details on a persistent agent keeps Configure and has no Session block", async () => {
   setup();
   await screen.findByRole("heading", { name: "Agent details" });
   expect(screen.getAllByRole("link", { name: "Configure" }).length).toBeGreaterThan(0);
-  expect(screen.queryByRole("heading", { name: "Branch" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Session" })).toBeNull();
 });

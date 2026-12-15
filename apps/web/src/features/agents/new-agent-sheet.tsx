@@ -40,7 +40,7 @@ export default function NewAgentSheet(props: BodyProps<Spec>) {
   return <NewAgentForm key={props.sheetId} {...props} />;
 }
 
-/** The new agent's row in the sidebar, when it is mounted and shown (not in a closed drawer or a collapsed branch). */
+/** The new agent's row in the sidebar, when it is mounted and shown (not in a closed drawer or a collapsed session). */
 function visibleRow(ref: string): HTMLElement | null {
   const row = document.querySelector<HTMLElement>(`[data-agent-row="${CSS.escape(ref)}"]`);
   return row && !row.closest("[hidden], [inert], [aria-hidden=true]") ? row : null;
@@ -60,7 +60,7 @@ function tint(row: HTMLElement) {
   }, ARRIVAL_MS);
 }
 
-/** The row once the refreshed list has rendered it; null when it never shows (a closed drawer, a collapsed branch). */
+/** The row once the refreshed list has rendered it; null when it never shows (a closed drawer, a collapsed session). */
 async function rowWhenShown(ref: string, tries = 12): Promise<HTMLElement | null> {
   for (let i = 0; i < tries; i++) {
     const row = visibleRow(ref);

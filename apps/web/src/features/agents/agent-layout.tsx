@@ -16,8 +16,6 @@ import { createPortal } from "react-dom";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { PageHeader } from "@/components/page-header";
 import { useHandle } from "@/features/agents/use-agent-index";
-import { branchesQueryOptions } from "@/features/branches/api";
-import { BranchLeadRow } from "@/features/branches/lead-row";
 import { rememberAgent } from "@/features/palette/recent";
 import {
   AGENT_DETAILS_ID,
@@ -29,6 +27,8 @@ import {
 import { agentDetailQueryOptions } from "@/features/session/api";
 import type { PinOutcome } from "@/features/session/live-line";
 import { CronsStopLayer, useStopCrons } from "@/features/session/stop-crons";
+import { sessionsQueryOptions } from "@/features/sessions/api";
+import { SessionLeadRow } from "@/features/sessions/lead-row";
 import { Viewport } from "@/features/viewport";
 import { AgentHeader } from "./agent-header";
 import { useAgentSummary } from "./use-agent-summary";
@@ -92,11 +92,11 @@ export function AgentLayout({
   const panel = useAgentDetailsPanel(agentRef);
   const [sheetHost, setSheetHost] = useState<HTMLDivElement | null>(null);
   useEffect(() => rememberAgent(agentRef), [agentRef]);
-  // A parent's branches load with the page, under the key Agent details reads, so the panel opens on the cache.
-  const hasBranches = (agent?.branchCount ?? 0) > 0;
+  // A parent's sessions load with the page, under the key Agent details reads, so the panel opens on the cache.
+  const hasSessions = (agent?.sessionCount ?? 0) > 0;
   useEffect(() => {
-    if (hasBranches) void qc.prefetchQuery(branchesQueryOptions(agentRef));
-  }, [qc, agentRef, hasBranches]);
+    if (hasSessions) void qc.prefetchQuery(sessionsQueryOptions(agentRef));
+  }, [qc, agentRef, hasSessions]);
   // The header's actions report here, in a notice row under it: a Pin outcome.
   const [pinOutcome, setPinOutcome] = useState<PinOutcome>();
   const [raceNotice, setRaceNotice] = useState<string>();
@@ -202,7 +202,7 @@ export function AgentLayout({
               ) : (
                 <PageHeader title={`@${handle}`} />
               )}
-              {agent?.kind === "branch" && view !== "browser" && <BranchLeadRow agent={agent} />}
+              {agent?.kind === "session" && view !== "browser" && <SessionLeadRow agent={agent} />}
               {terminated && (
                 // Mounted while terminated (before it fills) so the outcome is announced.
                 <div className="shrink-0 px-4 md:px-6">

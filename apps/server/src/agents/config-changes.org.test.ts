@@ -58,7 +58,7 @@ function world(
   const changes = new ConfigChanges({
     agents: {
       liveChildren: async () => [],
-      liveBranches: async () => [],
+      liveSessions: async () => [],
       allLive: async () => [],
       currentEffective: async () => undefined,
       kitsOf: async () => [],

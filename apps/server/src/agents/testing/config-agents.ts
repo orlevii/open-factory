@@ -18,7 +18,7 @@ export async function seedConfigAgent(
     yaml?: string | null;
     archived?: boolean;
     terminated?: boolean;
-    kind?: "persistent" | "ephemeral" | "branch";
+    kind?: "persistent" | "ephemeral" | "session";
     reportsTo?: string;
   },
 ): Promise<{ id: string; ref: string; handle: string }> {

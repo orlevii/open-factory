@@ -39,14 +39,14 @@ export const deleteProfileToolSchema = z.strictObject({ name: ref.describe("The 
 
 export const getAgentToolSchema = z.object({ target: principalRef });
 
-/** B3 §8.1 (Q61): `confirm` agrees to what ends with the agent (its branches, or a branch's working spawned agents). */
+/** B3 §8.1 (Q61): `confirm` agrees to what ends with the agent (its sessions, or a session's working spawned agents). */
 export const archiveAgentToolSchema = z.object({
   target: principalRef,
   confirm: z
     .boolean()
     .optional()
     .describe(
-      "true to also end what the refusal named: its branches, or its working spawned agents",
+      "true to also end what the refusal named: its sessions, or its working spawned agents",
     ),
 });
 

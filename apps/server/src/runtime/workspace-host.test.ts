@@ -3,7 +3,7 @@ import type { CleanupTarget } from "../agents/agent-runtime.ts";
 import { dockerCleanup } from "../agents/runtimes.ts";
 import { WorkspaceHosts } from "./workspace-host.ts";
 
-/** B1 has no branch kind: two agents share an owner only through this stub (B2 adds the real case). */
+/** B1 has no session kind: two agents share an owner only through this stub (B2 adds the real case). */
 const owners = vi.hoisted(() => new Map<string, string>());
 vi.mock("../agents/workspace-owner.ts", () => ({
   workspaceOwner: (a: { id: string }) => owners.get(a.id) ?? a.id,
@@ -63,12 +63,12 @@ test("release returns the processes left; the container stop runs only at zero",
   hosts.acquire("o", "o");
   hosts.acquire("o", "b");
 
-  // The branch's process ends first: the owner's process still runs in the container.
+  // The session's process ends first: the owner's process still runs in the container.
   expect(await cleanup(target("b"))).toBeUndefined();
   expect(stops).toEqual([]);
   expect(hosts.live("o")).toEqual(new Set(["o"]));
 
-  // The last process: the owner's container (its id and ref, never the branch's) is stopped.
+  // The last process: the owner's container (its id and ref, never the session's) is stopped.
   expect(await cleanup(target("o"))).toEqual({ container: "stopped" });
   expect(stops).toEqual([["o", "ref-o"]]);
 

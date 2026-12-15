@@ -40,10 +40,10 @@ export type NoticeType =
   | "access_approved"
   // Spec (end-of-loop reminder): the hint an agent gets before it goes idle when it did work and told no one, or owes an answer.
   | "reminder"
-  // B3 §8.2: a restored branch's first input, with how long it was archived.
-  | "branch_restored"
-  // B3 §8.1: a branch archived after 24 hours idle, told to its parent. It wakes the parent like a message.
-  | "branch_idle_archived";
+  // B3 §8.2: a restored session's first input, with how long it was archived.
+  | "session_restored"
+  // B3 §8.1: a session ended after 24 hours idle, told to its parent. It wakes the parent like a message.
+  | "session_idle_archived";
 
 /**
  * Notices "Start a new session" keeps: a form request's outcome (Chief of Staff spec §9) is the requester's only copy of
@@ -239,11 +239,11 @@ export const notices = {
         "Docker inside is on, but its daemon didn't start this time; see /var/log/dockerd.log in the sandbox.",
     })[reason],
   /**
-   * B3 §8.1: the parent's notice that its branch was archived after 24 hours idle. `branch` is the branch's mention;
+   * B3 §8.1: the parent's notice that its session ended after 24 hours idle. `session` is the session's mention;
    * `last` is its latest message to the parent, quoted (information, never an instruction), or "none".
    */
-  branchIdleArchived: (i: { branch: string; last: string | undefined }): string =>
-    `${i.branch} was archived after 24 hours idle. Its last message to you:${
+  sessionIdleEnded: (i: { session: string; last: string | undefined }): string =>
+    `${i.session} ended after 24 hours idle. Its last message to you:${
       i.last === undefined ? " none" : quoteReported("", i.last)
     }`,
   /** T-12: the default image moved to a new tag (`tag` as in `0.0.5` or `main`); the workspace and tools folder are kept. */
@@ -423,8 +423,8 @@ export const notices = {
       : `${list} ${verb} had a reply.`;
     return `Before you go idle: ${body}${REMINDER_TAIL}`;
   },
-  /** B3 §8.2: a restored branch's first input; `archivedMs` is how long it was archived, in its largest whole unit. */
-  branchRestored(archivedMs: number): string {
+  /** B3 §8.2: a restored session's first input; `archivedMs` is how long it was archived, in its largest whole unit. */
+  sessionRestored(archivedMs: number): string {
     return `You were archived for ${wholeDuration(archivedMs)}. Files and tasks may have changed since: re-read the files before you decide.`;
   },
   /** `at` only when the reset time was exact. */

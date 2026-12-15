@@ -5,8 +5,8 @@ import { AgentAvatar } from "@/components/agent-avatar";
 import { AttributedSender, type AttributedSize } from "@/components/attributed-sender";
 import { HumanAvatar } from "@/components/human-avatar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { DeletedName } from "@/features/branches/deleted-name";
 import { useOwnerLabel, usePrincipal } from "@/features/principals/use-principal";
+import { DeletedName } from "@/features/sessions/deleted-name";
 import { cn } from "@/lib/utils";
 
 /** Set by a link (or any other control) around markdown: a chip inside it can't be a link of its own. */
@@ -102,7 +102,7 @@ export function Mention({
 }) {
   const found = usePrincipal(principalRef);
   const ownerLabel = useOwnerLabel(principalRef);
-  // B4 Q117: a deleted branch has no page: its stored name, marked, with no "@" and no link.
+  // B4 Q117: a deleted session has no page: its stored name, marked, with no "@" and no link.
   if (found.status === "found" && found.principal.deleted)
     return <DeletedName name={found.principal.name} />;
   if (found.status === "found")

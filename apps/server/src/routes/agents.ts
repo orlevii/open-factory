@@ -9,9 +9,6 @@ import {
   agentListSchema,
   agentResponseSchema,
   agentUsageSchema,
-  branchHandleCheckSchema,
-  branchInfoSchema,
-  branchListSchema,
   chatPageSchema,
   chatQuerySchema,
   classifyInput,
@@ -28,7 +25,10 @@ import {
   queueItemResponseSchema,
   restartAgentBodySchema,
   restartAgentResponseSchema,
-  startBranchBodySchema,
+  sessionHandleCheckSchema,
+  sessionInfoSchema,
+  sessionListSchema,
+  startSessionBodySchema,
   stopCronsResponseSchema,
 } from "@brownie/shared";
 import { mentionOf } from "@brownie/shared/mentions";
@@ -56,10 +56,10 @@ import {
 import { restartChanges, restartRuntimeAllowed } from "../agents/restart-changes.ts";
 import { ownerRef, workspaceOwner } from "../agents/workspace-owner.ts";
 import { signedInUser } from "../auth/scope.ts";
-import { handleHolderOf, previewBranchHandle } from "../branching/handle.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import { principalById } from "../principals/principal-store.ts";
+import { handleHolderOf, previewSessionHandle } from "../sessions/handle.ts";
 import { NO_AGENT_AT_REF, refParams, refSchema } from "./ref-params.ts";
 import { parseDays } from "./usage.ts";
 
@@ -259,14 +259,14 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       .send(avatar.body);
   });
 
-  // B2 §10: the Branch sheet's blur check. A branch's branches go to its owner's handle, so the owner's is checked.
+  // B2 §10: the Session sheet's blur check. A session's own sessions go to its owner's handle, so the owner's is checked.
   app.get(
-    "/api/agents/:ref/branches/handle",
+    "/api/agents/:ref/sessions/handle",
     {
       schema: {
         params: refParams,
         querystring: z.object({ name: z.string().optional() }),
-        response: { 200: branchHandleCheckSchema },
+        response: { 200: sessionHandleCheckSchema },
       },
     },
     async (req, reply) => {
@@ -274,20 +274,20 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       if (!row) return notFound(reply);
       const owner = await principalById(app.db, workspaceOwner(row));
       if (!owner) return notFound(reply);
-      return previewBranchHandle(owner.handle, req.query.name, handleHolderOf(app.db));
+      return previewSessionHandle(owner.handle, req.query.name, handleHolderOf(app.db));
     },
   );
 
   /**
-   * B2 §7.2: a human's Branch request. The parent must be visible to them; asked of a branch, the new one is its sibling
-   * (forked from that branch's session, reporting to its parent). The brief becomes the human's message to the branch.
+   * B2 §7.2: a human's Session request. The parent must be visible to them; asked of a session, the new one is its sibling
+   * (forked from that session's conversation, reporting to its parent). The brief becomes the human's message to the session.
    */
   app.post(
-    "/api/agents/:ref/branches",
+    "/api/agents/:ref/sessions",
     {
       schema: {
         params: refParams,
-        body: startBranchBodySchema,
+        body: startSessionBodySchema,
         response: { 201: agentResponseSchema },
       },
     },
@@ -295,38 +295,38 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
       const source = await app.store.agentByRef(req.params.ref, req.viewer);
       if (!source) return notFound(reply);
       const parent =
-        source.kind === "branch" ? await app.store.agentByIdSystem(source.reportsTo) : source;
+        source.kind === "session" ? await app.store.agentByIdSystem(source.reportsTo) : source;
       if (!parent) return notFound(reply);
-      const { branch } = await app.branches.start({
+      const { session } = await app.sessions.start({
         parent,
         source,
         starter: { kind: "human", id: signedInUser(req).id },
         ...(req.body.name !== undefined ? { name: req.body.name } : {}),
         brief: req.body.brief,
       });
-      return reply.code(201).send({ agent: await app.agents.summary(branch.ref, req.viewer) });
+      return reply.code(201).send({ agent: await app.agents.summary(session.ref, req.viewer) });
     },
   );
 
-  // B3 §10: a parent's Branches section: live by latest activity, archived newest end first, deleted ones left out.
+  // B3 §10: a parent's Sessions section: live by latest activity, archived newest end first, deleted ones left out.
   app.get(
-    "/api/agents/:ref/branches",
-    { schema: { params: refParams, response: { 200: branchListSchema } } },
-    async (req) => app.agents.branchList(req.params.ref, req.viewer),
+    "/api/agents/:ref/sessions",
+    { schema: { params: refParams, response: { 200: sessionListSchema } } },
+    async (req) => app.agents.sessionList(req.params.ref, req.viewer),
   );
 
-  // B2 §10: a branch's brief, who started it (the sender of its brief, B3 Q111) and when; `firstMessageId` is the brief's
-  // message. A branch whose brief was refused has neither.
+  // B2 §10: a session's brief, who started it (the sender of its brief, B3 Q111) and when; `firstMessageId` is the brief's
+  // message. A session whose brief was refused has neither.
   app.get(
-    "/api/agents/:ref/branch-info",
-    { schema: { params: refParams, response: { 200: branchInfoSchema } } },
+    "/api/agents/:ref/session-info",
+    { schema: { params: refParams, response: { 200: sessionInfoSchema } } },
     async (req, reply) => {
       const row = await app.store.agentByRef(req.params.ref, req.viewer);
       if (!row) return notFound(reply);
-      if (row.kind !== "branch")
-        return err(reply, 409, "not_a_branch", "This agent isn't a branch.");
+      if (row.kind !== "session")
+        return err(reply, 409, "not_a_session", "This agent isn't a session.");
       const first = await app.store.briefOf(row.id);
-      let startedBy: z.infer<typeof branchInfoSchema>["startedBy"] = null;
+      let startedBy: z.infer<typeof sessionInfoSchema>["startedBy"] = null;
       if (first?.fromKind === "human") {
         const [u] = await app.db
           .select({ name: schema.users.name })
@@ -347,7 +347,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
   );
 
   // B3 §8.1 (Q61): without `confirm`, an archive that would end more than the agent is refused with 409
-  // `confirm_required` and what would end (`branches`, `working`); the web confirms and calls again with it.
+  // `confirm_required` and what would end (`sessions`, `working`); the web confirms and calls again with it.
   app.post(
     "/api/agents/:ref/archive",
     {
@@ -370,9 +370,9 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
     async (req) => ({ agent: await app.agents.unarchive(req.params.ref, human(req)) }),
   );
 
-  // B3 §8.5: a human deletes an archived branch (409 for a live branch or any other agent); the workspace stays.
+  // B3 §8.5: a human deletes an archived session (409 for a live session or any other agent); the workspace stays.
   app.delete("/api/agents/:ref", { schema: { params: refParams } }, async (req, reply) => {
-    await app.agents.deleteBranch(req.params.ref, human(req));
+    await app.agents.deleteSession(req.params.ref, human(req));
     return reply.code(204).send();
   });
 
@@ -633,8 +633,8 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
         // The row is read fresh, not the runtime's (it can be stale), so the config is the one a start would use.
         const row = await app.store.agentByRef(req.params.ref, req.viewer);
         if (!row) return notFound(reply);
-        // Q90: a branch whose fork failed (or is gone) forks again first; a fork that fails again refuses here.
-        await app.branches.forkBeforeRestart(row.id, rt);
+        // Q90: a session whose fork failed (or is gone) forks again first; a fork that fails again refuses here.
+        await app.sessions.forkBeforeRestart(row.id, rt);
         const outcome = await rt.restartNow({
           by: mentionOf(signedInUser(req).ref),
           force: req.body?.force ?? false,

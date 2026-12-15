@@ -1410,7 +1410,7 @@ test("a Brownie send_message call is its own block", () => {
   expect(spawn.map((r) => r.kind)).toEqual(["spawn", "terminate"]);
 });
 
-test("a start_branch call becomes a branch row, not a tool row; a wrong shape falls back", () => {
+test("a start_session call becomes a session row, not a tool row; a wrong shape falls back", () => {
   seq = 0;
   const input = { name: "pricing", brief: "Work out the tiers." };
   const call = (callId: string, args: Record<string, unknown>) =>
@@ -1418,19 +1418,19 @@ test("a start_branch call becomes a branch row, not a tool row; a wrong shape fa
       toolCallEv({
         type: "tool_call",
         callId,
-        name: "mcp__brownie__start_branch",
+        name: "mcp__brownie__start_session",
         input: args,
-        args: { op: "mcp", server: "brownie", tool: "start_branch", arguments: args },
+        args: { op: "mcp", server: "brownie", tool: "start_session", arguments: args },
       }),
     );
   const rows = rowsOf([
     e({ type: "turn_started" }),
     call("b1", input),
-    e({ type: "tool_result", callId: "b1", text: '{"branch":"<@x|y>"}', isError: false }),
+    e({ type: "tool_result", callId: "b1", text: '{"session":"<@x|y>"}', isError: false }),
     call("b2", { name: "pricing", brief: 1 }),
   ]);
-  expect(rows.filter((r) => r.kind === "branch")).toMatchObject([
-    { kind: "branch", result: { text: '{"branch":"<@x|y>"}' } },
+  expect(rows.filter((r) => r.kind === "session")).toMatchObject([
+    { kind: "session", result: { text: '{"session":"<@x|y>"}' } },
   ]);
   expect(rows.filter((r) => r.kind === "tool")).toHaveLength(1);
 });

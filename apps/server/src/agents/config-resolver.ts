@@ -184,17 +184,17 @@ export class ConfigResolver {
       serverImage: string;
       /** Brownie's warm window, read on every resolve so a change reaches the next one. */
       warmWindowMinutes: () => number;
-      /** A branch's parent (the row whose config a branch runs on); the app supplies it, a resolver for persistent agents alone needs none. */
-      parentOf?: (branch: AgentRecord) => Promise<AgentRecord | undefined>;
+      /** A session's parent (the row whose config a session runs on); the app supplies it, a resolver for persistent agents alone needs none. */
+      parentOf?: (session: AgentRecord) => Promise<AgentRecord | undefined>;
     },
   ) {}
 
-  /** A branch has no config of its own: it resolves as its parent (spec §5). Any other agent is itself. */
+  /** A session has no config of its own: it resolves as its parent (spec §5). Any other agent is itself. */
   private async subject(agent: AgentRecord): Promise<AgentRecord> {
-    if (agent.kind !== "branch") return agent;
+    if (agent.kind !== "session") return agent;
     const parent = await this.d.parentOf?.(agent);
     if (!parent)
-      throw new Error(`Branch @${agent.handle} has no parent to resolve its config from.`);
+      throw new Error(`Session @${agent.handle} has no parent to resolve its config from.`);
     return parent;
   }
 
@@ -256,7 +256,7 @@ export class ConfigResolver {
     spawner?: AgentRecord,
     o: { kits?: Pick<KitIndex, "layerOf"> } = {},
   ): Promise<Effective> {
-    if (agent.kind === "branch") return this.effective(await this.subject(agent), undefined, o);
+    if (agent.kind === "session") return this.effective(await this.subject(agent), undefined, o);
     const kits = o.kits ?? this.d.kits;
     const parsed = await this.d.configs.parsed(agent.ref);
     if ("issues" in parsed) {
@@ -355,7 +355,7 @@ export class ConfigResolver {
     agent: AgentRecord,
     spawner?: AgentRecord,
   ): Promise<{ kits: CapabilityViewKit[]; capabilities: Capabilities } | null> {
-    if (agent.kind === "branch") return this.viewOf(await this.subject(agent));
+    if (agent.kind === "session") return this.viewOf(await this.subject(agent));
     const parsed = await this.d.configs.parsed(agent.ref);
     if ("issues" in parsed) return null;
     let projects = parsed.yaml.projects;

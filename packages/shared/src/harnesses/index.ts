@@ -37,8 +37,8 @@ export type HarnessCapabilities = {
   midTurnInput: "tool-boundary" | "steer";
   /** Turns the harness starts by itself (cron, task notification). */
   selfStartedTurns: boolean;
-  /** An agent can start agent branches: a fork of its session at its last completed turn (spec §7.5). */
-  branches: boolean;
+  /** An agent can start agent sessions: a fork of its session at its last completed turn (spec §7.5). */
+  sessions: boolean;
 };
 
 export type HarnessMeta = {

@@ -13,7 +13,6 @@ import { AgentStartError } from "../agents/errors.ts";
 import type { EventBus } from "../agents/event-bus.ts";
 import type { EventStore, Exec, PendingRow, Tx } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
-import { deliveryTarget } from "../branching/redirect.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
 import { HUMANS_SEND_REFUSAL, resolveArgs } from "../principals/principal-args.ts";
 import {
@@ -24,6 +23,7 @@ import {
 } from "../principals/principal-store.ts";
 import { resolveField } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfAgent } from "../principals/viewer.ts";
+import { deliveryTarget } from "../sessions/redirect.ts";
 import {
   attachmentOf,
   bodyWithAttachments,
@@ -36,12 +36,12 @@ import type { Forward } from "./forwarder.ts";
 import { type GuardResult, type LoopGuard, loopNotes, pairOf } from "./loop-guard.ts";
 import type { Neighborhood } from "./neighborhood.ts";
 import {
-  type BranchRestorer,
-  type BranchStarter,
-  branchedBody,
   type PeerLeft,
   peerBody,
   restoredBody,
+  type SessionRestorer,
+  type SessionStarter,
+  sessionStartedBody,
 } from "./peer-body.ts";
 
 export type Sender =
@@ -55,8 +55,8 @@ const viewerOfSender = (db: Db, from: Sender): Promise<Viewer> =>
     : viewerOfAgent(db, from.agentId);
 
 /**
- * B3 §8.3: a row meant for an archived branch went to its parent. `to` stays the branch; `delivered_to` names the parent
- * and `note` says so ("<@branch> is archived; delivered to <@parent>.").
+ * B3 §8.3: a row meant for an archived session went to its parent. `to` stays the session; `delivered_to` names the parent
+ * and `note` says so ("<@session> has ended; delivered to <@parent>.").
  */
 type Redirected = { delivered_to?: string[] };
 /** One recipient's outcome (spec §4.4): each succeeds or fails alone. */
@@ -77,17 +77,17 @@ export type RecipientResult =
   | ({ to: string; kind: "agent"; status: "held"; id: string; note: string } & Redirected)
   | { to: string; status: "refused"; reason: string; code: RefusalCode };
 
-/** B3 §8.3: the sender's note for a message to an archived branch that went to its parent. */
-export const redirectNote = (branch: string, parent: string) =>
-  `${branch} is archived; delivered to ${parent}.`;
+/** B3 §8.3: the sender's note for a message to an archived session that went to its parent. */
+export const redirectNote = (session: string, parent: string) =>
+  `${session} has ended; delivered to ${parent}.`;
 
-/** A redirected recipient's result: the branch as `to`, the parent as `delivered_to`, the note ahead of any other. */
-function asRedirected(r: RecipientResult, branch: string, parent: string): RecipientResult {
+/** A redirected recipient's result: the session as `to`, the parent as `delivered_to`, the note ahead of any other. */
+function asRedirected(r: RecipientResult, session: string, parent: string): RecipientResult {
   if (r.status === "refused" || r.kind !== "agent") return r;
-  const note = redirectNote(branch, parent);
+  const note = redirectNote(session, parent);
   return {
     ...r,
-    to: branch,
+    to: session,
     delivered_to: [parent],
     note: "note" in r && r.note ? `${note} ${r.note}` : note,
   } as RecipientResult;
@@ -104,10 +104,10 @@ export type PeerChange =
   | { kind: "left"; reason: "archived"; by?: string }
   | { kind: "left"; reason: "terminated"; by: string }
   | { kind: "moved"; to: string; by?: string }
-  /** B2 §7.3 step 5 (Q67): a new branch. Its parent alone is told, never the parent's other reports. */
-  | { kind: "branched"; startedBy: BranchStarter }
-  /** An ended branch restored: its parent alone is told, in the branch's own words. */
-  | { kind: "restored"; restoredBy?: BranchRestorer };
+  /** B2 §7.3 step 5 (Q67): a new session. Its parent alone is told, never the parent's other reports. */
+  | { kind: "session_started"; startedBy: SessionStarter }
+  /** An ended session restored: its parent alone is told, in the session's own words. */
+  | { kind: "restored"; restoredBy?: SessionRestorer };
 
 /** The subject's manager and peers before a change; recipients of `left`/`moved` come from it. */
 export type NeighborhoodSnapshot = { managerId: string | null; peerIds: string[] };
@@ -136,10 +136,10 @@ type Target = {
   user?: { userId: string; handle: string };
   /** The plain-mention warning, when the recipient was named without a mention. */
   warning?: string;
-  /** B3 §8.3: the archived branch `to` names, whose parent (`agent`) gets the row instead. */
+  /** B3 §8.3: the archived session `to` names, whose parent (`agent`) gets the row instead. */
   redirectedFrom?: string;
   /**
-   * B3 §8.3: a branch named with its parent (or with another branch of it) in one send: the target that writes the
+   * B3 §8.3: a session named with its parent (or with another session of it) in one send: the target that writes the
    * parent's one row, whose result this one's line is built from.
    */
   sharedWith?: Target;
@@ -660,10 +660,10 @@ export class Router {
           const u = userById.get(r.p.id);
           const label = agentMentionOf(r.p);
           const at = `@${r.p.handle}`; // the sentences stay `@handle`
-          // B3 §8.3: an archived branch whose parent is live is delivered to the parent, keyed by it (a send naming
+          // B3 §8.3: an archived session whose parent is live is delivered to the parent, keyed by it (a send naming
           // both writes the parent one row). Its parent itself is refused as for any archived agent. No permission
-          // check is skipped: whoever can see a branch can reach its parent (a Chief of Staff can't branch, so no
-          // branch has a hidden parent).
+          // check is skipped: whoever can see a session can reach its parent (a Chief of Staff can't session, so no
+          // session has a hidden parent).
           const redirect =
             a?.archivedAt && !a.terminatedAt ? await deliveryTarget(this.d.db, a.id) : undefined;
           const parent =
@@ -717,8 +717,8 @@ export class Router {
       }
       const prior = seen.get(t.key);
       if (prior && !t.refused && prior.to !== t.to && (t.redirectedFrom || prior.redirectedFrom)) {
-        // B3 §8.3: a branch and its parent (or two branches of it) named in one send: one row to the parent, a line
-        // for each name. The parent named itself writes the row, unmarked; otherwise the first branch named does.
+        // B3 §8.3: a session and its parent (or two sessions of it) named in one send: one row to the parent, a line
+        // for each name. The parent named itself writes the row, unmarked; otherwise the first session named does.
         if (prior.redirectedFrom && !t.redirectedFrom) {
           for (const o of targets) if (o === prior || o.sharedWith === prior) o.sharedWith = t;
           seen.set(t.key, t);
@@ -935,12 +935,12 @@ export class Router {
     const subjectRef = (await principalById(tx, subjectId))?.ref;
     if (!subjectRef) throw new Error(`No principal for agent ${subjectId}`);
     const rows: PendingRow[] = [];
-    if (change.kind === "branched" || change.kind === "restored") {
+    if (change.kind === "session_started" || change.kind === "restored") {
       const parent = await this.d.store.agentByIdSystem(subject.reportsTo, tx);
       if (!parent || parent.archivedAt || parent.terminatedAt) return [];
       const body =
-        change.kind === "branched"
-          ? branchedBody(subjectRef, change.startedBy)
+        change.kind === "session_started"
+          ? sessionStartedBody(subjectRef, change.startedBy)
           : restoredBody(subjectRef, change.restoredBy);
       // A passive `peer_joined` (never a fact row): it rides along with the parent's next batch.
       rows.push(

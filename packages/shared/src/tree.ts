@@ -5,8 +5,8 @@ export interface TreeRow {
   handle: string;
   displayName: string;
   reportsTo: ReportsTo;
-  kind: "persistent" | "ephemeral" | "branch";
-  /** A branch's start, ISO: branches sort by it, oldest first. */
+  kind: "persistent" | "ephemeral" | "session";
+  /** A session's start, ISO: sessions sort by it, oldest first. */
   startedAt?: string;
 }
 
@@ -25,9 +25,9 @@ export function treeOrder(rows: TreeRow[]): { ref: string; depth: number }[] {
   const out: { ref: string; depth: number }[] = [];
   const walk = (parent: string | null, depth: number) => {
     const kids = [...(children.get(parent) ?? [])].sort((a, b) => {
-      const branches = Number(a.kind === "branch") - Number(b.kind === "branch");
-      if (branches) return branches;
-      if (a.kind === "branch") {
+      const sessions = Number(a.kind === "session") - Number(b.kind === "session");
+      if (sessions) return sessions;
+      if (a.kind === "session") {
         const [x, y] = [a.startedAt ?? "", b.startedAt ?? ""];
         if (x !== y) return x < y ? -1 : 1;
       }

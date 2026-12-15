@@ -53,13 +53,13 @@ export function useHandle(ref: string): string {
 const LIVE_KEY = agentsListQueryOptions("exclude").queryKey;
 const ENDED_KEY = agentsListQueryOptions("only").queryKey;
 
-/** branch ref -> parent ref, derived once per list-data identity (branches only). */
+/** session ref -> parent ref, derived once per list-data identity (sessions only). */
 const PARENTS = new WeakMap<AgentSummary[], Map<string, string>>();
 function parentMap(list: AgentSummary[]): Map<string, string> {
   let m = PARENTS.get(list);
   if (!m) {
     m = new Map();
-    for (const a of list) if (a.branch?.parentRef) m.set(a.ref, a.branch.parentRef);
+    for (const a of list) if (a.session?.parentRef) m.set(a.ref, a.session.parentRef);
     PARENTS.set(list, m);
   }
   return m;
@@ -101,7 +101,7 @@ function seedStore(qc: QueryClient): SeedStore {
       return (
         (live && parentMap(live).get(ref)) ||
         (ended && parentMap(ended).get(ref)) ||
-        qc.getQueryData(agentDetailQueryOptions(ref).queryKey)?.agent.branch?.parentRef ||
+        qc.getQueryData(agentDetailQueryOptions(ref).queryKey)?.agent.session?.parentRef ||
         ref
       );
     },
@@ -111,12 +111,12 @@ function seedStore(qc: QueryClient): SeedStore {
 }
 
 /**
- * The ref an avatar's generated face is seeded from. A branch wears its parent's face (design §2.1): the server mirrors
- * the parent's avatar image and colour on the branch, but the face itself is drawn here from a ref, so a branch known
- * to the live list, the ended list or its own detail (an ended branch's page) resolves to its parent's ref; anything
+ * The ref an avatar's generated face is seeded from. A session wears its parent's face (design §2.1): the server mirrors
+ * the parent's avatar image and colour on the session, but the face itself is drawn here from a ref, so a session known
+ * to the live list, the ended list or its own detail (an ended session's page) resolves to its parent's ref; anything
  * else is itself. A plain cache read (it never fetches) off one shared cache subscription, re-rendering only when the
  * resolved ref changes; outside a QueryClient (a bare avatar) every ref is itself. A caller that already knows the
- * parent (`parentRef`, from a branch's principal item) passes it, and no cache is read or subscribed to.
+ * parent (`parentRef`, from a session's principal item) passes it, and no cache is read or subscribed to.
  */
 export function useAvatarSeed(ref: string, parentRef?: string): string {
   const qc = useContext(QueryClientContext);

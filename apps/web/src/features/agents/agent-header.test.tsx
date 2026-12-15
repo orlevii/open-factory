@@ -19,7 +19,7 @@ vi.mock("@/lib/ws", () => ({
 const json = (data: unknown) =>
   new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
 let agent: Parameters<typeof detail>[0];
-/** Other agents in the list (a branch's parent). */
+/** Other agents in the list (a session's parent). */
 let others: ReturnType<typeof detail>["agent"][];
 beforeEach(() => {
   agent = {};
@@ -196,12 +196,12 @@ test("a terminated agent's header has no Configure", async () => {
 });
 
 const parent = () => detail({ handle: "of-cpo", displayName: "Factory CPO" }).agent;
-const branchOf = (over: Parameters<typeof detail>[0] = {}) => ({
-  kind: "branch" as const,
-  branching: "offered" as const,
-  branch: {
+const sessionOf = (over: Parameters<typeof detail>[0] = {}) => ({
+  kind: "session" as const,
+  sessions: "offered" as const,
+  session: {
     name: "pricing",
-    briefLine: "look at pricing",
+    firstLine: "look at pricing",
     parentRef: refFor("of-cpo"),
     startedAt: "2026-12-10T10:00:00.000Z",
     parentArchived: false,
@@ -210,127 +210,143 @@ const branchOf = (over: Parameters<typeof detail>[0] = {}) => ({
 });
 const inBanner = async () => within(await banner());
 
-test("a persistent agent's header shows Branch left of Configure; Branch gives way first, the rest as before", async () => {
-  agent = { branching: "offered" };
+test("a persistent agent's header shows Session left of Configure; Configure gives way before Session", async () => {
+  agent = { sessions: "offered" };
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
-  const branch = await h.findByRole("button", { name: "Branch" });
+  const session = await h.findByRole("button", { name: "New session" });
   const configure = h.getByRole("link", { name: "Configure @dev" });
-  expect(branch).toHaveAttribute("data-variant", "ghost");
-  expect(branch.nextElementSibling).toBe(configure);
-  // Measured: the row with Branch needs 664px (668 on touch) beside the name's 12ch floor: 42rem. Configure and the
-  // toggle keep their 30rem, and Configure its icon-only 36rem.
-  expect(branch).toHaveClass("@max-[42rem]:hidden");
-  expect(configure).toHaveClass("@max-[30rem]:hidden", "@max-[36rem]:px-0");
-  expect(configure).not.toHaveClass("@max-[42rem]:hidden");
+  expect(session).toHaveAttribute("data-variant", "ghost");
+  expect(session.nextElementSibling).toBe(configure);
+  // Measured: New session fits from 528px (33.25rem); Configure goes at 44.25rem, so 1280px with Agent details open
+  // (672px) keeps New session and moves Configure into the menu. Configure keeps its icon-only 36rem.
+  expect(session).toHaveClass("@max-[33.25rem]:hidden");
+  expect(configure).toHaveClass("@max-[44.25rem]:hidden", "@max-[36rem]:px-0");
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[30rem]:hidden");
 });
 
-test("with three views an agent's Branch also gives way where the views' labels come in (52rem to 53rem)", async () => {
-  agent = { branching: "offered", browser: { state: "sleeping" } };
+test("with three views an agent's Configure also gives way where the views' labels come in (52rem to 55rem)", async () => {
+  agent = { sessions: "offered", browser: { state: "sleeping" } };
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
-  const branch = await h.findByRole("button", { name: "Branch" });
-  expect(branch).toHaveClass("@max-[42rem]:hidden", "@min-[52rem]:@max-[53rem]:hidden");
-  expect(h.getByRole("link", { name: "Configure @dev" })).toHaveClass("@max-[36rem]:hidden");
+  const session = await h.findByRole("button", { name: "New session" });
+  expect(session).toHaveClass("@max-[33.25rem]:hidden");
+  expect(session).not.toHaveClass("@min-[52rem]:@max-[55rem]:hidden");
+  expect(h.getByRole("link", { name: "Configure @dev" })).toHaveClass(
+    "@max-[44.25rem]:hidden",
+    "@min-[52rem]:@max-[55rem]:hidden",
+  );
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[36rem]:hidden");
 });
 
-test("an agent with no Branch offered keeps the 30rem give-way", async () => {
+test("an errored agent keeps the earlier order: Session at 44.25rem, Configure with the toggle's 30rem", async () => {
+  agent = { sessions: "offered", status: "errored" };
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
-  expect(h.queryByRole("button", { name: "Branch" })).toBeNull();
+  expect(await h.findByRole("button", { name: "New session" })).toHaveClass(
+    "@max-[44.25rem]:hidden",
+  );
+  expect(h.getByRole("link", { name: "Configure @dev" })).toHaveClass("@max-[30rem]:hidden");
+});
+
+test("an agent with no Session offered keeps the 30rem give-way", async () => {
+  renderApp(`/agents/${refFor("dev")}/chat`, alice);
+  const h = await inBanner();
+  expect(h.queryByRole("button", { name: "New session" })).toBeNull();
   expect(await h.findByRole("link", { name: "Configure @dev" })).toHaveClass("@max-[30rem]:hidden");
 });
 
-// The server owns who can branch (it leaves `branching` off a Chief of Staff and a spawned agent), so those two carry
-// none here. The client's own rule is the archived one: it draws no Branch on an archived agent even when `branching`
+// The server owns who can start sessions (it leaves `sessions` off a Chief of Staff and a spawned agent), so those two carry
+// none here. The client's own rule is the archived one: it draws no Session on an archived agent even when `sessions`
 // says "offered".
-test("a Chief of Staff, a spawned agent and an archived agent have no Branch in the header", async () => {
+test("a Chief of Staff, a spawned agent and an archived agent have no Session in the header", async () => {
   for (const over of [
     { chiefOfStaff: true },
     { kind: "ephemeral" as const },
-    { archivedAt: "2026-12-01T00:00:00.000Z", branching: "offered" as const },
+    { archivedAt: "2026-12-01T00:00:00.000Z", sessions: "offered" as const },
   ]) {
     agent = over;
     const { unmount } = renderApp(`/agents/${refFor("dev")}/session`, alice);
     await switchLink();
-    expect(within(await banner()).queryByRole("button", { name: "Branch" })).toBeNull();
+    expect(within(await banner()).queryByRole("button", { name: "New session" })).toBeNull();
     unmount();
   }
 });
 
-test("a Codex agent's Branch is disabled with Branching isn't available for Codex agents yet.", async () => {
-  agent = { branching: "unavailable", harness: "codex" };
+test("a Codex agent's Session is disabled, with the reason as its accessible description.", async () => {
+  agent = { sessions: "unavailable", harness: "codex" };
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  const button = await (await inBanner()).findByRole("button", { name: "Branch" });
+  const button = await (await inBanner()).findByRole("button", { name: "New session" });
   expect(button).toHaveAttribute("aria-disabled", "true");
-  expect(button).toHaveAccessibleDescription("Branching isn't available for Codex agents yet.");
+  expect(button).toHaveAccessibleDescription("New sessions aren't available for this agent yet.");
   await userEvent.click(button);
   expect(getSheetState().parent).toBeUndefined();
   // A tap shows the reason too.
   expect(await screen.findByRole("tooltip")).toHaveTextContent(
-    "Branching isn't available for Codex agents yet.",
+    "New sessions aren't available for this agent yet.",
   );
 });
 
 test.each(["hover", "focus"] as const)(
-  "a Codex agent's Branch shows the reason on %s",
+  "a Codex agent's Session shows the reason on %s",
   async (how) => {
-    agent = { branching: "unavailable", harness: "codex" };
+    agent = { sessions: "unavailable", harness: "codex" };
     renderApp(`/agents/${refFor("dev")}/chat`, alice);
-    const button = await (await inBanner()).findByRole("button", { name: "Branch" });
+    const button = await (await inBanner()).findByRole("button", { name: "New session" });
     if (how === "hover") await userEvent.hover(button);
     else act(() => button.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Branching isn't available for Codex agents yet.",
+      "New sessions aren't available for this agent yet.",
     );
   },
 );
 
-test("a live branch's header has Branch, then End in Configure's slot, and no Configure", async () => {
-  agent = branchOf();
+test("a live session's header has Session, then End in Configure's slot, and no Configure", async () => {
+  agent = sessionOf();
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
-  const branch = await h.findByRole("button", { name: "Branch" });
+  const session = await h.findByRole("button", { name: "New session" });
   const end = h.getByRole("button", { name: "End" });
   expect(h.queryByRole("link", { name: /^Configure/ })).toBeNull();
-  expect(branch.nextElementSibling).toBe(end);
+  expect(session.nextElementSibling).toBe(end);
   expect(end.nextElementSibling).toBe(h.getByRole("button", { name: "Agent details" }));
-  // Measured: Branch goes first (41rem), then End (35.5rem); the toggle keeps the agent's 30rem.
-  expect(branch).toHaveClass("@max-[41rem]:hidden");
+  // Measured: New session goes first (47.25rem), then End (35.5rem); the toggle keeps the agent's 30rem.
+  expect(session).toHaveClass("@max-[47.25rem]:hidden");
   expect(end).toHaveClass("@max-[35.5rem]:hidden");
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[30rem]:hidden");
-  expect(h.queryByRole("button", { name: "End branch" })).toBeNull();
+  expect(h.queryByRole("button", { name: "End session" })).toBeNull();
 });
 
-test("with three views a live branch keeps Branch and End to the same widths; the toggle to 36rem", async () => {
-  agent = branchOf({ browser: { state: "sleeping" } });
+test("with three views a live session's New session also gives way from 52rem to 57.75rem; the toggle to 36rem", async () => {
+  agent = sessionOf({ browser: { state: "sleeping" } });
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
-  expect(await h.findByRole("button", { name: "Branch" })).toHaveClass("@max-[41rem]:hidden");
+  expect(await h.findByRole("button", { name: "New session" })).toHaveClass(
+    "@max-[47.25rem]:hidden",
+    "@min-[52rem]:@max-[57.75rem]:hidden",
+  );
   expect(h.getByRole("button", { name: "End" })).toHaveClass("@max-[35.5rem]:hidden");
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[36rem]:hidden");
 });
 
-test("a branch whose parent no cache knows yet has no Branch (never a sheet for @…)", async () => {
-  agent = branchOf();
+test("a session whose parent no cache knows yet has no Session (never a sheet for @…)", async () => {
+  agent = sessionOf();
   others = [];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const h = await inBanner();
   await h.findByRole("button", { name: "End" });
-  expect(h.queryByRole("button", { name: "Branch" })).toBeNull();
+  expect(h.queryByRole("button", { name: "New session" })).toBeNull();
 });
 
-test("a branch page's Branch starts a sibling: the sheet's parent is the branch's own parent", async () => {
-  agent = branchOf();
+test("a session page's Session starts a sibling: the sheet's parent is the session's own parent", async () => {
+  agent = sessionOf();
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  await userEvent.click(await (await inBanner()).findByRole("button", { name: "Branch" }));
+  await userEvent.click(await (await inBanner()).findByRole("button", { name: "New session" }));
   expect(getSheetState().parent).toMatchObject({
-    kind: "new-branch",
+    kind: "new-session",
     sourceRef: refFor("dev"),
     parentRef: refFor("of-cpo"),
     parentHandle: "of-cpo",
@@ -338,8 +354,8 @@ test("a branch page's Branch starts a sibling: the sheet's parent is the branch'
   act(() => closeSheet());
 });
 
-test("End on a live branch archives it", async () => {
-  agent = branchOf();
+test("End on a live session archives it", async () => {
+  agent = sessionOf();
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   await userEvent.click(await (await inBanner()).findByRole("button", { name: "End" }));
@@ -352,7 +368,7 @@ test("End on a live branch archives it", async () => {
 });
 
 test("End carries the Archive icon, never a square", async () => {
-  agent = branchOf();
+  agent = sessionOf();
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   const end = await (await inBanner()).findByRole("button", { name: "End" });
@@ -360,31 +376,31 @@ test("End carries the Archive icon, never a square", async () => {
   expect(end.querySelector(".lucide-square")).toBeNull();
 });
 
-test("an ended branch's header has neither Branch nor End", async () => {
-  agent = branchOf({ branching: undefined, archivedAt: "2026-12-10T11:00:00.000Z" });
+test("an ended session's header has neither Session nor End", async () => {
+  agent = sessionOf({ sessions: undefined, archivedAt: "2026-12-10T11:00:00.000Z" });
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  await screen.findByRole("img", { name: "Branch of Factory CPO" });
+  await screen.findByRole("img", { name: "Session of Factory CPO" });
   const h = await inBanner();
-  expect(h.queryByRole("button", { name: "Branch" })).toBeNull();
+  expect(h.queryByRole("button", { name: "New session" })).toBeNull();
   expect(h.queryByRole("button", { name: "End" })).toBeNull();
-  // Only the toggle is left: an agent's thresholds, not a live branch's.
+  // Only the toggle is left: an agent's thresholds, not a live session's.
   expect(h.getByRole("button", { name: "Agent details" })).toHaveClass("@max-[30rem]:hidden");
 });
 
-test("an ended branch's status badge reads Archived, not its Hibernated status", async () => {
-  agent = branchOf({
-    branching: undefined,
+test("an ended session's status badge reads Ended, not its Hibernated status", async () => {
+  agent = sessionOf({
+    sessions: undefined,
     status: "hibernated",
     archivedAt: "2026-12-10T11:00:00.000Z",
   });
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  await screen.findByRole("img", { name: "Branch of Factory CPO" });
+  await screen.findByRole("img", { name: "Session of Factory CPO" });
   const bar = await banner();
-  expect(bar.querySelector("[data-archived-badge]")).toHaveTextContent("Archived");
+  expect(bar.querySelector("[data-archived-badge]")).toHaveTextContent("Ended");
   expect(bar).not.toHaveTextContent("Hibernated");
-  await waitFor(() => expect(document.title).toMatch(/^Archived · /));
+  await waitFor(() => expect(document.title).toMatch(/^Ended · /));
 });
 
 test("a plain archived agent's badge keeps its status", async () => {
@@ -395,11 +411,11 @@ test("a plain archived agent's badge keeps its status", async () => {
   expect(bar.querySelector("[data-archived-badge]")).toBeNull();
 });
 
-test("the header glyph on a branch page is an image named Branch of Factory CPO", async () => {
-  agent = branchOf();
+test("the header glyph on a session page is an image named Session of Factory CPO", async () => {
+  agent = sessionOf();
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  const mark = await (await inBanner()).findByRole("img", { name: "Branch of Factory CPO" });
+  const mark = await (await inBanner()).findByRole("img", { name: "Session of Factory CPO" });
   expect(mark).toBeInTheDocument();
 });
 
@@ -409,26 +425,26 @@ async function tabTo(el: Element) {
   expect(el).toHaveFocus();
 }
 
-test("Tab reaches the branch tag and its tooltip reads Branch of @of-cpo; Escape closes it", async () => {
-  agent = branchOf();
+test("Tab reaches the session tag and its tooltip reads Session of @of-cpo; Escape closes it", async () => {
+  agent = sessionOf();
   others = [parent()];
   renderApp(`/agents/${refFor("dev")}/chat`, alice);
   // The focusable tag is itself the image, named as one: the glyph inside it is hidden.
-  const tag = await (await inBanner()).findByRole("img", { name: "Branch of Factory CPO" });
-  expect(tag).toHaveAttribute("data-branch-tag");
-  expect(tag.querySelector("[data-branch-glyph]")?.closest("[aria-hidden='true']")).not.toBeNull();
+  const tag = await (await inBanner()).findByRole("img", { name: "Session of Factory CPO" });
+  expect(tag).toHaveAttribute("data-session-tag");
+  expect(tag.querySelector("[data-session-glyph]")?.closest("[aria-hidden='true']")).not.toBeNull();
   await tabTo(tag);
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("Branch of @of-cpo");
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Session of @of-cpo");
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
   expect(tag).toHaveFocus();
 });
 
-test("the branch tag and the lock keep the standard 2px-offset focus ring clear of the name: a margin of at least 6px, never a negative one", async () => {
-  agent = branchOf();
+test("the session tag and the lock keep the standard 2px-offset focus ring clear of the name: a margin of at least 6px, never a negative one", async () => {
+  agent = sessionOf();
   others = [parent()];
   const view = renderApp(`/agents/${refFor("dev")}/chat`, alice);
-  const tag = await (await inBanner()).findByRole("img", { name: "Branch of Factory CPO" });
+  const tag = await (await inBanner()).findByRole("img", { name: "Session of Factory CPO" });
   expect(tag.className).toMatch(/(^|\s)ml-1\.5(\s|$)/);
   expect(tag.className).not.toMatch(/(^|\s)-ml-/);
   expect(tag.className).not.toMatch(/outline|ring/);

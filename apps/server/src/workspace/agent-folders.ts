@@ -22,7 +22,7 @@ const MAX_DEPTH = 5;
  */
 export async function scrubAgentFolders(
   workdir: string,
-  /** The process's config dir, relative to the workdir (a branch's is `.claude-config-<ref>`). */
+  /** The process's config dir, relative to the workdir (a session's is `.claude-config-<ref>`). */
   configRel = ".claude-config",
 ): Promise<void> {
   const safe = new SafeFs(workdir);

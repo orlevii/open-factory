@@ -38,8 +38,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isTerminated } from "@/features/agents/is-terminated";
 import { isRunning, useHandle, useRunningReports } from "@/features/agents/use-agent-index";
-import { BranchConfigState } from "@/features/branches/branch-config-state";
 import { agentDetailQueryOptions } from "@/features/session/api";
+import { SessionConfigState } from "@/features/sessions/session-config-state";
 import { harnessesQueryOptions } from "@/features/settings/api";
 import { type Session, sessionQueryOptions } from "@/lib/session";
 import { agentConfigQueryOptions, cacheConfigured, configureAgent } from "./api";
@@ -115,16 +115,16 @@ export function AgentConfigPage({
   const agent = detail.data?.agent;
   // A terminated agent's configuration is gone: its read would only 404.
   const terminated = agent ? isTerminated(agent) : false;
-  // A branch uses its parent's settings: it has none to read or edit.
-  const branchParent = agent?.kind === "branch" ? agent.branch?.parentRef : undefined;
+  // A session uses its parent's settings: it has none to read or edit.
+  const sessionParent = agent?.kind === "session" ? agent.session?.parentRef : undefined;
   const config = useQuery({
     ...agentConfigQueryOptions(agentRef),
-    enabled: !terminated && branchParent === undefined,
+    enabled: !terminated && sessionParent === undefined,
   });
   let body: ReactNode;
   // Its configuration went with it: the config read isn't waited for (it fails), and nothing is shown to edit.
   if (agent && terminated) body = <TerminatedNote agentRef={agentRef} handle={agent.handle} />;
-  else if (branchParent) body = <BranchConfigState parentRef={branchParent} />;
+  else if (sessionParent) body = <SessionConfigState parentRef={sessionParent} />;
   else if (!agent || !config.data)
     body =
       detail.isError || config.isError ? (
@@ -165,7 +165,7 @@ const ConfigHeader = memo(function ConfigHeader({
   // A terminated agent's configuration is gone: nothing to save. A profile from a Chief of Staff would carry none of
   // what makes it one (its role and locks are Brownie's, not its files).
   const canSave =
-    agent !== undefined && !isTerminated(agent) && !agent.chiefOfStaff && agent.kind !== "branch";
+    agent !== undefined && !isTerminated(agent) && !agent.chiefOfStaff && agent.kind !== "session";
   return (
     <PageHeader
       wrap

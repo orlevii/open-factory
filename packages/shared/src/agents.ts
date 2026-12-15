@@ -47,7 +47,7 @@ export const errorKindSchema = z.enum([
   "crash",
   "stop_failed",
   "internal",
-  /** B2 Q90: a branch's fork couldn't be taken (or was lost, or carried the parent's turn); only a Restart forks again. */
+  /** B2 Q90: a session's fork couldn't be taken (or was lost, or carried the parent's turn); only a Restart forks again. */
   "fork_failed",
 ]);
 export type ErrorKind = z.infer<typeof errorKindSchema>;
@@ -145,9 +145,9 @@ export const managerRefSchema = z
   .transform((s) => normaliseRef(s) ?? "")
   .pipe(z.string().min(1, MSG.managerUnknown));
 
-/** How an archived branch ended (spec §10, from `archived_with_parent` then `archived_by`). */
-export const BRANCH_ENDED_HOW = ["handed_back", "parent", "human", "idle", "with_parent"] as const;
-export type BranchEndedHow = (typeof BRANCH_ENDED_HOW)[number];
+/** How an archived session ended (spec §10, from `archived_with_parent` then `archived_by`). */
+export const SESSION_ENDED_HOW = ["handed_back", "parent", "human", "idle", "with_parent"] as const;
+export type SessionEndedHow = (typeof SESSION_ENDED_HOW)[number];
 
 export const agentSummarySchema = z.object({
   /** The agent's principal ref: what URLs and protocol keys name it by. `handle` is its current, renamable name. */
@@ -162,7 +162,7 @@ export const agentSummarySchema = z.object({
   harness: harnessIdSchema.nullable(),
   harnessCapabilities: harnessCapabilitiesSchema.nullable(),
   lastError: z.string().optional(),
-  kind: z.enum(["persistent", "ephemeral", "branch"]),
+  kind: z.enum(["persistent", "ephemeral", "session"]),
   /** A human's private personal agent: always reports to its owner, can't be archived, manages no agents. */
   chiefOfStaff: z.boolean(),
   reportsTo: reportsToSchema,
@@ -170,28 +170,28 @@ export const agentSummarySchema = z.object({
   model: z.string().nullable(),
   /** The agent's own effort (agent.yaml); null = Claude Code's default. */
   effort: z.string().nullable(),
-  /** Direct reports, as the Org count: a branch isn't one. */
+  /** Direct reports, as the Org count: a session isn't one. */
   reports: z.number().int().nonnegative().default(0),
-  /** B2 §5: the agent's branches, live and archived (the web fetches the branch list only when there is one). */
-  branchCount: z.number().int().nonnegative().default(0),
+  /** B2 §5: the agent's sessions, live and archived (the web fetches the session list only when there is one). */
+  sessionCount: z.number().int().nonnegative().default(0),
   /**
-   * A branch only: its name (null = unnamed), the brief's first line, its parent's ref, when it started and whether its
-   * parent is archived (B3 §8.2: Restore is disabled then). An archived branch also says how it ended (spec §10):
+   * A session only: its name (null = unnamed), the brief's first line, its parent's ref, when it started and whether its
+   * parent is archived (B3 §8.2: Restore is disabled then). An archived session also says how it ended (spec §10):
    * `handed_back` (itself), `parent`, `human` (with `endedByName`), `idle` (Brownie) or `with_parent` (the cascade).
    */
-  branch: z
+  session: z
     .object({
       name: z.string().nullable(),
-      briefLine: z.string(),
+      firstLine: z.string(),
       parentRef: z.string(),
       startedAt: z.string(),
       parentArchived: z.boolean(),
-      endedHow: z.enum(BRANCH_ENDED_HOW).optional(),
+      endedHow: z.enum(SESSION_ENDED_HOW).optional(),
       endedByName: z.string().optional(),
     })
     .optional(),
-  /** Whether the Branch button is drawn: absent = not drawn (Chief of Staff, spawned, archived, terminated), "offered" (a live branch too: it starts a sibling), "unavailable" = the harness can't branch. */
-  branching: z.enum(["offered", "unavailable"]).optional(),
+  /** Whether the Session button is drawn: absent = not drawn (Chief of Staff, spawned, archived, terminated), "offered" (a live session too: it starts a sibling), "unavailable" = the harness can't start sessions. */
+  sessions: z.enum(["offered", "unavailable"]).optional(),
   /** S8: open and in-progress tasks assigned to it (the session strip's link). */
   openTasks: z.number().int().nonnegative().default(0),
   /** U2: the version of the agent's `config/avatar.svg` (cache-busting), null when it has none. */
@@ -319,8 +319,8 @@ export const sendMessagesResultSchema = z.object({
   /** Set when `status` is `refused`. */
   code: z.enum(REFUSAL_CODES).optional(),
   /**
-   * B3 §8.3: `to` is an archived branch and the message went to its parent: the parent's mention, and the note
-   * "<@branch> is archived; delivered to <@parent>."
+   * B3 §8.3: `to` is an archived session and the message went to its parent: the parent's mention, and the note
+   * "<@session> has ended; delivered to <@parent>."
    */
   deliveredTo: z.array(z.string()).optional(),
   note: z.string().optional(),
@@ -381,9 +381,9 @@ export const restartAgentResponseSchema = z.object({ status: restartStatusSchema
 export type RestartStatus = z.infer<typeof restartStatusSchema>;
 
 // Strict: `?archived=` was renamed to `?ended=` in S7, and an old caller must get a 400, not a silently changed list.
-// `branches` (B3 §8.5): the archived branches the viewer can see, for the palette; `only` never lists a branch.
+// `sessions` (B3 §8.5): the archived sessions the viewer can see, for the palette; `only` never lists a session.
 export const agentListQuerySchema = z.strictObject({
-  ended: z.enum(["exclude", "only", "branches"]).default("exclude"),
+  ended: z.enum(["exclude", "only", "sessions"]).default("exclude"),
 });
 export const SPAWN_SUFFIX_PATTERN = /^[a-z0-9-]+$/;
 export const spawnAgentToolSchema = (profiles: [string, ...string[]]) =>
@@ -558,13 +558,13 @@ export const configureAgentResponseSchema = z.object({
 });
 export type ConfigureAgentResponse = z.infer<typeof configureAgentResponseSchema>;
 
-/** `GET /api/agents/:ref/branches/handle?name=`: the handle a branch name gives, the real name limit, and who holds that handle. */
-export const branchHandleCheckSchema = z.object({
+/** `GET /api/agents/:ref/sessions/handle?name=`: the handle a session name gives, the real name limit, and who holds that handle. */
+export const sessionHandleCheckSchema = z.object({
   handle: z.string(),
   nameLimit: z.number().int().nonnegative(),
   conflict: z.object({ state: z.enum(["live", "archived"]), ref: z.string() }).optional(),
 });
-export type BranchHandleCheck = z.infer<typeof branchHandleCheckSchema>;
+export type SessionHandleCheck = z.infer<typeof sessionHandleCheckSchema>;
 
 /** B2 §5: a brief is 1 to 20,000 characters; a tool's name 1 to 24 (the real limit can be lower, spec §5). */
 export const BRIEF_MAX = 20_000;
@@ -573,29 +573,29 @@ const briefSchema = z
   .refine((s) => s.trim().length > 0, "Write a brief.")
   .refine((s) => s.length <= BRIEF_MAX, `A brief can be at most ${BRIEF_MAX} characters.`);
 
-/** B2 §7.2: `start_branch(name, brief)`. */
-export const startBranchToolSchema = z.strictObject({
+/** B2 §7.2: `start_session(name, brief)`. */
+export const startSessionToolSchema = z.strictObject({
   name: z
     .string()
     .min(1)
     .max(24)
-    .describe("The topic in a word or two; the branch's handle is yours plus this name"),
+    .describe("The topic in a word or two; the session's handle is yours plus this name"),
   brief: briefSchema.describe(
     "Its first message: what the topic is and what you want back. It already knows what you knew before this turn.",
   ),
 });
 
-/** B2 §7.2: `POST /api/agents/:ref/branches`; the brief becomes the human's message to the branch. */
-export const startBranchBodySchema = z.object({
+/** B2 §7.2: `POST /api/agents/:ref/sessions`; the brief becomes the human's message to the session. */
+export const startSessionBodySchema = z.object({
   brief: briefSchema,
   name: z.string().max(200).optional(),
 });
 
 /**
- * `GET /api/agents/:ref/branch-info` (a branch only): its brief, who started it and when. `startedBy` is the sender of
+ * `GET /api/agents/:ref/session-info` (a session only): its brief, who started it and when. `startedBy` is the sender of
  * its first message (the brief); null, with `firstMessageId`, when its start failed before the brief was sent.
  */
-export const branchInfoSchema = z.object({
+export const sessionInfoSchema = z.object({
   brief: z.string(),
   startedBy: z
     .discriminatedUnion("kind", [
@@ -606,26 +606,26 @@ export const branchInfoSchema = z.object({
   startedAt: z.string(),
   firstMessageId: z.string().nullable(),
 });
-export type BranchInfo = z.infer<typeof branchInfoSchema>;
+export type SessionInfo = z.infer<typeof sessionInfoSchema>;
 
-/** One row of a parent's Branches section (spec §10). `endedHow`/`endedByName` are the summary's (archived rows only). */
-export const branchRowSchema = z.object({
+/** One row of a parent's Sessions section (spec §10). `endedHow`/`endedByName` are the summary's (archived rows only). */
+export const sessionRowSchema = z.object({
   ref: z.string(),
   handle: z.string(),
   name: z.string().nullable(),
   status: agentStatusSchema,
   lastActivityAt: z.string(),
-  /** The branch's latest message to its parent. */
+  /** The session's latest message to its parent. */
   lastMessage: z.object({ at: z.string(), body: z.string() }).optional(),
   archivedAt: z.string().optional(),
-  endedHow: z.enum(BRANCH_ENDED_HOW).optional(),
+  endedHow: z.enum(SESSION_ENDED_HOW).optional(),
   endedByName: z.string().optional(),
 });
-export type BranchRow = z.infer<typeof branchRowSchema>;
+export type SessionRow = z.infer<typeof sessionRowSchema>;
 
-/** `GET /api/agents/:ref/branches`: live by latest activity, archived newest end first; deleted ones are in neither. */
-export const branchListSchema = z.object({
-  live: z.array(branchRowSchema),
-  archived: z.array(branchRowSchema),
+/** `GET /api/agents/:ref/sessions`: live by latest activity, archived newest end first; deleted ones are in neither. */
+export const sessionListSchema = z.object({
+  live: z.array(sessionRowSchema),
+  archived: z.array(sessionRowSchema),
 });
-export type BranchList = z.infer<typeof branchListSchema>;
+export type SessionList = z.infer<typeof sessionListSchema>;

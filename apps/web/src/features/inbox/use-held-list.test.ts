@@ -93,7 +93,7 @@ test("a released key skips the hold: it joins a held list at once, and its remov
   expect(ids(view.result.current.rows)).toEqual(["z", "a"]);
 });
 
-// B5: one hold shared by several lists (a parent's Branches section holds its live and archived lists together).
+// B5: one hold shared by several lists (a parent's Sessions section holds its live and archived lists together).
 test("lists sharing one hold are both held while the pointer is anywhere in their container", () => {
   const view = renderHook(
     ({ a, b }: { a: Row[]; b: Row[] }) => {

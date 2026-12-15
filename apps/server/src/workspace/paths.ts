@@ -10,10 +10,10 @@ export const agentConfigDir = (brownieHome: string, ref: string) =>
   path.join(agentDir(brownieHome, ref), "config");
 /** Claude Code's own config dir (CLAUDE_CONFIG_DIR) inside the workdir. */
 export const claudeConfigDir = (workdir: string) => path.join(workdir, ".claude-config");
-/** One process's Claude config dir in the owner's workdir: the owner's is `.claude-config`, a branch's `.claude-config-<ref>`. */
+/** One process's Claude config dir in the owner's workdir: the owner's is `.claude-config`, a session's `.claude-config-<ref>`. */
 export const claudeConfigDirOf = (workdir: string, ref: string, owner: boolean) =>
   path.join(workdir, owner ? ".claude-config" : `.claude-config-${ref}`);
-/** One process's `CODEX_HOME` in the owner's workdir: the owner's is `.codex-home`, a branch's `.codex-home-<ref>`. */
+/** One process's `CODEX_HOME` in the owner's workdir: the owner's is `.codex-home`, a session's `.codex-home-<ref>`. */
 export const codexHomeOf = (workdir: string, ref: string, owner: boolean) =>
   path.join(workdir, owner ? ".codex-home" : `.codex-home-${ref}`);
 

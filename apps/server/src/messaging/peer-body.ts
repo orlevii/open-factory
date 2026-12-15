@@ -12,12 +12,12 @@ export type PeerBodyEvent =
   | { kind: "peer_left"; left: PeerLeft; by?: string };
 
 /**
- * Who started a branch, as its parent's note names them (B2 §7.3 step 5): a human by name, a branch of the parent (a
- * sibling started from that branch's session) by mention, or the parent itself (its own tool result told it).
+ * Who started a session, as its parent's note names them (B2 §7.3 step 5): a human by name, a session of the parent (a
+ * sibling started from that session's conversation) by mention, or the parent itself (its own tool result told it).
  */
-export type BranchStarter =
+export type SessionStarter =
   | { kind: "human"; name: string }
-  | { kind: "branch"; mention: string }
+  | { kind: "session"; mention: string }
   | { kind: "parent" };
 
 /**
@@ -40,20 +40,21 @@ export function peerBody(
   return `${who} left: now reports to ${left.to}${by}.`;
 }
 
-/** The parent's `peer_joined` note about a new branch (B2 §7.3 step 5, the CPO's copy); never read back. */
-export function branchedBody(ref: string, by: BranchStarter): string {
-  const joined = `${mentionOf(ref)} joined as your branch`;
-  if (by.kind === "human") return `${joined}, started by ${by.name}.`;
-  if (by.kind === "branch") return `${joined}, started by ${by.mention} from its session.`;
+/** The parent's `peer_joined` note about a new session (B2 §7.3 step 5, the CPO's copy); never read back. */
+export function sessionStartedBody(ref: string, by: SessionStarter): string {
+  const joined = `${mentionOf(ref)} joined as your session`;
+  if (by.kind === "human")
+    return `${mentionOf(ref)} joined as one of your sessions, started by ${by.name}.`;
+  if (by.kind === "session") return `${joined}, started by ${by.mention} from its session.`;
   return `${joined}.`;
 }
 
-/** Who restored an ended branch, as its parent's note names them: a human by name, an agent by mention. */
-export type BranchRestorer = { kind: "human"; name: string } | { kind: "agent"; mention: string };
+/** Who restored an ended session, as its parent's note names them: a human by name, an agent by mention. */
+export type SessionRestorer = { kind: "human"; name: string } | { kind: "agent"; mention: string };
 
-/** The parent's `peer_joined` note about a restored branch (the CPO's copy); never read back. */
-export function restoredBody(ref: string, by: BranchRestorer | undefined): string {
-  const back = `${mentionOf(ref)} is back as your branch`;
+/** The parent's `peer_joined` note about a restored session (the CPO's copy); never read back. */
+export function restoredBody(ref: string, by: SessionRestorer | undefined): string {
+  const back = `${mentionOf(ref)} is back as your session`;
   return by ? `${back}, restored by ${by.kind === "human" ? by.name : by.mention}.` : `${back}.`;
 }
 

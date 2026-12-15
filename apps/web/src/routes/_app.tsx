@@ -10,8 +10,6 @@ import { Toaster, notify as toast } from "@/components/ui/toaster";
 import { onRestartFrame, resetRestartLatch } from "@/features/agents/lifecycle";
 import { RestartConfirmHost } from "@/features/agents/restart-confirm";
 import { enqueueStatusFrame, installStatusFrameFlush } from "@/features/agents/status-frames";
-import { ArchiveConfirmHost } from "@/features/branches/archive-confirm";
-import { DeleteConfirmHost } from "@/features/branches/delete-confirm";
 import { onChatChanged } from "@/features/chat/use-chat";
 import { agentConfigQueryOptions } from "@/features/config/api";
 import { useInboxNotifier } from "@/features/inbox/notifications";
@@ -30,6 +28,8 @@ import { profilesQueryOptions } from "@/features/profiles/api";
 import { summaryFromAgentsList } from "@/features/session/api";
 import { invalidateCommands } from "@/features/session/commands";
 import { dropUploadsExcept } from "@/features/session/uploads";
+import { ArchiveConfirmHost } from "@/features/sessions/archive-confirm";
+import { DeleteConfirmHost } from "@/features/sessions/delete-confirm";
 import { preloadAllSheets } from "@/features/sheets/sheet-bodies";
 import { SheetHost } from "@/features/sheets/sheet-host";
 import { GlobalShortcuts } from "@/features/shortcuts/global-shortcuts";
@@ -207,7 +207,7 @@ function AppLayout() {
             );
           else if (m.subjectKind === "agent") {
             void qc.invalidateQueries({ queryKey: ["agents"] });
-            void qc.invalidateQueries({ queryKey: ["branches"] });
+            void qc.invalidateQueries({ queryKey: ["sessions"] });
             void qc.invalidateQueries({ queryKey: ["agent", m.subject] });
           }
         }

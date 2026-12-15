@@ -339,19 +339,19 @@ test("a save built on stale reads arriving after a newer save doesn't cancel the
   });
 });
 
-test("a parent's credential change restarts its idle live branch, which resumes its own session; an archived branch isn't touched", async () => {
+test("a parent's credential change restarts its idle live session, which resumes its own session; an archived session isn't touched", async () => {
   const before = doc({ credential: "work" });
   const after = doc({ credential: "home" });
   const w = world(before);
   const lead = await agent();
-  const branch = await agent({ kind: "branch", reportsTo: lead, sessionId: "sess-0" });
-  const archived = await agent({ kind: "branch", reportsTo: lead, archived: true });
-  // The branch ran a turn on its own session and is idle.
-  const rt = await w.runBusy(branch);
+  const session = await agent({ kind: "session", reportsTo: lead, sessionId: "sess-0" });
+  const archived = await agent({ kind: "session", reportsTo: lead, archived: true });
+  // The session ran a turn on its own session and is idle.
+  const rt = await w.runBusy(session);
   w.driver.last.emit(ev.usage(), ev.end());
   await rt?.settled();
   expect(rt?.live().status).toBe("idle");
-  // Only the branch runs in this world: every start is its own.
+  // Only the session runs in this world: every start is its own.
   expect(w.driver.starts).toHaveLength(1);
   const first = w.driver.last;
   await w.changes.configSaved(
@@ -360,19 +360,19 @@ test("a parent's credential change restarts its idle live branch, which resumes 
     eff(before),
     eff(after),
   );
-  // Restarted when idle: the process stops, and the next start resumes the branch's own session.
+  // Restarted when idle: the process stops, and the next start resumes the session's own session.
   await vi.waitFor(() => expect(first.stopped).toBe(true));
   await rt?.settled();
   const row = await h.store.createMessage({
     from: { userId: "u1" },
-    toAgentId: branch,
-    recipientIds: [branch],
+    toAgentId: session,
+    recipientIds: [session],
     body: "again",
     urgent: false,
   });
   await w.runtimes.deliver(row, "human");
   await vi.waitFor(() => expect(w.driver.starts).toHaveLength(2));
-  const own = (await rowOf(branch)).sessionId;
+  const own = (await rowOf(session)).sessionId;
   expect(own).toBeTruthy();
   expect(w.driver.last.opts).toEqual({ resumeSessionId: own });
   const notices = async (id: string) =>
@@ -380,17 +380,17 @@ test("a parent's credential change restarts its idle live branch, which resumes 
       await h.t.sql<{ body: string }[]>`
         select body from messages where to_id = ${id} and notice = 'config_changed'`
     ).map((r) => parseConfigNotice(r.body));
-  expect(await notices(branch)).toEqual([describeChanges(snap(before), snap(after))]);
+  expect(await notices(session)).toEqual([describeChanges(snap(before), snap(after))]);
   expect(await notices(archived)).toEqual([]);
 });
 
-test("a kit newly applying to a parent, and one removed, each reach its live branch once; an archived branch isn't touched", async () => {
+test("a kit newly applying to a parent, and one removed, each reach its live session once; an archived session isn't touched", async () => {
   const human = { kind: "human", ref: "k7x2m9qd", handle: "or" } as const;
   for (const applies of [true, false]) {
     const w = world(doc(), NO_LIBRARY, () => NO_LIBRARY, { kitsOf: async () => ["tools"] });
     const lead = await agent();
-    const branch = await agent({ kind: "branch", reportsTo: lead });
-    const archived = await agent({ kind: "branch", reportsTo: lead, archived: true });
+    const session = await agent({ kind: "session", reportsTo: lead });
+    const archived = await agent({ kind: "session", reportsTo: lead, archived: true });
     // The kit applies to the lead after the write (or before it).
     if (!applies) w.current.set(lead, doc());
     const restarts = vi.spyOn(w.runtimes, "requestRestart");
@@ -399,11 +399,11 @@ test("a kit newly applying to a parent, and one removed, each reach its live bra
       else w.current.delete(lead);
     });
     await vi.waitFor(() =>
-      expect(restarts.mock.calls.filter(([id]) => id === branch)).toHaveLength(1),
+      expect(restarts.mock.calls.filter(([id]) => id === session)).toHaveLength(1),
     );
     await Promise.resolve();
     const reached = (id: string) => restarts.mock.calls.filter(([to]) => to === id).length;
-    expect(reached(branch)).toBe(1);
+    expect(reached(session)).toBe(1);
     expect(reached(archived)).toBe(0);
   }
 });

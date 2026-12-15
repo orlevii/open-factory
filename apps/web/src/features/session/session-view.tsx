@@ -12,7 +12,7 @@ import { useAgentActions, useAgentShell } from "@/features/agents/agent-layout";
 import { AgentArchivedNotice } from "@/features/agents/archived-notice";
 import { useHandle } from "@/features/agents/use-agent-index";
 import { useAgentSummary } from "@/features/agents/use-agent-summary";
-import { BranchArchivedNotice } from "@/features/branches/branch-archived-notice";
+import { SessionEndedNotice } from "@/features/sessions/session-ended-notice";
 import { sessionQueryOptions } from "@/lib/session";
 import { TurnActivity } from "./activity-line";
 import { agentsListQueryOptions } from "./api";
@@ -308,8 +308,8 @@ export function SessionView({
         {announce}
       </div>
       {archived && agent ? (
-        agent.kind === "branch" ? (
-          <BranchArchivedNotice agent={agent} onRestored={() => void refreshAgent()} />
+        agent.kind === "session" ? (
+          <SessionEndedNotice agent={agent} onRestored={() => void refreshAgent()} />
         ) : (
           <AgentArchivedNotice agent={agent} onRestored={() => void refreshAgent()} />
         )

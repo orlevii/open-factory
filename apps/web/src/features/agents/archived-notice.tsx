@@ -4,8 +4,8 @@ import { createContext, type ReactNode, use, useEffect, useId, useRef, useState 
 import { InlineOutcome } from "@/components/inline-outcome";
 import { Button } from "@/components/ui/button";
 import { type AgentKey, restoreAgent } from "@/features/agents/lifecycle";
-import { ENDED_NOTICE, restoringText } from "@/features/branches/copy";
-import { takeRestoreFocus } from "@/features/branches/restore-focus";
+import { ENDED_NOTICE, restoringText } from "@/features/sessions/copy";
+import { takeRestoreFocus } from "@/features/sessions/restore-focus";
 
 const COMPOSER_INPUT = '#composer [role="combobox"], #composer textarea';
 
@@ -36,7 +36,7 @@ type Outcome = { tone: "pending" | "error"; text: string } | undefined;
 type Ctx = {
   agent: AgentKey;
   outcome: Outcome;
-  /** How many restores were refused because the parent is archived (a race with the page's own copy of the branch). */
+  /** How many restores were refused because the parent is archived (a race with the page's own copy of the session). */
   refusals: number;
   restore: () => void;
 };

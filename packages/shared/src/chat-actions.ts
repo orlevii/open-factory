@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * A Chief of Staff's org writes, as its chat shows them (spec §6.2): one verb per kind of change. The sensitive ones
  * (`browser_on` … `permissions_loosened`) come from config writes and carry an effect sentence and a Review link.
- * `branch_started`, `branch_ended` and `branch_restored` are a branch's start, end and restore, shown in its parent's
+ * `session_started`, `session_ended` and `session_restored` are a session's start, end and restore, shown in its parent's
  * Chat (B2, B3 §10).
  */
 export const ACTION_VERBS = [
@@ -43,9 +43,9 @@ export const ACTION_VERBS = [
   "docker_off",
   "unsandboxed",
   "permissions_loosened",
-  "branch_started",
-  "branch_ended",
-  "branch_restored",
+  "session_started",
+  "session_ended",
+  "session_restored",
 ] as const;
 export type ActionVerb = (typeof ACTION_VERBS)[number];
 
@@ -108,7 +108,7 @@ export const actionPartsSchema = z.object({
 export type ActionParts = z.infer<typeof actionPartsSchema>;
 
 /**
- * Who acted, on a branch's rows in its parent's Chat (B2 §10, Q80): a human (with the name), an agent, or Brownie
+ * Who acted, on a session's rows in its parent's Chat (B2 §10, Q80): a human (with the name), an agent, or Brownie
  * (the idle end). The web picks the row's wording from it; a Chief of Staff's rows carry none.
  */
 export const chatActionActorSchema = z.object({

@@ -65,8 +65,8 @@ export type Row =
   | ({ kind: "outgoing" } & BrownieCall)
   /** `spawn_agent` (S7 UI design §4.1). */
   | ({ kind: "spawn" } & BrownieCall)
-  /** `start_branch` (B5, design §2.6). */
-  | ({ kind: "branch" } & BrownieCall)
+  /** `start_session` (B5, design §2.6). */
+  | ({ kind: "session" } & BrownieCall)
   /** `terminate_agent` (S7 UI design §4.2). */
   | ({ kind: "terminate" } & BrownieCall)
   | {
@@ -359,7 +359,7 @@ export function speechCount(e: AnyEvent): number {
  *  (S6 UI design §2.5, S7 UI design §4.1-§4.2). */
 function brownieKind(
   e: Ev<"tool_call">,
-): "outgoing" | "spawn" | "terminate" | "branch" | undefined {
+): "outgoing" | "spawn" | "terminate" | "session" | undefined {
   if (isSendMessageCall(e)) return "outgoing";
   const i = brownieArgs(e);
   if (!i) return undefined;
@@ -367,7 +367,7 @@ function brownieKind(
   if (tool === "spawn_agent" && isStr(i.profile) && isStr(i.description) && isStr(i.prompt))
     return "spawn";
   if (tool === "terminate_agent" && isStr(i.target)) return "terminate";
-  if (tool === "start_branch" && isStr(i.name) && isStr(i.brief)) return "branch";
+  if (tool === "start_session" && isStr(i.name) && isStr(i.brief)) return "session";
   return undefined;
 }
 
@@ -375,7 +375,7 @@ export type ToolRow = Extract<Row, { kind: "tool" }>;
 export type SubagentRow = Extract<Row, { kind: "subagent" }>;
 /** Rows that hold a call's nested rows (a subagent's transcript) and pair with its result. */
 type CallRow = ToolRow | SubagentRow;
-type BrownieRow = Extract<Row, { kind: "outgoing" | "spawn" | "terminate" | "branch" }>;
+type BrownieRow = Extract<Row, { kind: "outgoing" | "spawn" | "terminate" | "session" }>;
 
 /** One row per envelope: a report's fact, a peer event or a message. A fact identical to the row before it
  *  (the same report and fact code, even from an earlier delivery: `prev`) merges into that row. */

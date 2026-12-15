@@ -3,12 +3,11 @@ import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleX, GitFork, ShieldAlert, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Isolated, UntrustedReason } from "@/components/untrusted-text";
-import { RESTORED_WAKE } from "@/features/branches/copy";
 import { CONFIG_PAGE_COPY } from "@/features/config/messages";
+import { RESTORED_WAKE } from "@/features/sessions/copy";
 import { TaskBadge } from "@/features/tasks/task-badge";
 import { LocalRuntimeWhy } from "./agent-details";
 import { AgentText } from "./agent-text";
-import { BranchBlock } from "./branch-block";
 import { CommandBlock, CommandOutput } from "./command-rows";
 import { CompactionMarker } from "./compaction-marker";
 import { ConfigChangedLine } from "./config-changed-line";
@@ -22,6 +21,7 @@ import { NoticeRowView, PlanRowView, RetryingRowView, WaitingRowView } from "./q
 import { ReportFactRow } from "./report-fact-row";
 import { NestedRow } from "./row-chrome";
 import { isNoticeKind, type Row } from "./rows";
+import { SessionBlock } from "./session-block";
 import { Actor, SpawnBlock, TerminateLine, terminatedPhrase } from "./spawn-block";
 import { resetPhrase } from "./status-badge";
 import { SubagentCard, SubagentOverflow } from "./subagent-card";
@@ -492,9 +492,9 @@ export function TimelineRow(props: TimelineRowProps) {
           rowProps={rp}
         />
       );
-    case "branch":
+    case "session":
       return (
-        <BranchBlock
+        <SessionBlock
           agentRef={props.agentRef}
           row={row}
           showCall={expanded.has(row.key)}

@@ -41,36 +41,36 @@ test("the redacted Chief of Staff frames and the owner's full one are published 
   expect(new Set(calls.map((x) => x.tick)).size).toBe(1);
 });
 
-test("a branch's principal item carries its parent's avatar version and colour", async () => {
+test("a session's principal item carries its parent's avatar version and colour", async () => {
   const parent = await t.seedAgent({ handle: "av-parent" });
-  const branch = await t.seedAgent({ handle: "av-branch", reportsTo: parent.id });
-  await t.sql`update agents set kind = 'branch' where id = ${branch.id}`;
+  const session = await t.seedAgent({ handle: "av-session", reportsTo: parent.id });
+  await t.sql`update agents set kind = 'session' where id = ${session.id}`;
   await t.sql`update agents set color = 5 where id = ${parent.id}`;
   const items = await loadPrincipalItems(
     t.db,
     { avatarVersion: async (ref) => `v-${ref}` },
     SYSTEM,
-    { refs: [parent.ref, branch.ref] },
+    { refs: [parent.ref, session.ref] },
   );
   const avatar = (ref: string) => {
     const i = items.find((x) => x.ref === ref);
     return i && "avatar" in i ? i.avatar : undefined;
   };
   expect(avatar(parent.ref)).toEqual({ avatarVersion: `v-${parent.ref}`, color: 5 });
-  expect(avatar(branch.ref)).toEqual({ avatarVersion: `v-${parent.ref}`, color: 5 });
+  expect(avatar(session.ref)).toEqual({ avatarVersion: `v-${parent.ref}`, color: 5 });
 });
 
-// B5 Task 0 (Q134): the web draws a branch's chip from its principal item alone, so the item names its parent (the
+// B5 Task 0 (Q134): the web draws a session's chip from its principal item alone, so the item names its parent (the
 // generated face's seed) and wears the parent's avatar and colour, read at request time.
-test("the principal item of a branch carries the parent's avatarVersion and color; a parent's change shows on the next read", async () => {
+test("the principal item of a session carries the parent's avatarVersion and color; a parent's change shows on the next read", async () => {
   const parent = await t.seedAgent({ handle: "rd-parent" });
-  const branch = await t.seedAgent({ handle: "rd-parent-pricing", reportsTo: parent.id });
-  await t.sql`update agents set kind = 'branch' where id = ${branch.id}`;
+  const session = await t.seedAgent({ handle: "rd-parent-pricing", reportsTo: parent.id });
+  await t.sql`update agents set kind = 'session' where id = ${session.id}`;
   await t.sql`update agents set color = 3 where id = ${parent.id}`;
   let version = "v1";
   const configs = { avatarVersion: async (ref: string) => (ref === parent.ref ? version : null) };
   const read = async () => {
-    const [item] = await loadPrincipalItems(t.db, configs, SYSTEM, { refs: [branch.ref] });
+    const [item] = await loadPrincipalItems(t.db, configs, SYSTEM, { refs: [session.ref] });
     return item && "avatar" in item ? item : undefined;
   };
   const first = await read();

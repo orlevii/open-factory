@@ -63,7 +63,7 @@ function TargetNavigate({ link }: { link: InboxItem["link"] }) {
 function Resolved({ id }: { id: string }) {
   const { item, gone, failed } = usePaneItem(id, useLoadedItem(id));
   if (item) {
-    // B4 Q132: a deleted branch's item opens its parent's Chat; with nothing to open, its pane shows full-width.
+    // B4 Q132: a deleted session's item opens its parent's Chat; with nothing to open, its pane shows full-width.
     const link = targetOf(item);
     if (!isFullWidthNotice(item) && link) return <TargetNavigate link={link} />;
     return (

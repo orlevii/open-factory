@@ -28,10 +28,10 @@ const row = (
   total: totals(cost),
 });
 
-test("an agent a branch spawned sits under the branch's parent, beside the branch (I2)", () => {
+test("an agent a session spawned sits under the session's parent, beside the session (I2)", () => {
   const { used, children } = groupAgents([
     row("lead", "persistent", 5),
-    row("lead-pricing", "branch", 2, "lead"),
+    row("lead-pricing", "session", 2, "lead"),
     row("kid", "ephemeral", 1, "lead-pricing"),
   ]);
   expect(used.map((a) => a.ref)).toEqual(["lead"]);
@@ -39,9 +39,9 @@ test("an agent a branch spawned sits under the branch's parent, beside the branc
   expect(children.has("lead-pricing")).toBe(false);
 });
 
-test("an agent whose branch spawner's parent isn't listed sits under the branch", () => {
+test("an agent whose session spawner's parent isn't listed sits under the session", () => {
   const { used, children } = groupAgents([
-    row("lead-pricing", "branch", 2, "lead"),
+    row("lead-pricing", "session", 2, "lead"),
     row("kid", "ephemeral", 1, "lead-pricing"),
   ]);
   expect(used.map((a) => a.ref)).toEqual(["lead-pricing"]);

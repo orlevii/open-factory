@@ -44,11 +44,11 @@ type RestartAgentDeps = {
   localRuntimeAllowed(): boolean;
   /** Records an accepted restart (spec §6.2). */
   actions?: OrgActionsPort;
-  /** Q90: a branch whose fork failed (or is gone) forks again before its restart. */
-  branches?: RestartForkPort;
+  /** Q90: a session whose fork failed (or is gone) forks again before its restart. */
+  sessions?: RestartForkPort;
 };
 
-/** What `restart_agent` needs of the branch service (Q90). */
+/** What `restart_agent` needs of the session service (Q90). */
 export interface RestartForkPort {
   forkBeforeRestart(agentId: string, rt: AgentRuntime): Promise<void>;
 }
@@ -152,7 +152,7 @@ async function restartOrRefuse(
     rt.live().errorKind !== "resume_unrecoverable";
   try {
     // Q90: before the note, so a fork that fails again refuses the restart with nothing sent.
-    await d.branches?.forkBeforeRestart(row.id, rt);
+    await d.sessions?.forkBeforeRestart(row.id, rt);
     const early = noteFirst
       ? await sendNote(d, await d.store.agentMention(row.id), args.note as string)
       : undefined;

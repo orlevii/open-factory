@@ -63,7 +63,7 @@ const TITLE_MAX = 40;
 const NAME_TAIL = " · ";
 
 /**
- * Handles are middle-truncated (the `@` and the tail stay readable); names end-truncated; a `tail-name` (a branch's
+ * Handles are middle-truncated (the `@` and the tail stay readable); names end-truncated; a `tail-name` (a session's
  * "<parent> · <name>") keeps its " · <name>" tail whole and cuts the head: "Factory C… · pricing". All at 40 characters.
  * A tail-name with no tail, or one too long to leave a head, end-truncates like a name.
  */
@@ -101,7 +101,7 @@ const chatBurst = (c: NotifyChat, handles: CopyText): Burst => {
   return {
     key: `chat:${agentRef}`,
     tag: `chat:${agentRef}:${c.firstUnreadId}`,
-    title: capTitle(c.agent.displayName, c.agent.kind === "branch" ? "tail-name" : "name"),
+    title: capTitle(c.agent.displayName, c.agent.kind === "session" ? "tail-name" : "name"),
     body: said(
       notificationText(c.body ?? c.latest.preview, handles),
       c.unread - 1,

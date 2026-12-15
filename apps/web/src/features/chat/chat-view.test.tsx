@@ -1701,49 +1701,49 @@ describe("day dividers", () => {
   });
 });
 
-// B5: a branch's start, end and restore in its parent's Chat; the wording follows who acted.
-const BRANCH_REF = refFor("of-cpo-pricing");
-const branchRow = (
-  verb: "branch_started" | "branch_ended" | "branch_restored",
+// B5: a session's start, end and restore in its parent's Chat; the wording follows who acted.
+const SESSION_REF = refFor("of-cpo-pricing");
+const sessionRow = (
+  verb: "session_started" | "session_ended" | "session_restored",
   actor: ActionEntry["actor"],
-) => action("b", { verb, subject: BRANCH_REF, ...(actor ? { actor } : {}) });
-const renderBranchRow = (e: ActionEntry) =>
-  renderActions([e], [principal(BRANCH_REF, "of-cpo-pricing")]);
+) => action("b", { verb, subject: SESSION_REF, ...(actor ? { actor } : {}) });
+const renderSessionRow = (e: ActionEntry) =>
+  renderActions([e], [principal(SESSION_REF, "of-cpo-pricing")]);
 
 test.each([
-  ["an agent's start", "branch_started", "Started branch"],
-  ["an agent's end", "branch_ended", "Ended branch"],
-  ["an agent's restore", "branch_restored", "Restored branch"],
-] as const)("%s reads '%s' with the branch's chip", async (_, verb, lead) => {
-  await renderBranchRow(branchRow(verb, { kind: "agent" }));
+  ["an agent's start", "session_started", "Started session"],
+  ["an agent's end", "session_ended", "Ended session"],
+  ["an agent's restore", "session_restored", "Restored session"],
+] as const)("%s reads '%s' with the session's chip", async (_, verb, lead) => {
+  await renderSessionRow(sessionRow(verb, { kind: "agent" }));
   await waitFor(() => expect(actionLines()).toEqual([`${lead} @of-cpo-pricing`]));
   const row = document.querySelector("[data-action-row]") as HTMLElement;
   expect(within(row).getByRole("link", { name: /of-cpo-pricing/ })).toHaveAttribute(
     "href",
-    `/agents/${BRANCH_REF}/chat`,
+    `/agents/${SESSION_REF}/chat`,
   );
 });
 
 test.each([
-  ["branch_started", "Dana started branch"],
-  ["branch_ended", "Dana ended branch"],
-  ["branch_restored", "Dana restored branch"],
+  ["session_started", "Dana started session"],
+  ["session_ended", "Dana ended session"],
+  ["session_restored", "Dana restored session"],
 ] as const)("a human's %s reads '%s', with the human's own name", async (verb, lead) => {
-  await renderBranchRow(branchRow(verb, { kind: "human", name: "Dana" }));
+  await renderSessionRow(sessionRow(verb, { kind: "human", name: "Dana" }));
   await waitFor(() => expect(actionLines()).toEqual([`${lead} @of-cpo-pricing`]));
 });
 
 test.each([
-  ["branch_started", "A person started branch"],
-  ["branch_ended", "A person ended branch"],
-  ["branch_restored", "A person restored branch"],
+  ["session_started", "A person started session"],
+  ["session_ended", "A person ended session"],
+  ["session_restored", "A person restored session"],
 ] as const)("a human's %s with no name reads '%s'", async (verb, lead) => {
-  await renderBranchRow(branchRow(verb, { kind: "human" }));
+  await renderSessionRow(sessionRow(verb, { kind: "human" }));
   await waitFor(() => expect(actionLines()).toEqual([`${lead} @of-cpo-pricing`]));
 });
 
 test("a row's mention chip never wraps inside itself (its background would split across lines)", async () => {
-  await renderBranchRow(branchRow("branch_started", { kind: "agent" }));
+  await renderSessionRow(sessionRow("session_started", { kind: "agent" }));
   await waitFor(() => expect(actionLines()).toHaveLength(1));
   const chip = document.querySelector("[data-action-row] [data-bwn-mention]") as HTMLElement;
   expect(chip).not.toBeNull();
@@ -1751,21 +1751,21 @@ test("a row's mention chip never wraps inside itself (its background would split
   expect(chip.closest("[data-action-row]")).toHaveClass("[&_[data-bwn-mention]]:whitespace-nowrap");
 });
 
-test("the idle end reads Branch pricing ended after 24 hours idle, naming the branch first", async () => {
-  await renderBranchRow(branchRow("branch_ended", { kind: "system" }));
+test("the idle end reads Session pricing ended after 24 hours idle, naming the session first", async () => {
+  await renderSessionRow(sessionRow("session_ended", { kind: "system" }));
   await waitFor(() =>
-    expect(actionLines()).toEqual(["Branch @of-cpo-pricing ended after 24 hours idle"]),
+    expect(actionLines()).toEqual(["Session @of-cpo-pricing ended after 24 hours idle"]),
   );
 });
 
-test("the rows use Plus, Archive and ArchiveRestore, never the branch glyph", async () => {
+test("the rows use Plus, Archive and ArchiveRestore, never the session glyph", async () => {
   await renderActions(
     [
-      action("b1", { verb: "branch_started", subject: BRANCH_REF, createdAt: AT(1) }),
-      action("b2", { verb: "branch_ended", subject: BRANCH_REF, createdAt: AT(2) }),
-      action("b3", { verb: "branch_restored", subject: BRANCH_REF, createdAt: AT(3) }),
+      action("b1", { verb: "session_started", subject: SESSION_REF, createdAt: AT(1) }),
+      action("b2", { verb: "session_ended", subject: SESSION_REF, createdAt: AT(2) }),
+      action("b3", { verb: "session_restored", subject: SESSION_REF, createdAt: AT(3) }),
     ],
-    [principal(BRANCH_REF, "of-cpo-pricing")],
+    [principal(SESSION_REF, "of-cpo-pricing")],
   );
   await waitFor(() => expect(actionLines()).toHaveLength(3));
   const icons = [...document.querySelectorAll("[data-action-row] > span:first-child svg")].map(
@@ -1778,23 +1778,23 @@ test("the rows use Plus, Archive and ArchiveRestore, never the branch glyph", as
   expect(document.querySelector("[data-action-row] svg.lucide-git-branch")).toBeNull();
 });
 
-test("a deleted branch is its stored name, marked, with no link", async () => {
+test("a deleted session is its stored name, marked, with no link", async () => {
   await renderActions(
-    [branchRow("branch_ended", { kind: "agent" })],
-    [{ ...principal(BRANCH_REF, "Factory CPO · pricing"), deleted: true }],
+    [sessionRow("session_ended", { kind: "agent" })],
+    [{ ...principal(SESSION_REF, "Factory CPO · pricing"), deleted: true }],
   );
   await waitFor(() =>
-    expect(actionLines()).toEqual(["Ended branch Factory CPO · pricing (deleted)"]),
+    expect(actionLines()).toEqual(["Ended session Factory CPO · pricing (deleted)"]),
   );
   expect(document.querySelector("[data-action-row] a")).toBeNull();
 });
 
-test("a redirected message shows For @of-cpo-pricing (archived) above its body; an ordinary one none", async () => {
+test("a redirected message shows For @of-cpo-pricing (ended) above its body; an ordinary one none", async () => {
   stubChatApi({
-    principals: [principal(BRANCH_REF, "of-cpo-pricing")],
+    principals: [principal(SESSION_REF, "of-cpo-pricing")],
     chat: () =>
       page([
-        chatMsg(2, { body: "Done", redirectedFrom: { ref: BRANCH_REF } }),
+        chatMsg(2, { body: "Done", redirectedFrom: { ref: SESSION_REF } }),
         chatMsg(3, { body: "Plain" }),
       ]),
   });
@@ -1805,10 +1805,10 @@ test("a redirected message shows For @of-cpo-pricing (archived) above its body; 
     expect(m).not.toBeNull();
     return m;
   });
-  expect(lineOf(mark)).toBe("For @of-cpo-pricing (archived)");
+  expect(lineOf(mark)).toBe("For @of-cpo-pricing (ended)");
   expect(within(mark).getByRole("link", { name: /of-cpo-pricing/ })).toHaveAttribute(
     "href",
-    `/agents/${BRANCH_REF}/chat`,
+    `/agents/${SESSION_REF}/chat`,
   );
   expect(document.querySelectorAll("[data-redirect-mark]")).toHaveLength(1);
 });

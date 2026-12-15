@@ -389,7 +389,6 @@ describe("list_peers filters", () => {
         reportsTo: "bp",
         kind: "session",
         sessionName: name,
-        brief: `Own ${name}.\nSecond line.`,
       });
     }
     const row = (handle: string, relation: string) => expect.objectContaining({ handle, relation });

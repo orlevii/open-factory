@@ -448,7 +448,6 @@ const addSession = async (
     reportsTo: (await rowOf(parent))?.id ?? "",
     displayName,
     sessionName: name,
-    brief: "Look into it.\nThen report.",
   });
 
 test("an agent can't be created under, or moved under, a session", async () => {
@@ -552,7 +551,6 @@ test("a long brief's first line is cut at 80 characters in the summary", async (
     handle: "bl-parent-x",
     kind: "session",
     reportsTo: (await rowOf("bl-parent"))?.id ?? "",
-    brief: "x".repeat(100),
   });
   const s = await h.svc.summary(await refOf("bl-parent-x"), SYSTEM);
   expect(s.session).toMatchObject({ name: null, firstLine: `${"x".repeat(80)}…` });

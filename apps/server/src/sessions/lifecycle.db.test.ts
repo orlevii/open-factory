@@ -40,7 +40,6 @@ beforeEach(async () => {
     ref: t.seededRef("cpo"),
     cookie,
     sessionId: "sess-p",
-    endEntryId: "a-1",
   });
   const workdir = t.seededWorkdir("cpo");
   writeFile(
@@ -70,7 +69,7 @@ async function startSession(name: string) {
   await started;
   const p = await procOf(session.handle);
   await vi.waitFor(() => expect(p.sent.length).toBeGreaterThan(0));
-  p.emit(ev.session(`sess-${name}`), ev.turn(), ev.usage(), ev.end({ endEntryId: `${name}-1` }));
+  p.emit(ev.session(`sess-${name}`), ev.turn(), ev.usage(), ev.end());
   await (await runtimeOf(t.app, session.handle))?.settled();
   return { session, p };
 }

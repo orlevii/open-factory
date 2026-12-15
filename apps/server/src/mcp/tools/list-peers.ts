@@ -4,7 +4,6 @@ import { inline } from "../../messaging/inline.ts";
 import type { Neighborhood } from "../../messaging/neighborhood.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import type { Viewer } from "../../principals/viewer.ts";
-import { firstLine } from "../../sessions/first-line.ts";
 import {
   callerOf,
   type McpServer,
@@ -125,7 +124,8 @@ export function listPeersTool(d: {
                   description: inline(renderMentions(a.description, lookup, "agent")),
                   relation,
                   ...(a.kind === "session"
-                    ? { sessionName: a.sessionName, firstLine: firstLine(a.brief ?? "") }
+                    ? // Stub (Task 4.1): the brief column is gone; reworked with the session list (Task 4.4).
+                      { sessionName: a.sessionName, firstLine: "" }
                     : {}),
                   ...(mgr ? { manager: agentMentionOf(mgr) } : {}),
                   status: statusLabel(d.statusOf(a)),

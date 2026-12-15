@@ -57,7 +57,6 @@ import {
 import { resolveField } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfActor, visibleAgents } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
-import { firstLine } from "../sessions/first-line.ts";
 import { sessionDisplayName } from "../sessions/handle.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { WorkspaceError } from "../workspace/links.ts";
@@ -785,7 +784,8 @@ export class AgentService {
             ? {
                 session: {
                   name: r.sessionName,
-                  firstLine: firstLine(r.brief ?? ""),
+                  // Stub (Task 4.1): the brief column is gone; the Sessions list reworks this in Task 4.4.
+                  firstLine: "",
                   parentRef: managers.get(r.reportsTo)?.ref ?? "",
                   startedAt: r.createdAt.toISOString(),
                   parentArchived: false,

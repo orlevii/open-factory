@@ -190,9 +190,9 @@ export class SessionService {
           ? NO_COMPLETED_TURN
           : `@${source.handle} can start a session once it finishes a turn.`,
       );
-    const brief = await this.checkedBrief(i);
+    await this.checkedBrief(i);
     const named = await claimSessionHandle(parent.handle, i.name, handleHolderOf(db), (handle) =>
-      this.insert(parent, handle, i.name, brief),
+      this.insert(parent, handle, i.name, i.starter),
     );
     if (!named.ok) throw handleRefusal(named);
     const session = named.claimed;
@@ -381,7 +381,7 @@ export class SessionService {
     parent: AgentRecord,
     handle: string,
     name: string | undefined,
-    brief: string,
+    starter: Starter,
   ): Promise<AgentRecord | undefined> {
     const sessionName = name?.trim() ? name.trim() : null;
     const at = new Date();
@@ -409,7 +409,8 @@ export class SessionService {
         kind: "session",
         reportsTo: parent.id,
         sessionName,
-        brief,
+        startedBy: starter.id,
+        startedFrom: "main",
         lastActivityAt: at,
         createdAt: at,
       });
@@ -664,12 +665,7 @@ export class SessionService {
           { agent: session.handle, reason: r.reason },
           "a session's brief was refused",
         );
-        continue;
       }
-      await this.d.db
-        .update(schema.agents)
-        .set({ briefMessageId: r.id })
-        .where(eq(schema.agents.id, session.id));
     }
   }
 

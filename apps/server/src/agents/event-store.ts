@@ -154,8 +154,6 @@ export interface TurnClose {
   isError: boolean;
   terminalReason?: string;
   originKind?: string;
-  /** The fork anchor (spec §7.5); only a turn_end carries one, so an exit or boot close leaves it null. */
-  endEntryId?: string;
   usage?: Extract<AnyEvent, { type: "usage" }>;
 }
 
@@ -1142,7 +1140,6 @@ export class EventStore {
         isError: d.isError,
         terminalReason: d.terminalReason ?? null,
         originKind: d.originKind ?? null,
-        endEntryId: d.endEntryId ?? null,
         ...(u
           ? {
               model: u.model,
@@ -1288,6 +1285,7 @@ export class EventStore {
   async briefOf(
     agentId: string,
   ): Promise<{ id: string; fromId: string; fromKind: string; body: string } | undefined> {
+    // Stub (Task 4.1): `agents.brief_message_id` is gone; the brief is taken as the session's first message to it.
     const [row] = await this.db
       .select({
         id: messages.id,
@@ -1295,10 +1293,11 @@ export class EventStore {
         fromKind: principals.kind,
         body: messages.body,
       })
-      .from(agents)
-      .innerJoin(messages, eq(messages.id, agents.briefMessageId))
+      .from(messages)
       .innerJoin(principals, eq(principals.id, messages.fromId))
-      .where(eq(agents.id, agentId));
+      .where(and(eq(messages.toId, agentId), eq(messages.kind, "message")))
+      .orderBy(asc(messages.createdAt))
+      .limit(1);
     return row?.fromId
       ? { id: row.id, fromId: row.fromId, fromKind: row.fromKind, body: row.body }
       : undefined;

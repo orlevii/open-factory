@@ -62,7 +62,6 @@ async function parentRan(
     ref: t.seededRef("cpo"),
     cookie,
     sessionId: "sess-p",
-    endEntryId: o.recorded ?? ANCHOR,
   });
   writeFile(
     path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"),
@@ -329,7 +328,7 @@ test("a session's start makes a sibling under the original, forked from the sess
   const first = await start();
   await first.started;
   const p = await procOf("cpo-pricing");
-  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end({ endEntryId: "b-1" }));
+  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
   await (await runtimeOf(t.app, "cpo-pricing"))?.settled();
   writeFile(
     path.join(
@@ -435,7 +434,6 @@ test("a Codex session copies the rollout into its own CODEX_HOME and forks the s
     ref: cx.ref,
     cookie,
     sessionId: "thread-1",
-    endEntryId: "turn-1",
   });
   const rel = path.join(
     "sessions",
@@ -468,7 +466,6 @@ test("a Codex session started right after a compact forks at the compaction's tu
     ref: cx.ref,
     cookie,
     sessionId: "thread-1",
-    endEntryId: "turn-1",
   });
   // The rollout went on after the last recorded turn: a compaction (its own turn, completed) and a running turn.
   const line = (payload: object) => JSON.stringify({ type: "event_msg", payload });
@@ -513,7 +510,6 @@ test("a rollout with no completed turn errors the session with a clear reason an
     ref: cx.ref,
     cookie,
     sessionId: "thread-1",
-    endEntryId: "turn-1",
   });
   writeFile(
     path.join(
@@ -553,7 +549,6 @@ test("a Codex rollout is found only through real folders: a sessions folder or l
     ref: cx.ref,
     cookie,
     sessionId: "thread-1",
-    endEntryId: "turn-1",
   });
   // The rollout sits in a tree outside the workdir; the agent links its sessions folder (then a level) to it.
   const outside = path.join(t.brownieHome, "planted");
@@ -624,7 +619,7 @@ test("a fork failure is not retried, and a message doesn't start a blank session
 test("a session with no session and no fork to take refuses to start: errored fork_failed, never a blank session", async () => {
   // A session whose pending fork was lost (it lives in memory only: a server restart before its first start).
   const lost = await t.seedAgent({ handle: "cpo-lost", reportsTo: cpo.id });
-  await t.sql`update agents set kind = 'session' where id = ${lost.id}`;
+  await t.sql`update agents set kind = 'session', started_by = ${cpo.id}, started_from = 'main' where id = ${lost.id}`;
   const session = (await agentRowOf(t.app, "cpo-lost")) as AgentRecord;
   await messageSession(session);
   const rt = await runtimeOf(t.app, "cpo-lost");
@@ -675,8 +670,8 @@ let moved = 0;
 async function parentMovedOn(anchor: string) {
   moved += 1;
   await t.sql`
-    insert into turns (id, agent_id, started_at, ended_at, end_entry_id)
-    values (${`turn-${anchor}`}, ${cpo.id}, now() + ${`${moved} minutes`}::interval, now() + ${`${moved} minutes`}::interval, ${anchor})`;
+    insert into turns (id, agent_id, started_at, ended_at)
+    values (${`turn-${anchor}`}, ${cpo.id}, now() + ${`${moved} minutes`}::interval, now() + ${`${moved} minutes`}::interval)`;
   writeFile(path.join(claudeProjectDir(cfgOf(), workdir), "sess-p.jsonl"), claudeSession(anchor));
 }
 const BRIEF = "Work out the pricing.\nThen tell me.";

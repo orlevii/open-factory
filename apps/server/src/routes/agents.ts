@@ -338,7 +338,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
         if (p) startedBy = { kind: "agent", ref: p.ref, handle: p.handle };
       }
       return {
-        brief: row.brief ?? "",
+        brief: first?.body ?? "",
         startedBy,
         startedAt: row.createdAt.toISOString(),
         firstMessageId: first?.id ?? null,

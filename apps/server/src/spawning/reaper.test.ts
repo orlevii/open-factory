@@ -637,7 +637,6 @@ async function idleSession(s: S, name: string, idleMs: number) {
     kind: "session",
     reportsTo: s.lead.id,
     sessionName: name,
-    brief: "Look into it.",
   });
   await s.t
     .sql`update agents set last_activity_at = ${new Date(now - idleMs).toISOString()} where id = ${id}`;

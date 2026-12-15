@@ -29,7 +29,6 @@ beforeEach(async () => {
     ref: t.seededRef("cpo"),
     cookie,
     sessionId: "sess-p",
-    endEntryId: "a-1",
   });
   const workdir = t.seededWorkdir("cpo");
   writeFile(
@@ -106,7 +105,7 @@ test("start_session creates a session under the caller, forked at its last compl
 test("a session's start_session makes a sibling under the original and says so", async () => {
   await startSession(tokenOf(lead), { name: "pricing", brief: "Price it." });
   const p = await procOf("cpo-pricing");
-  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end({ endEntryId: "b-1" }));
+  p.emit(ev.session("sess-b"), ev.turn(), ev.usage(), ev.end());
   await (await runtimeOf(t.app, "cpo-pricing"))?.settled();
   const pricing = await agentRowOf(t.app, "cpo-pricing");
   const workdir = t.seededWorkdir("cpo");
@@ -204,7 +203,6 @@ test("a Chief of Staff, a spawned agent, or a Codex agent with sessions off does
     ref: t.seededRef("cx"),
     cookie: me.cookie,
     sessionId: "thread-1",
-    endEntryId: "turn-1",
   });
   expect(await toolNames(tokenOf(cx))).not.toContain("start_session");
 });

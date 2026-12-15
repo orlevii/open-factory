@@ -25,9 +25,8 @@ export async function insertAgent(
     terminatedAt?: Date | string | null;
     /** Defaults to ephemeral when terminated, else persistent. An ephemeral agent needs a `reportsTo`. */
     kind?: "persistent" | "ephemeral" | "session";
-    /** A session's name (null = unnamed) and brief. */
+    /** A session's name (null = unnamed). A session's starter is its manager, forked from main (a stub until Task 4.2). */
     sessionName?: string | null;
-    brief?: string | null;
   },
 ): Promise<void> {
   const credId = `cred-${a.id}`;
@@ -37,9 +36,9 @@ export async function insertAgent(
   const kind = a.kind ?? (a.terminatedAt ? "ephemeral" : "persistent");
   const reportsTo = a.reportsTo ?? (await testManagerUserIdSql(sql));
   const started = a.startedCredentialId === undefined ? credId : a.startedCredentialId;
-  await sql`insert into agents (id, display_name, session_id, status, started_credential_id, reports_to, archived_at, error_kind, kind, terminated_at, terminated_by, session_name, brief)
+  await sql`insert into agents (id, display_name, session_id, status, started_credential_id, reports_to, archived_at, error_kind, kind, terminated_at, terminated_by, session_name, started_by, started_from)
             values (${a.id}, ${a.displayName ?? "Dev agent"}, ${a.sessionId ?? null}, ${a.status ?? "hibernated"}, ${started},
-                    ${reportsTo}, ${a.archivedAt ? new Date(a.archivedAt).toISOString() : a.archived ? new Date().toISOString() : null}, ${a.errorKind ?? null}, ${kind}, ${a.terminatedAt ? new Date(a.terminatedAt).toISOString() : null}, null, ${a.sessionName ?? null}, ${a.brief ?? null})`;
+                    ${reportsTo}, ${a.archivedAt ? new Date(a.archivedAt).toISOString() : a.archived ? new Date().toISOString() : null}, ${a.errorKind ?? null}, ${kind}, ${a.terminatedAt ? new Date(a.terminatedAt).toISOString() : null}, null, ${a.sessionName ?? null}, ${kind === "session" ? reportsTo : null}, ${kind === "session" ? "main" : null})`;
 }
 
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);

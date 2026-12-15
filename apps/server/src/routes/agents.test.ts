@@ -199,7 +199,6 @@ describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info",
       ref: leadRef,
       cookie,
       sessionId: "sess-lead",
-      endEntryId: "a-1",
     });
     const workdir = t.seededWorkdir("lead-b");
     writeFile(
@@ -230,7 +229,6 @@ describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info",
     const info = await req("GET", `/api/agents/${res.json().agent.ref}/session-info`);
     expect(info.statusCode).toBe(200);
     expect(info.json()).toEqual({
-      brief: "Price it.\nAll of it.",
       startedBy: { kind: "human", name: me.name },
       startedAt: res.json().agent.session.startedAt,
       firstMessageId: p?.sent[0]?.[0]?.id,
@@ -1724,7 +1722,6 @@ describe("GET /api/agents/:ref/sessions", () => {
         kind: "session",
         reportsTo: "bl-par",
         sessionName: o.name ?? null,
-        brief: "b",
         ...(o.archivedAt ? { archivedAt: o.archivedAt } : {}),
       });
       await t.sql`update agents set last_activity_at = ${T(activity).toISOString()},

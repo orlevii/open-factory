@@ -64,15 +64,12 @@ export const agents = pgTable(
     kind: text("kind").notNull().default("persistent"),
     /** A session's name as given or generated (at most 24 characters); null for any other kind and for an unnamed session. */
     sessionName: text("session_name"),
-    /** A session's full brief, for "Show brief" and the tooltip; null for any other kind. */
-    brief: text("brief"),
-    /**
-     * B3 Q111: a session's brief as sent, the message a re-fork resends and session-info names the starter of; null for
-     * any other kind, and for a session whose brief was refused.
-     */
-    briefMessageId: text("brief_message_id").references((): AnyPgColumn => messages.id, {
-      onDelete: "set null",
-    }),
+    /** A session's starter: the principal that started it; null for any other kind. */
+    startedBy: text("started_by").references(() => principals.id),
+    /** Where a session was started from: 'main' (a fork of main) or 'empty'; null for any other kind. */
+    startedFrom: text("started_from"),
+    /** The time until which a session was main, set when its main was ended; null otherwise. */
+    wasMainUntil: timestamp("was_main_until", { withTimezone: true }),
     /** The manager: a human or an agent principal. An ephemeral agent's is its spawner (an agent, app-enforced). */
     reportsTo: text("reports_to")
       .notNull()
@@ -139,6 +136,14 @@ export const agents = pgTable(
     check("agents_color", sql`${t.color} IS NULL OR ${t.color} BETWEEN 1 AND 12`),
     check("agents_kind", sql`${t.kind} IN ('persistent','ephemeral','session')`),
     check(
+      "agents_started_from",
+      sql`${t.startedFrom} IS NULL OR ${t.startedFrom} IN ('main','empty')`,
+    ),
+    check(
+      "agents_session_started",
+      sql`${t.kind} <> 'session' OR ${t.startedBy} IS NOT NULL OR ${t.wasMainUntil} IS NOT NULL`,
+    ),
+    check(
       "agents_terminated_ephemeral",
       sql`${t.kind} = 'ephemeral' OR (${t.terminatedAt} IS NULL AND ${t.terminatedBy} IS NULL)`,
     ),
@@ -193,8 +198,6 @@ export const turns = pgTable(
     terminalReason: text("terminal_reason"),
     // I1 §6.3: the seq of the turn's last event (its `turn_end` for a normal close); null when it has none.
     endEventSeq: integer("end_event_seq"),
-    // B2 §7.5: the id of the harness's last entry of the turn (the fork cut's anchor); null for a turn that didn't close normally.
-    endEntryId: text("end_entry_id"),
     taskId: text("task_id").references(() => tasks.id, { onDelete: "set null" }),
     credentialId: text("credential_id").references(() => credentials.id, { onDelete: "set null" }),
   },

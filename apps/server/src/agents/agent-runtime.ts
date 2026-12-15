@@ -41,6 +41,7 @@ import {
   type MessageKind,
   type PausingFor,
   type QueueItem,
+  type SessionEvent,
   type SysboxSupport,
   statusOf,
   type TakeoverLive,
@@ -210,7 +211,7 @@ export interface RuntimeDeps {
     main: AgentRecord,
     by: { id: string; mention: string },
     opts?: { skipFile?: boolean },
-  ) => Promise<AgentRecord>;
+  ) => Promise<{ ex: AgentRecord; marker: SessionEvent }>;
 }
 
 /** B2 Q90: the session's start refusal when it has no session of its own and no fork to take. */
@@ -2595,6 +2596,8 @@ export class AgentRuntime {
           "Start a new session is only for an agent whose session couldn't be resumed.",
         );
       this.refuseWhileStopping();
+      const moveToEnded = this.d.moveToEndedSession;
+      if (!moveToEnded) throw new Error("Start over isn't wired in this runtime");
       const { by, byId } = r;
       let timedOut = false;
       if (this.proc) {
@@ -2606,23 +2609,17 @@ export class AgentRuntime {
         );
         timedOut = (await exited?.catch(() => undefined))?.timedOut ?? false;
       }
-      const moveToEnded = this.d.moveToEndedSession;
-      if (!moveToEnded) throw new Error("Start over isn't wired in this runtime");
       // Steps 1 and 2. A failure leaves main errored and unchanged (the stop's intent is `failed_start`: no wake).
-      const ended = await moveToEnded(
+      const { ex: ended, marker } = await moveToEnded(
         this.agent,
         { id: byId, mention: by },
         { skipFile: timedOut },
       );
-      const marker = (
-        await this.d.store.after(this.agent.id, (await this.d.store.lastSeq(this.agent.id)) - 1, 1)
-      )[0];
-      if (marker)
-        this.d.bus.publish(this.agent.id, {
-          type: "session_event",
-          agent: this.agentRef,
-          event: marker,
-        });
+      this.d.bus.publish(this.agent.id, {
+        type: "session_event",
+        agent: this.agentRef,
+        event: marker,
+      });
       await this.d.store.deletePendingNotices(this.agent.id);
       // Written to a failing start but never confirmed: still pending rows, so they are gone too (but a form's outcome).
       const dropped = (e: Entry) =>

@@ -96,11 +96,20 @@ test("Start over moves the old events and turns to an ended session; main's next
   >`select count(*)::int as n from turns where agent_id = ${main.id}`;
   const turns = counted?.n ?? 0;
   expect(turns).toBeGreaterThan(0);
+  const published: { seq: number; event: { type: string } }[] = [];
+  const unsubscribe = t.app.bus.subscribe(main.id, (m) => {
+    if (m.type === "session_event") published.push(m.event);
+  });
   const res = await post(main.ref);
+  unsubscribe();
   expect(res.statusCode).toBe(202);
   await rt.settled();
   const ex = await exOf(main.id);
   expect(res.json()).toEqual({ endedSession: ex.ref });
+  // The live event is the marker itself, not whatever main's last event is.
+  expect(published.find((e) => e.event.type === "session_reset")?.seq).toBe(
+    Math.max(...beforeEvents) + 1,
+  );
   expect(await seqs(ex.id)).toEqual(beforeEvents);
   const [marker] = await t.sql<{ seq: number; payload: Record<string, unknown> }[]>`
     select seq, payload from session_events where agent_id = ${main.id} and type = 'session_reset'`;

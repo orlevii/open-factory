@@ -1,7 +1,7 @@
 import path from "node:path";
 import { type Db, schema } from "@brownie/db";
 import { claudeProjectDirName } from "@brownie/harness";
-import type { HarnessId } from "@brownie/shared";
+import type { HarnessId, SessionEvent } from "@brownie/shared";
 import { and, eq, lt, sql } from "drizzle-orm";
 import type { RuntimeLog } from "../agents/agent-runtime.ts";
 import type { ConfigResolver } from "../agents/config-resolver.ts";
@@ -31,7 +31,7 @@ const rel = (root: string, abs: string) => path.relative(root, abs);
 
 /**
  * Spec §6.2 steps 1 and 2: main's broken conversation becomes an ended session of its own (the "ex-main"), kept whole.
- * Runs inside the runtime's API job, after main's process has exited. Returns the ex-main's row.
+ * Runs inside the runtime's API job, after main's process has exited. Returns the ex-main's row and main's `session_reset` marker (for the caller to publish).
  *
  * Step 1 is one transaction: the ex-main's principal and row first, then main's `session_reset` marker (its seq is the
  * boundary), then main's earlier events and all its turns re-keyed to the ex-main, and main's `session_id` cleared. A
@@ -43,17 +43,17 @@ export async function moveToEndedSession(
   main: AgentRecord,
   by: { id: string; mention: string },
   opts: { skipFile?: boolean } = {},
-): Promise<AgentRecord> {
+): Promise<{ ex: AgentRecord; marker: SessionEvent }> {
   const claimed = await claimSessionHandle(main.handle, undefined, (handle) =>
     insertEndedSession(d, main, by, handle),
   );
   // No name was given, so the only failure `claimSessionHandle` knows can't happen.
   if (!claimed.ok) throw new Error(claimed.message);
-  const { ex, sessionId } = claimed.claimed;
+  const { ex, sessionId, marker } = claimed.claimed;
   if (opts.skipFile)
     d.log.warn({ agent: main.handle }, "start over: the process didn't exit; its file stays");
   else await moveHarnessFile(d, main, ex, sessionId);
-  return ex;
+  return { ex, marker };
 }
 
 /** Step 1, in one transaction; a handle another principal holds throws `HandleTakenError` (the caller retries). */
@@ -62,7 +62,7 @@ async function insertEndedSession(
   main: AgentRecord,
   by: { id: string; mention: string },
   handle: string,
-): Promise<{ ex: AgentRecord; sessionId: string | null }> {
+): Promise<{ ex: AgentRecord; sessionId: string | null; marker: SessionEvent }> {
   const made = await d.db.transaction(async (tx) => {
     const [cur] = await tx
       .select({
@@ -112,11 +112,11 @@ async function insertEndedSession(
       .set({ agentId: principal.id })
       .where(eq(schema.turns.agentId, main.id));
     await tx.update(schema.agents).set({ sessionId: null }).where(eq(schema.agents.id, main.id));
-    return { id: principal.id, sessionId: cur.sessionId };
+    return { id: principal.id, sessionId: cur.sessionId, marker };
   });
   const ex = await d.store.agentByIdSystem(made.id);
   if (!ex) throw new Error(`the ended session ${handle} wasn't stored`);
-  return { ex, sessionId: made.sessionId };
+  return { ex, sessionId: made.sessionId, marker: made.marker };
 }
 
 /** Step 2: a failure is logged and left (the ex-main's Restore then fails honestly). */
@@ -170,14 +170,22 @@ async function moveFiles(
     );
   }
   const project = path.join("projects", claudeProjectDirName(workdir));
-  const file = await safe.move(
-    rel(workdir, path.join(from, project, `${sessionId}.jsonl`)),
-    rel(workdir, path.join(to, project, `${sessionId}.jsonl`)),
-  );
+  const move = async (name: string, what: string) => {
+    try {
+      return await safe.move(
+        rel(workdir, path.join(from, project, name)),
+        rel(workdir, path.join(to, project, name)),
+      );
+    } catch (err) {
+      d.log.warn(
+        { err, agent: main.handle, ended: ex.handle },
+        `start over: moving ${what} failed`,
+      );
+      return false;
+    }
+  };
+  const file = await move(`${sessionId}.jsonl`, "the session file");
   // The sidecar (subagents' transcripts), when there is one.
-  await safe.move(
-    rel(workdir, path.join(from, project, sessionId)),
-    rel(workdir, path.join(to, project, sessionId)),
-  );
+  await move(sessionId, "the session's sidecar");
   return file;
 }

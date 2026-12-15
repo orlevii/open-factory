@@ -403,7 +403,7 @@ test("two sessions named pricing get different handles", async () => {
   await expect(start({ name: "x".repeat(25) })).rejects.toMatchObject({
     status: 422,
     code: "name_too_long",
-    extra: { nameLimit: 24 },
+    extra: { limit: 24 },
   });
 });
 

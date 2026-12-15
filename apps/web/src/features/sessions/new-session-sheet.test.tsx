@@ -243,7 +243,7 @@ it("a failure keeps the brief and the name", async () => {
 });
 
 it("a server name_too_long shows the limit on Name", async () => {
-  start.mockRejectedValue(new ApiError(422, "name_too_long", "x", { nameLimit: 14 }));
+  start.mockRejectedValue(new ApiError(422, "name_too_long", "x", { limit: 14 }));
   const d = await open();
   const u = user();
   await u.type(briefBox(d), "Look");

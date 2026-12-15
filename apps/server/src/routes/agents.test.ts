@@ -230,7 +230,7 @@ describe("POST /api/agents/:ref/sessions and GET /api/agents/:ref/session-info",
   test("the error contract: name_too_long, no_completed_turn, sessions_unavailable", async () => {
     const long = await session(leadRef, { name: "n".repeat(25), firstMessage: "x" });
     expect(long.statusCode).toBe(422);
-    expect(long.json().error).toMatchObject({ code: "name_too_long", nameLimit: 24 });
+    expect(long.json().error).toMatchObject({ code: "name_too_long", limit: 24 });
     // A name with no slug keeps its name and gets the agent-id handle (never refused).
     const noSlug = await session(leadRef, { name: "!!", firstMessage: "x" });
     expect(noSlug.statusCode).toBe(201);

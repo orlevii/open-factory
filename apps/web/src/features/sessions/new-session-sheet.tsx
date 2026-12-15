@@ -49,7 +49,7 @@ const COUNTER_FROM = 6;
 
 /**
  * The longest name that fits with the agent's handle, never below 0: the shared `sessionNameLimit`, so the counter is
- * right from the first keystroke. A name_too_long answer's `nameLimit` replaces it once one comes back.
+ * right from the first keystroke. A name_too_long answer's `limit` replaces it once one comes back.
  */
 export const localNameLimit = (parentHandle: string): number =>
   Math.max(0, sessionNameLimit(parentHandle));
@@ -57,7 +57,7 @@ export const localNameLimit = (parentHandle: string): number =>
 /**
  * The New session sheet (design §2.3-2.5). Values live in the draft, keyed by the source: closing never asks, and the
  * brief and name come back on the next open from the same source. Checks run on leave and on submit, never while
- * typing; the name's limit is computed from the parent's handle as the server does, then the server's `nameLimit` from
+ * typing; the name's limit is computed from the parent's handle as the server does, then the server's `limit` from
  * a name_too_long answer; never `maxLength`.
  */
 export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec>) {
@@ -128,7 +128,7 @@ export default function NewSessionSheet({ spec, sheetId, close }: BodyProps<Spec
         flushSync(() => setPending(false));
         const code = err instanceof ApiError ? err.code : undefined;
         if (code === "name_too_long") {
-          const real = Number((err as ApiError).body.nameLimit);
+          const real = Number((err as ApiError).body.limit);
           if (Number.isFinite(real)) setServerLimit(real);
           f.set(
             "name",

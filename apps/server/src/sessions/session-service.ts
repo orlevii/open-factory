@@ -757,7 +757,7 @@ export class SessionService {
 
 /** The refusal for a name over the limit: 422 `name_too_long` with the limit. */
 function handleRefusal(f: SessionHandleFailure): ApiError {
-  return refuse(422, "name_too_long", f.message, { nameLimit: f.limit });
+  return refuse(422, "name_too_long", f.message, { limit: f.limit });
 }
 
 /** A cut's context size, and the model's window when the session file names it (Q91). */

@@ -196,6 +196,11 @@ export interface RuntimeDeps {
     anchor: string;
     sourceId?: string;
   }) => Promise<ForkCheck>;
+  /**
+   * A From-main session's fork when its start finds none pending (lost to a server restart): the kept snapshot's, as a
+   * Restart's re-fork takes it. Absent or undefined: the start fails `FORK_LOST`.
+   */
+  keptFork?: (agentId: string) => Promise<ForkFrom | undefined>;
 }
 
 /** B2 Q90: the session's start refusal when it has no session of its own and no fork to take. */
@@ -4101,8 +4106,14 @@ export class AgentRuntime {
     if (this.agent.kind === "session" && this.agent.startedFrom === "main" && !this.pendingFork) {
       const own = await this.d.store.agentByIdSystem(this.agent.id);
       if (!own?.sessionId) {
-        await this.failFork(FORK_LOST);
-        throw new AgentStartError(FORK_LOST);
+        const kept = await this.d.keptFork?.(this.agent.id).catch(() => undefined);
+        if (kept) {
+          this.pendingFork = kept;
+          this.forkWasCarried = false;
+        } else {
+          await this.failFork(FORK_LOST);
+          throw new AgentStartError(FORK_LOST);
+        }
       }
     }
     // I2 §7.3: stamped before the prepare reads the config, so a change landing during the prepare is held for the next

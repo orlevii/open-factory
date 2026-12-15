@@ -73,6 +73,12 @@ export type StartSession = {
 };
 
 /** A cut of main's session: the fork to take, or why it can't be cut. */
+/** M1: the kept snapshot serves only a lost fork or a failed copy, or a session that isn't errored; one that carried the parent's turn is cut again. */
+const keepsSnapshot = (session: AgentRecord): boolean =>
+  session.errorKind !== "fork_failed" ||
+  session.lastError === FORK_LOST ||
+  session.lastError === COPY_FAILED;
+
 type Cut = { ok: true; from: ForkFrom } | { ok: false; reason: string };
 
 /** What the locked part leaves for the start: the session, and its fork (none for an Empty session). */
@@ -261,15 +267,38 @@ export class SessionService {
   }
 
   /**
+   * A From-main session's start that finds no pending fork (it lived in memory only, a server restart before the first
+   * start): the fork from its kept snapshot, as `refork` takes it. Undefined where there is none (no file, Codex, or a
+   * snapshot that carried the parent's turn): the start then fails `FORK_LOST`.
+   */
+  async keptFork(agentId: string): Promise<ForkFrom | undefined> {
+    const session = await this.d.store.agentByIdSystem(agentId);
+    if (session?.kind !== "session" || !session.reportsTo || !keepsSnapshot(session))
+      return undefined;
+    const parent = await this.d.store.agentByIdSystem(session.reportsTo);
+    if (!parent) return undefined;
+    const harness = await this.d.resolver.harnessOf(parent, this.d.runtimes.startedOf(parent.id));
+    if (!harness) return undefined;
+    const lockRef = await ownerRef(this.d.db, parent);
+    const kept = await this.d.workspace.lock
+      .run(lockRef, () => this.keptSnapshot(parent, session, harness))
+      .catch((err: unknown) => {
+        this.d.log.error(
+          { err, agent: session.handle },
+          "reading a session's kept snapshot failed",
+        );
+        return undefined;
+      });
+    return kept?.ok ? kept.from : undefined;
+  }
+
+  /**
    * Q90's new fork, inside the owner's workspace lock: the kept snapshot, or a new cut of the parent's session. M1: the
    * kept snapshot only when the fork was lost (`FORK_LOST`) or its copy failed, or the session isn't errored; a fork that
    * carried the parent's turn (or any other failure) cuts again.
    */
   private async refork(session: AgentRecord): Promise<Cut> {
-    const keep =
-      session.errorKind !== "fork_failed" ||
-      session.lastError === FORK_LOST ||
-      session.lastError === COPY_FAILED;
+    const keep = keepsSnapshot(session);
     const parent = session.reportsTo
       ? await this.d.store.agentByIdSystem(session.reportsTo)
       : undefined;

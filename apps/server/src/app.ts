@@ -560,6 +560,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     forward: (f) => router.forward(f),
     // B2 §7.5 step 5: the SessionService (built below) checks a fork's first turn.
     forkGuard: (i) => sessions.checkFork(i),
+    keptFork: (id) => sessions.keptFork(id),
     localRuntimeAllowed: () => config.allowLocalRuntime,
     // The same ContainerManager the exec transport stops containers with.
     docker: {

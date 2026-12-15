@@ -657,6 +657,24 @@ test("a session with no session and no fork to take refuses to start: errored fo
   expect(await bodiesTo(session.id)).toEqual(["anything?"]);
 });
 
+test("a From-main session started with no first message, its fork lost to a server restart, forks from its kept snapshot at the first message", async () => {
+  await parentRan();
+  const { session, started } = await start({ firstMessage: undefined });
+  await started;
+  const rt = await runtimeOf(t.app, session.handle);
+  expect(driver.startsOf(session.handle)).toEqual([]);
+  // The restart: the fork lived in memory only (`pendingFork`); the snapshot it wrote is on disk.
+  // biome-ignore lint/suspicious/noExplicitAny: simulating a restart
+  (rt as any).pendingFork = undefined;
+  expect((await messageSession(session)).statusCode).toBeLessThan(300);
+  const p = await procOf(session.handle);
+  expect(p.opts).toEqual({ fork: { snapshotId: session.id } });
+  expect(rt?.live()).not.toMatchObject({ errorKind: "fork_failed" });
+  p.emit(ev.session("sess-b"));
+  await vi.waitFor(() => expect(p.sent.length).toBe(1));
+  expect(JSON.stringify(p.sent[0])).toContain("anything?");
+});
+
 test("a restart whose fork still fails keeps the session errored fork_failed and starts nothing", async () => {
   await parentRan();
   const { session, started } = await start();

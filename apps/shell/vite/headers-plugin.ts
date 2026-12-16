@@ -1,22 +1,33 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { devHeaders, SHELL_HEADERS } from "../headers.ts";
 
-const NO_STORE = ["/", "/index.html", "/manifest.webmanifest", "/sw.js", "/theme-boot.js"];
-
-/** dist/_headers in Cloudflare Pages' format, from SHELL_HEADERS only. */
+/**
+ * dist/_headers in Cloudflare Pages' format, from SHELL_HEADERS only. Pages applies every matching rule in
+ * order and joins a header set twice with a comma, so `/*` makes the page, every client route's fallback and
+ * the unhashed public files no-store, and `/assets/*` (after it) detaches that before marking hashed files
+ * immutable.
+ */
 export function pagesHeaders(): string {
-  const block = (pattern: string, headers: Record<string, string>) =>
-    [pattern, ...Object.entries(headers).map(([k, v]) => `  ${k}: ${v}`)].join("\n");
+  const block = (pattern: string, lines: string[]) =>
+    [pattern, ...lines.map((l) => `  ${l}`)].join("\n");
+  const set = (headers: Record<string, string>) =>
+    Object.entries(headers).map(([k, v]) => `${k}: ${v}`);
   return `${[
-    block("/*", SHELL_HEADERS),
-    ...NO_STORE.map((p) => block(p, { "Cache-Control": "no-store" })),
-    block("/assets/*", { "Cache-Control": "public, max-age=31536000, immutable" }),
+    block("/*", set({ ...SHELL_HEADERS, "Cache-Control": "no-store" })),
+    block("/assets/*", [
+      "! Cache-Control",
+      ...set({ "Cache-Control": "public, max-age=31536000, immutable" }),
+    ]),
   ].join("\n\n")}\n`;
 }
 
-/** Where the build lists every bundled module, for scripts/check-build.ts. */
-export const MODULES_FILE = ".vite/modules.json";
+/**
+ * Where the build lists every bundled module, for scripts/check-build.ts: under node_modules/.cache (ignored
+ * by git), so it never ships in dist.
+ */
+export const MODULES_FILE = "node_modules/.cache/brownie-shell/modules.json";
 
 /**
  * The shell's headers: devHeaders() on the dev server, SHELL_HEADERS on `vite preview`, and the
@@ -25,10 +36,16 @@ export const MODULES_FILE = ".vite/modules.json";
  */
 export function shellHeaders(): Plugin {
   let root = "";
+  let modulesFile = "";
   return {
     name: "brownie-shell-headers",
     configResolved(config) {
       root = path.resolve(config.root, "../..");
+      modulesFile = path.resolve(config.root, MODULES_FILE);
+    },
+    buildStart() {
+      // A failed build must not leave the last build's list for check-build to pass on.
+      rmSync(modulesFile, { force: true });
     },
     configureServer(server) {
       const headers = devHeaders();
@@ -51,11 +68,8 @@ export function shellHeaders(): Plugin {
           if (!id.startsWith("\0")) modules.add(path.relative(root, id.split("?")[0] ?? id));
       }
       this.emitFile({ type: "asset", fileName: "_headers", source: pagesHeaders() });
-      this.emitFile({
-        type: "asset",
-        fileName: MODULES_FILE,
-        source: `${JSON.stringify([...modules].sort(), null, 2)}\n`,
-      });
+      mkdirSync(path.dirname(modulesFile), { recursive: true });
+      writeFileSync(modulesFile, `${JSON.stringify([...modules].sort(), null, 2)}\n`);
     },
   };
 }

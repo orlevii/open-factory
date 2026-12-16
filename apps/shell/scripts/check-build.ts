@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseCsp } from "../headers.ts";
+import { MODULES_FILE } from "../vite/headers-plugin.ts";
 
 const FORBIDDEN = [
   "apps/web/src/lib/api",
@@ -17,19 +18,19 @@ const FORBIDDEN = [
   "apps/web/src/routes",
 ];
 
-const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+const shell = fileURLToPath(new URL("../", import.meta.url));
 const failures: string[] = [];
 
 function read(file: string): string {
-  if (!existsSync(dist + file)) {
-    failures.push(`dist/${file} is missing`);
+  if (!existsSync(shell + file)) {
+    failures.push(`${file} is missing`);
     return "";
   }
-  return readFileSync(dist + file, "utf8");
+  return readFileSync(shell + file, "utf8");
 }
 
 // 1. The CSP of the catch-all rule.
-const headers = read("_headers");
+const headers = read("dist/_headers");
 const catchAll = headers.split(/\n\s*\n/).find((block) => block.split("\n")[0]?.trim() === "/*");
 const cspLine = catchAll
   ?.split("\n")
@@ -46,14 +47,14 @@ expect("frame-ancestors", ["'none'"]);
 expect("require-trusted-types-for", ["'script'"]);
 
 // 2. Every bundled module (written by vite/headers-plugin.ts).
-const modules = JSON.parse(read(".vite/modules.json") || "[]") as string[];
-if (modules.length === 0) failures.push("no bundled modules listed in dist/.vite/modules.json");
+const modules = JSON.parse(read(MODULES_FILE) || "[]") as string[];
+if (modules.length === 0) failures.push(`no bundled modules listed in ${MODULES_FILE}`);
 for (const id of modules)
   if (FORBIDDEN.some((prefix) => id.startsWith(prefix)))
     failures.push(`the bundle includes ${id}, which the shell must never ship`);
 
 // No inline script in the page (the CSP would block it anyway; fail at build, not in a browser).
-const html = read("index.html");
+const html = read("dist/index.html");
 for (const tag of html.match(/<script\b[^>]*>/gi) ?? [])
   if (!/\bsrc\s*=/i.test(tag)) failures.push(`dist/index.html has an inline script: ${tag}`);
 

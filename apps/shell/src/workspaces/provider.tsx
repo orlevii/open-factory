@@ -110,9 +110,25 @@ export type WorkspacesActions = {
   /** Closes this workspace's sign-in popup and stops waiting for it (the trust bar's Cancel). */
   cancelPopup(host: string): void;
   setSwitcherOpen(open: boolean): void;
+  /**
+   * A polled unread count (lib/unread.ts) for a stored workspace without a live frame. Dropped for a live frame,
+   * which reports its own.
+   */
+  setPolledUnread(host: string, count: number): void;
+  /**
+   * The server refused `token` (a poll's 401): a stored workspace without a live frame is signed out, its token
+   * dropped and its count forgotten. Nothing happens when the record holds another token by now, or the frame is
+   * live (it reports its own session).
+   */
+  markSignedOut(host: string, token: string): Promise<void>;
 };
 
-export type WorkspacesMeta = { shellOrigin: string; store: Store };
+export type WorkspacesMeta = {
+  shellOrigin: string;
+  store: Store;
+  /** The fetch for the shell's calls with a bearer (the unread poll). */
+  fetch: typeof fetch;
+};
 
 export type WorkspacesContextValue = {
   state: WorkspacesState;
@@ -272,7 +288,7 @@ export function WorkspacesProvider({
   /** The stored workspaces, read once before the first render. */
   initial: Workspace[];
   shellOrigin?: string;
-  /** For tests: the server sign-out call. */
+  /** For tests: the shell's calls with a bearer (sign-out, the unread poll). */
   fetch?: typeof fetch;
   /** For tests: discovery, for `recheck`. */
   discover?: typeof discoverServer;
@@ -330,6 +346,15 @@ export function WorkspacesProvider({
   }
 
   const [unread, setUnread] = useState<Record<string, number>>({});
+  /** The live set as last rendered, for the polled counts, which arrive outside render. */
+  const liveRef = useRef(frames.live);
+  useEffect(() => {
+    liveRef.current = frames.live;
+  });
+  const bearerFetch = useMemo<typeof fetch>(
+    () => fetchImpl ?? ((...args) => fetch(...args)),
+    [fetchImpl],
+  );
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [serverVersion, setServerVersion] = useState<Record<string, string>>({});
@@ -790,6 +815,20 @@ export function WorkspacesProvider({
         setPopupFlag(host, null);
       },
       setSwitcherOpen,
+      setPolledUnread(host, count) {
+        // A live frame (or one mounting) speaks for itself, and only a stored workspace is counted.
+        if (liveRef.current.includes(host) || buses.current.has(host) || !find(host)) return;
+        setUnread((u) => (u[host] === count ? u : { ...u, [host]: count }));
+      },
+      async markSignedOut(host, token) {
+        if (liveRef.current.includes(host) || buses.current.has(host)) return;
+        if (find(host)?.token !== token) return;
+        setStatusOf(host, "signed-out");
+        setUnread(({ [host]: _u, ...rest }) => rest);
+        await update(host, { token: null }).catch(() => {
+          // Signed out in memory all the same; the stored token is one the server refuses.
+        });
+      },
     };
   }, [
     discardPending,
@@ -806,6 +845,7 @@ export function WorkspacesProvider({
     setList,
     setPending,
     setPopupFlag,
+    setStatusOf,
     store,
     update,
   ]);
@@ -864,7 +904,7 @@ export function WorkspacesProvider({
         ...popupState,
       },
       actions,
-      meta: { shellOrigin, store },
+      meta: { shellOrigin, store, fetch: bearerFetch },
     }),
     [
       workspaces,
@@ -879,6 +919,7 @@ export function WorkspacesProvider({
       actions,
       shellOrigin,
       store,
+      bearerFetch,
     ],
   );
 

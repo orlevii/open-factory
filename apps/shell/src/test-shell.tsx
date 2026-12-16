@@ -61,6 +61,11 @@ export async function setupShell(
   url: string,
   list: Workspace[],
   discover: (origin: string) => Promise<DiscoveryResult> = async () => ({ kind: "unreachable" }),
+  // The shell's calls with a bearer (unread polling, sign-out). Offline unless a test serves them: a test never
+  // reaches the network.
+  fetchImpl: typeof fetch = vi.fn<typeof fetch>(async () => {
+    throw new TypeError("Failed to fetch");
+  }),
 ) {
   const store = await openStore();
   for (const w of list) await store.put(w);
@@ -75,6 +80,7 @@ export async function setupShell(
       initial={list}
       shellOrigin={SHELL_ORIGIN}
       discover={discoverSpy}
+      fetch={fetchImpl}
     >
       <Capture into={ctx} />
       <RouterProvider router={router} />
@@ -85,7 +91,7 @@ export async function setupShell(
     if (!ctx.current) throw new Error("no context");
     return ctx.current;
   };
-  return { store, history, value, discover: discoverSpy };
+  return { store, history, value, discover: discoverSpy, fetch: fetchImpl };
 }
 
 export const frameOf = (w: Workspace) => screen.getByTitle(w.name) as HTMLIFrameElement;

@@ -4,6 +4,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { RAIL } from "~/copy.ts";
 import { useAutoRetry } from "~/features/states/retry.ts";
 import { useSystemThemeSync } from "~/lib/theme.ts";
+import { useBadgeAndTitle, useUnreadPolling } from "~/lib/unread.ts";
 import { useWorkspaces } from "~/workspaces/provider.tsx";
 import { AppMenu, AppMenuRows } from "./app-menu.tsx";
 import { PhoneHeader, usePhoneHeader } from "./phone-header.tsx";
@@ -46,6 +47,8 @@ export function Layout({ children }: { children: ReactNode }) {
   useAutoRetry();
   useF6();
   useSystemThemeSync();
+  useUnreadPolling();
+  useBadgeAndTitle();
   return (
     <div
       className="flex h-full"

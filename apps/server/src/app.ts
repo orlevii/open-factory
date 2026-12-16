@@ -907,6 +907,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     sender: pushSender,
     now: clock,
     log: app.log,
+    teamName: settings.customName,
   });
   app.decorate("push", push);
   push.start();

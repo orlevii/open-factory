@@ -1,4 +1,5 @@
 import { schema } from "@brownie/db";
+import { pushDismissPayloadSchema, pushNotificationPayloadSchema } from "@brownie/shared";
 import { desc, eq, isNull } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { callTool } from "../mcp/testing/mcp-client.ts";
@@ -688,7 +689,11 @@ describe("dismissing on other devices", () => {
     expect(dismissesTo(LAPTOP)).toEqual([]); // the visible device tidies itself
     expect(dismissesTo(PHONE)).toHaveLength(1);
     const d = dismissesTo(PHONE)[0];
-    expect(d?.payload).toEqual({ type: "dismiss", tags: [[shown?.tag, shown?.newestId]] });
+    expect(d?.payload).toEqual({
+      type: "dismiss",
+      tags: [[shown?.tag, shown?.newestId]],
+      unread: 0,
+    });
     expect(d?.options).toEqual({ urgency: "high", topic: "dismiss" });
   });
 
@@ -1035,5 +1040,48 @@ describe("vis §7: a push about a Chief of Staff", () => {
     expect(json).not.toContain("[object Object]");
     expect(json).not.toContain("zed-chief-of-staff");
     expect(json).not.toContain("Private Aide");
+  });
+});
+
+describe("the team name and the unread count", () => {
+  test("a custom team name leads the push title", async () => {
+    await h.app.teamSettings.update({ name: "mindmount" }, or.id, A_HUMAN);
+    await subscribe(or.id, EP);
+    await say("hi");
+    expect(sender.sent[0]?.payload).toMatchObject({
+      title: "mindmount · Test agent",
+      team: "mindmount",
+    });
+  });
+
+  test("the default team name adds no prefix", async () => {
+    await subscribe(or.id, EP);
+    await say("hi");
+    expect(sender.sent[0]?.payload).toMatchObject({ title: "Test agent", team: "" });
+  });
+
+  test("every push carries the unread count", async () => {
+    await device(or.id, PHONE);
+    await say("one");
+    await say("two", "or", "bob");
+    expect(sender.sent.map((s) => s.payload.unread)).toEqual([1, 2]);
+    await readChat("ada");
+    await h.app.push.flushDismisses(or.id);
+    expect(await h.app.inbox.unreadCount(or.id)).toBe(1);
+    expect(dismissesTo(PHONE)[0]?.payload.unread).toBe(1);
+  });
+
+  test("the payload still parses as the contract says", async () => {
+    await h.app.teamSettings.update({ name: "mindmount" }, or.id, A_HUMAN);
+    await device(or.id, PHONE);
+    await say("one");
+    await readChat("ada");
+    await h.app.push.flushDismisses(or.id);
+    const sent = sender.sent[0]?.payload;
+    const dismissed = dismissesTo(PHONE)[0]?.payload;
+    expect(pushNotificationPayloadSchema.strict().parse(sent)).toEqual(sent);
+    expect(pushDismissPayloadSchema.strict().parse(dismissed)).toEqual(dismissed);
+    expect(sent).toMatchObject({ unread: 1, team: "mindmount" });
+    expect(dismissed).toMatchObject({ unread: 0 });
   });
 });

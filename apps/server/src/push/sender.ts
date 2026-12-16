@@ -12,9 +12,20 @@ export type PushPayload = {
   newestId: string;
   url: string;
   itemIds: string[];
+  /** The person's unread Inbox count, for the badge. */
+  unread: number;
+  /** The custom team name the title leads with, or `""` for the default name (no prefix). */
+  team: string;
 };
-/** Closes notifications on a device and shows nothing: each entry is a `[tag, newestId]` the device was shown. */
-export type DismissPayload = { type: "dismiss"; tags: [string, string][] };
+/**
+ * Closes notifications on a device and shows nothing: each entry is a `[tag, newestId]` the device was shown. Carries
+ * the unread count too, for the badge.
+ */
+export type DismissPayload = { type: "dismiss"; tags: [string, string][]; unread: number };
+
+/** A title and its team: `"<name> · <title>"` and the name for a custom team name, unchanged and `""` for the default. */
+export const withTeam = (title: string, name: string | null): { title: string; team: string } =>
+  name ? { title: `${name} · ${title}`, team: name } : { title, team: "" };
 /** A dismiss is sent at high urgency too; its one topic lets a newer dismiss replace an undelivered one. */
 export type SendOptions = { urgency?: "low" | "high"; topic?: string };
 

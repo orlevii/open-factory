@@ -6,7 +6,13 @@ import type { EventBus } from "../agents/event-bus.ts";
 import type { InboxStore } from "../inbox/inbox-store.ts";
 import { notifyPage } from "./notify-page.ts";
 import type { Presence } from "./presence.ts";
-import { type DismissPayload, PUSH_TTL_S, type PushSender, type PushTarget } from "./sender.ts";
+import {
+  type DismissPayload,
+  PUSH_TTL_S,
+  type PushSender,
+  type PushTarget,
+  withTeam,
+} from "./sender.ts";
 
 type Log = {
   warn(o: object, msg?: string): void;
@@ -21,6 +27,8 @@ type Deps = {
   sender: PushSender;
   now: () => Date;
   log: Log;
+  /** The team's name when it isn't the default, else null: a custom name leads every push title. */
+  teamName: () => string | null;
   /** Timers for the dismiss batching; the real ones when absent. */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
@@ -158,6 +166,9 @@ export class PushService {
     );
     if (due.length === 0) return;
 
+    // Read once per run: every push of the run carries the same count.
+    const unread = await this.d.inbox.unreadCount(userId);
+    const team = this.d.teamName();
     const sends = due.flatMap((burst) =>
       subs.flatMap((sub) => {
         const b = copy.get(sub.timeZone)?.get(burst.key);
@@ -172,13 +183,14 @@ export class PushService {
           auth: sub.auth as string,
         };
         const payload = {
-          title: b.title,
+          ...withTeam(b.title, team),
           body: b.body,
           tag: b.tag,
           key: b.key,
           newestId: b.newestId,
           url: burstUrl(b.open),
           itemIds: b.itemIds,
+          unread,
         };
         if (!(await this.deliver(sub.id, target, payload))) return;
         const at = now();
@@ -236,6 +248,8 @@ export class PushService {
       bySub.set(d.id, entry);
     }
     const inUse = this.d.presence.visibleSessions(userId);
+    // Read when the flush builds its payloads, not when the read happened: the count as it is now.
+    let unread: number | undefined;
     for (const { sub, tags } of bySub.values()) {
       const markDismissed = (done: string[]) =>
         db
@@ -264,7 +278,8 @@ export class PushService {
         )
         .orderBy(desc(dl.dismissedAt), desc(dl.sentAt));
       const target = { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth };
-      const payload = dismissOf(carried, new Set(tags));
+      unread ??= await this.d.inbox.unreadCount(userId);
+      const payload = dismissOf(carried, new Set(tags), unread);
       const sent = await this.deliver(sub.id, target, payload, {
         urgency: "high",
         topic: "dismiss",
@@ -449,12 +464,16 @@ const ago = (at: Date, ms: number) => new Date(at.getTime() - ms);
  * The dismiss for a device: what just went first, then what was dismissed in the last day (a newer dismiss replaces
  * an undelivered older one, so each carries the older tags), newest first, cut to DISMISS_MAX_BYTES.
  */
-function dismissOf(carried: { tag: string; newestId: string }[], now: Set<string>): DismissPayload {
+function dismissOf(
+  carried: { tag: string; newestId: string }[],
+  now: Set<string>,
+  unread: number,
+): DismissPayload {
   const ordered = [
     ...carried.filter((c) => now.has(c.tag)),
     ...carried.filter((c) => !now.has(c.tag)),
   ];
-  const out: DismissPayload = { type: "dismiss", tags: [] };
+  const out: DismissPayload = { type: "dismiss", tags: [], unread };
   const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v));
   let size = bytes(out);
   for (const c of ordered) {

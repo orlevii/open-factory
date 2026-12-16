@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { type Db, schema } from "@brownie/db";
 import {
   type Actor,
+  customTeamName,
   patchTeamSettingsSchema,
   readTeamSettingsValues,
   type TeamSettingsValues,
@@ -114,6 +115,9 @@ export class TeamSettings {
   }
 
   readonly warmWindowMinutes = (): number => this.current.warmWindowMinutes;
+
+  /** The team's name when it isn't the default, else null. */
+  readonly customName = (): string | null => customTeamName(this.current.name);
 
   /** Loop guard (I8 §6.1): the per-direction message count that trips a hold. */
   readonly loopGuardMessages = (): number => this.current.loopGuardMessages;

@@ -3,6 +3,7 @@ import { HARNESSES } from "./harnesses/index.ts";
 import {
   createCredentialBodySchema,
   createSecretBodySchema,
+  customTeamName,
   displayTeamName,
   patchSecretBodySchema,
   patchTeamSettingsSchema,
@@ -89,6 +90,13 @@ test("a whitespace-only name reads as the default", () => {
   expect(displayTeamName("   ")).toBe("Brownie");
   expect(displayTeamName("")).toBe("Brownie");
   expect(displayTeamName(" mindmount ")).toBe("mindmount");
+});
+
+test("only a name other than the default is a custom name", () => {
+  expect(customTeamName("")).toBeNull();
+  expect(customTeamName("   ")).toBeNull();
+  expect(customTeamName("Brownie")).toBeNull();
+  expect(customTeamName(" mindmount ")).toBe("mindmount");
 });
 
 test("a stored non-string name reads as empty", () => {

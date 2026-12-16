@@ -33,6 +33,8 @@ describe("webPushSender", () => {
       newestId: "n",
       url: "/",
       itemIds: ["i"],
+      unread: 1,
+      team: "",
     };
 
     const res = await sender.send(
@@ -54,7 +56,11 @@ describe("webPushSender", () => {
       { publicKey: "pub", privateKey: "priv" },
       "mailto:x@example.invalid",
     );
-    const payload = { type: "dismiss" as const, tags: [["g", "n"]] as [string, string][] };
+    const payload = {
+      type: "dismiss" as const,
+      tags: [["g", "n"]] as [string, string][],
+      unread: 0,
+    };
     await sender.send({ endpoint: "https://push.example/1", p256dh: "p", auth: "a" }, payload, {
       urgency: "high",
       topic: "dismiss",

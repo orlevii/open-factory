@@ -77,11 +77,11 @@ const secretValues = new Map<string, string>();
  * Its own network, its port published on the browser network's gateway, as a user's proxy outside that network is.
  */
 const SOCKS_IMAGE = "browser-t-microsocks:local";
-const SOCKS_DOCKERFILE = `FROM alpine:3.20 AS build
+const SOCKS_DOCKERFILE = `FROM public.ecr.aws/docker/library/alpine:3.20 AS build
 RUN apk add --no-cache build-base
 ADD https://github.com/rofl0r/microsocks/archive/refs/tags/v1.0.5.tar.gz /src.tar.gz
 RUN tar xzf /src.tar.gz && make -C microsocks-1.0.5 && cp microsocks-1.0.5/microsocks /usr/local/bin/
-FROM alpine:3.20
+FROM public.ecr.aws/docker/library/alpine:3.20
 COPY --from=build /usr/local/bin/microsocks /usr/local/bin/microsocks
 ENTRYPOINT ["microsocks"]
 `;

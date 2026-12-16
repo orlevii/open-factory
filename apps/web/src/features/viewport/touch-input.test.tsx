@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { type Session, sessionQueryOptions } from "@/lib/session";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { Viewport } from "./index";
-import { frameMessage, lastWs, stubViewportGlobals } from "./testing/fake-ws";
+import { frameMessage, lastWs, minted, stubViewportGlobals } from "./testing/fake-ws";
 import {
   ANDROID_UA,
   fakeVirtualKeyboard,
@@ -19,7 +19,7 @@ const me = { ref: "me", name: "Or Levi" };
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 /** The strip and the frame; `touch` makes the pointer coarse (a phone). */
-function setup({ touch = false } = {}) {
+async function setup({ touch = false } = {}) {
   fakeMatchMedia.install(false, { coarse: touch });
   const qc = new QueryClient();
   const session: Session = {
@@ -44,6 +44,7 @@ function setup({ touch = false } = {}) {
       </TooltipProvider>
     </QueryClientProvider>,
   );
+  await minted();
   act(() => lastWs().open());
 }
 const serve = (m: unknown) => act(() => lastWs().serve(m));
@@ -109,7 +110,7 @@ afterEach(() => {
 });
 
 test("a tap at fit clicks the mapped point", async () => {
-  setup();
+  await setup();
   drive();
   await live();
   // The tap's default is prevented, so no emulated mouse click follows it (and keeps the keyboard up).
@@ -119,7 +120,7 @@ test("a tap at fit clicks the mapped point", async () => {
 });
 
 test("double-tap zooms to 2.5x and a tap then maps through the zoom", async () => {
-  setup();
+  await setup();
   drive();
   await live();
   tap(100, 50);
@@ -143,7 +144,7 @@ test("double-tap zooms to 2.5x and a tap then maps through the zoom", async () =
 });
 
 test("a drag at fit sends wheel, and pans when zoomed", async () => {
-  setup();
+  await setup();
   drive();
   await live();
   // Up by 40 then 20 box px within one frame: the page scrolls down 1:1 under the finger (fit 0.5), at
@@ -168,7 +169,7 @@ test("a drag at fit sends wheel, and pans when zoomed", async () => {
 });
 
 test("a pan stops at the image's edge", async () => {
-  setup();
+  await setup();
   drive();
   await live();
   tap(0, 0);
@@ -183,7 +184,7 @@ test("a pan stops at the image's edge", async () => {
 });
 
 test("a long press, a cancelled touch and a second finger send nothing", async () => {
-  setup();
+  await setup();
   drive();
   await live();
   const el = box();
@@ -207,7 +208,7 @@ test("a long press, a cancelled touch and a second finger send nothing", async (
 });
 
 test("a viewer's touches send nothing and don't zoom", async () => {
-  setup();
+  await setup();
   drive();
   await live();
   watch();
@@ -229,7 +230,7 @@ test("a viewer's touches send nothing and don't zoom", async () => {
 });
 
 test("a tap still waiting when the drive ends is never sent", async () => {
-  setup();
+  await setup();
   drive();
   await live();
   tap(100, 50);
@@ -241,7 +242,7 @@ test("a tap still waiting when the drive ends is never sent", async () => {
 });
 
 test("the Zoom toggle zooms around the frame's centre, and taps map through it", async () => {
-  setup({ touch: true });
+  await setup({ touch: true });
   drive();
   await live();
   expect(zoomToggle()).toHaveAttribute("aria-pressed", "false");
@@ -270,7 +271,7 @@ test("the Zoom toggle zooms around the frame's centre, and taps map through it",
 test("the Zoom and Keyboard toggles are in the strip only while driving on a touch screen", async () => {
   const toggles = () =>
     ["Zoom", "Keyboard"].filter((name) => within(strip()).queryByRole("button", { name }));
-  setup({ touch: true });
+  await setup({ touch: true });
   watch();
   expect(toggles()).toEqual([]);
   control({ phase: "pausing", driver: { ...me, since: ago(1_000) }, you: "driver" });
@@ -288,10 +289,10 @@ test("the Zoom and Keyboard toggles are in the strip only while driving on a tou
 
 test.each(["sleeping", "unreachable", "starting"])(
   "with the browser %s a phone driver has no Zoom or Keyboard, and the keyboard goes down",
-  (state) => {
+  async (state) => {
     const toggles = () =>
       ["Zoom", "Keyboard"].filter((name) => within(strip()).queryByRole("button", { name }));
-    setup({ touch: true });
+    await setup({ touch: true });
     serve({ type: "browser", state: "awake" });
     drive();
     const field = screen.getByLabelText("Type in Dev's browser");
@@ -308,8 +309,8 @@ test.each(["sleeping", "unreachable", "starting"])(
   },
 );
 
-test("a desktop's driving strip has no Zoom or Keyboard toggle", () => {
-  setup();
+test("a desktop's driving strip has no Zoom or Keyboard toggle", async () => {
+  await setup();
   drive();
   expect(within(strip()).getByRole("button", { name: "Hand back" })).toBeInTheDocument();
   expect(within(strip()).queryByRole("button", { name: "Zoom" })).toBeNull();
@@ -317,7 +318,7 @@ test("a desktop's driving strip has no Zoom or Keyboard toggle", () => {
 });
 
 test("a drag's wheel is summed per animation frame and the rest goes when the finger lifts", async () => {
-  setup();
+  await setup();
   drive();
   await live();
   const frames: FrameRequestCallback[] = [];
@@ -345,7 +346,7 @@ test("a drag's wheel is summed per animation frame and the rest goes when the fi
 });
 
 test("a zoom doesn't outlive the drive: driving again starts at fit", async () => {
-  setup();
+  await setup();
   drive();
   await live();
   tap(0, 0);
@@ -372,7 +373,7 @@ test("a resized frame keeps its zoom inside the image", async () => {
       disconnect() {}
     },
   );
-  setup();
+  await setup();
   drive();
   await live();
   // Zoomed at the bottom-right corner: translate (-960, -600).
@@ -403,7 +404,7 @@ test("Android: inputmode stays none until focus{editable:true}, then text and vi
   userAgent(ANDROID_UA);
   const { vk, remove } = fakeVirtualKeyboard();
   try {
-    setup({ touch: true });
+    await setup({ touch: true });
     drive();
     await live();
     tap(100, 50);
@@ -426,7 +427,7 @@ test("Android: focus{editable:false} goes back to none and hide()", async () => 
   userAgent(ANDROID_UA);
   const { vk, remove } = fakeVirtualKeyboard();
   try {
-    setup({ touch: true });
+    await setup({ touch: true });
     drive();
     await live();
     tap(100, 50);
@@ -448,7 +449,7 @@ test("Android: focus{editable:false} goes back to none and hide()", async () => 
 
 test("iOS: touchstart sends hit; touchend after hit{editable:true} focuses the field before sending the tap", async () => {
   userAgent(IPHONE_UA);
-  setup({ touch: true });
+  await setup({ touch: true });
   drive();
   await live();
   touchStart(100, 50);
@@ -467,7 +468,7 @@ test("iOS: touchstart sends hit; touchend after hit{editable:true} focuses the f
 
 test("iOS: after hit{editable:false} it doesn't focus", async () => {
   userAgent(IPHONE_UA);
-  setup({ touch: true });
+  await setup({ touch: true });
   drive();
   await live();
   touchStart(100, 50);
@@ -480,7 +481,7 @@ test("iOS: after hit{editable:false} it doesn't focus", async () => {
 
 test("iOS: with no answer by touchend it focuses, and a later focus{editable:false} blurs", async () => {
   userAgent(IPHONE_UA);
-  setup({ touch: true });
+  await setup({ touch: true });
   drive();
   await live();
   // A stale answer to an earlier touch is not this one's.
@@ -499,7 +500,7 @@ test("iOS: with no answer by touchend it focuses, and a later focus{editable:fal
 
 test("iOS: a late answer to an earlier touch's hit isn't the latest touch's", async () => {
   userAgent(IPHONE_UA);
-  setup({ touch: true });
+  await setup({ touch: true });
   drive();
   await live();
   touchStart(10, 10);
@@ -516,7 +517,7 @@ test("iOS: a late answer to an earlier touch's hit isn't the latest touch's", as
 
 test("iOS: a drag and a touch off the image never focus the field", async () => {
   userAgent(IPHONE_UA);
-  setup({ touch: true });
+  await setup({ touch: true });
   drive();
   await live();
   gesture([100, 100], [100, 40]);
@@ -530,7 +531,7 @@ test("iOS: a drag and a touch off the image never focus the field", async () => 
 
 test("iOS: a double-tap zooms and takes back the focus its first tap gave", async () => {
   userAgent(IPHONE_UA);
-  setup({ touch: true });
+  await setup({ touch: true });
   drive();
   await live();
   touchStart(100, 50);
@@ -553,7 +554,7 @@ const focusAt = (y: number, height: number) =>
 /** A touch-screen driver on a live 640x400 frame, with a visual viewport the keyboard can shrink. */
 async function phone() {
   const vv = fakeVisualViewport(window.innerHeight);
-  setup({ touch: true });
+  await setup({ touch: true });
   drive();
   await live();
   return vv;

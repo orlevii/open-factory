@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { mintLinks, mintRequests } from "@/test/fake-links";
+import { json, mockApi } from "@/test/mock-api";
 import { connectWs } from "./ws";
 
 class FakeWs {
@@ -19,6 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 const base = { WebSocketImpl: FakeWs as never, url: "ws://x/api/ws" };
@@ -131,4 +134,59 @@ test("send() writes JSON only while open; onOpen fires on every open, a reconnec
   expect(conn.send({ type: "ping" })).toBe(true);
   conn.close();
   expect(conn.send({ type: "ping" })).toBe(false);
+});
+
+test("each socket connect attempt mints a fresh link", async () => {
+  const api = mockApi({ "POST /api/links": mintLinks() });
+  const conn = connectWs({
+    WebSocketImpl: FakeWs as never,
+    onUnauthenticated: vi.fn(),
+    hasSession: async () => true,
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(FakeWs.instances.map((w) => w.url)).toEqual([
+    `ws://${location.host}/api/ws?uid=u1&sid=s1&exp=${Math.floor(Date.now() / 1000) + 60}&sig=sig1`,
+  ]);
+  FakeWs.instances[0]?.onclose?.();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(mintRequests(api.calls)).toEqual([["/api/ws"], ["/api/ws"]]);
+  expect(FakeWs.instances.map((w) => w.url.split("sig=")[1])).toEqual(["sig1", "sig2"]);
+  conn.close();
+});
+
+test("closing while the link is minted opens no socket", async () => {
+  mockApi({ "POST /api/links": mintLinks() });
+  const conn = connectWs({
+    WebSocketImpl: FakeWs as never,
+    onUnauthenticated: vi.fn(),
+    hasSession: async () => true,
+  });
+  conn.close();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(FakeWs.instances).toHaveLength(0);
+  expect(conn.status()).toBe("closed");
+});
+
+test("a failed mint is retried after the backoff; signed out, it stops", async () => {
+  const api = mockApi({
+    "POST /api/links": () => json({ error: { code: "internal", message: "boom" } }, 500),
+  });
+  let session = true;
+  const onUnauthenticated = vi.fn();
+  connectWs({
+    WebSocketImpl: FakeWs as never,
+    onUnauthenticated,
+    hasSession: async () => session,
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(FakeWs.instances).toHaveLength(0);
+  api.on("POST /api/links", mintLinks());
+  await vi.advanceTimersByTimeAsync(500);
+  expect(FakeWs.instances).toHaveLength(1);
+  session = false;
+  api.on("POST /api/links", () => json({ error: { code: "unauthorized", message: "no" } }, 401));
+  FakeWs.instances[0]?.onclose?.();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(onUnauthenticated).toHaveBeenCalledOnce();
+  expect(FakeWs.instances).toHaveLength(1);
 });

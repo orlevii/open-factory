@@ -4,13 +4,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { Viewport } from "./index";
-import { lastWs, stubViewportGlobals } from "./testing/fake-ws";
+import { lastWs, minted, stubViewportGlobals } from "./testing/fake-ws";
 
 const agent = { ref: "agent-1", name: "Dev" };
 const me = { ref: "me", name: "Or Levi" };
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
-function setup() {
+async function setup() {
   const view = render(
     <TooltipProvider>
       <Viewport.Provider agent={agent} available browserView>
@@ -22,6 +22,7 @@ function setup() {
       </Viewport.Provider>
     </TooltipProvider>,
   );
+  await minted();
   act(() => lastWs().open());
   serve({ type: "browser", state: "awake" });
   return view;
@@ -53,8 +54,8 @@ test.each([
   ["an IDN host shows as punycode", "https://shop.bücher.de/a", "xn--bcher-kva.de"],
   ["the registrable domain is the last two labels", "https://docs.github.com/x", "github.com"],
   ["a two-part public suffix takes three labels", "https://www.bbc.co.uk/news", "bbc.co.uk"],
-])("%s", (_name, url, registrable) => {
-  setup();
+])("%s", async (_name, url, registrable) => {
+  await setup();
   page(url);
   expect(screen.getByText(registrable)).toBeInTheDocument();
   expect(screen.queryByText(/bücher/)).toBeNull();
@@ -64,14 +65,14 @@ test.each([
   ["a bare host with a port", "localhost:3000"],
   ["an https URL with a port", "https://x.test:8443/a"],
   ["an unparseable URL", "not a url:9999"],
-])("the port never shows: %s", (_name, url) => {
-  const { container } = setup();
+])("the port never shows: %s", async (_name, url) => {
+  const { container } = await setup();
   page(url, "");
   expect(container).not.toHaveTextContent(/3000|8443|9999/);
 });
 
-test("http is marked Not secure and the title is text, never a link", () => {
-  setup();
+test("http is marked Not secure and the title is text, never a link", async () => {
+  await setup();
   page("http://example.com/login", "<b>Sign in</b>");
   expect(screen.getByText("Not secure")).toBeInTheDocument();
   expect(screen.getAllByText("<b>Sign in</b>").length).toBeGreaterThan(0);
@@ -81,7 +82,7 @@ test("http is marked Not secure and the title is text, never a link", () => {
 });
 
 test("a viewer's address opens the page title's tooltip from the keyboard, its controls shown", async () => {
-  setup();
+  await setup();
   page("https://example.com/", "Sign in‮gnp.exe");
   await userEvent.tab();
   expect(document.activeElement).toHaveTextContent("example.com");
@@ -93,7 +94,7 @@ test("a viewer's address opens the page title's tooltip from the keyboard, its c
 // --- The driver's edit mode ---
 
 test("focusing the address shows the full href and selects all of it", async () => {
-  setup();
+  await setup();
   drive();
   page("https://docs.example.com/a?b=1");
   act(() => field().focus());
@@ -103,7 +104,7 @@ test("focusing the address shows the full href and selects all of it", async () 
 });
 
 test("a tabs update while the address has focus doesn't change it", async () => {
-  setup();
+  await setup();
   drive();
   page("https://example.com/a");
   act(() => field().focus());
@@ -113,7 +114,7 @@ test("a tabs update while the address has focus doesn't change it", async () => 
 });
 
 test("Enter sends navigate, shows the live URL again and puts focus back in the frame", async () => {
-  setup();
+  await setup();
   drive();
   page("https://example.com/a");
   act(() => field().focus());
@@ -124,7 +125,7 @@ test("Enter sends navigate, shows the live URL again and puts focus back in the 
 });
 
 test("Esc restores the URL and puts focus back in the frame", async () => {
-  setup();
+  await setup();
   drive();
   page("https://example.com/a");
   act(() => field().focus());
@@ -135,7 +136,7 @@ test("Esc restores the URL and puts focus back in the frame", async () => {
 });
 
 test("'cats near me' shows the error in a popover that never moves the frame, and the fix closes it", async () => {
-  setup();
+  await setup();
   drive();
   page("https://example.com/a");
   const chrome = document.querySelector("[data-browser-chrome]") as HTMLElement;
@@ -163,8 +164,8 @@ test("'cats near me' shows the error in a popover that never moves the frame, an
 test.each([
   ["⌘L", { metaKey: true }],
   ["Ctrl+L", { ctrlKey: true }],
-])("%s in the frame focuses the address field and sends no key", (_name, mods) => {
-  setup();
+])("%s in the frame focuses the address field and sends no key", async (_name, mods) => {
+  await setup();
   drive();
   page("https://example.com/a");
   expect(sink()).toHaveFocus();
@@ -173,8 +174,8 @@ test.each([
   expect(sent().filter((m) => m.type === "key")).toEqual([]);
 });
 
-test("a page that isn't http(s) shows no nameless button: the title is plain text", () => {
-  setup();
+test("a page that isn't http(s) shows no nameless button: the title is plain text", async () => {
+  await setup();
   page("chrome-error://chromewebdata/", "This site can't be reached");
   expect(screen.queryByRole("button")).toBeNull();
   // The tab and the address row both show it.
@@ -185,7 +186,7 @@ test("a page that isn't http(s) shows no nameless button: the title is plain tex
 
 test("on a phone editing selects the whole URL but scrolls the field to its start", async () => {
   fakeMatchMedia.install(true);
-  setup();
+  await setup();
   drive();
   page("https://accounts.example.com/a?b=1");
   const set = vi.spyOn(Element.prototype, "scrollLeft", "set");
@@ -196,9 +197,9 @@ test("on a phone editing selects the whole URL but scrolls the field to its star
   set.mockRestore();
 });
 
-test("on a phone a long host wraps at its dots, never truncated", () => {
+test("on a phone a long host wraps at its dots, never truncated", async () => {
   fakeMatchMedia.install(true);
-  setup();
+  await setup();
   drive();
   page("https://accounts.northwind-secure-portal.example.co.uk/");
   const btn = screen.getByRole("button", { name: /^Edit address/ });
@@ -209,7 +210,7 @@ test("on a phone a long host wraps at its dots, never truncated", () => {
 
 test("on a phone the driver taps the host to type an address, Enter is Go, Cancel goes back", async () => {
   fakeMatchMedia.install(true);
-  setup();
+  await setup();
   drive();
   page("https://www.example.com/a");
   expect(screen.queryByRole("textbox", { name: "Address" })).toBeNull();
@@ -229,9 +230,9 @@ test("on a phone the driver taps the host to type an address, Enter is Go, Cance
 test.each([
   ["⌘L", { metaKey: true }],
   ["Ctrl+L", { ctrlKey: true }],
-])("on a phone %s in the frame starts the address edit, and sends no key", (_name, mods) => {
+])("on a phone %s in the frame starts the address edit, and sends no key", async (_name, mods) => {
   fakeMatchMedia.install(true);
-  setup();
+  await setup();
   drive();
   page("https://example.com/a");
   expect(sink()).toHaveFocus();
@@ -240,9 +241,9 @@ test.each([
   expect(sent().filter((m) => m.type === "key")).toEqual([]);
 });
 
-test("on a phone a viewer sees the host only, never a field", () => {
+test("on a phone a viewer sees the host only, never a field", async () => {
   fakeMatchMedia.install(true);
-  setup();
+  await setup();
   page("https://www.example.com/a/long/path");
   expect(screen.getByText("example.com")).toBeInTheDocument();
   expect(screen.queryByText(/long\/path/)).toBeNull();

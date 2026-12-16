@@ -1,4 +1,5 @@
 import { MAX_LINKS_PER_BATCH, mintLinksBodySchema } from "@brownie/shared";
+import { vi } from "vitest";
 import { type Handler, json } from "./mock-api";
 
 /**
@@ -27,3 +28,20 @@ export const mintRequests = (calls: { method: string; url: string; body: unknown
   calls
     .filter((c) => c.method === "POST" && c.url === "/api/links")
     .map((c) => (c.body as { urls: string[] }).urls);
+
+/**
+ * Answer `POST /api/links` (as `mintLinks`) in front of whatever `fetch` the test has stubbed, which still answers
+ * every other request: for tests whose sockets mint a link before they connect.
+ */
+export function withMintedLinks(): void {
+  const mint = mintLinks();
+  const inner = globalThis.fetch;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === "/api/links" && init?.method === "POST"
+        ? mint(JSON.parse(String(init.body)), "/api/links")
+        : inner(input, init),
+    ),
+  );
+}

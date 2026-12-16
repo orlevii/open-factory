@@ -1,4 +1,6 @@
+import { act } from "@testing-library/react";
 import { vi } from "vitest";
+import { withMintedLinks } from "@/test/fake-links";
 
 /** A stand-in for the browser's WebSocket (the network boundary): tests open it, serve server
  *  messages through it and read what the client sent. Install it with `stubViewportGlobals()`. */
@@ -34,10 +36,14 @@ export class FakeWs {
 
 export const lastWs = () => FakeWs.instances.at(-1) as FakeWs;
 
-/** The socket, and the canvas drawing path (decode, rAF, 2d context) jsdom lacks. */
+/** A connect attempt mints its signed link first: let that settle, so the attempt's socket exists. */
+export const minted = () => act(async () => {});
+
+/** The socket (behind the signed-link mint), and the canvas drawing path (decode, rAF, 2d context) jsdom lacks. */
 export function stubViewportGlobals() {
   FakeWs.instances = [];
   vi.stubGlobal("WebSocket", FakeWs);
+  withMintedLinks();
   vi.stubGlobal(
     "createImageBitmap",
     vi.fn(async () => ({ close: vi.fn() })),

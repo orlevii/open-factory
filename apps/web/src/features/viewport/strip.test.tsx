@@ -13,7 +13,7 @@ import { BrowserView } from "./browser-view";
 import { Viewport } from "./index";
 import { stripVariant } from "./strip";
 import { StripGrace } from "./strip-states";
-import { FakeWs, lastWs, stubViewportGlobals } from "./testing/fake-ws";
+import { FakeWs, lastWs, minted, stubViewportGlobals } from "./testing/fake-ws";
 
 const agent = { ref: "agent-1", name: "Dev" };
 const me = { ref: "me", name: "Or Levi" };
@@ -45,7 +45,7 @@ const liveTasks = (tasks: LiveTask[]) =>
     await new Promise((r) => setTimeout(r, 0));
   });
 
-function setup(parts: ReactNode, tasks?: LiveTask[]) {
+async function setup(parts: ReactNode, tasks?: LiveTask[]) {
   qc = new QueryClient();
   const session: Session = {
     user: {
@@ -69,6 +69,7 @@ function setup(parts: ReactNode, tasks?: LiveTask[]) {
       </TooltipProvider>
     </QueryClientProvider>,
   );
+  await minted();
   act(() => lastWs().open());
   return view;
 }
@@ -167,8 +168,8 @@ test.each([
     enabled: false,
     buttons: ["Take over"],
   },
-])("$state: the strip shows its text and only its $button", (c) => {
-  setup(<Viewport.Strip />);
+])("$state: the strip shows its text and only its $button", async (c) => {
+  await setup(<Viewport.Strip />);
   browser("awake");
   control(c.control);
   expect(within(strip()).getByText(c.text)).toBeInTheDocument();
@@ -195,15 +196,15 @@ test.each([
   ["start", "waiting for it to start"],
   ["stop", "waiting for it to stop"],
   ["tasks", "its background work is still running"],
-])("pausing for %s says %s", (pausingFor, reason) => {
-  setup(<Viewport.Strip />);
+])("pausing for %s says %s", async (pausingFor, reason) => {
+  await setup(<Viewport.Strip />);
   control({ phase: "pausing", driver: { ...me, since: ago(1_000) }, you: "driver", pausingFor });
   expect(within(strip()).getByText(`Pausing Dev… ${reason}`)).toBeInTheDocument();
   expect(buttons()).toEqual(["Cancel"]);
 });
 
-test("viewers see the background-work line with no buttons", () => {
-  setup(<Viewport.Strip />, LIVE);
+test("viewers see the background-work line with no buttons", async () => {
+  await setup(<Viewport.Strip />, LIVE);
   control({
     phase: "pausing",
     driver: { ...ada, since: ago(1_000) },
@@ -218,9 +219,9 @@ test("viewers see the background-work line with no buttons", () => {
   expect(buttons()).toEqual([]);
 });
 
-test("the pausing line shows the elapsed time only after 10 s", () => {
+test("the pausing line shows the elapsed time only after 10 s", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-  setup(<Viewport.Strip />);
+  await setup(<Viewport.Strip />);
   control({
     phase: "pausing",
     driver: { ...me, since: ago(0) },
@@ -234,9 +235,9 @@ test("the pausing line shows the elapsed time only after 10 s", () => {
   expect(within(strip()).getByText("Pausing Dev… stopping its turn · 0:12")).toBeInTheDocument();
 });
 
-test("waiting on background work, the driver's line counts in m:ss", () => {
+test("waiting on background work, the driver's line counts in m:ss", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-  setup(<Viewport.Strip />);
+  await setup(<Viewport.Strip />);
   control({
     phase: "pausing",
     driver: { ...me, since: ago(0) },
@@ -254,7 +255,7 @@ test("waiting on background work, the driver's line counts in m:ss", () => {
 });
 
 test("Hand back opens the inline note and Enter sends hand_back with the note", async () => {
-  setup(<Viewport.Strip />);
+  await setup(<Viewport.Strip />);
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Hand back" }));
   const note = within(strip()).getByRole("textbox", { name: "Note for Dev (optional)" });
@@ -266,7 +267,7 @@ test("Hand back opens the inline note and Enter sends hand_back with the note", 
 });
 
 test("after the note is sent, focus goes to the frame, not the vanishing Hand back", async () => {
-  setup(
+  await setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
@@ -281,7 +282,7 @@ test("after the note is sent, focus goes to the frame, not the vanishing Hand ba
 });
 
 test("when the drive ends the frame leaves the tab order and its focus moves to Take over", async () => {
-  setup(
+  await setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
@@ -298,8 +299,8 @@ test("when the drive ends the frame leaves the tab order and its focus moves to 
   expect(within(strip()).getByRole("button", { name: "Take over" })).toHaveFocus();
 });
 
-test("the browser dropping while the frame has focus takes it out of the tab order and moves focus to Hand back; its return leaves focus alone", () => {
-  setup(
+test("the browser dropping while the frame has focus takes it out of the tab order and moves focus to Hand back; its return leaves focus alone", async () => {
+  await setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
@@ -322,14 +323,14 @@ test("the browser dropping while the frame has focus takes it out of the tab ord
   expect(handBack).toHaveFocus();
 });
 
-test("the frame's non-live title has status semantics", () => {
-  setup(<Viewport.Frame />);
+test("the frame's non-live title has status semantics", async () => {
+  await setup(<Viewport.Frame />);
   browser("unreachable");
   expect(screen.getByRole("status")).toHaveTextContent("Can't reach the browser");
 });
 
-test("the driver's grace keeps the frame focusable and focused", () => {
-  setup(
+test("the driver's grace keeps the frame focusable and focused", async () => {
+  await setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
@@ -345,15 +346,15 @@ test("the driver's grace keeps the frame focusable and focused", () => {
   expect(box).toHaveFocus();
 });
 
-test("a watcher's frame is out of the tab order", () => {
-  setup(<Viewport.Frame />);
+test("a watcher's frame is out of the tab order", async () => {
+  await setup(<Viewport.Frame />);
   browser("awake");
   control({ phase: "watching", driver: null, you: "viewer" });
   expect(screen.getByRole("group", { name: "Dev's browser" })).toHaveAttribute("tabindex", "-1");
 });
 
 test("Esc closes the inline note without handing back", async () => {
-  setup(<Viewport.Strip />);
+  await setup(<Viewport.Strip />);
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Hand back" }));
   await userEvent.keyboard("{Escape}");
@@ -362,11 +363,11 @@ test("Esc closes the inline note without handing back", async () => {
   expect(sent()).toEqual([]);
 });
 
-test("the countdown shows Keep the browser, which sends keepalive", () => {
+test("the countdown shows Keep the browser, which sends keepalive", async () => {
   vi.useFakeTimers({
     toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
   });
-  setup(<Viewport.Strip />);
+  await setup(<Viewport.Strip />);
   control({
     phase: "driving",
     driver: { ...me, since: ago(9 * 60_000) },
@@ -382,11 +383,11 @@ test("the countdown shows Keep the browser, which sends keepalive", () => {
   expect(sent()).toEqual([{ type: "keepalive" }]);
 });
 
-test("no countdown before the last 60 s; then it shows and is announced", () => {
+test("no countdown before the last 60 s; then it shows and is announced", async () => {
   vi.useFakeTimers({
     toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
   });
-  setup(<Viewport.Strip />);
+  await setup(<Viewport.Strip />);
   control({
     phase: "driving",
     driver: { ...me, since: ago(9 * 60_000) },
@@ -402,8 +403,8 @@ test("no countdown before the last 60 s; then it shows and is announced", () => 
   expect(screen.getByText("Handing back in 1 minute without input")).toBeInTheDocument();
 });
 
-test("a countdown that arrives inside the last minute fills an empty live region", () => {
-  setup(<Viewport.Strip />);
+test("a countdown that arrives inside the last minute fills an empty live region", async () => {
+  await setup(<Viewport.Strip />);
   control({ phase: "driving", driver: { ...me, since: ago(9 * 60_000) }, you: "driver" });
   control({
     phase: "driving",
@@ -417,8 +418,8 @@ test("a countdown that arrives inside the last minute fills an empty live region
   );
 });
 
-test("a dropped drive is the driver's grace: no clock time until the server sends one", () => {
-  setup(<Viewport.Strip />);
+test("a dropped drive is the driver's grace: no clock time until the server sends one", async () => {
+  await setup(<Viewport.Strip />);
   control({ phase: "driving", driver: { ...me, since: ago(60_000) }, you: "driver" });
   act(() => lastWs().drop());
   expect(within(strip()).getByText("Connection lost. Reconnecting…")).toBeInTheDocument();
@@ -426,7 +427,7 @@ test("a dropped drive is the driver's grace: no clock time until the server send
   expect(buttons()).toEqual([]);
 });
 
-test("the driver's grace shows the server's clock time once it has one", () => {
+test("the driver's grace shows the server's clock time once it has one", async () => {
   expect(
     stripVariant(
       {
@@ -447,16 +448,16 @@ test("the driver's grace shows the server's clock time once it has one", () => {
   ).toBeInTheDocument();
 });
 
-test("a viewer window of the driver's own person whose socket drops does not claim the grace", () => {
-  setup(<Viewport.Strip />);
+test("a viewer window of the driver's own person whose socket drops does not claim the grace", async () => {
+  await setup(<Viewport.Strip />);
   control({ phase: "driving", driver: { ...me, since: ago(60_000) }, you: "viewer" });
   act(() => lastWs().drop());
   expect(within(strip()).queryByText(/Connection lost/)).toBeNull();
   expect(within(strip()).getByText("You have the browser in another window")).toBeInTheDocument();
 });
 
-test("the driver sees how many others watch; nothing at 0", () => {
-  setup(<Viewport.Strip />);
+test("the driver sees how many others watch; nothing at 0", async () => {
+  await setup(<Viewport.Strip />);
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   expect(within(strip()).queryByText(/watching$/)).toBeNull();
   control({
@@ -486,12 +487,12 @@ test.each([
     "paypal.com.",
     "evil.com",
   ],
-])("%s", (_name, host, head, registrable) => {
+])("%s", async (_name, host, head, registrable) => {
   expect(splitHost(host)).toEqual({ head, registrable });
 });
 
-test("the frame's name carries the active tab's title, its controls shown as tokens and cut", () => {
-  setup(<Viewport.Frame />);
+test("the frame's name carries the active tab's title, its controls shown as tokens and cut", async () => {
+  await setup(<Viewport.Frame />);
   browser("awake");
   const title = `Sign in\u202Egnp.exe${"x".repeat(200)}`;
   serve({
@@ -608,7 +609,7 @@ test.each([
     takeOver: string;
     description?: string;
   }) => {
-    setup(
+    await setup(
       <>
         <Viewport.Strip />
         <Viewport.Frame />
@@ -655,8 +656,8 @@ test.each([
   },
 );
 
-test("the driver's frame offers Retry on a browser it can't reach, which asks the server to start it again", () => {
-  setup(<Viewport.Frame />);
+test("the driver's frame offers Retry on a browser it can't reach, which asks the server to start it again", async () => {
+  await setup(<Viewport.Frame />);
   browser("awake");
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   browser("unreachable");
@@ -666,9 +667,9 @@ test("the driver's frame offers Retry on a browser it can't reach, which asks th
   expect(sent()).toEqual([{ type: "take_over", device: expect.any(String) }]);
 });
 
-test("a socket that gave up says so with a Retry that starts the connection over, and holds Take over", () => {
+test("a socket that gave up says so with a Retry that starts the connection over, and holds Take over", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup(
+  await setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
@@ -677,7 +678,7 @@ test("a socket that gave up says so with a Retry that starts the connection over
   // The first socket opened; the five after it never do.
   for (let i = 0; i < 6; i++) {
     act(() => lastWs().drop());
-    act(() => void vi.advanceTimersByTime(20_000));
+    await act(async () => void vi.advanceTimersByTime(20_000));
   }
   expect(within(frameBox()).getByRole("status")).toHaveTextContent("Can't reach the browser");
   expect(within(strip()).getByText("Not live")).toBeInTheDocument();
@@ -687,6 +688,7 @@ test("a socket that gave up says so with a Retry that starts the connection over
   );
   const before = FakeWs.instances.length;
   fireEvent.click(within(frameBox()).getByRole("button", { name: "Retry" }));
+  await minted();
   expect(FakeWs.instances.length).toBe(before + 1);
   expect(within(frameBox()).getByRole("status")).toHaveTextContent("Connecting…");
 });
@@ -704,12 +706,12 @@ const takeOverSleeping = () => {
   });
 };
 
-test("sleeping → Take over → 'Starting the browser…' with Cancel → driving", () => {
+test("sleeping → Take over → 'Starting the browser…' with Cancel → driving", async () => {
   vi.useFakeTimers({
     shouldAdvanceTime: false,
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
   });
-  setup(
+  await setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
@@ -738,19 +740,19 @@ test("sleeping → Take over → 'Starting the browser…' with Cancel → drivi
   expect(screen.getByRole("img")).toBeVisible();
 });
 
-test("Cancel while the browser starts hands back", () => {
-  setup(<Viewport.Strip />);
+test("Cancel while the browser starts hands back", async () => {
+  await setup(<Viewport.Strip />);
   takeOverSleeping();
   browser("starting");
   fireEvent.click(within(strip()).getByRole("button", { name: "Cancel" }));
   expect(sent().at(-1)).toEqual({ type: "hand_back" });
 });
 
-test("pulling shows 'Downloading the browser (first use)…' in the strip and the frame, the elapsed time in the strip only", () => {
+test("pulling shows 'Downloading the browser (first use)…' in the strip and the frame, the elapsed time in the strip only", async () => {
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
   });
-  setup(
+  await setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
@@ -773,8 +775,8 @@ test("pulling shows 'Downloading the browser (first use)…' in the strip and th
   expect(buttons()).toEqual(["Cancel"]);
 });
 
-test("a quiet takeover that drives while the browser starts shows the starting strip with Cancel, never the hand-back note", () => {
-  setup(
+test("a quiet takeover that drives while the browser starts shows the starting strip with Cancel, never the hand-back note", async () => {
+  await setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
@@ -795,8 +797,8 @@ test("a quiet takeover that drives while the browser starts shows the starting s
   expect(within(strip()).getByRole("button", { name: "Hand back" })).toBeInTheDocument();
 });
 
-test("viewers of another person's start see their avatar and '<name> is taking over · starting the browser', Take over held", () => {
-  setup(<Viewport.Strip />);
+test("viewers of another person's start see their avatar and '<name> is taking over · starting the browser', Take over held", async () => {
+  await setup(<Viewport.Strip />);
   browser("starting");
   control({ phase: "pausing", driver: { ...ada, since: ago(1_000) }, you: "viewer" });
   const line = within(strip()).getByText("Ada Lovelace is taking over · starting the browser");
@@ -806,8 +808,8 @@ test("viewers of another person's start see their avatar and '<name> is taking o
   expect(take).toHaveAccessibleDescription("Ada Lovelace is taking over · starting the browser");
 });
 
-test("a failed start says 'Couldn't start the browser. Try again.' in crimson with the alert icon, and the strip is watching", () => {
-  setup(<Viewport.Strip />);
+test("a failed start says 'Couldn't start the browser. Try again.' in crimson with the alert icon, and the strip is watching", async () => {
+  await setup(<Viewport.Strip />);
   takeOverSleeping();
   browser("starting");
   serve({ type: "error", code: "start_failed" });
@@ -823,8 +825,8 @@ test("a failed start says 'Couldn't start the browser. Try again.' in crimson wi
   );
 });
 
-test("the driven frame's focus ring goes when the browser drops, and comes back with it", () => {
-  setup(<Viewport.Frame />);
+test("the driven frame's focus ring goes when the browser drops, and comes back with it", async () => {
+  await setup(<Viewport.Frame />);
   browser("awake");
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   const frame = screen.getByRole("application", { name: "Dev's browser" });
@@ -838,7 +840,7 @@ test("the driven frame's focus ring goes when the browser drops, and comes back 
 
 test("Connecting… gets its spinner only after 200 ms (spec §8.2)", async () => {
   vi.useFakeTimers();
-  setup(<Viewport.Frame />);
+  await setup(<Viewport.Frame />);
   const frame = screen.getByRole("group", { name: "Dev's browser" });
   const spinner = () => frame.querySelector("[data-connecting] svg");
   expect(within(frame).getByText("Connecting…")).toBeInTheDocument();
@@ -866,7 +868,7 @@ test.each([
 ])(
   "the plate keeps its chrome bar height with the browser %s, above the frame",
   async (_state, to) => {
-    setup(<BrowserView agentRef={agent.ref} />);
+    await setup(<BrowserView agentRef={agent.ref} />);
     qc.setQueryData(agentDetailQueryOptions(agent.ref).queryKey, {
       agent: {
         ref: agent.ref,
@@ -895,8 +897,8 @@ test.each([
   },
 );
 
-test("the help line says what the agent can read and links to the browser docs' limits (§8.8)", () => {
-  setup(<Viewport.Help />);
+test("the help line says what the agent can read and links to the browser docs' limits (§8.8)", async () => {
+  await setup(<Viewport.Help />);
   const help = screen.getByRole("link", { name: "Learn more about the built-in browser" });
   expect(help).toHaveAttribute("href", "https://usebrownie.co/self-hosting/browser/#limits");
   expect(help.parentElement).toHaveTextContent(
@@ -1007,10 +1009,10 @@ test.each([
     msg: { type: "handed_back", by: "<@ada>", reason: "agent_ended" },
     line: "Handed back: Dev ended",
   },
-])("the strip says it inline: $name", (c) => {
+])("the strip says it inline: $name", async (c) => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(at(14, 32)));
-  setup(<Viewport.Strip />);
+  await setup(<Viewport.Strip />);
   if (c.before) control(c.before);
   expect(notice()).toHaveTextContent(/^$/);
   serve(c.msg);
@@ -1020,18 +1022,18 @@ test.each([
   expect(notice().querySelector("svg") !== null).toBe(c.alert === true);
 });
 
-test("a cancel and a bad_message say nothing", () => {
-  setup(<Viewport.Strip />);
+test("a cancel and a bad_message say nothing", async () => {
+  await setup(<Viewport.Strip />);
   control({ phase: "pausing", driver: { ...me, since: ago(1_000) }, you: "driver" });
   serve({ type: "handed_back", by: "<@me>", reason: "cancelled" });
   serve({ type: "error", code: "bad_message" });
   expect(notice()).toHaveTextContent(/^$/);
 });
 
-test("Handed back shows for about 4 s, then the strip is watching", () => {
+test("Handed back shows for about 4 s, then the strip is watching", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(new Date(at(14, 32)));
-  setup(<Viewport.Strip />);
+  await setup(<Viewport.Strip />);
   control({ phase: "driving", driver: { ...me, since: ago(60_000) }, you: "driver" });
   serve({ type: "handed_back", by: "<@me>", reason: "handed_back" });
   control({ phase: "watching", driver: null, you: "viewer" });
@@ -1043,18 +1045,18 @@ test("Handed back shows for about 4 s, then the strip is watching", () => {
   expect(notice()).toHaveTextContent(/^$/);
 });
 
-test("the old window of a Drive here says Moved to another window, then shows its state", () => {
+test("the old window of a Drive here says Moved to another window, then shows its state", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(at(14, 32)));
-  setup(<Viewport.Strip />);
+  await setup(<Viewport.Strip />);
   control({ phase: "driving", driver: { ...me, since: ago(60_000) }, you: "driver" });
   control({ phase: "driving", driver: { ...me, since: ago(60_000) }, you: "viewer" });
   expect(notice()).toHaveTextContent("Moved to another window · 14:32");
   expect(within(strip()).getByText("You have the browser in another window")).toBeInTheDocument();
 });
 
-test("a refusal for background work is no strip line: it opens the Stop confirm", () => {
-  setup(<Viewport.Strip />);
+test("a refusal for background work is no strip line: it opens the Stop confirm", async () => {
+  await setup(<Viewport.Strip />);
   browser("awake");
   const background = [{ taskId: "t1", kind: "shell", description: "npm run dev" }];
   serve({ type: "refused", code: "background_work", background });
@@ -1085,7 +1087,7 @@ const openStopConfirm = async () => {
 };
 
 test("pausing for tasks offers Stop and take over only to the driver, while a non-ambient task is live", async () => {
-  setup(<Viewport.Strip />, LIVE);
+  await setup(<Viewport.Strip />, LIVE);
   pausingForTasks("driver");
   expect(buttons()).toEqual(["Stop and take over…", "Cancel"]);
   // Another person's takeover waiting on the same tasks: nothing to press.
@@ -1107,7 +1109,7 @@ test("pausing for tasks offers Stop and take over only to the driver, while a no
 });
 
 test("confirming sends one take_over with stopBackground and no hand_back", async () => {
-  setup(<Viewport.Strip />, LIVE);
+  await setup(<Viewport.Strip />, LIVE);
   pausingForTasks("driver");
   const dialog = await openStopConfirm();
   expect(sent()).toEqual([]);
@@ -1130,7 +1132,7 @@ test.each([
   },
   { when: "the tasks finish", change: () => liveTasks([]) },
 ])("the Stop confirm closes itself when $when, and sends nothing", async (c) => {
-  setup(<Viewport.Strip />, LIVE);
+  await setup(<Viewport.Strip />, LIVE);
   pausingForTasks("driver");
   await openStopConfirm();
   await c.change();
@@ -1153,7 +1155,7 @@ const stoppingLine = "Pausing Dev… stopping its background work";
 const placeholder = () => strip().querySelector("[data-strip-primary] [data-strip-placeholder]");
 
 test("after confirming, the driver reads the designer's line, the clock goes on, and Cancel has focus", async () => {
-  setup(<Viewport.Strip />, LIVE);
+  await setup(<Viewport.Strip />, LIVE);
   browser("awake");
   const since = ago(70_500);
   control({ phase: "pausing", driver: { ...me, since }, you: "driver", pausingFor: "tasks" });
@@ -1182,7 +1184,7 @@ test("after confirming, the driver reads the designer's line, the clock goes on,
 });
 
 test("the latch only bridges to the server's flag: once stopping arrived, the server decides", async () => {
-  setup(<Viewport.Strip />, LIVE);
+  await setup(<Viewport.Strip />, LIVE);
   pausingForTasks("driver");
   await confirmStop();
   control({
@@ -1197,8 +1199,8 @@ test("the latch only bridges to the server's flag: once stopping arrived, the se
   expect(buttons()).toEqual(["Stop and take over…", "Cancel"]);
 });
 
-test("the server's stopping flag alone hides Stop and take over… for the driver", () => {
-  setup(<Viewport.Strip />, LIVE);
+test("the server's stopping flag alone hides Stop and take over… for the driver", async () => {
+  await setup(<Viewport.Strip />, LIVE);
   control({
     phase: "pausing",
     driver: { ...me, since: ago(1_000) },
@@ -1235,7 +1237,7 @@ test.each([
     change: () => userEvent.click(within(strip()).getByRole("button", { name: "Cancel" })),
   },
 ])("the stop-requested line clears when $when", async (c) => {
-  setup(<Viewport.Strip />, LIVE);
+  await setup(<Viewport.Strip />, LIVE);
   pausingForTasks("driver");
   await confirmStop();
   expect(buttons()).toEqual(["Cancel"]);
@@ -1247,7 +1249,7 @@ test.each([
 });
 
 test("the stop-requested line clears once the live summary lists no task", async () => {
-  setup(<Viewport.Strip />, LIVE);
+  await setup(<Viewport.Strip />, LIVE);
   pausingForTasks("driver");
   await confirmStop();
   await liveTasks([]);
@@ -1257,7 +1259,7 @@ test("the stop-requested line clears once the live summary lists no task", async
 });
 
 test("a Stop and take over from watching reads as the stop under way from the moment the confirm closes", async () => {
-  setup(
+  await setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
@@ -1290,7 +1292,7 @@ test("a Stop and take over from watching reads as the stop under way from the mo
 });
 
 test("a refused Stop and take over from watching leaves no stop-requested line behind", async () => {
-  setup(<Viewport.Strip />, LIVE);
+  await setup(<Viewport.Strip />, LIVE);
   browser("awake");
   control({ phase: "watching", driver: null, you: "viewer" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
@@ -1306,7 +1308,7 @@ test("a refused Stop and take over from watching leaves no stop-requested line b
 });
 
 test("after an adoption the old stop_failed doesn't bring Stop and take over… back: the new takeover is stopping", async () => {
-  setup(<Viewport.Strip />, LIVE);
+  await setup(<Viewport.Strip />, LIVE);
   pausingForTasks("driver");
   await confirmStop();
   // The relay adopted a fresh Stop and take over (new since), already stopping; then the old one's stop_failed.
@@ -1345,8 +1347,8 @@ test.each([
   },
 ])(
   "viewers of a takeover (stopping: $stopping, for $pausingFor) read the line with no buttons",
-  (c) => {
-    setup(<Viewport.Strip />, LIVE);
+  async (c) => {
+    await setup(<Viewport.Strip />, LIVE);
     control({
       phase: "pausing",
       driver: { ...ada, since: ago(1_000) },
@@ -1378,7 +1380,7 @@ test.each([
     focused: () => within(strip()).getByRole("button", { name: "Cancel" }),
   },
 ])("a Stop confirm that closes itself when $when leaves focus in the view", async (c) => {
-  setup(
+  await setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
@@ -1393,7 +1395,7 @@ test.each([
 });
 
 test("a stop_failed while pausing says which task didn't stop, then the strip is watching", async () => {
-  setup(<Viewport.Strip />, LIVE);
+  await setup(<Viewport.Strip />, LIVE);
   browser("awake");
   pausingForTasks("driver");
   const dialog = await openStopConfirm();
@@ -1418,11 +1420,11 @@ test("a stop_failed while pausing says which task didn't stop, then the strip is
 const SKEW = 60 * 60_000;
 const serverAgo = (ms: number) => new Date(Date.now() - SKEW - ms).toISOString();
 
-test("the idle countdown runs on the server's clock, not this window's", () => {
+test("the idle countdown runs on the server's clock, not this window's", async () => {
   vi.useFakeTimers({
     toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"],
   });
-  setup(<Viewport.Strip />);
+  await setup(<Viewport.Strip />);
   control({
     phase: "driving",
     driver: { ...me, since: serverAgo(9 * 60_000) },
@@ -1435,8 +1437,8 @@ test("the idle countdown runs on the server's clock, not this window's", () => {
   expect(within(strip()).getByText("Handing back in 0:58 without input")).toBeInTheDocument();
 });
 
-test("the pausing elapsed time counts on the server's clock, not this window's", () => {
-  setup(<Viewport.Strip />);
+test("the pausing elapsed time counts on the server's clock, not this window's", async () => {
+  await setup(<Viewport.Strip />);
   control({
     phase: "pausing",
     driver: { ...me, since: serverAgo(70_500) },
@@ -1448,7 +1450,7 @@ test("the pausing elapsed time counts on the server's clock, not this window's",
 });
 
 test("a hand back the server couldn't do says so inline and keeps the drive", async () => {
-  setup(<Viewport.Strip />);
+  await setup(<Viewport.Strip />);
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Hand back" }));
   await userEvent.type(
@@ -1464,8 +1466,8 @@ test("a hand back the server couldn't do says so inline and keeps the drive", as
 
 // --- The designer's review of the PR 2 shots ---
 
-test("the typing hint follows the frame's focus, and is gone with no browser", () => {
-  setup(
+test("the typing hint follows the frame's focus, and is gone with no browser", async () => {
+  await setup(
     <>
       <Viewport.Strip />
       <Viewport.Frame />
@@ -1499,7 +1501,7 @@ test("on a phone the watchers open as a drawer with each name, and Escape closes
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
   try {
-    setup(<Viewport.Strip />);
+    await setup(<Viewport.Strip />);
     browser("awake");
     control({
       phase: "driving",
@@ -1525,7 +1527,7 @@ test("on a phone the watchers open as a drawer with each name, and Escape closes
 });
 
 test("the Stop confirm for one task speaks of it in the singular", async () => {
-  setup(<Viewport.Strip />, [LIVE[0] as LiveTask]);
+  await setup(<Viewport.Strip />, [LIVE[0] as LiveTask]);
   browser("awake");
   control({ phase: "watching", driver: null, you: "viewer" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
@@ -1543,7 +1545,7 @@ test("the Stop confirm for one task speaks of it in the singular", async () => {
 });
 
 test("the Stop confirm for several tasks speaks of them in the plural", async () => {
-  setup(<Viewport.Strip />, LIVE);
+  await setup(<Viewport.Strip />, LIVE);
   browser("awake");
   control({ phase: "watching", driver: null, you: "viewer" });
   await userEvent.click(within(strip()).getByRole("button", { name: "Take over" }));
@@ -1573,7 +1575,7 @@ const request = (o: object = {}) => ({
   at: at(14, 32),
   ...o,
 });
-function setupRequest(handoff: object | null, who: { ref: string; name: string } = agent) {
+async function setupRequest(handoff: object | null, who: { ref: string; name: string } = agent) {
   qc = new QueryClient();
   const session: Session = {
     user: {
@@ -1598,11 +1600,12 @@ function setupRequest(handoff: object | null, who: { ref: string; name: string }
       </TooltipProvider>
     </QueryClientProvider>,
   );
+  await minted();
   act(() => lastWs().open());
 }
 
-test("the strip shows '<agent> asked you · <time>: “<reason>”' while a request is open", () => {
-  setupRequest(request());
+test("the strip shows '<agent> asked you · <time>: “<reason>”' while a request is open", async () => {
+  await setupRequest(request());
   browser("awake");
   control({ phase: "watching", driver: null, you: "viewer" });
   // The time comes before the reason, so a clamp never hides it; it keeps its dot when the line wraps (a
@@ -1614,13 +1617,13 @@ test("the strip shows '<agent> asked you · <time>: “<reason>”' while a requ
   expect(notice()).toHaveTextContent(/^$/);
 });
 
-test("a request to someone else names them", () => {
-  setupRequest(request({ to: ada }));
+test("a request to someone else names them", async () => {
+  await setupRequest(request({ to: ada }));
   expect(line("Dev asked Ada Lovelace\u00a0· 14:32: “Log in to X”")).toBeInTheDocument();
 });
 
 test("no request, no line; a status frame without the request removes it", async () => {
-  setupRequest(request());
+  await setupRequest(request());
   expect(screen.getByText("“Log in to X”")).toBeInTheDocument();
   // The hand-back's agent_status frame leaves the request out; React Query tells its observers on
   // the next tick.
@@ -1642,9 +1645,9 @@ test("no request, no line; a status frame without the request removes it", async
   expect(screen.queryByText(/asked you/)).toBeNull();
 });
 
-test("the agent's and the asked person's names are bidi-isolated: an RTL override can't reorder the line", () => {
+test("the agent's and the asked person's names are bidi-isolated: an RTL override can't reorder the line", async () => {
   const rtl = "\u202eRTL\u202c";
-  setupRequest(request({ to: { ref: "x", name: `Ada ${rtl}` } }), {
+  await setupRequest(request({ to: { ref: "x", name: `Ada ${rtl}` } }), {
     ref: agent.ref,
     name: `Dev ${rtl}`,
   });
@@ -1660,25 +1663,25 @@ test("the agent's and the asked person's names are bidi-isolated: an RTL overrid
   expect(p).toHaveTextContent(/asked Ada .*: “Log in to X”/);
 });
 
-test("the reason in the request line is plain, bidi-isolated text: markdown shows literally", () => {
+test("the reason in the request line is plain, bidi-isolated text: markdown shows literally", async () => {
   const reason = "**Log in** to [X](https://evil.example) <@abc>";
-  setupRequest(request({ reason }));
+  await setupRequest(request({ reason }));
   // Quoted inside the isolate: the quotes can't be reordered away from the words.
   const shown = screen.getByText(`“${reason}”`);
   expect(shown.tagName).toBe("BDI");
   expect(document.querySelector("strong, a[href*='evil']")).toBeNull();
 });
 
-test("an invisible or bidi control in the request line's reason shows as a token", () => {
-  setupRequest(request({ reason: "Log in\u202e to X" }));
+test("an invisible or bidi control in the request line's reason shows as a token", async () => {
+  await setupRequest(request({ reason: "Log in\u202e to X" }));
   expect(screen.getByText("“Log in⟨U+202E⟩ to X”").tagName).toBe("BDI");
 });
 
-test("a request from a previous day shows its date before the time; the full timestamp is its title", () => {
+test("a request from a previous day shows its date before the time; the full timestamp is its title", async () => {
   const d = new Date();
   d.setDate(d.getDate() - 3);
   d.setHours(11, 51, 0, 0);
-  setupRequest(request({ at: d.toISOString() }));
+  await setupRequest(request({ at: d.toISOString() }));
   const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
   const year = d.getFullYear() === new Date().getFullYear() ? "" : ` ${d.getFullYear()}`;
   const shown = `${d.getDate()} ${months[d.getMonth()]}${year}, 11:51`;
@@ -1702,7 +1705,7 @@ function overflowing() {
 
 test("below md a long request line clamps to two lines with Show all, which expands it in place", async () => {
   overflowing();
-  setupRequest(request({ reason: "Log in to the vendor portal ".repeat(12).trim() }));
+  await setupRequest(request({ reason: "Log in to the vendor portal ".repeat(12).trim() }));
   const p = screen.getByText(/^“Log in to the vendor portal/).closest("p") as HTMLElement;
   // The clamp is below md only; from md up the line is whole.
   expect(p.className).toMatch(/(^|\s)max-md:line-clamp-2(\s|$)/);
@@ -1714,7 +1717,7 @@ test("below md a long request line clamps to two lines with Show all, which expa
   expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
 });
 
-test("a request line that fits has no Show all", () => {
-  setupRequest(request());
+test("a request line that fits has no Show all", async () => {
+  await setupRequest(request());
   expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
 });

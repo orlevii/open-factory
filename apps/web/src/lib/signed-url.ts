@@ -117,7 +117,7 @@ function flush() {
 
 function enqueue(path: string, cacheResult: boolean): Promise<string> {
   return new Promise<string>((resolve, reject) => {
-    if (queue.length === 0) queueMicrotask(flush);
+    if (queue.length === 0) void Promise.resolve().then(flush);
     queue.push({ path, resolve, reject, cache: cacheResult });
   });
 }
@@ -145,6 +145,13 @@ export function signedUrl(path: string, opts: { fresh?: boolean } = {}): Promise
   const p = enqueue(path, true).finally(() => inflight.delete(path));
   inflight.set(path, p);
   return p;
+}
+
+/** A new signed link for a socket `path`, as a `ws:`/`wss:` URL on this origin: minted for each connect attempt and
+ *  never from the cache, so it never starts out nearly expired. */
+export async function signedSocketUrl(path: string): Promise<string> {
+  const link = await signedUrl(path, { fresh: true });
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${link}`;
 }
 
 /** Watch `path`'s link: mints it if none is fresh, and keeps it fresh while watched. */

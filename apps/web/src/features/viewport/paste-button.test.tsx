@@ -7,7 +7,7 @@ import { formatTime } from "@/features/session/format";
 import { type Session, sessionQueryOptions } from "@/lib/session";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { Viewport } from "./index";
-import { lastWs, stubViewportGlobals } from "./testing/fake-ws";
+import { lastWs, minted, stubViewportGlobals } from "./testing/fake-ws";
 import { ANDROID_UA, IPHONE_UA, userAgent } from "./testing/phone";
 
 const agent = { ref: "agent-1", name: "Dev" };
@@ -15,7 +15,7 @@ const me = { ref: "me", name: "Or Levi" };
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 /** A phone (coarse pointer) driving a live browser, with the strip and the frame. */
-function setup({ touch = true } = {}) {
+async function setup({ touch = true } = {}) {
   fakeMatchMedia.install(false, { coarse: touch });
   const qc = new QueryClient();
   const session: Session = {
@@ -40,6 +40,7 @@ function setup({ touch = true } = {}) {
       </TooltipProvider>
     </QueryClientProvider>,
   );
+  await minted();
   act(() => lastWs().open());
   serve({ type: "browser", state: "awake" });
   control({ phase: "driving", driver: { ...me, since: ago(1_000) }, you: "driver" });
@@ -71,23 +72,23 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "permissions");
 });
 
-test("the strip's order on a phone is Zoom, Keyboard, Paste, then Hand back", () => {
-  setup();
+test("the strip's order on a phone is Zoom, Keyboard, Paste, then Hand back", async () => {
+  await setup();
   const names = within(strip())
     .getAllByRole("button")
     .map((b) => b.textContent);
   expect(names).toEqual(["Zoom", "Keyboard", "Paste", "Hand back"]);
 });
 
-test("a desktop's driving strip has no Paste button", () => {
-  setup({ touch: false });
+test("a desktop's driving strip has no Paste button", async () => {
+  await setup({ touch: false });
   expect(within(strip()).queryByRole("button", { name: "Paste" })).toBeNull();
 });
 
 test("Paste calls clipboard.readText and sends one paste", async () => {
   const readText = vi.fn(async () => "correct horse S3cret!");
   clipboard(readText);
-  setup();
+  await setup();
   await userEvent.click(pasteButton());
   expect(readText).toHaveBeenCalledTimes(1);
   expect(pastes()).toEqual([{ type: "paste", text: "correct horse S3cret!" }]);
@@ -101,7 +102,7 @@ test("on an iPhone a NotAllowedError after a dismissal does nothing", async () =
   clipboard(async () => {
     throw new DOMException("dismissed", "NotAllowedError");
   });
-  setup();
+  await setup();
   await userEvent.click(pasteButton());
   expect(pastes()).toEqual([]);
   expect(notice()).toBeEmptyDOMElement();
@@ -113,7 +114,7 @@ test("on Android a NotAllowedError (the permission denied) opens the 'Paste here
   clipboard(async () => {
     throw new DOMException("denied", "NotAllowedError");
   });
-  setup();
+  await setup();
   await userEvent.click(pasteButton());
   expect(row()).toHaveFocus();
   expect(pastes()).toEqual([]);
@@ -128,7 +129,7 @@ test("on an iPhone with clipboard-read denied, a NotAllowedError opens the 'Past
   clipboard(async () => {
     throw new DOMException("denied", "NotAllowedError");
   });
-  setup();
+  await setup();
   await userEvent.click(pasteButton());
   expect(row()).toHaveFocus();
 });
@@ -137,14 +138,14 @@ test("readText throwing anything else opens the 'Paste here' row", async () => {
   clipboard(async () => {
     throw new TypeError("not supported");
   });
-  setup();
+  await setup();
   await userEvent.click(pasteButton());
   expect(row()).toHaveFocus();
 });
 
 test("readText missing opens the 'Paste here' row; its paste sends one paste, wipes the field and collapses to 'Pasted · <time>'", async () => {
   clipboard();
-  setup();
+  await setup();
   await userEvent.click(pasteButton());
   const field = row() as HTMLInputElement;
   expect(field).toHaveFocus();
@@ -173,7 +174,7 @@ test("readText missing opens the 'Paste here' row; its paste sends one paste, wi
 
 test("the row's insertFromPaste sends one paste too", async () => {
   clipboard();
-  setup();
+  await setup();
   await userEvent.click(pasteButton());
   const e = new InputEvent("beforeinput", {
     inputType: "insertFromPaste",
@@ -191,7 +192,7 @@ test("the row's insertFromPaste sends one paste too", async () => {
 
 test("Esc collapses the row and focus returns to Paste", async () => {
   clipboard();
-  setup();
+  await setup();
   await userEvent.click(pasteButton());
   expect(row()).toHaveFocus();
   await userEvent.keyboard("{Escape}");
@@ -202,7 +203,7 @@ test("Esc collapses the row and focus returns to Paste", async () => {
 
 test("Cancel collapses the row; focus returns to the keyboard field when the keyboard was up", async () => {
   clipboard();
-  setup();
+  await setup();
   act(() => keyboardField().focus());
   await userEvent.click(pasteButton());
   expect(row()).toHaveFocus();
@@ -214,7 +215,7 @@ test("Cancel collapses the row; focus returns to the keyboard field when the key
 test("after focus{editable:false}, Paste shows 'Tap a text field first, then Paste.' and sends nothing", async () => {
   const readText = vi.fn(async () => "x");
   clipboard(readText);
-  setup();
+  await setup();
   serve({ type: "focus", editable: false });
   await userEvent.click(pasteButton());
   expect(readText).not.toHaveBeenCalled();
@@ -225,8 +226,8 @@ test("after focus{editable:false}, Paste shows 'Tap a text field first, then Pas
   expect(pasteButton()).not.toHaveAttribute("aria-disabled");
 });
 
-test("mousedown on Paste doesn't blur the keyboard field", () => {
-  setup();
+test("mousedown on Paste doesn't blur the keyboard field", async () => {
+  await setup();
   act(() => keyboardField().focus());
   expect(fireEvent.mouseDown(pasteButton())).toBe(false);
   expect(keyboardField()).toHaveFocus();
@@ -234,7 +235,7 @@ test("mousedown on Paste doesn't blur the keyboard field", () => {
 
 test("a paste over the wire's limit is cut and the strip says so", async () => {
   clipboard(async () => "a".repeat(10_050));
-  setup();
+  await setup();
   await userEvent.click(pasteButton());
   expect(pastes()).toEqual([{ type: "paste", text: "a".repeat(10_000) }]);
   expect(notice()).toHaveTextContent("Pasted the first 10,000 characters");
@@ -242,7 +243,7 @@ test("a paste over the wire's limit is cut and the strip says so", async () => {
 
 test("after a paste or a tapped Cancel, focus returns to Paste without a ring; Esc keeps it", async () => {
   clipboard();
-  setup();
+  await setup();
   const focus = vi.spyOn(HTMLElement.prototype, "focus");
   const onPaste = () =>
     focus.mock.contexts.flatMap((el, i) => (el === pasteButton() ? [focus.mock.calls[i]] : []));
@@ -262,7 +263,7 @@ test("after a paste or a tapped Cancel, focus returns to Paste without a ring; E
 
 test("the row closes when the source stops being live", async () => {
   clipboard();
-  setup();
+  await setup();
   await userEvent.click(pasteButton());
   expect(row()).toHaveFocus();
   serve({ type: "browser", state: "unreachable" });

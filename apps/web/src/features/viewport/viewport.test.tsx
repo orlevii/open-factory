@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { withMintedLinks } from "@/test/fake-links";
 import { Viewport } from "./index";
 import { useViewport } from "./viewport-context";
 
@@ -79,8 +80,11 @@ const control = (you: "viewer" | "driver", extra: object = {}) => ({
   ...extra,
 });
 
-function setup(p: { browserView?: boolean } = {}) {
-  return render(
+/** A connect attempt mints its signed link first: let that settle, so the attempt's socket exists. */
+const minted = () => act(async () => {});
+
+async function setup(p: { browserView?: boolean } = {}) {
+  const view = render(
     <Viewport.Provider agent={agent} available browserView={p.browserView ?? true}>
       <Probe>
         <Canvas />
@@ -89,6 +93,8 @@ function setup(p: { browserView?: boolean } = {}) {
       </Probe>
     </Viewport.Provider>,
   );
+  await minted();
+  return view;
 }
 const flush = () => act(async () => {});
 
@@ -105,6 +111,7 @@ beforeEach(() => {
   drawImage.mockClear();
   sessionStorage.clear();
   vi.stubGlobal("WebSocket", FakeWs);
+  withMintedLinks();
   vi.stubGlobal(
     "createImageBitmap",
     vi.fn(async () => ({ close: vi.fn() })),
@@ -126,8 +133,11 @@ afterEach(() => {
 });
 
 test("a frame is drawn without re-rendering the view", async () => {
-  setup();
-  expect(last().url).toMatch(/\/api\/agents\/agent-1\/viewport\?maxFps=\d+$/);
+  await setup();
+  // maxFps is inside the signed query, so the signature covers it.
+  expect(last().url).toMatch(
+    /^ws:\/\/[^/]+\/api\/agents\/agent-1\/viewport\?maxFps=\d+&uid=u1&sid=s1&exp=\d+&sig=sig\d+$/,
+  );
   act(() => last().open());
   act(() => last().serve(control("viewer")));
   act(() => last().serve(frame(7)));
@@ -145,7 +155,7 @@ test("a frame is drawn without re-rendering the view", async () => {
 });
 
 test("only a changed width/height updates the aspect, which is remembered per agent", async () => {
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(awake));
   act(() => last().serve(frame(1, 1000, 500)));
@@ -154,14 +164,14 @@ test("only a changed width/height updates the aspect, which is remembered per ag
   expect(sessionStorage.getItem("viewport-aspect:agent-1")).toBe("2");
 });
 
-test("the aspect starts at the remembered value, else 16/10", () => {
+test("the aspect starts at the remembered value, else 16/10", async () => {
   sessionStorage.setItem("viewport-aspect:agent-1", "1.5");
-  setup();
+  await setup();
   expect(screen.getByText(/reader connecting 1\.50/)).toBeTruthy();
 });
 
 test("the driver keeps the socket when switching to Chat", async () => {
-  const { rerender } = setup();
+  const { rerender } = await setup();
   act(() => last().open());
   act(() => last().serve(control("driver")));
   rerender(
@@ -174,13 +184,13 @@ test("the driver keeps the socket when switching to Chat", async () => {
 });
 
 test("a viewer's socket closes when leaving the Browser view and when the tab is hidden", async () => {
-  const { rerender } = setup();
+  const { rerender } = await setup();
   const first = last();
   act(() => first.open());
   act(() => first.serve(control("viewer")));
   act(() => setHidden(true));
   expect(first.closed).toBe(true);
-  act(() => setHidden(false));
+  await act(async () => setHidden(false));
   expect(sockets()).toHaveLength(2);
   const second = last();
   rerender(
@@ -191,8 +201,8 @@ test("a viewer's socket closes when leaving the Browser view and when the tab is
   expect(second.closed).toBe(true);
 });
 
-test("a driver's socket stays open while the tab is hidden", () => {
-  setup();
+test("a driver's socket stays open while the tab is hidden", async () => {
+  await setup();
   act(() => last().open());
   act(() => last().serve(control("driver")));
   act(() => setHidden(true));
@@ -201,7 +211,7 @@ test("a driver's socket stays open while the tab is hidden", () => {
 });
 
 test("a browser that goes to sleep replaces the image with its line, never a frozen frame", async () => {
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(awake));
   act(() => last().serve(frame(1)));
@@ -215,13 +225,14 @@ test("a browser that goes to sleep replaces the image with its line, never a fro
   ).not.toBeVisible();
 });
 
-test("the server's browser, tabs, focus and hit messages land in the state", () => {
+test("the server's browser, tabs, focus and hit messages land in the state", async () => {
   let api: ReturnType<typeof useViewport> | undefined;
   render(
     <Viewport.Provider agent={agent} available browserView>
       <Grab onApi={(a) => (api = a)} />
     </Viewport.Provider>,
   );
+  await minted();
   act(() => last().open());
   act(() => last().serve({ type: "browser", state: "unsupported", reason: "rootless" }));
   expect(api?.state.browser).toEqual({ state: "unsupported", reason: "rootless" });
@@ -253,13 +264,14 @@ test("the server's browser, tabs, focus and hit messages land in the state", () 
   expect(api?.state.focus).toBeUndefined();
 });
 
-test("the driver's tab, address, paste and hit commands are sent only while this window drives", () => {
+test("the driver's tab, address, paste and hit commands are sent only while this window drives", async () => {
   let api: ReturnType<typeof useViewport> | undefined;
   render(
     <Viewport.Provider agent={agent} available browserView>
       <Grab onApi={(a) => (api = a)} />
     </Viewport.Provider>,
   );
+  await minted();
   act(() => last().open());
   act(() => last().serve(control("viewer")));
   const all = () => {
@@ -285,16 +297,16 @@ test("the driver's tab, address, paste and hit commands are sent only while this
   expect(api?.state.hit).toBeUndefined();
 });
 
-test("the Browser setting turning off closes the socket for good: no reconnect", () => {
+test("the Browser setting turning off closes the socket for good: no reconnect", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().drop(1000, "browser off"));
-  act(() => void vi.advanceTimersByTime(60_000));
+  await act(async () => void vi.advanceTimersByTime(60_000));
   expect(sockets()).toHaveLength(1);
 });
 
-test("a socket that reconnects drops the old tabs until the server sends the current ones", () => {
+test("a socket that reconnects drops the old tabs until the server sends the current ones", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   let api: ReturnType<typeof useViewport> | undefined;
   render(
@@ -303,6 +315,7 @@ test("a socket that reconnects drops the old tabs until the server sends the cur
       <Reader />
     </Viewport.Provider>,
   );
+  await minted();
   act(() => last().open());
   act(() => last().serve(awake));
   act(() =>
@@ -315,27 +328,28 @@ test("a socket that reconnects drops the old tabs until the server sends the cur
   act(() => last().drop());
   expect(screen.getByText(/reader reconnecting/)).toBeTruthy();
   expect(api?.state.tabs).toBeUndefined();
-  act(() => void vi.advanceTimersByTime(500));
+  await act(async () => void vi.advanceTimersByTime(500));
   act(() => last().open());
   expect(api?.state.tabs).toBeUndefined();
   act(() => last().serve(awake));
   expect(screen.getByText(/reader awake/)).toBeTruthy();
 });
 
-test("a server control message updates the state", () => {
-  setup();
+test("a server control message updates the state", async () => {
+  await setup();
   act(() => last().open());
   act(() => last().serve(control("driver", { idleAt: "2026-12-03T10:10:00Z" })));
   expect(screen.getByText(/driver$/)).toBeTruthy();
 });
 
-test("actions send protocol messages; input only while driving", () => {
+test("actions send protocol messages; input only while driving", async () => {
   let api: ReturnType<typeof useViewport> | undefined;
   render(
     <Viewport.Provider agent={agent} available browserView>
       <Grab onApi={(a) => (api = a)} />
     </Viewport.Provider>,
   );
+  await minted();
   act(() => last().open());
   act(() => last().serve(control("viewer")));
   const input = { type: "key", event: "down", key: "a" } as const;
@@ -354,7 +368,7 @@ test("actions send protocol messages; input only while driving", () => {
   ]);
 });
 
-test("a take over names this browser for the audit, as Settings names devices", () => {
+test("a take over names this browser for the audit, as Settings names devices", async () => {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
   );
@@ -364,6 +378,7 @@ test("a take over names this browser for the audit, as Settings names devices", 
       <Grab onApi={(a) => (api = a)} />
     </Viewport.Provider>,
   );
+  await minted();
   act(() => last().open());
   act(() => api?.actions.takeOver());
   expect(last().sent).toEqual([{ type: "take_over", device: "Mac · Chrome" }]);
@@ -371,35 +386,70 @@ test("a take over names this browser for the audit, as Settings names devices", 
 
 test("an unexpected close reconnects with capped backoff and stops on agent_ended", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup();
+  await setup();
   const delays = [500, 1000, 2000, 4000, 8000, 15000, 15000];
   for (const [i, d] of delays.entries()) {
     act(() => last().open());
     act(() => last().drop());
     expect(screen.getByText(/reader reconnecting/)).toBeTruthy();
     const n = sockets().length;
-    act(() => void vi.advanceTimersByTime(d - 1));
+    await act(async () => void vi.advanceTimersByTime(d - 1));
     expect(sockets().length, `attempt ${i} too early`).toBe(n);
-    act(() => void vi.advanceTimersByTime(1));
+    await act(async () => void vi.advanceTimersByTime(1));
     expect(sockets().length, `attempt ${i} late`).toBe(n + 1);
   }
   act(() => last().open());
   act(() => last().serve({ type: "handed_back", by: "x", reason: "agent_ended" }));
   const n = sockets().length;
   act(() => last().drop());
-  act(() => void vi.advanceTimersByTime(60_000));
+  await act(async () => void vi.advanceTimersByTime(60_000));
   expect(sockets()).toHaveLength(n);
 });
 
-test("the socket is closed on unmount and does not reconnect", () => {
+test("each connect attempt mints its own link, the frame rate signed with it", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const { unmount } = setup();
+  await setup();
+  act(() => last().open());
+  act(() => last().drop());
+  await act(async () => void vi.advanceTimersByTime(500));
+  const urls = sockets().map((w) => new URL(w.url));
+  expect(urls).toHaveLength(2);
+  for (const u of urls) {
+    expect(u.pathname).toBe("/api/agents/agent-1/viewport");
+    expect(u.searchParams.get("maxFps")).toMatch(/^\d+$/);
+  }
+  expect(urls[0]?.searchParams.get("sig")).not.toBe(urls[1]?.searchParams.get("sig"));
+});
+
+test("unmounted while its link is minted, no socket opens", async () => {
+  const view = render(
+    <Viewport.Provider agent={agent} available browserView>
+      <Reader />
+    </Viewport.Provider>,
+  );
+  view.unmount();
+  await minted();
+  expect(sockets()).toHaveLength(0);
+});
+
+test("a link that can't be minted is a failed attempt: retried, then given up", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.stubGlobal("fetch", async () => new Response("{}", { status: 503 }));
+  await setup();
+  for (let i = 0; i < 5; i++) await act(async () => void vi.advanceTimersByTime(20_000));
+  expect(sockets()).toHaveLength(0);
+  expect(screen.getByText(/reader gave-up/)).toBeTruthy();
+});
+
+test("the socket is closed on unmount and does not reconnect", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const { unmount } = await setup();
   const ws = last();
   act(() => ws.open());
   unmount();
   expect(ws.closed).toBe(true);
   ws.drop();
-  act(() => void vi.advanceTimersByTime(60_000));
+  await act(async () => void vi.advanceTimersByTime(60_000));
   expect(sockets()).toHaveLength(1);
 });
 
@@ -433,7 +483,7 @@ function deferRaf() {
 
 test("an ack is sent only after the frame's draw runs, in order", async () => {
   const raf = deferRaf();
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(frame(1)));
   await flush();
@@ -451,7 +501,7 @@ test("a frame that fails to decode is still acked", async () => {
     }),
   );
   const raf = deferRaf();
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(frame(1)));
   await flush();
@@ -465,7 +515,7 @@ test("a draw that throws is acked and later frames still draw", async () => {
     throw new Error("lost context");
   });
   const raf = deferRaf();
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(frame(1)));
   await flush();
@@ -485,7 +535,7 @@ test("superseded frames are not drawn but every frame is acked in order", async 
     "createImageBitmap",
     vi.fn(async () => ({ close })),
   );
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(frame(1)));
   await flush();
@@ -502,7 +552,7 @@ test("superseded frames are not drawn but every frame is acked in order", async 
 
 test("while the tab is hidden frames are not drawn but still acked", async () => {
   const raf = deferRaf();
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(control("driver")));
   act(() => setHidden(true));
@@ -516,7 +566,7 @@ test("while the tab is hidden frames are not drawn but still acked", async () =>
 
 test("a driver's pending draw is acked, with the rest queued behind it, when the tab hides", async () => {
   const raf = deferRaf();
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(control("driver")));
   act(() => last().serve(frame(1)));
@@ -540,7 +590,7 @@ test("the bitmap is closed when the tab hides while decoding", async () => {
     vi.fn(() => new Promise((r) => (resolve = r))),
   );
   const raf = deferRaf();
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(control("driver")));
   act(() => last().serve(frame(1)));
@@ -560,7 +610,7 @@ test("the bitmap is closed once when the tab hides while waiting for a frame", a
     vi.fn(async () => ({ close })),
   );
   const raf = deferRaf();
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(control("driver")));
   act(() => last().serve(frame(1)));
@@ -585,7 +635,7 @@ test("teardown with a pending draw closes the bitmap and removes the visibility 
   const remove = vi.spyOn(document, "removeEventListener");
   const count = (spy: typeof add) =>
     spy.mock.calls.filter((c) => c[0] === "visibilitychange").length;
-  const view = setup();
+  const view = await setup();
   act(() => last().open());
   act(() => last().serve(frame(1)));
   await flush();
@@ -610,13 +660,14 @@ test("a frame queued behind a pending draw does not touch the next connection af
       <Reader />
     </Viewport.Provider>,
   );
+  await minted();
   act(() => last().open());
   act(() => last().serve(frame(1)));
   await flush();
   act(() => last().serve(frame(2)));
   await flush();
   const old = last();
-  act(() => api?.actions.retry());
+  await act(async () => api?.actions.retry());
   expect(sockets()).toHaveLength(2);
   act(() => last().open());
   await raf.fire();
@@ -636,47 +687,48 @@ test("after five attempts that never open it gives up until retry", async () => 
       <Reader />
     </Viewport.Provider>,
   );
+  await minted();
   for (let i = 0; i < 5; i++) {
     act(() => last().drop());
-    act(() => void vi.advanceTimersByTime(20_000));
+    await act(async () => void vi.advanceTimersByTime(20_000));
   }
   expect(sockets()).toHaveLength(5);
   expect(screen.getByText(/reader gave-up/)).toBeTruthy();
-  act(() => api?.actions.retry());
+  await act(async () => api?.actions.retry());
   expect(sockets()).toHaveLength(6);
   expect(screen.getByText(/reader connecting/)).toBeTruthy();
   for (let i = 0; i < 4; i++) {
     act(() => last().drop());
-    act(() => void vi.advanceTimersByTime(20_000));
+    await act(async () => void vi.advanceTimersByTime(20_000));
   }
   expect(sockets()).toHaveLength(10);
 });
 
 test("a server that opens then closes keeps backing off; a stable socket resets it", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(control("viewer")));
   act(() => last().drop());
-  act(() => void vi.advanceTimersByTime(500));
+  await act(async () => void vi.advanceTimersByTime(500));
   expect(sockets()).toHaveLength(2);
   act(() => last().open());
   act(() => last().serve(control("viewer")));
   act(() => last().drop());
-  act(() => void vi.advanceTimersByTime(999));
+  await act(async () => void vi.advanceTimersByTime(999));
   expect(sockets()).toHaveLength(2);
-  act(() => void vi.advanceTimersByTime(1));
+  await act(async () => void vi.advanceTimersByTime(1));
   expect(sockets()).toHaveLength(3);
   act(() => last().open());
-  act(() => void vi.advanceTimersByTime(5_000));
+  await act(async () => void vi.advanceTimersByTime(5_000));
   act(() => last().drop());
-  act(() => void vi.advanceTimersByTime(500));
+  await act(async () => void vi.advanceTimersByTime(500));
   expect(sockets()).toHaveLength(4);
 });
 
 test("a reconnecting driver reads as viewer, and the browser's state after reconnect is the server's", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup();
+  await setup();
   act(() => last().open());
   act(() => last().serve(control("driver")));
   act(() => last().serve(awake));
@@ -685,14 +737,14 @@ test("a reconnecting driver reads as viewer, and the browser's state after recon
   expect(screen.getByText(/driver$/)).toBeTruthy();
   act(() => last().drop());
   expect(screen.getByText(/viewer$/)).toBeTruthy();
-  act(() => void vi.advanceTimersByTime(500));
+  await act(async () => void vi.advanceTimersByTime(500));
   expect(sockets()).toHaveLength(2);
   act(() => last().open());
   act(() => last().serve({ type: "browser", state: "unreachable" }));
   expect(screen.getByText(/reader unreachable/)).toBeTruthy();
 });
 
-test("the canvas label falls back to the agent ref before the name loads", () => {
+test("the canvas label falls back to the agent ref before the name loads", async () => {
   render(
     <Viewport.Provider agent={{ ref: "agent-1", name: "" }} available browserView>
       <Viewport.Frame />
@@ -704,7 +756,7 @@ test("the canvas label falls back to the agent ref before the name loads", () =>
 });
 
 test("a late message from the previous agent's socket never lands in the new agent's state", async () => {
-  const { rerender } = setup();
+  const { rerender } = await setup();
   const a = last();
   act(() => a.open());
   act(() => a.serve(control("viewer")));
@@ -715,6 +767,7 @@ test("a late message from the previous agent's socket never lands in the new age
       <Viewport.Frame />
     </Viewport.Provider>,
   );
+  await minted();
   const b = last();
   expect(b).not.toBe(a);
   expect(a.closed).toBe(true);

@@ -378,8 +378,9 @@ test("?item= outside the loaded pages fetches the item and shows it", async () =
   );
   await waitFor(() => expect(within(p).getByText("preview 9")).toBeInTheDocument());
   expect(api.calls.filter((c) => c.url === "/api/inbox/far")).toHaveLength(1);
-  // The list's pages don't change.
-  expect(document.querySelector('a[data-inbox-id="far"]')).toBeNull();
+  // The list gives the open item a row of its own (shown read), without refetching it.
+  await waitFor(() => expect(document.querySelector('a[data-inbox-id="far"]')).not.toBeNull());
+  expect(api.calls.filter((c) => c.url === "/api/inbox/far")).toHaveLength(1);
 });
 
 test("an unknown ?item= says it no longer exists", async () => {
@@ -392,7 +393,7 @@ test("an unknown ?item= says it no longer exists", async () => {
   expect(pane().querySelector("[data-pane-skeleton]")).toBeNull();
 });
 
-test("the selected row dropping out of the loaded pages keeps its header", async () => {
+test("the selected row dropping out of the loaded pages and the pane keeps its header", async () => {
   setup([item(1), item(2)]);
   // Its own fetch never answers here: only the kept row can fill the header.
   api.on("GET /api/inbox/i1", () => new Promise<Response>(() => {}));
@@ -402,7 +403,11 @@ test("the selected row dropping out of the loaded pages keeps its header", async
   // A refetch drops i1 from the pages (it moved past the loaded window).
   api.on("GET /api/inbox?", () => json({ chats: [], items: [item(2)], nextCursor: null }));
   await app.queryClient.invalidateQueries({ queryKey: ["inbox"] });
-  await waitFor(() => expect(document.querySelector('a[data-inbox-id="i1"]')).toBeNull());
+  await waitFor(() =>
+    expect(api.calls.filter((c) => c.url.startsWith("/api/inbox?")).length).toBeGreaterThan(1),
+  );
+  // The open item keeps its row while it is selected, and the pane keeps its header.
+  expect(document.querySelector('a[data-inbox-id="i1"]')).not.toBeNull();
   expect(within(p).getByRole("link", { name: "Open in session" })).toBeInTheDocument();
   expect(within(p).getByText("preview 1")).toBeInTheDocument();
   expect(within(p).queryByText("This item no longer exists.")).toBeNull();

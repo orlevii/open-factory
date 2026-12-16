@@ -81,6 +81,10 @@
                       "!@/tokens.css"
                     ],
                     "message": "The shell imports from apps/web only its UI components, the confirm dialog, the brand wordmark and the form field components, @/lib/utils and the tokens (plan: how the shell shares apps/web's UI). Shell code goes in ~/."
+                  },
+                  {
+                    "group": ["**/web/src/**"],
+                    "message": "Import apps/web code through the @/ alias, so the allow-list above applies; a relative path into apps/web/src would bypass it."
                   }
                 ]
               }

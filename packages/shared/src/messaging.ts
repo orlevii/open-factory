@@ -180,6 +180,10 @@ export const inboxItemSchema = z.object({
   messageId: z.string(),
   kind: z.enum(INBOX_KINDS),
   read: z.boolean(),
+  /** The default list would not show this item now (only seen in the `all` view, or opened by id). */
+  hidden: z.literal(true).optional(),
+  /** A request still waiting for an answer, though read. */
+  waiting: z.literal(true).optional(),
   /** An agent or a human by principal; `system` for Brownie's own items. */
   from: z.union([
     z.object({

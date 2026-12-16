@@ -79,6 +79,8 @@ item, so its clock starts again.
   unchanged, and the cursor is only valid with the same `all` value (the client keeps them together, as a query key).
 - No `hidesAt` field (dropped in design review: forms and handoffs expire within 24 h, so only loop holds ever reach
   the 3-day line, and a countdown would suggest a deadline that doesn't exist).
+- `InboxEntry` / `inboxItemSchema`: new optional `waiting: true` on a request entry that is not resolved, from the same
+  "resolved" builder; the web's waiting cue (design item 2) reads only this flag.
 - `InboxEntry` / `inboxItemSchema`: new optional `hidden: true` on an item the default view would not show. It is set
   on any entry the default view would not show (the `all` view, and `inboxItem` by id for a deep link), computed from the same `visible()` predicate as a selected column, so the web can mute those
   rows without a copy of the rules.

@@ -78,11 +78,18 @@ item, so its clock starts again.
 - `GET /api/inbox`: new query param `all=true` (Show read). It is ignored with `notify`. The cursor format is
   unchanged, and the cursor is only valid with the same `all` value (the client keeps them together, as a query key).
 - `InboxEntry` / `inboxItemSchema`: new optional `hidesAt` (ISO) on a request that is seen and still waiting,
-  `read_at + 3 days`. It lets the row say it is waiting and when it will leave. Absent otherwise. Its exact use is the
-  designer's.
+  `read_at + 3 days`, **conditional on the design review**: added only if the design shows when a request will leave
+  ("leaves in N days"), dropped otherwise (proxy note a).
 - `InboxEntry` / `inboxItemSchema`: new optional `hidden: true` on an item the default view would not show. It is set
   only in the `all` view, computed from the same `visible()` predicate as a selected column, so the web can mute those
   rows without a copy of the rules.
+- Performance (proxy note b). The list query is still driven by `inbox_items_user_created_idx` (user, created_at desc)
+  with `LIMIT 51`. `visible()` adds, per candidate row, primary-key lookups only: `handoff_requests.id`,
+  `form_requests.id`, `loop_holds.id` and `agents.id` from the message's own columns, so the cost grows with the rows
+  scanned, not the table sizes. A long run of hidden rows means more rows scanned to fill a page, and it is bounded by
+  the person's Inbox size. `hasHidden` is an `exists` that stops at the first hidden row, which in practice is near the
+  top. The plan verifies both with `EXPLAIN ANALYZE` on a seeded test DB (thousands of items, mostly read). An index is
+  added only if that shows a sequential scan.
 - Not touched: `markRead`, `markAllRead`, `undoReadAll`, `resolveMessage`, `reopen`, `unreadChats`, `markReadFrom`.
   `inbox_changed` already fires on every write that can change visibility, except the passage of time (accepted) and a
   loop agent being terminated or archived. Check that those paths publish `inbox_changed` for the hold's notice; add

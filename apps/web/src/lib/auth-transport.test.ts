@@ -138,16 +138,64 @@ test("a candidate the shell hasn't answered yet still sends the cookie, and no b
   expect(credentials()).toEqual(["same-origin"]);
 });
 
-test("the shell's token is mirrored to localStorage, and a later load uses the cache until the shell's arrives", async () => {
+/**
+ * A reload of the frame under SHELL with no `token` from the shell yet: fresh modules (the in-memory token is gone),
+ * the same localStorage. Returns the fresh modules and the frame.
+ */
+async function reloadedUnderShell() {
+  vi.resetModules();
+  const transport = await import("./auth-transport");
+  const fresh = await import("./embedded");
+  const frame = fakeFrame(`?embed=${encodeURIComponent(SHELL)}&v=1`);
+  const controller = fresh.startEmbedded({ shellOrigin: SHELL, v: 1 }, discovery, frame.win);
+  if (!controller) throw new Error("not embedded");
+  frame.receive(env({ type: "shell-state", ...shellState }));
+  fresh.setEmbeddedController(controller);
+  return { transport, fresh, frame };
+}
+
+const OTHER_SHELL = "https://other-shell.example";
+
+test("a token cached under this shell is used after a reload", async () => {
   const { auths } = network();
   embedded("shell-tok");
-  expect(localStorage.getItem(FRAME_TOKEN_STORAGE_KEY)).toBe("shell-tok");
-  await vi.resetModules();
-  const fresh = await import("./auth-transport");
-  fresh.setFrameEmbedded(true);
-  expect(fresh.frameToken()).toBe("shell-tok");
-  await fresh.bearerFetch("/api/me");
+  const { transport, fresh, frame } = await reloadedUnderShell();
+  await transport.bearerFetch("/api/me");
   expect(auths()).toEqual(["Bearer shell-tok"]);
+  fresh.reportSessionCheck(true);
+  expect(frame.posted.at(-1)?.data).toMatchObject({ type: "signed-in", token: "shell-tok" });
+  fresh.setEmbeddedController(null);
+});
+
+test("a token cached under another shell is not used", async () => {
+  const { auths } = network();
+  localStorage.setItem(
+    FRAME_TOKEN_STORAGE_KEY,
+    JSON.stringify({ shellOrigin: OTHER_SHELL, token: "other-shell-tok" }),
+  );
+  const { transport, fresh, frame } = await reloadedUnderShell();
+  await transport.bearerFetch("/api/me");
+  expect(auths()).toEqual([null]);
+  fresh.reportSessionCheck(true);
+  expect(JSON.stringify(frame.posted)).not.toContain("other-shell-tok");
+  expect(frame.types().at(-1)).toBe("signed-out");
+  expect(localStorage.getItem(FRAME_TOKEN_STORAGE_KEY)).toBeNull();
+  fresh.setEmbeddedController(null);
+});
+
+test.each([
+  ["a bare token (no shell)", "bare-tok"],
+  ["not JSON", "{bare-tok"],
+  ["no shell origin", JSON.stringify({ token: "bare-tok" })],
+  ["a non-string token", JSON.stringify({ shellOrigin: SHELL, token: 7 })],
+])("a malformed cached token is ignored and removed (%s)", async (_, raw) => {
+  const { auths } = network();
+  localStorage.setItem(FRAME_TOKEN_STORAGE_KEY, raw);
+  const { transport, fresh } = await reloadedUnderShell();
+  await transport.bearerFetch("/api/me");
+  expect(auths()).toEqual([null]);
+  expect(localStorage.getItem(FRAME_TOKEN_STORAGE_KEY)).toBeNull();
+  fresh.setEmbeddedController(null);
 });
 
 test("with storage that throws, the shell's token still authenticates the frame's calls", async () => {

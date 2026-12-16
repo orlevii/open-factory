@@ -244,7 +244,7 @@ const moduleListeners = new Set<() => void>();
 
 function notifyModule() {
   // Embedded from the first valid `shell-state`: from then on the frame's requests use the bearer, never the cookie.
-  setFrameEmbedded(current?.state() != null);
+  setFrameEmbedded(current?.state() ? current.shellOrigin : null);
   for (const l of moduleListeners) l();
 }
 

@@ -9,7 +9,7 @@ import { rootRoute } from "./__root.tsx";
 export const addRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/add",
-  // `/add?server=<host>`, from the invite step: the field is filled and the checks run on load.
+  // `/add?server=<host>`, from the invite step: the field is filled and it stops at Continue.
   validateSearch: z.object({ server: z.string().optional().catch(undefined) }),
   component: Add,
 });

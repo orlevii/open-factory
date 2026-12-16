@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -214,15 +214,42 @@ describe("AddForm", () => {
     );
   });
 
-  test("an address from the link is checked on load, once, without a click", async () => {
+  test("a ?server= link loads no frame and runs no discovery before Continue", async () => {
     const fetchMock = serving(info());
-    // Strict mode runs effects twice: the checks must still run once.
     const { onAdded } = await setup(
       ({ onAdded }) => form(onAdded, { initialServer: "a.example" }),
       { strict: true },
     );
-    await waitFor(() => expect(onAdded).toHaveBeenCalled());
+    expect(screen.getByLabelText("Server address")).toHaveValue("a.example");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(onAdded).not.toHaveBeenCalled();
+    expect(document.querySelector("iframe")).toBeNull();
+  });
+
+  test("after Continue the checks run once", async () => {
+    const fetchMock = serving(info());
+    const { onAdded, user } = await setup(
+      ({ onAdded }) => form(onAdded, { initialServer: "a.example" }),
+      { strict: true },
+    );
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("a link arrival focuses Continue with a fine pointer, and not otherwise", async () => {
+    const match = (fine: boolean) =>
+      vi.stubGlobal("matchMedia", (q: string) => ({ matches: fine && q.includes("fine") }));
+    match(true);
+    serving(info());
+    await setup(({ onAdded }) => form(onAdded, { initialServer: "a.example" }));
+    expect(screen.getByRole("button", { name: "Continue" })).toHaveFocus();
+    cleanup();
+    match(false);
+    await setup(({ onAdded }) => form(onAdded, { initialServer: "a.example" }));
+    expect(screen.getByRole("button", { name: "Continue" })).not.toHaveFocus();
+    expect(screen.getByLabelText("Server address")).not.toHaveFocus();
   });
 
   test("while the checks run the field is read-only and Continue keeps focus but refuses a repeat", async () => {

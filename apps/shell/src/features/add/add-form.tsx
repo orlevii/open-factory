@@ -24,7 +24,7 @@ export function AddForm({
   onCancel,
   onOpenExisting,
 }: {
-  /** `/add?server=<host>`: fills the field and runs the checks on load. */
+  /** `/add?server=<host>`: fills the field and stops at Continue; nothing runs before the click. */
   initialServer?: string | undefined;
   onAdded: (result: Passed) => void | Promise<void>;
   /** Absent on first run. */
@@ -39,11 +39,9 @@ export function AddForm({
   // Counts failures: keys the alert, so the same sentence twice is a new alert and is announced again.
   const [attempt, setAttempt] = useState(0);
   const [focusOnMount] = useState(canHover);
-  const started = useRef(false);
   // A ref, not state: two submits in one tick both see it.
   const inFlight = useRef(false);
-  // Whether a failure takes focus: yes after a click or Enter; on load only where the field autofocuses
-  // (a touch keyboard shouldn't pop up unasked).
+  // Whether a failure takes focus: yes, after a click or Enter (the checks only ever start from one).
   const focusOnFailure = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   const blockAction = useRef<HTMLElement>(null);
@@ -84,14 +82,6 @@ export function AddForm({
     (blockAction.current ?? field.current)?.focus();
   }, [attempt]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the checks run once, on load
-  useEffect(() => {
-    // Strict mode runs effects twice; the checks run once.
-    if (started.current || !initialServer) return;
-    started.current = true;
-    void check(initialServer, focusOnMount);
-  }, []);
-
   function submit(e: FormEvent) {
     e.preventDefault();
     void check(value, true);
@@ -122,7 +112,7 @@ export function AddForm({
           placeholder={ADD.placeholder}
           value={value}
           readOnly={checking}
-          autoFocus={focusOnMount}
+          autoFocus={focusOnMount && !initialServer}
           onChange={(e) => setValue(e.target.value)}
         />
         {/* The note line shows the error; this announces it, once per failure. */}
@@ -220,6 +210,8 @@ export function AddForm({
         {/* aria-disabled, not disabled: a disabled button drops focus to the page. check() refuses the repeat. */}
         <Button
           type="submit"
+          // A link arrival waits here (fine pointer): one keypress or tap to go on.
+          autoFocus={focusOnMount && !!initialServer}
           aria-disabled={checking || undefined}
           aria-busy={checking || undefined}
         >

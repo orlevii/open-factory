@@ -484,3 +484,9 @@ Each PR follows `.github/pull_request_template.md`, links the spec and this plan
 - **Phone header rule:** shown on shell pages and states, over a state panel and over a signed-out sign-in page, not over a live ready or loading frame, a pending add, or first run.
 - **WebKit** reports the failed sign-out request of a removed, unreachable workspace as a `pageerror` (the shell catches it); it is noise.
 - **The e2e needs fresh databases** for each run (the first sign-up bootstraps the owner); `apps/shell/e2e/serve.ts` generates its certificate at run time (nothing committed).
+- **F6 from inside a frame:** F6 moves rail to frame (and the frame area back to the rail) only while the shell window has focus; once focus is inside a cross-origin frame the shell never sees the key, and the contract forwards only the digit keys. Closing the gap needs a contract addition.
+- **Theme across windows:** a theme change in one shell window doesn't reach another open one until it reloads (no `storage` listener).
+- **Store writes:** only the first signed-in write of a pending add surfaces a refused store write (a toast); a refused token refresh or `markSignedOut` write is still swallowed (the record in memory has the change).
+- **Mac detection** differs by one case between the shell (`/^(mac|iphone|ipad|ipod|ios)/`) and apps/web's `isMac` (`/mac|iphone|ipad|ios/`): only iPod. One shared definition would remove it.
+- **Rail menu:** a right-click opens the tile's menu beside the rail (the tile stays visible), a long-press at the press point. Pending add tile: it is the current workspace, so it draws at full opacity with the selection ring, not at 60%.
+- **Drawer focus:** resetting `toFrame` on close is in code but untested (jsdom never unmounts Vaul's drawer).

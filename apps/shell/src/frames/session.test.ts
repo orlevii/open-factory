@@ -2,7 +2,7 @@ import type { FrameToShell, ShellToFrame } from "@brownie/shared";
 import { describe, expect, test, vi } from "vitest";
 import type { Workspace } from "~/lib/store.ts";
 import type { FrameBus } from "./bus.ts";
-import { onFrameMessage, type SessionIO, signOutRemote } from "./session.ts";
+import { onFrameMessage, type SessionIO } from "./session.ts";
 import type { ShellStateMessage } from "./shell-state.ts";
 
 const STATE: ShellStateMessage = {
@@ -187,25 +187,5 @@ describe("what goes to the provider", () => {
     for (const key of ["0", "10", "²", "２", "", "__proto__"])
       await send({ type: "key", key } as unknown as FrameToShell);
     expect(io.switchKey).not.toHaveBeenCalled();
-  });
-});
-
-describe("signOutRemote", () => {
-  test("posts the bearer to the server's sign-out route without cookies", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => new Response(null, { status: 200 }));
-    await signOutRemote("https://a.example", "t", fetchImpl);
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0] ?? [];
-    expect(url).toBe("https://a.example/api/auth/sign-out");
-    expect(init?.method).toBe("POST");
-    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer t");
-    expect(init?.credentials).toBe("omit");
-  });
-
-  test("a network failure is swallowed", async () => {
-    const fetchImpl = vi.fn<typeof fetch>(async () => {
-      throw new TypeError("Failed to fetch");
-    });
-    await expect(signOutRemote("https://a.example", "t", fetchImpl)).resolves.toBeUndefined();
   });
 });

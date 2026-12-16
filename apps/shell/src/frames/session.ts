@@ -19,7 +19,6 @@ import type { ShellStateMessage } from "./shell-state.ts";
 
 const MAX_TITLE = 200;
 const MAX_COUNT = 1_000_000;
-const SIGN_OUT_TIMEOUT_MS = 10_000;
 
 /** What the provider gives the session for one workspace. Every function acts on that workspace only. */
 export type SessionIO = {
@@ -139,31 +138,6 @@ export function openSignInWindow(url: URL): Window | null {
   w.opener = null;
   w.location.href = url.href;
   return w;
-}
-
-/**
- * Ends the workspace's session on its server (spec §4.5): the bearer, never cookies. A failure is swallowed: the
- * shell forgets the token either way, and the session ends on its own when it expires.
- */
-export async function signOutRemote(
-  origin: string,
-  token: string,
-  fetchImpl: typeof fetch = (...args) => fetch(...args),
-): Promise<void> {
-  try {
-    await fetchImpl(`${origin}/api/auth/sign-out`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: "{}",
-      credentials: "omit",
-      // The bearer is for this origin only: a redirect is a failure, never followed.
-      redirect: "error",
-      referrerPolicy: "no-referrer",
-      signal: AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS),
-    });
-  } catch {
-    // Offline, a timeout, or the server is gone.
-  }
 }
 
 /**

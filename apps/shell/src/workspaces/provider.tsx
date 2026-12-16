@@ -35,11 +35,11 @@ import {
   openSignInWindow,
   popupUrl,
   type SessionIO,
-  signOutRemote,
 } from "~/frames/session.ts";
 import { buildShellState, type ShellStateMessage, sameShellState } from "~/frames/shell-state.ts";
 import { useShellEnvironment } from "~/frames/use-shell-environment.ts";
 import type { AddResult } from "~/lib/add-checks.ts";
+import { signOutRemote } from "~/lib/api.ts";
 import { negotiate } from "~/lib/contract.ts";
 import { discover as discoverServer } from "~/lib/discovery.ts";
 import { FrameUrlError, parseShellPath, shellPath } from "~/lib/frame-url.ts";
@@ -714,7 +714,7 @@ export function WorkspacesProvider({
           removing.current.delete(host);
         }
         // Removing signs this device's session out on the server (spec §4.5); the record is gone either way.
-        const signedOut = ws?.token ? signOutRemote(ws.origin, ws.token, fetchImpl) : undefined;
+        const signedOut = ws?.token ? signOutRemote(ws.origin, ws.token, bearerFetch) : undefined;
         // `/` opens the first remaining workspace, or first run.
         if (wasCurrent) await router.navigate({ to: "/", replace: true });
         await signedOut;
@@ -729,7 +729,7 @@ export function WorkspacesProvider({
         if (ws.token === null) return;
         await Promise.all([
           update(host, { token: null }),
-          signOutRemote(ws.origin, ws.token, fetchImpl),
+          signOutRemote(ws.origin, ws.token, bearerFetch),
         ]);
       },
       async move(host, delta) {
@@ -834,7 +834,7 @@ export function WorkspacesProvider({
     discardPending,
     discover,
     endPopup,
-    fetchImpl,
+    bearerFetch,
     findNow,
     forget,
     hostInUrl,

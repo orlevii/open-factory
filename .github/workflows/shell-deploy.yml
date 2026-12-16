@@ -13,6 +13,7 @@ on:
       - brand/**
       - packages/shared/**
       - package.json
+      - tsconfig.base.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - .github/workflows/shell-deploy.yml
@@ -24,6 +25,7 @@ on:
       - brand/**
       - packages/shared/**
       - package.json
+      - tsconfig.base.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - .github/workflows/shell-deploy.yml
@@ -32,10 +34,10 @@ on:
 permissions:
   contents: read
 
-# Deploys queue and never overlap.
+# Deploys queue and never overlap. A pull request's check has its own group, so it can't cancel a queued deploy.
 concurrency:
-  group: shell-deploy
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('shell-check-{0}', github.ref) || 'shell-deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # A pull request only builds and checks the output: no secrets, no deploy.
@@ -55,11 +57,7 @@ jobs:
       - name: Build the app and check its output
         run: |
           pnpm --filter @brownie/shell build
-          # Pages serves index.html for unknown paths only without a 404.html; _headers carries the cache and security headers.
-          test -f apps/shell/dist/_headers || { echo "::error::dist/_headers is missing"; exit 1; }
-          if [ -e apps/shell/dist/404.html ]; then echo "::error::dist/404.html breaks the SPA fallback"; exit 1; fi
-          grep -q "require-trusted-types-for 'script'" apps/shell/dist/_headers || { echo "::error::the CSP lost require-trusted-types-for"; exit 1; }
-          grep -q "trusted-types brownie-sw" apps/shell/dist/_headers || { echo "::error::the CSP lost trusted-types brownie-sw"; exit 1; }
+          bash apps/shell/scripts/check-deploy-output.sh
 
   # Pushes to main and manual runs from main deploy; a run from any other ref is skipped.
   deploy:
@@ -95,9 +93,7 @@ jobs:
         if: steps.configured.outputs.ok == 'true'
         run: |
           pnpm --filter @brownie/shell build
-          # Pages serves index.html for unknown paths only without a 404.html; _headers carries the cache and security headers.
-          test -f apps/shell/dist/_headers || { echo "::error::dist/_headers is missing"; exit 1; }
-          if [ -e apps/shell/dist/404.html ]; then echo "::error::dist/404.html breaks the SPA fallback"; exit 1; fi
+          bash apps/shell/scripts/check-deploy-output.sh
 
       - name: Deploy to Cloudflare Pages
         if: steps.configured.outputs.ok == 'true'

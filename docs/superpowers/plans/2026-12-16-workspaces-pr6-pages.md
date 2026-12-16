@@ -78,6 +78,6 @@ Content:
 ## Deferred from PR6
 
 - **Trigger paths:** derived from the build's module ids (`apps/shell`, `apps/web/src/{components,features,hooks,lib}`, the shared CSS, all of `packages/shared/src`) plus `brand/**` (icons), `apps/web/vite/pwa-icons.ts`, the root `package.json` (version), the lockfile and workspace file. The plan's narrower list missed most of these, so the trigger is `apps/web/src/**` and `packages/shared/**`.
-- **Dry run:** a `pull_request` job on the same paths builds and checks `_headers` and the missing `404.html`, with no secrets. A deploy from a ref other than main is skipped.
+- **Dry run:** a `pull_request` job on the same paths builds and runs `apps/shell/scripts/check-deploy-output.sh` (also run before a deploy), with no secrets, in its own concurrency group. A deploy from a ref other than main is skipped.
 - **Not done here (Or, after merge):** the Pages project, DNS, the secret and variables, and the first run.
 - **Wrangler:** pinned to 4.174.0; bump it by hand.

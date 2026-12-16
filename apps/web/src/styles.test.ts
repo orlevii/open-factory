@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { SRC } from "./test/ui-contract-files";
 
-const css = readFileSync(join(SRC, "styles.css"), "utf8");
+// styles.css plus the shared files it imports (the tokens, the base layer).
+const css = ["styles.css", "tokens.css", "base.css"]
+  .map((f) => readFileSync(join(SRC, f), "utf8"))
+  .join("\n");
 
 // The text between the "{" at `open` and its matching "}".
 function blockAt(text: string, open: number): string {

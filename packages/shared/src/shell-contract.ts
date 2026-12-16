@@ -7,6 +7,8 @@
  *
  * Contract changelog:
  * - v1 (2026-12-16): initial.
+ * - v1 (2026-12-16): a contract range needs `min <= version` (a range the other way round names no version both
+ *   sides could speak, so no well-formed v1 peer sends one); `envelopeOf` returns the typed `ShellEnvelope`.
  */
 import { type ZodType, z } from "zod";
 
@@ -15,7 +17,9 @@ export const SHELL_CONTRACT_VERSION = 1;
 /** The oldest contract version this code still serves. */
 export const SHELL_CONTRACT_MIN = 1;
 
-const contractRangeSchema = z.object({ version: z.int().min(1), min: z.int().min(1) });
+const contractRangeSchema = z
+  .object({ version: z.int().min(1), min: z.int().min(1) })
+  .refine((r) => r.min <= r.version, "The contract min is above its version");
 
 /**
  * A server-relative path (path + search + hash): never `//host` or `/\host`, which a URL parser reads as another
@@ -116,8 +120,17 @@ export const shellToFrameSchema = z.discriminatedUnion("type", [
 ]);
 export type ShellToFrame = z.infer<typeof shellToFrameSchema>;
 
+/** A message as it goes over postMessage: the shell marker and the contract version, then the message. */
+export type ShellEnvelope<M extends FrameToShell | ShellToFrame> = {
+  brownie: "shell";
+  v: number;
+} & M;
+
 /** Wraps a message for sending: `{ brownie: "shell", v, type, ...payload }`. */
-export function envelopeOf(v: number, msg: FrameToShell | ShellToFrame): object {
+export function envelopeOf<M extends FrameToShell | ShellToFrame>(
+  v: number,
+  msg: M,
+): ShellEnvelope<M> {
   return { brownie: "shell", v, ...msg };
 }
 

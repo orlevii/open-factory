@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-visual" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#FBF6F0" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Brownie" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- No inline script anywhere: the CSP allows only the shell's own files (spec §8.7). -->
+    <script src="/theme-boot.js"></script>
+    <title>Brownie</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

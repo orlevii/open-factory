@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "types": ["vite/client", "@testing-library/jest-dom", "node"],
+    "paths": { "@/*": ["../web/src/*"], "~/*": ["./src/*"] }
+  },
+  "include": ["src", "vite", "scripts", "headers.ts", "headers.test.ts", "vite.config.ts"]
+}

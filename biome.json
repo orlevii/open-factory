@@ -60,6 +60,40 @@
       }
     },
     {
+      "includes": ["apps/shell/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@/**",
+                      "!@/components/ui/*",
+                      "!@/components/confirm-dialog",
+                      "!@/components/wordmark",
+                      "!@/components/brand-paths",
+                      "!@/components/form-field",
+                      "!@/components/field-note",
+                      "!@/lib/utils",
+                      "!@/tokens.css"
+                    ],
+                    "message": "The shell imports from apps/web only its UI components, the confirm dialog, the brand wordmark and the form field components, @/lib/utils and the tokens (plan: how the shell shares apps/web's UI). Shell code goes in ~/."
+                  },
+                  {
+                    "group": ["**/web/src/**"],
+                    "message": "Import apps/web code through the @/ alias, so the allow-list above applies; a relative path into apps/web/src would bypass it."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "apps/web/src/lib/auth-transport.ts",
         "apps/web/src/lib/api-fetch.ts",

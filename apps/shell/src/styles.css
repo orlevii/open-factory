@@ -1,0 +1,35 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/archivo";
+/* The tokens are apps/web's, shared, not copied (spec §8.1). */
+@import "../../web/src/tokens.css";
+/* The reserved note line FieldNote draws (shared with apps/web). */
+@import "../../web/src/field-note.css";
+/* The base layer: signal focus ring, caret, selection, the invalid field edge, the touch expanders. */
+@import "../../web/src/base.css";
+
+/* Tailwind scans the shared components the shell renders from apps/web. */
+@source "../../web/src/components/ui";
+@source "../../web/src/components/confirm-dialog.tsx";
+@source "../../web/src/components/wordmark.tsx";
+@source "../../web/src/components/form-field.tsx";
+@source "../../web/src/components/field-shell.tsx";
+@source "../../web/src/components/field-note.tsx";
+@source "../../web/src/components/code-text.tsx";
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+}

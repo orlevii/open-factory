@@ -60,6 +60,32 @@
       }
     },
     {
+      "includes": ["apps/shell/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@/**",
+                      "!@/components/ui/*",
+                      "!@/components/confirm-dialog",
+                      "!@/lib/utils",
+                      "!@/tokens.css"
+                    ],
+                    "message": "The shell imports from apps/web only its UI components, the confirm dialog, @/lib/utils and the tokens (plan: how the shell shares apps/web's UI). Shell code goes in ~/."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "apps/web/src/lib/auth-transport.ts",
         "apps/web/src/lib/api-fetch.ts",

@@ -1,0 +1,64 @@
+/**
+ * Runs after `vite build` (the shell's build script, so CI runs it) and fails the build when:
+ * 1. dist/_headers' CSP lost its boundary: script-src exactly 'self', frame-ancestors 'none' and
+ *    require-trusted-types-for 'script' (spec §8.7).
+ * 2. The bundle pulls in apps/web code that talks to a server or runs its app (the API client, the
+ *    auth client, its router or routes). Biome checks the shell's direct imports only; this catches
+ *    what a shared component pulls in transitively.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { parseCsp } from "../headers.ts";
+
+const FORBIDDEN = [
+  "apps/web/src/lib/api",
+  "apps/web/src/lib/auth-client",
+  "apps/web/src/router",
+  "apps/web/src/routes",
+];
+
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+const failures: string[] = [];
+
+function read(file: string): string {
+  if (!existsSync(dist + file)) {
+    failures.push(`dist/${file} is missing`);
+    return "";
+  }
+  return readFileSync(dist + file, "utf8");
+}
+
+// 1. The CSP of the catch-all rule.
+const headers = read("_headers");
+const catchAll = headers.split(/\n\s*\n/).find((block) => block.split("\n")[0]?.trim() === "/*");
+const cspLine = catchAll
+  ?.split("\n")
+  .map((line) => line.trim())
+  .find((line) => line.toLowerCase().startsWith("content-security-policy:"));
+const csp = parseCsp(cspLine?.slice(cspLine.indexOf(":") + 1) ?? "");
+const expect = (directive: string, sources: string[]) => {
+  const actual = csp.get(directive);
+  if (JSON.stringify(actual) !== JSON.stringify(sources))
+    failures.push(`CSP ${directive} is ${JSON.stringify(actual)}, must be ${sources.join(" ")}`);
+};
+expect("script-src", ["'self'"]);
+expect("frame-ancestors", ["'none'"]);
+expect("require-trusted-types-for", ["'script'"]);
+
+// 2. Every bundled module (written by vite/headers-plugin.ts).
+const modules = JSON.parse(read(".vite/modules.json") || "[]") as string[];
+if (modules.length === 0) failures.push("no bundled modules listed in dist/.vite/modules.json");
+for (const id of modules)
+  if (FORBIDDEN.some((prefix) => id.startsWith(prefix)))
+    failures.push(`the bundle includes ${id}, which the shell must never ship`);
+
+// No inline script in the page (the CSP would block it anyway; fail at build, not in a browser).
+const html = read("index.html");
+for (const tag of html.match(/<script\b[^>]*>/gi) ?? [])
+  if (!/\bsrc\s*=/i.test(tag)) failures.push(`dist/index.html has an inline script: ${tag}`);
+
+if (failures.length > 0) {
+  console.error(`check-build failed:\n${failures.map((f) => `  - ${f}`).join("\n")}`);
+  process.exit(1);
+}
+console.log(`check-build: CSP boundary intact, ${modules.length} modules, none forbidden`);

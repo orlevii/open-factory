@@ -20,6 +20,7 @@ export default defineConfig({
         },
       },
       "apps/web",
+      "apps/shell",
     ],
   },
 });

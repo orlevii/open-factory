@@ -1,0 +1,26 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/archivo";
+/* The tokens are apps/web's, shared, not copied (spec §8.1). */
+@import "../../web/src/tokens.css";
+
+/* Tailwind scans the shared components the shell renders from apps/web. */
+@source "../../web/src/components/ui";
+@source "../../web/src/components/confirm-dialog.tsx";
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "id": "/",
+  "name": "Brownie",
+  "short_name": "Brownie",
+  "description": "Your Brownie servers in one app.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#15171A",
+  "theme_color": "#15171A"
+}

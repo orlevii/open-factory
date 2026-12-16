@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { trustedOrigins } from "../auth/origins.ts";
+import { ownOrigins } from "../auth/origins.ts";
 import { getUser } from "../auth/require-user.ts";
 
 const unauthorized = (reply: FastifyReply) =>
@@ -10,12 +10,12 @@ const forbidden = (reply: FastifyReply) =>
 
 /**
  * The one WebSocket upgrade check (spec §10, viewport spec §4.1), a `preValidation` hook: a browser's Origin must be
- * trusted, a client with no Origin must send a Bearer token, and the session must be a signed-in human's (`getUser`;
+ * one of the server's own (`ownOrigins`; client origins never open sockets), a client with no Origin must send a Bearer token, and the session must be a signed-in human's (`getUser`;
  * an agent's token is no session, so agents never pass). `untrustedOrigin` is the status an untrusted Origin gets:
  * 401 on `/api/ws`, 403 on the viewport route.
  */
 export function checkUpgrade(app: FastifyInstance, opts: { untrustedOrigin?: 401 | 403 } = {}) {
-  const allowed = new Set(trustedOrigins(app.config));
+  const allowed = new Set(ownOrigins(app.config));
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const origin = request.headers.origin;
     if (origin !== undefined && !allowed.has(origin))

@@ -175,3 +175,62 @@ describe("BROWNIE_TIMEZONE", () => {
     );
   });
 });
+
+describe("BROWNIE_CLIENT_ORIGINS", () => {
+  function issuesOf(env: Record<string, string>): string[] {
+    try {
+      loadConfig(env);
+    } catch (e) {
+      if (e instanceof ConfigError) return e.issues;
+      throw e;
+    }
+    throw new Error("loadConfig did not throw");
+  }
+
+  test.each([
+    [undefined, ["https://web.usebrownie.co"]],
+    ["none", []],
+    ["https://a.example, https://b.example:8443", ["https://a.example", "https://b.example:8443"]],
+    ["https://web.usebrownie.co/", ["https://web.usebrownie.co"]],
+  ])("%s reads as %j", (value, expected) => {
+    const env = value === undefined ? ok : { ...ok, BROWNIE_CLIENT_ORIGINS: value };
+    expect(loadConfig(env).clientOrigins).toEqual(expected);
+  });
+
+  test.each([
+    "http://a.example",
+    "https://a.example/path",
+    "https://a.example/?q=1",
+    "https://a.example/#x",
+    "https://u:p@a.example",
+    "not a url",
+    "https://a.example, none",
+    " , ",
+  ])("%j is refused at boot", (value) => {
+    expect(issuesOf({ ...ok, BROWNIE_CLIENT_ORIGINS: value }).join("\n")).toMatch(
+      /BROWNIE_CLIENT_ORIGINS/,
+    );
+  });
+
+  test("outside production http://localhost:5174 is accepted", () => {
+    expect(
+      loadConfig({ ...ok, BROWNIE_CLIENT_ORIGINS: "http://localhost:5174" }).clientOrigins,
+    ).toEqual(["http://localhost:5174"]);
+  });
+
+  test("in production http://localhost:5174 is refused", () => {
+    expect(
+      issuesOf({
+        ...ok,
+        NODE_ENV: "production",
+        BROWNIE_CLIENT_ORIGINS: "http://localhost:5174",
+      }).join("\n"),
+    ).toMatch(/BROWNIE_CLIENT_ORIGINS/);
+  });
+
+  test("outside production only localhost may use http", () => {
+    expect(issuesOf({ ...ok, BROWNIE_CLIENT_ORIGINS: "http://127.0.0.1:5174" }).join("\n")).toMatch(
+      /BROWNIE_CLIENT_ORIGINS/,
+    );
+  });
+});

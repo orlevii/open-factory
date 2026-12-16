@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, expectTypeOf, test } from "vitest";
 import {
   envelopeOf,
   frameToShellSchema,
@@ -34,6 +34,15 @@ describe("envelopes", () => {
       type: "route",
       path: "/inbox?x=1#y",
     });
+  });
+
+  test("a wrapped message is typed with its marker, version and payload", () => {
+    const sent = envelopeOf(SHELL_CONTRACT_VERSION, { type: "token", token: "t" });
+    expectTypeOf(sent).toEqualTypeOf<
+      { brownie: "shell"; v: number } & { type: "token"; token: string }
+    >();
+    expect(sent.brownie).toBe("shell");
+    expect(sent.token).toBe("t");
   });
 
   test("a message with an unknown type is ignored, not an error", () => {
@@ -137,6 +146,11 @@ describe("frame to shell", () => {
     });
   });
 
+  test("a ready whose min is above its version is refused", () => {
+    const msg = wrap({ type: "ready", contract: { version: 1, min: 2 } });
+    expect(parseEnvelope(msg, frameToShellSchema, 1)).toBeNull();
+  });
+
   test("a ready that still carries signedIn parses, and the field is dropped", () => {
     const msg = wrap({ type: "ready", signedIn: true, contract: { version: 1, min: 1 } });
     expect(parseEnvelope(msg, frameToShellSchema, 1)).toEqual({
@@ -188,6 +202,18 @@ describe("HTTP shapes", () => {
     expect(
       shellDiscoverySchema.safeParse({ ...discovery, contract: { version: 0, min: 1 } }).success,
     ).toBe(false);
+  });
+
+  test("a contract range whose min is above its version is not a Brownie server", () => {
+    expect(
+      shellDiscoverySchema.safeParse({ ...discovery, contract: { version: 1, min: 2 } }).success,
+    ).toBe(false);
+    expect(
+      shellDiscoverySchema.safeParse({ ...discovery, contract: { version: 2, min: 1 } }).success,
+    ).toBe(true);
+    expect(
+      shellDiscoverySchema.safeParse({ ...discovery, contract: { version: 2, min: 2 } }).success,
+    ).toBe(true);
   });
 
   test("unread is a whole number from 0", () => {

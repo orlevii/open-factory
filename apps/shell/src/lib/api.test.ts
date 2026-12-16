@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { claimCode, signOutRemote } from "./api.ts";
+import { claimCode, deletePush, signOutRemote, subscribePush, testPush } from "./api.ts";
 
 /** A fetch that answers every call with `answer()`. */
 const serving = (answer: () => Response | Promise<Response>) =>
@@ -118,5 +118,73 @@ describe("signOutRemote", () => {
       throw new TypeError("Failed to fetch");
     });
     await expect(signOutRemote("https://a.example", "t", f)).resolves.toBeUndefined();
+  });
+});
+
+describe("push calls", () => {
+  const REG = {
+    endpoint: "https://push.example/x",
+    keys: { p256dh: "p", auth: "a" },
+    deviceName: "Mac · Chrome",
+    timeZone: "Europe/Paris",
+  };
+
+  test("subscribePush reads only the id, leniently, and refuses anything else", async () => {
+    const ok = serving(() =>
+      Response.json({ id: "s1", endpoint: "x", extra: true }, { status: 201 }),
+    );
+    expect(await subscribePush("https://a.example", "t", REG, ok)).toBe("s1");
+    const [url, init] = ok.mock.calls[0] ?? [];
+    expect(String(url)).toBe("https://a.example/api/push/subscriptions");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer t");
+    expect(JSON.parse(String(init?.body))).toEqual(REG);
+    expect(
+      await subscribePush(
+        "https://a.example",
+        "t",
+        REG,
+        serving(() => Response.json({}, { status: 201 })),
+      ),
+    ).toBeNull();
+    expect(
+      await subscribePush(
+        "https://a.example",
+        "t",
+        REG,
+        serving(() => new Response(null, { status: 401 })),
+      ),
+    ).toBeNull();
+    const never = serving(() => Response.json({ id: "s1" }, { status: 201 }));
+    expect(await subscribePush("https://a.example/x", "t", REG, never)).toBeNull();
+    expect(never).not.toHaveBeenCalled();
+  });
+
+  test("deletePush encodes the id and swallows a failure", async () => {
+    const f = serving(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(deletePush("https://a.example", "t", "a/b", f)).resolves.toBeUndefined();
+    expect(String(f.mock.calls[0]?.[0])).toBe("https://a.example/api/push/subscriptions/a%2Fb");
+    expect(f.mock.calls[0]?.[1]).toMatchObject({
+      method: "DELETE",
+      credentials: "omit",
+      redirect: "error",
+    });
+  });
+
+  test.each([
+    [204, "sent"],
+    [404, "stopped"],
+    [410, "stopped"],
+    [502, "error"],
+  ] as const)("testPush: %s is %s", async (status, result) => {
+    expect(
+      await testPush(
+        "https://a.example",
+        "t",
+        "e",
+        serving(() => new Response(null, { status })),
+      ),
+    ).toBe(result);
   });
 });

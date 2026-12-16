@@ -27,6 +27,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { notify } from "@/components/ui/toaster";
+import { deviceName } from "@/features/notifications/device-name";
 import { STORE_REFUSED } from "~/copy.ts";
 import { type FrameBus, routeMessage } from "~/frames/bus.ts";
 import {
@@ -48,7 +49,9 @@ import { digitOfCode, isMacPlatform, workspaceForKey } from "~/lib/keys.ts";
 import { touchLru } from "~/lib/lru.ts";
 import { isPhoneNow } from "~/lib/phone.ts";
 import type { Store, Workspace } from "~/lib/store.ts";
+import { setBadgeFromStore } from "~/push/badge.ts";
 import { listenForWorkerOpen, openTarget } from "~/push/open-listener.ts";
+import { createPush, type PushDeps, type PushResult } from "~/push/subscriptions.ts";
 import type { createShellRouter } from "~/router.tsx";
 
 export type WorkspaceStatus =
@@ -83,6 +86,24 @@ export type WorkspacesState = {
   reloads: Record<string, number>;
   /** The phone's workspace switcher drawer is open (opened by its header or by the current frame's `open-switcher`). */
   switcherOpen: boolean;
+  /** The device switch (AppSettings.notifyDevice): this device notifies, for the workspaces that aren't muted. */
+  notifyDevice: boolean;
+  /** What the last push call did for each workspace (on, failed, …), for the Notifications sheet's rows. */
+  push: Record<string, PushResult>;
+};
+
+/** The Notifications UI's actions (Task 6's strip and sheet). Each resolves with a result per workspace it touched. */
+export type NotificationActions = {
+  /**
+   * Registers the workspaces' workers and reads their servers' keys ahead of a Turn on (call it when the strip or
+   * the sheet mounts), so the tap's first async step is the browser's `subscribe` (Safari's rule).
+   */
+  prepare(): Promise<void>;
+  /** The Turn on tap: the one permission prompt, from the current workspace's subscribe; then the others. */
+  turnOn(): Promise<Record<string, PushResult>>;
+  /** The device switch: on subscribes every workspace that isn't muted, off unsubscribes all (mutes kept). */
+  setDevice(on: boolean): Promise<Record<string, PushResult>>;
+  sendTest(host: string): Promise<"sent" | "stopped" | "error">;
 };
 
 export type WorkspacesActions = {
@@ -108,6 +129,7 @@ export type WorkspacesActions = {
   reload(host: string): void;
   /** Opens again the sign-in popup this workspace last asked for (Try again after a blocked popup). */
   retryPopup(host: string): void;
+  notifications: NotificationActions;
   /** Closes this workspace's sign-in popup and stops waiting for it (the trust bar's Cancel). */
   cancelPopup(host: string): void;
   setSwitcherOpen(open: boolean): void;
@@ -282,6 +304,7 @@ export function WorkspacesProvider({
   shellOrigin = window.location.origin,
   fetch: fetchImpl,
   discover = discoverServer,
+  push: pushOverrides,
   children,
 }: {
   store: Store;
@@ -291,8 +314,10 @@ export function WorkspacesProvider({
   shellOrigin?: string;
   /** For tests: the shell's calls with a bearer (sign-out, the unread poll). */
   fetch?: typeof fetch;
-  /** For tests: discovery, for `recheck`. */
+  /** For tests: discovery, for `recheck` and the servers' push keys. */
   discover?: typeof discoverServer;
+  /** For tests: the push subscriptions' browser side (the service worker container, the permission). */
+  push?: Partial<Pick<PushDeps, "container" | "permission" | "badge">>;
   children: ReactNode;
 }) {
   // The list lives in state for rendering and in a ref for the actions and the message handler, which run outside
@@ -397,6 +422,65 @@ export function WorkspacesProvider({
       return next ? persist(() => store.put(next)) : Promise.resolve();
     },
     [persist, setList, setPending, store],
+  );
+
+  // Push per workspace (spec §9.1): each workspace's subscription, made with its own server's key (from its
+  // discovery) and registered with that server only. Records change through `update`, so memory and the store agree.
+  const [notifyDevice, setNotifyDevice] = useState(false);
+  const [pushResults, setPushResults] = useState<Record<string, PushResult>>({});
+  // The overrides are a test's, fixed for the provider's life.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: pushOverrides is read once
+  const push = useMemo(
+    () =>
+      createPush({
+        container: () =>
+          typeof navigator !== "undefined" && "serviceWorker" in navigator
+            ? navigator.serviceWorker
+            : undefined,
+        fetch: bearerFetch,
+        permission: () =>
+          typeof Notification === "undefined" ? "unsupported" : Notification.permission,
+        keyOf: async (ws) => {
+          const found = await discover(ws.origin);
+          return found.kind === "ok" ? found.info.push.key : null;
+        },
+        patch: update,
+        settings: store,
+        deviceName,
+        timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+        badge: () => setBadgeFromStore(store),
+        ...pushOverrides,
+      }),
+    [bearerFetch, discover, store, update],
+  );
+  /** Records what a push call did, and the device switch as stored now. */
+  const pushDone = useCallback(
+    (results: Record<string, PushResult>) => {
+      setPushResults((prev) => ({ ...prev, ...results }));
+      store
+        .app()
+        .then((app) => setNotifyDevice(app.notifyDevice))
+        .catch(() => {});
+    },
+    [store],
+  );
+  useEffect(() => {
+    store
+      .app()
+      .then((app) => setNotifyDevice(app.notifyDevice))
+      .catch(() => {});
+  }, [store]);
+  /** A workspace stored or signed in again: subscribed silently when the device is on (design §7.2). */
+  const pushAdded = useCallback(
+    (host: string) => {
+      const ws = listRef.current.find((w) => w.host === host);
+      if (!ws || ws.pushSubscriptionId !== null) return;
+      push
+        .added(ws)
+        .then((result) => pushDone({ [host]: result }))
+        .catch(() => {});
+    },
+    [push, pushDone],
   );
 
   /** The host the URL names right now (read from the history, not from the last render). */
@@ -509,11 +593,14 @@ export function WorkspacesProvider({
       setList((list) => [...list.filter((w) => w.host !== host), record].sort(byOrder));
       setStatusOf(host, "ready");
       // It stays in memory and works until the app closes; a refused write is said once, not left silent.
-      return persist(() => store.put(record)).catch(() => {
-        notify({ id: "store-refused", text: STORE_REFUSED });
-      });
+      return persist(() => store.put(record)).then(
+        () => pushAdded(host),
+        () => {
+          notify({ id: "store-refused", text: STORE_REFUSED });
+        },
+      );
     },
-    [persist, setList, setPending, setStatusOf, store],
+    [persist, pushAdded, setList, setPending, setStatusOf, store],
   );
 
   // Leaving the pending add's URL (a switch, `/add`, Back) discards it.
@@ -533,7 +620,19 @@ export function WorkspacesProvider({
   const ioFor = (host: string, bus: FrameBus): SessionIO => ({
     bus,
     saveToken: (token) => {
-      if (!isPending(host)) return update(host, { token });
+      if (!isPending(host)) {
+        const before = findNow(host);
+        return update(host, { token }).then(() => {
+          // Signed in again: subscribed silently when the device is on. Signed out: the server's row went with the
+          // session, and the browser's subscription goes too (no subscription that nothing pushes to).
+          if (token !== null) pushAdded(host);
+          else if (before?.pushSubscriptionId)
+            push
+              .unsubscribeWorkspace({ ...before, token: null })
+              .then(() => pushDone({ [host]: "signed-out" }))
+              .catch(() => {});
+        });
+      }
       // The pending add's first signed-in stores it; a signed-out has nothing to drop.
       return token === null ? Promise.resolve() : promote(host, token);
     },
@@ -688,6 +787,7 @@ export function WorkspacesProvider({
               [...list.filter((w) => w.host !== record.host), record].sort(byOrder),
             ),
           );
+          pushAdded(record.host);
         } else {
           // Stored on its first signed-in. Known before the URL names it, or the route reads "nothing here" for
           // a render (and the history listener would discard it).
@@ -714,8 +814,16 @@ export function WorkspacesProvider({
         } finally {
           removing.current.delete(host);
         }
-        // Removing signs this device's session out on the server (spec §4.5); the record is gone either way.
-        const signedOut = ws?.token ? signOutRemote(ws.origin, ws.token, bearerFetch) : undefined;
+        // Removing ends its notifications (its subscription on the server and in the browser, then its worker) and
+        // signs this device's session out on the server (spec §4.5, §9.1); the record is gone either way. The
+        // subscription goes first: deleting it needs the session.
+        const signedOut = ws
+          ? push
+              .remove(ws)
+              .catch(() => {})
+              .then(() => (ws.token ? signOutRemote(ws.origin, ws.token, bearerFetch) : undefined))
+          : undefined;
+        setPushResults(({ [host]: _p, ...rest }) => rest);
         // `/` opens the first remaining workspace, or first run.
         if (wasCurrent) await router.navigate({ to: "/", replace: true });
         await signedOut;
@@ -728,6 +836,11 @@ export function WorkspacesProvider({
         buses.current.get(host)?.post({ type: "sign-out" });
         if (popupRef.current?.host === host) endPopup();
         if (ws.token === null) return;
+        // Its notifications end with the session (design §10): the subscription goes first, while the token works.
+        if (ws.pushSubscriptionId !== null) {
+          await push.unsubscribeWorkspace(ws).catch(() => {});
+          pushDone({ [host]: "signed-out" });
+        }
         await Promise.all([
           update(host, { token: null }),
           signOutRemote(ws.origin, ws.token, bearerFetch),
@@ -744,6 +857,12 @@ export function WorkspacesProvider({
       },
       async setMuted(host, muted) {
         await update(host, { muted });
+        // Mute = no subscription (spec §9.1): muting removes it on the server and in the browser; unmuting
+        // subscribes again when the device is on.
+        const ws = find(host);
+        if (!ws) return;
+        if (muted) await push.mute(ws);
+        pushDone({ [host]: muted ? "muted" : await push.unmute(ws) });
       },
       async recheck(host) {
         const ws = findNow(host);
@@ -816,6 +935,41 @@ export function WorkspacesProvider({
         setPopupFlag(host, null);
       },
       setSwitcherOpen,
+      notifications: {
+        prepare: () => push.prepare(listRef.current),
+        turnOn() {
+          // No await before push.turnOn: its first step is the browser's subscribe, in the tap.
+          const list = listRef.current;
+          const here = hostInUrl();
+          const current = list.find((w) => w.host === here) ?? list[0];
+          if (!current) return Promise.resolve({});
+          const run = push.turnOn(
+            current,
+            list.filter((w) => w !== current),
+          );
+          void run.then(pushDone, () => {});
+          return run;
+        },
+        setDevice(on) {
+          const list = listRef.current;
+          const here = hostInUrl();
+          // The current workspace first: turning on may prompt, and its subscribe is the one that asks.
+          const ordered = [
+            ...list.filter((w) => w.host === here),
+            ...list.filter((w) => w.host !== here),
+          ];
+          const run = push.setDevice(on, ordered);
+          void run.then(pushDone, () => {});
+          return run;
+        },
+        async sendTest(host) {
+          const ws = find(host);
+          if (!ws) return "error";
+          const sent = await push.sendTest(ws);
+          if (sent === "stopped") pushDone({ [host]: "failed" });
+          return sent;
+        },
+      },
       setPolledUnread(host, count) {
         // A live frame (or one mounting) speaks for itself, and only a stored workspace is counted.
         if (liveRef.current.includes(host) || buses.current.has(host) || !find(host)) return;
@@ -842,6 +996,9 @@ export function WorkspacesProvider({
     isPending,
     openPopup,
     persist,
+    push,
+    pushAdded,
+    pushDone,
     router,
     setList,
     setPending,
@@ -913,6 +1070,8 @@ export function WorkspacesProvider({
         serverVersion,
         reloads: frames.reloads,
         switcherOpen,
+        notifyDevice,
+        push: pushResults,
         ...popupState,
       },
       actions,
@@ -927,6 +1086,8 @@ export function WorkspacesProvider({
       titles,
       serverVersion,
       switcherOpen,
+      notifyDevice,
+      pushResults,
       popupState,
       actions,
       shellOrigin,

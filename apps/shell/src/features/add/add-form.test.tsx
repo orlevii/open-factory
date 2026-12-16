@@ -33,6 +33,8 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
     serverVersion: {},
     reloads: {},
     switcherOpen: false,
+    notifyDevice: false,
+    push: {},
   },
   actions: {
     open: () => {},
@@ -47,6 +49,12 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
     retryPopup: () => {},
     cancelPopup: () => {},
     setSwitcherOpen: () => {},
+    notifications: {
+      prepare: async () => {},
+      turnOn: async () => ({}),
+      setDevice: async () => ({}),
+      sendTest: async () => "error",
+    },
     setPolledUnread: () => {},
     markSignedOut: async () => {},
   },

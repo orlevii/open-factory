@@ -4,6 +4,7 @@
  * bearer is for that origin and nothing else.
  */
 import { shellClaimResponseSchema, shellUnreadSchema } from "@brownie/shared";
+import { z } from "zod";
 import { onOrigin } from "./origin.ts";
 
 const UNREAD_TIMEOUT_MS = 10_000;
@@ -113,5 +114,96 @@ export async function signOutRemote(
     });
   } catch {
     // Offline, a timeout, or the server is gone.
+  }
+}
+
+const PUSH_TIMEOUT_MS = 10_000;
+
+/** A bearer call's init: no cookies, no referrer, no redirect followed, no cache, and a time limit. */
+function bearerInit(token: string, method: string, body?: unknown): RequestInit {
+  return {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    credentials: "omit",
+    // The bearer is for this origin only: a redirect is a failure, never followed.
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
+    signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
+  };
+}
+
+/** What the shell registers for a workspace: the browser's subscription, and how Settings names this device. */
+export type PushRegistration = {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  deviceName: string;
+  timeZone: string;
+};
+
+/** Only the id is read from the answer (R28: leniently; the rest is the server's). */
+const pushCreatedSchema = z.object({ id: z.string().min(1).max(200) });
+
+/**
+ * `POST <origin>/api/push/subscriptions` with the bearer: the server's id for this subscription, or null for any
+ * failure. Nothing about the request (the endpoint, the keys) is logged or put in an error.
+ */
+export async function subscribePush(
+  origin: string,
+  token: string,
+  body: PushRegistration,
+  fetchImpl: typeof fetch,
+): Promise<string | null> {
+  const url = onOrigin(origin, "/api/push/subscriptions");
+  if (url === null) return null;
+  try {
+    const res = await fetchImpl(url.href, bearerInit(token, "POST", body));
+    if (res.status !== 201 && res.status !== 200) return null;
+    const parsed = pushCreatedSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data.id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `DELETE <origin>/api/push/subscriptions/:id` with the bearer. Errors are swallowed: the caller drops it anyway. */
+export async function deletePush(
+  origin: string,
+  token: string,
+  id: string,
+  fetchImpl: typeof fetch,
+): Promise<void> {
+  const url = onOrigin(origin, `/api/push/subscriptions/${encodeURIComponent(id)}`);
+  if (url === null) return;
+  try {
+    await fetchImpl(url.href, bearerInit(token, "DELETE"));
+  } catch {
+    // Offline, a timeout, or the session is gone (and the row with it).
+  }
+}
+
+/**
+ * `POST <origin>/api/push/test` for this browser's endpoint. "stopped": the server no longer holds it (404, or 410
+ * when the push service dropped it); "error": anything else.
+ */
+export async function testPush(
+  origin: string,
+  token: string,
+  endpoint: string,
+  fetchImpl: typeof fetch,
+): Promise<"sent" | "stopped" | "error"> {
+  const url = onOrigin(origin, "/api/push/test");
+  if (url === null) return "error";
+  try {
+    const res = await fetchImpl(url.href, bearerInit(token, "POST", { endpoint }));
+    if (res.status === 204 || res.status === 200) return "sent";
+    if (res.status === 404 || res.status === 410) return "stopped";
+    return "error";
+  } catch {
+    return "error";
   }
 }

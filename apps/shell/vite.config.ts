@@ -2,10 +2,11 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { pwaIcons } from "../web/vite/pwa-icons.ts";
 import { shellHeaders } from "./vite/headers-plugin.ts";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), shellHeaders()],
+  plugins: [react(), tailwindcss(), shellHeaders(), pwaIcons()],
   resolve: {
     alias: {
       // apps/web's source, so its files keep resolving their own `@/…` imports. What the shell may

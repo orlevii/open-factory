@@ -57,6 +57,7 @@ async function dto(app: FastifyInstance, db: Db, viewer: Viewer): Promise<TeamSe
       ? (await hiddenOwnerLabels(db, viewer, [s.updatedBy])).get(s.updatedBy)
       : undefined;
   return {
+    name: s.name,
     warmWindowMinutes: s.warmWindowMinutes,
     loopGuardMessages: s.loopGuardMessages,
     loopGuardWindowMinutes: s.loopGuardWindowMinutes,

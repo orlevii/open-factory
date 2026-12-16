@@ -271,7 +271,7 @@ export const updateTeamSettingsToolSchema = z.strictObject({
   patch: z
     .record(z.string(), z.unknown())
     .describe(
-      "Settings to change, any of: warmWindowMinutes, loopGuardMessages, loopGuardWindowMinutes (whole numbers; the sentence of a refused one names its range). Others are left alone.",
+      "Settings to change, any of: name (the team's display name, up to 40 characters; empty resets it to Brownie), warmWindowMinutes, loopGuardMessages, loopGuardWindowMinutes (the last three whole numbers; the sentence of a refused one names its range). Others are left alone.",
     ),
 });
 

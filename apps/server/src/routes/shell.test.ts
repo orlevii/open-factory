@@ -104,3 +104,19 @@ test("unread is the same number as the inbox's", async () => {
   expect(res.json()).toEqual({ count: inbox.json().count });
   expect(res.json()).not.toHaveProperty("byAgent");
 });
+
+test("discovery carries the saved team name, and Brownie when empty", async () => {
+  const or = await signUp(t.app, { handle: "namer" });
+  const actor: Actor = { kind: "human", id: or.user.id, ref: testRef(or.user.id), handle: "namer" };
+  const nameOf = async () => shellDiscoverySchema.parse((await discover()).json()).team.name;
+  try {
+    await t.app.teamSettings.update({ name: " mindmount " }, or.user.id, actor);
+    expect(await nameOf()).toBe("mindmount");
+    await t.app.teamSettings.update({ name: "   " }, or.user.id, actor);
+    expect(await nameOf()).toBe("Brownie");
+    await t.app.teamSettings.update({ name: "" }, or.user.id, actor);
+    expect(await nameOf()).toBe("Brownie");
+  } finally {
+    await t.app.teamSettings.update({ name: "" }, or.user.id, actor);
+  }
+});

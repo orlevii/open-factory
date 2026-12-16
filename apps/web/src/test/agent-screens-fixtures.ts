@@ -133,6 +133,7 @@ export interface World {
 }
 
 export const teamSettings = (o: Partial<TeamSettingsDto> = {}): TeamSettingsDto => ({
+  name: "",
   warmWindowMinutes: 60,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,

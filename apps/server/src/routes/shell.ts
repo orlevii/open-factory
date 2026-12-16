@@ -1,4 +1,5 @@
 import {
+  displayTeamName,
   SHELL_CONTRACT_MIN,
   SHELL_CONTRACT_VERSION,
   shellDiscoverySchema,
@@ -12,12 +13,16 @@ import { vapidKeys } from "../push/vapid.ts";
 import { BROWNIE_VERSION } from "../version.ts";
 
 /** The team's name and icons as the shell shows them (spec §4.4). Icons are absolute URLs, or null for the default. */
-export function teamIdentity(_app: FastifyInstance): {
+export function teamIdentity(app: FastifyInstance): {
   name: string;
   iconUrl: string | null;
   maskableIconUrl: string | null;
 } {
-  return { name: "Brownie", iconUrl: null, maskableIconUrl: null };
+  return {
+    name: displayTeamName(app.teamSettings.get().name),
+    iconUrl: null,
+    maskableIconUrl: null,
+  };
 }
 
 /**

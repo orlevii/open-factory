@@ -26,6 +26,7 @@ test("GET returns only the operating settings", async () => {
   expect(r.statusCode).toBe(200);
   expect(Object.keys(r.json()).sort()).toEqual(
     [
+      "name",
       "warmWindowMinutes",
       "loopGuardMessages",
       "loopGuardWindowMinutes",
@@ -48,6 +49,34 @@ test("PATCH saves, publishes settings_changed and names the editor by handle", a
   const got = (await call("GET")).json() as TeamSettingsDto;
   expect(got).toMatchObject({ warmWindowMinutes: 120, updatedBy: "@or" });
   expect(typeof got.updatedAt).toBe("string");
+});
+
+test("PATCH name is saved and returned", async () => {
+  const r = await call("PATCH", { name: " mindmount " });
+  expect(r.statusCode).toBe(200);
+  expect(r.json()).toMatchObject({ name: "mindmount", updatedBy: "@or" });
+  expect((await call("GET")).json().name).toBe("mindmount");
+  expect((await h.reopen()).app.teamSettings.get().name).toBe("mindmount");
+  const reset = await call("PATCH", { name: "" });
+  expect(reset.statusCode).toBe(200);
+  expect(reset.json().name).toBe("");
+});
+
+test("PATCH of the name publishes settings_changed", async () => {
+  const frames: ServerMessage[] = [];
+  h.app.bus.subscribeAll((m) => frames.push(m));
+  expect((await call("PATCH", { name: "mindmount" })).statusCode).toBe(200);
+  expect(frames).toContainEqual({ type: "settings_changed" });
+});
+
+test("PATCH name of 41 characters is 400 invalid_settings with fields.name", async () => {
+  const r = await call("PATCH", { name: "x".repeat(41) });
+  expect(r.statusCode).toBe(400);
+  expect(r.json().error).toMatchObject({
+    code: "invalid_settings",
+    fields: { name: "Use 40 characters or fewer." },
+  });
+  expect((await call("GET")).json().name).toBe("");
 });
 
 test("PATCH of one key keeps the other, and both survive a restart", async () => {

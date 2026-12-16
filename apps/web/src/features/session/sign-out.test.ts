@@ -4,6 +4,8 @@ import { authClient } from "@/lib/auth-client";
 import { frameToken, setFrameToken } from "@/lib/auth-transport";
 import { createQueryClient } from "@/lib/query-client";
 import { refreshSession } from "@/lib/session";
+import { signedUrl } from "@/lib/signed-url";
+import { mintLinks, mintRequests } from "@/test/fake-links";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice } from "@/test/render-app";
@@ -68,4 +70,22 @@ test.each([
   await expect(signOut(createQueryClient({ queries: { retry: false } }))).resolves.toBe(false);
   expect(signedOutSent(shell)).toBe(false);
   expect(frameToken()).toBe("shell-tok");
+});
+
+test("a link minted before sign-out isn't reused for the next person: a new mint request goes out", async () => {
+  const qc = createQueryClient({ queries: { retry: false } });
+  const api = mockApi({
+    "POST /api/links": mintLinks(),
+    "GET /api/me": () => json({ error: { code: "unauthorized", message: "no" } }, 401),
+  });
+  const path = "/api/agents/a/avatar.svg?v=1";
+  const alices = await signedUrl(path);
+  expect(await signedUrl(path)).toBe(alices);
+  expect(mintRequests(api.calls)).toHaveLength(1);
+
+  await signOut(qc);
+
+  const bobs = await signedUrl(path);
+  expect(bobs).not.toBe(alices);
+  expect(mintRequests(api.calls)).toEqual([[path], [path]]);
 });

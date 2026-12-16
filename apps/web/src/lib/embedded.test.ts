@@ -1,6 +1,8 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { mintLinks, mintRequests } from "@/test/fake-links";
 import { discovery, env, fakeFrame, SHELL, shellState } from "@/test/fake-shell";
+import { mockApi } from "@/test/mock-api";
 import { frameToken } from "./auth-transport";
 import {
   EMBED_STORAGE_KEY,
@@ -15,6 +17,7 @@ import {
   useEmbeddedSend,
   waitForShellState,
 } from "./embedded";
+import { signedUrl } from "./signed-url";
 
 function memoryStorage(entries: Record<string, string> = {}): Storage {
   const m = new Map(Object.entries(entries));
@@ -288,4 +291,17 @@ test.each([
   ["a pathname over the cap: nothing", `/${long(2048)}?q=1`, null],
 ])("routePathOf: %s", (_, href, expected) => {
   expect(routePathOf(href)).toBe(expected);
+});
+
+test("a token for another session drops the links minted for the last; the same token keeps them", async () => {
+  const api = mockApi({ "POST /api/links": mintLinks() });
+  const { win, receive } = fakeFrame();
+  startEmbedded({ shellOrigin: SHELL, v: 1 }, discovery, win);
+  receive(env({ type: "token", token: "alice-tok" }));
+  const first = await signedUrl("/api/agents/a/avatar.svg?v=1");
+  receive(env({ type: "token", token: "alice-tok" }));
+  expect(await signedUrl("/api/agents/a/avatar.svg?v=1")).toBe(first);
+  receive(env({ type: "token", token: "bob-tok" }));
+  expect(await signedUrl("/api/agents/a/avatar.svg?v=1")).not.toBe(first);
+  expect(mintRequests(api.calls)).toHaveLength(2);
 });

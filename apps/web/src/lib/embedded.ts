@@ -17,6 +17,7 @@ import {
 } from "@brownie/shared";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { frameToken, setFrameEmbedded, setFrameToken } from "./auth-transport";
+import { clearSignedUrls } from "./signed-url";
 
 /** sessionStorage key for the candidate (`{ shellOrigin, v }`), so an in-frame reload stays embedded. */
 export const EMBED_STORAGE_KEY = "bwn-embed";
@@ -160,6 +161,8 @@ export function startEmbedded(
       for (const l of listeners) l();
     } else if (msg.type === "token") {
       // The frame's requests carry it from now on (lib/auth-transport.ts).
+      // A different token is a different session: links minted for the last one are never reused.
+      if (msg.token !== frameToken()) clearSignedUrls();
       setFrameToken(msg.token);
     }
     for (const h of handlers.get(msg.type) ?? []) h(msg);
@@ -380,6 +383,7 @@ export function reportSessionCheck(signedIn: boolean): void {
     return;
   }
   setFrameToken(null);
+  clearSignedUrls();
   c.send({ type: "signed-out" });
 }
 
@@ -389,6 +393,8 @@ export function reportSessionCheck(signedIn: boolean): void {
  */
 export const handOffSignIn = {
   onSuccess(ctx: { response: Response }): void {
+    // A new session: links minted for the one before are never reused.
+    clearSignedUrls();
     const token = ctx.response.headers.get("set-auth-token");
     const c = embeddedController();
     if (!token || !c) return;
@@ -400,6 +406,7 @@ export const handOffSignIn = {
 /** After a sign-out's server call: the frame drops its token and, when embedded, tells the shell. */
 export function reportSignedOut(): void {
   setFrameToken(null);
+  clearSignedUrls();
   embeddedController()?.send({ type: "signed-out" });
 }
 

@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { deviceName, labelDevices, lastNotifiedLabel } from "./device-name";
+import { deviceName, labelDevices } from "./device-name";
+import { lastNotifiedLabel } from "./last-notified";
 
 const ANDROID =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";

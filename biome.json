@@ -79,9 +79,10 @@
                       "!@/components/field-note",
                       "!@/lib/utils",
                       "!@/hooks/use-long-press-menu",
+                      "!@/features/notifications/device-name",
                       "!@/tokens.css"
                     ],
-                    "message": "The shell imports from apps/web only its UI components, the confirm dialog, the brand wordmark and the form field components, @/lib/utils, the long-press menu hook and the tokens (plan: how the shell shares apps/web's UI). Shell code goes in ~/."
+                    "message": "The shell imports from apps/web only its UI components, the confirm dialog, the brand wordmark and the form field components, @/lib/utils, the long-press menu hook, the device name a push subscription is registered with, and the tokens (plan: how the shell shares apps/web's UI). Shell code goes in ~/."
                   },
                   {
                     "group": ["**/web/src/**"],

@@ -1,5 +1,6 @@
 import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { openStore } from "~/lib/store.ts";
 import { fromFrame, msg, post, resetDb, setupShell, workspace } from "~/test-shell.tsx";
 import { UNREAD_MIN_GAP_MS, UNREAD_POLL_MS } from "./unread.ts";
 
@@ -203,6 +204,69 @@ describe("the app badge and the title", () => {
     post(msg("ready", { contract: { version: 1, min: 1 } }), fromFrame(A));
     post(msg("unread", { count: 3 }), fromFrame(A));
     await waitFor(() => expect(setAppBadge).toHaveBeenLastCalledWith(5));
+  });
+
+  // One source of truth (spec §8.5): every count the page learns is stored, and the page sets the badge from the
+  // same stored sum as the workers.
+  test("a count read in the frame clears what a push left, and a later mute doesn't bring it back", async () => {
+    const setAppBadge = vi.fn(async (_n?: number) => {});
+    const clearAppBadge = vi.fn(async () => {});
+    Object.assign(nav, { setAppBadge, clearAppBadge });
+    // A push left A at 5 while the app was closed (the worker stored it).
+    const seed = await openStore();
+    await seed.put(A);
+    await seed.setUnread("a.example", 5);
+    seed.close();
+    const f = unreadServer({ "b.example": 0 });
+    const { value, store } = await setupShell("/w/a.example/", [A, B], undefined, f);
+    await waitFor(() => expect(setAppBadge).toHaveBeenLastCalledWith(5));
+    expect(value().state.unread["a.example"]).toBe(5);
+    // The person reads everything in A's frame.
+    post(msg("ready", { contract: { version: 1, min: 1 } }), fromFrame(A));
+    post(msg("unread", { count: 0 }), fromFrame(A));
+    await waitFor(async () => expect((await store.unreadAll())["a.example"]).toBe(0));
+    await waitFor(() =>
+      expect(clearAppBadge.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+        setAppBadge.mock.invocationCallOrder.at(-1) ?? 0,
+      ),
+    );
+    setAppBadge.mockClear();
+    await act(() => value().actions.setMuted("b.example", true));
+    expect(setAppBadge).not.toHaveBeenCalled();
+    expect((await store.unreadAll())["a.example"]).toBe(0);
+  });
+
+  test("a polled count and a pushed count add up in the badge", async () => {
+    const setAppBadge = vi.fn(async (_n?: number) => {});
+    const clearAppBadge = vi.fn(async () => {});
+    Object.assign(nav, { setAppBadge, clearAppBadge });
+    // A push said A has 1 unread (the worker stored it); the poll says B has 3.
+    const seed = await openStore();
+    await seed.put(A);
+    await seed.setUnread("a.example", 1);
+    seed.close();
+    const f = unreadServer({ "b.example": 3 });
+    const { store } = await setupShell("/w/a.example/", [A, B], undefined, f);
+    await waitFor(async () => expect((await store.unreadAll())["b.example"]).toBe(3));
+    await waitFor(() => expect(setAppBadge).toHaveBeenLastCalledWith(4));
+    await waitFor(() => expect(document.title).toBe("(4) Team a.example"));
+  });
+
+  test("a count for a workspace removed meanwhile is never stored again", async () => {
+    let release = () => {};
+    const f = vi.fn<typeof fetch>(async (url) =>
+      String(url).includes("/api/shell/unread")
+        ? new Promise<Response>((resolve) => {
+            release = () => resolve(Response.json({ count: 6 }));
+          })
+        : new Response(null, { status: 204 }),
+    );
+    const { value, store } = await setupShell("/w/a.example/", [A, B], undefined, f);
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    await act(() => value().actions.remove("b.example"));
+    await act(async () => release());
+    await act(async () => {});
+    expect(await store.unreadAll()).toEqual({});
   });
 
   test("a refused badge is ignored", async () => {

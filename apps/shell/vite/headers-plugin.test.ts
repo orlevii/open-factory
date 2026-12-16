@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { pagesHeaders } from "./headers-plugin.ts";
+import { pagesHeaders, shellHeaders } from "./headers-plugin.ts";
 
 /**
  * The headers Cloudflare Pages sends for a path, per its documented `_headers` rules: every matching rule
@@ -51,5 +51,33 @@ describe("dist/_headers caching", () => {
   test("every path keeps the CSP", () => {
     for (const path of ["/", "/w/a.example/inbox", "/assets/index-abc123.js"])
       expect(served(file, path)["content-security-policy"]).toContain("script-src 'self'");
+  });
+});
+
+describe("vite preview", () => {
+  type Middleware = (
+    req: { url?: string },
+    res: { setHeader: (k: string, v: string) => void },
+    next: () => void,
+  ) => void;
+
+  function previewHeaders(url: string): Record<string, string> {
+    let middleware: Middleware | undefined;
+    const plugin = shellHeaders();
+    const hook = plugin.configurePreviewServer as (server: unknown) => void;
+    hook({ middlewares: { use: (fn: Middleware) => (middleware = fn) } });
+    const out: Record<string, string> = {};
+    middleware?.({ url }, { setHeader: (k, v) => (out[k.toLowerCase()] = v) }, () => {});
+    return out;
+  }
+
+  test("the worker script is never cached, and keeps the CSP", () => {
+    const headers = previewHeaders("/sw.js?v=b1");
+    expect(headers["cache-control"]).toBe("no-store");
+    expect(headers["content-security-policy"]).toContain("script-src 'self'");
+  });
+
+  test("other files keep the preview server's caching", () => {
+    expect(previewHeaders("/assets/index-abc123.js")["cache-control"]).toBeUndefined();
   });
 });

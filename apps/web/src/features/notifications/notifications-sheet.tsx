@@ -13,7 +13,8 @@ import type { BodyProps } from "@/features/sheets/sheet-bodies";
 import { apiFetch } from "@/lib/api-fetch";
 import { openAddToHome } from "../install/install-state";
 import { pushDevicesQueryOptions } from "./api";
-import { deviceName, labelDevices, lastNotifiedLabel } from "./device-name";
+import { deviceName, labelDevices } from "./device-name";
+import { lastNotifiedLabel } from "./last-notified";
 import {
   type PushState,
   sendTest,

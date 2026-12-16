@@ -1,4 +1,4 @@
-import { ago } from "@/features/settings/shared";
+// No imports beyond the install state: the Brownie app (apps/shell) names its devices with this too.
 import { iosVersion, isStandalone } from "../install/install-state";
 
 type Hints = { model?: string; mobile?: boolean; formFactors?: string[] };
@@ -53,11 +53,4 @@ export function labelDevices<T extends { deviceName: string }>(
     seen.set(d.deviceName, n);
     return { ...d, label: n === 1 ? d.deviceName : `${d.deviceName} (${n})` };
   });
-}
-
-const WEEK = 7 * 86_400_000;
-export function lastNotifiedLabel(iso: string | null, now = Date.now()): string {
-  if (iso === null) return "Not notified yet";
-  if (now - new Date(iso).getTime() < WEEK) return `Last notified ${ago(iso, now)}`;
-  return `Last notified ${new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
 }

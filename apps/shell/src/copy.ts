@@ -85,6 +85,8 @@ export const RAIL = {
 
 /** The app menu (design §2.5, §11): the rail's App settings and the phone switcher's footer. */
 export const APP_MENU = {
+  notifications: "Notifications",
+  notificationsState: { on: "On", off: "Off", blocked: "Blocked", installFirst: "Install first" },
   theme: "Theme",
   system: "System",
   light: "Light",
@@ -92,6 +94,80 @@ export const APP_MENU = {
   install: "Install app",
   about: "About",
   version: (app: string, contract: number) => `Brownie app ${app} · contract ${contract}`,
+} as const;
+
+/** The notify strip over the current frame (design §7.2, §11). */
+export const NOTIFY_STRIP = {
+  ask: (name: string) => `Get notified when agents need you in ${name}?`,
+  turnOn: "Turn on",
+  notNow: "Not now",
+  /** In the browser on iOS, which only allows notifications for the installed app. */
+  installFirst: "Install the app to get notifications.",
+  install: "Install",
+} as const;
+
+/**
+ * The iPhone "Add to Home Screen" how-to (the PWA design's sheet, reused): opened by the strip's Install where the
+ * browser offered no install prompt, and by the Notifications sheet's "Show me how". Rows 1 and 2 are apps/web's
+ * wording; row 3 is CPO-approved new (iOS gives the Home Screen app its own storage, so the server list is empty).
+ */
+export const ADD_TO_HOME = {
+  title: "Add to Home Screen",
+  description: "Three steps in Safari.",
+  steps: [
+    {
+      title: "Tap Share",
+      body: "In Safari, the square with an arrow, at the bottom of the screen.",
+    },
+    { title: "Choose Add to Home Screen", body: "Scroll down in the list if you don't see it." },
+    {
+      title: "Open Brownie from your Home Screen",
+      body: "It starts empty: add your servers again, then turn on Notifications.",
+    },
+  ],
+  done: "Done",
+} as const;
+
+/** The Notifications sheet (design §7.3, §11). The device help lines are the PWA design's wording. */
+export const NOTIFICATIONS = {
+  title: "Notifications",
+  device: "This device",
+  deviceSwitch: "Notify on this device",
+  workspaces: "Workspaces",
+  sendTest: "Send a test",
+  mutedNote: "Muted workspaces don't send notifications or add to the badge.",
+  whatYouGet: "What you get",
+  whatYouGetBody:
+    "Who needs you and how many, never what they wrote. Nothing for what you have open in front of you.",
+  help: {
+    off: "Get a notification when an agent writes to you or something needs you, even when Brownie is closed.",
+    on: "On for this device.",
+    blocked:
+      "Blocked in your browser. Allow notifications for Brownie, then come back: this updates by itself.",
+    blockedWhere: {
+      ios: "Settings › Notifications › Brownie.",
+      android: "Site settings › Notifications.",
+      desktop: "Use the icon at the left of the address bar.",
+    },
+    installFirst: "iPhone only allows notifications for apps on the Home Screen.",
+    unsupported: {
+      insecure: "Notifications need a secure (https) connection.",
+      "old-ios": "Update to iOS 16.4 or later to get notifications.",
+      "no-push": "This browser can't send notifications.",
+    },
+  },
+  // NEW: needs CPO OK (in neither design §11 nor the PWA design's help lines as the shell uses them; the first
+  // three are the PWA design's own wording, kept so the two UIs read alike).
+  turningOn: "Turning on…",
+  failed: "Couldn't turn on notifications. Try again.",
+  sending: "Sending…",
+  testSent: "Sent. Nothing arrived? Check your device's notification settings.",
+  testFailed: "Couldn't send the test. Try again.",
+  /** The help line's button on iOS in the browser; it opens ADD_TO_HOME's drawer. CPO-approved new. */
+  showMeHow: "Show me how",
+  // NEW: needs CPO OK (accessible names)
+  rowSwitch: (name: string) => `Notify, ${name}`,
+  rowTest: (name: string) => `Send a test, ${name}`,
 } as const;
 
 /** The confirm before a workspace is removed (design §10, §11). `pending` is the button while it works. */

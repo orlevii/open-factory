@@ -13,9 +13,13 @@ import {
   unreadCount,
 } from "./notifications.ts";
 import { dropOtherCaches, onFetch, precache } from "./offline.ts";
+import { withTimeout } from "./timeout.ts";
 import type { Payload, WorkerEnv } from "./types.ts";
 
 export type { NotificationData, OfflineConfig, WorkerEnv } from "./types.ts";
+
+/** How long a push waits for the environment's title before it shows the payload's own. */
+export const TITLE_TIMEOUT_MS = 1500;
 
 export function installWorker(scope: ServiceWorkerGlobalScope, env: WorkerEnv): void {
   scope.addEventListener("install", (event) => {
@@ -90,7 +94,8 @@ async function updateUnread(env: WorkerEnv, payload: Payload): Promise<void> {
 
 // A notification push must always end in a visible notification: iOS revokes subscriptions that don't show one.
 // So every failure falls back rather than skipping it: bad JSON shows the fallback text, a failing environment
-// title shows the payload's own, and a rejected showNotification is retried with the fallback.
+// title (or one that doesn't settle within TITLE_TIMEOUT_MS) shows the payload's own, and a rejected
+// showNotification is retried with the fallback.
 async function showPush(
   registration: ServiceWorkerRegistration,
   env: WorkerEnv,
@@ -106,7 +111,7 @@ async function showPush(
   const { title, team, options } = described;
   let shownTitle = title;
   try {
-    const fromEnv = await env.title({ title, team });
+    const fromEnv = await withTimeout(() => env.title({ title, team }), TITLE_TIMEOUT_MS);
     if (typeof fromEnv === "string" && fromEnv) shownTitle = fromEnv;
   } catch {}
   try {

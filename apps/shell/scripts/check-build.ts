@@ -1,11 +1,13 @@
 /**
  * Runs after `vite build` (the shell's build script, so CI runs it) and fails the build when:
  * 1. dist/_headers' CSP lost its boundary: script-src exactly 'self', frame-ancestors 'none' and
- *    require-trusted-types-for 'script' (spec §8.7).
+ *    require-trusted-types-for 'script' and trusted-types brownie-sw alone (spec §8.7).
  * 2. The bundle pulls in apps/web code that talks to a server or runs its app (the API client, the
  *    auth client, its router or routes). Biome checks the shell's direct imports only; this catches
  *    what a shared component pulls in transitively.
  * 3. An icon the manifest or index.html names is missing from dist.
+ * 4. dist/sw.js (the one worker script) is missing, evaluates code from a string, or caches nothing for the offline
+ *    launch.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -46,6 +48,7 @@ const expect = (directive: string, sources: string[]) => {
 expect("script-src", ["'self'"]);
 expect("frame-ancestors", ["'none'"]);
 expect("require-trusted-types-for", ["'script'"]);
+expect("trusted-types", ["brownie-sw"]);
 
 // 2. Every bundled module (written by vite/headers-plugin.ts).
 const modules = JSON.parse(read(MODULES_FILE) || "[]") as string[];
@@ -72,8 +75,18 @@ for (const href of html.matchAll(
 for (const src of iconPaths)
   if (!existsSync(`${shell}dist${src}`)) failures.push(`icon ${src} is not in dist`);
 
+// 4. The worker script. Its CSP is the page's (dist/_headers' catch-all, checked above): no eval there either.
+const worker = read("dist/sw.js");
+for (const forbidden of [/\beval\s*\(/, /\bnew\s+Function\b/, /\bimportScripts\s*\(/])
+  if (forbidden.test(worker))
+    failures.push(`dist/sw.js matches ${forbidden}, which the CSP forbids`);
+if (worker && !worker.includes("/assets/"))
+  failures.push("dist/sw.js caches none of the build's assets for the offline launch");
+
 if (failures.length > 0) {
   console.error(`check-build failed:\n${failures.map((f) => `  - ${f}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`check-build: CSP boundary intact, ${modules.length} modules, none forbidden`);
+console.log(
+  `check-build: CSP boundary intact, ${modules.length} modules, none forbidden, sw.js without eval`,
+);

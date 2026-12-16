@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
-import { installWorker } from "./index.ts";
+import { EXISTS_TIMEOUT_MS } from "./click.ts";
+import { installWorker, TITLE_TIMEOUT_MS } from "./index.ts";
 import type { WorkerEnv } from "./types.ts";
 
 type Listener = (event: unknown) => void;
@@ -28,10 +29,12 @@ function loadWorker(
     notifications?: FakeNotification[];
     subscription?: { endpoint: string } | null;
     env?: Partial<WorkerEnv>;
+    /** The origin's caches, shared with another worker (another registration of the same origin). */
+    stores?: Map<string, Map<string, Response>>;
   } = {},
 ) {
   const listeners = new Map<string, Listener>();
-  const stores = new Map<string, Map<string, Response>>();
+  const stores = opts.stores ?? new Map<string, Map<string, Response>>();
   for (const name of opts.existingCaches ?? []) stores.set(name, new Map());
   const cachedResponse = (url: string) =>
     new Response(
@@ -253,6 +256,51 @@ describe("service worker", () => {
       expect(worker.fetch).not.toHaveBeenCalled();
     });
 
+    test("a workspace worker of an older build still serves the app offline after a newer build's worker dropped its cache", async () => {
+      const stores = new Map<string, Map<string, Response>>();
+      const family = "bwn-shell-";
+      const old = loadWorker({
+        stores,
+        env: { offline: { ...offline, assets: ["/assets/app-1.js", "/theme-boot.js"], family } },
+      });
+      await old.lifecycle("install");
+      await old.lifecycle("activate");
+      // The deploy: the app's worker at / updates first, and its activate drops every other cache.
+      const next = loadWorker({
+        stores,
+        env: {
+          offline: {
+            ...offline,
+            cache: "bwn-shell-b2",
+            assets: ["/assets/app-2.js", "/theme-boot.js"],
+            family,
+          },
+        },
+      });
+      await next.lifecycle("install");
+      await next.lifecycle("activate");
+      expect([...stores.keys()]).toEqual(["bwn-shell-b2"]);
+
+      // Offline, the old workspace worker serves the newer build's page and its files.
+      const page = await old.navigate("navigate", `${ORIGIN}/w/a.example/inbox`);
+      expect(await page.response?.text()).toBe("cached /index.html");
+      for (const file of ["/assets/app-2.js", "/theme-boot.js"]) {
+        const { intercepted, response } = await old.navigate("no-cors", `${ORIGIN}${file}`);
+        expect(intercepted).toBe(true);
+        expect(await response?.text()).toBe(`cached ${file}`);
+      }
+      // Still nothing outside the build's files.
+      expect((await old.navigate("cors", `${ORIGIN}/api/inbox`)).intercepted).toBe(false);
+    });
+
+    test("a worker never serves from another app's caches", async () => {
+      const stores = new Map<string, Map<string, Response>>();
+      stores.set("other-app", new Map([["/index.html", new Response("other")]]));
+      const worker = loadWorker({ stores, env: { offline: { ...offline, family: "bwn-shell-" } } });
+      const { response } = await worker.navigate("navigate");
+      expect(response?.type).toBe("error");
+    });
+
     test.each([`${ORIGIN}/api/inbox`, "https://other.example/assets/app-1.js"])(
       "a request for %s is never intercepted",
       async (url) => {
@@ -371,6 +419,44 @@ describe("service worker", () => {
       expect(worker.showNotification).toHaveBeenCalledTimes(1);
       expect(worker.showNotification.mock.calls[0]?.[0]).toBe("CTO");
     });
+
+    test("an environment title that never settles still shows the payload's title, after a short wait", async () => {
+      vi.useFakeTimers();
+      try {
+        const worker = loadWorker({ env: { title: () => new Promise<string>(() => {}) } });
+        const pushed = worker.push(JSON.stringify(payload));
+        await vi.advanceTimersByTimeAsync(TITLE_TIMEOUT_MS - 1);
+        expect(worker.showNotification).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        await pushed;
+        expect(worker.showNotification).toHaveBeenCalledTimes(1);
+        expect(worker.showNotification.mock.calls[0]?.[0]).toBe("CTO");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test.each([
+      [2.7, 2],
+      [0, 0],
+      [5_000_000, 1_000_000],
+    ])("an unread count of %s is handed on as %s", async (sent, handed) => {
+      const unread = vi.fn(async (_n: number) => {});
+      const worker = loadWorker({ env: { unread } });
+      await worker.push(JSON.stringify({ ...payload, unread: sent }));
+      expect(unread).toHaveBeenCalledWith(handed);
+    });
+
+    test.each([[-1], ["3"], [null], [Number.NaN]])(
+      "an unread count of %s is ignored",
+      async (sent) => {
+        const unread = vi.fn(async (_n: number) => {});
+        const worker = loadWorker({ env: { unread } });
+        await worker.push(`{"title":"CTO","unread":${JSON.stringify(sent)}}`);
+        expect(unread).not.toHaveBeenCalled();
+        expect(worker.showNotification).toHaveBeenCalledTimes(1);
+      },
+    );
 
     test("a push hands its unread count to the environment", async () => {
       const unread = vi.fn(async (_n: number) => {});
@@ -553,6 +639,78 @@ describe("service worker", () => {
       expect(worker.openWindow).toHaveBeenCalledWith(data.url);
     });
 
+    describe("when the workspace is gone (removed while offline)", () => {
+      const base = "/w/a.example";
+      const gone = async () => false;
+
+      test("a push still shows a notification", async () => {
+        const worker = loadWorker({ env: { base, exists: gone } });
+        await worker.push(JSON.stringify({ title: "CTO", url: "/tasks/T-1" }));
+        expect(worker.showNotification).toHaveBeenCalledTimes(1);
+      });
+
+      test("a click opens the app's root and marks nothing read", async () => {
+        const worker = loadWorker({ network: ok, windows: [], env: { base, exists: gone } });
+        await worker.click({ ...data, url: "/tasks/T-1" });
+        expect(worker.openWindow).toHaveBeenCalledWith("/");
+        expect(worker.api).not.toHaveBeenCalled();
+      });
+
+      test("an open window is routed to the environment's fallback", async () => {
+        const win = fakeClient(`${ORIGIN}/w/b.example/inbox`);
+        const worker = loadWorker({
+          network: ok,
+          windows: [win],
+          env: { base, exists: gone, fallbackUrl: async () => "/w/b.example/" },
+        });
+        await worker.click({ ...data, url: "/tasks/T-1" });
+        expect(win.postMessage).toHaveBeenCalledWith({ type: "open", url: "/w/b.example/" });
+        expect(worker.api).not.toHaveBeenCalled();
+      });
+
+      test("a check that fails counts as gone", async () => {
+        const worker = loadWorker({
+          network: ok,
+          windows: [],
+          env: { base, exists: () => Promise.reject(new Error("store closed")) },
+        });
+        await worker.click({ ...data, url: "/tasks/T-1" });
+        expect(worker.openWindow).toHaveBeenCalledWith("/");
+        expect(worker.api).not.toHaveBeenCalled();
+      });
+
+      test("a check that never settles opens the workspace's own page after a short wait, and marks nothing read", async () => {
+        vi.useFakeTimers();
+        try {
+          const worker = loadWorker({
+            network: ok,
+            windows: [],
+            env: { base, exists: () => new Promise<boolean>(() => {}) },
+          });
+          const clicked = worker.click({ ...data, url: "/tasks/T-1" });
+          await vi.advanceTimersByTimeAsync(EXISTS_TIMEOUT_MS - 1);
+          expect(worker.openWindow).not.toHaveBeenCalled();
+          await vi.advanceTimersByTimeAsync(1);
+          await clicked;
+          expect(worker.openWindow).toHaveBeenCalledWith("/w/a.example/tasks/T-1");
+          expect(worker.api).not.toHaveBeenCalled();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      test("a workspace that is still there opens its page and marks read", async () => {
+        const worker = loadWorker({
+          network: ok,
+          windows: [],
+          env: { base, exists: async () => true },
+        });
+        await worker.click({ ...data, url: "/tasks/T-1" });
+        expect(worker.openWindow).toHaveBeenCalledWith("/w/a.example/tasks/T-1");
+        expect(worker.api).toHaveBeenCalledTimes(2);
+      });
+    });
+
     describe("under a base path", () => {
       const base = "/w/a.example";
 
@@ -578,6 +736,34 @@ describe("service worker", () => {
           const worker = loadWorker({ network: ok, windows: [], env: { base } });
           await worker.click({ ...data, url });
           expect(worker.openWindow).toHaveBeenCalledWith("/w/a.example/");
+        },
+      );
+
+      test.each([
+        ["/../b.example/settings"],
+        ["/%2e%2e/b.example/x"],
+        ["/%2E%2e/b.example/x"],
+        ["/x/.."],
+        ["/./b"],
+        ["/x/%2e/y"],
+        ["/x%2f..%2fb.example"],
+        ["/x%5c..%5cb.example"],
+        ["/x\\..\\b.example"],
+      ])(
+        "a click URL with a dot segment or an encoded slash (%s) opens the base's root",
+        async (url) => {
+          const worker = loadWorker({ network: ok, windows: [], env: { base } });
+          await worker.click({ ...data, url });
+          expect(worker.openWindow).toHaveBeenCalledWith("/w/a.example/");
+        },
+      );
+
+      test.each([["/files/a..b"], ["/s?q=../x"], ["/s#../x"], ["/s?p=%2F"]])(
+        "a path with dots inside a segment, or after its query, is kept (%s)",
+        async (url) => {
+          const worker = loadWorker({ network: ok, windows: [], env: { base } });
+          await worker.click({ ...data, url });
+          expect(worker.openWindow).toHaveBeenCalledWith(`/w/a.example${url}`);
         },
       );
 

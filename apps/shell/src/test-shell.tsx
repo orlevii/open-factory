@@ -5,6 +5,7 @@ import { use } from "react";
 import { vi } from "vitest";
 import type { Discovery, DiscoveryResult } from "~/lib/discovery.ts";
 import { openStore, type Workspace } from "~/lib/store.ts";
+import { fakeBrowser, fakeServers, installBrowser } from "~/push/fake-push.ts";
 import { createShellRouter } from "~/router.tsx";
 import {
   WorkspacesContext,
@@ -92,6 +93,35 @@ export async function setupShell(
     return ctx.current;
   };
   return { store, history, value, discover: discoverSpy, fetch: fetchImpl };
+}
+
+/**
+ * `setupShell` in a push-capable browser (fake service workers, `Notification.permission` undecided) whose servers
+ * answer discovery with their own key (a.* "AQID", others "BAUG") and take subscriptions. `undo` puts the page's
+ * globals back (call it in afterEach, and between two shells in one test).
+ */
+export async function setupPushShell(url: string, list: Workspace[]) {
+  const browser = fakeBrowser();
+  const undo = installBrowser(browser);
+  const servers = fakeServers(browser.log);
+  const mounted = await setupShell(
+    url,
+    list,
+    async (origin) => ({
+      kind: "ok",
+      info: {
+        contract: { version: 1, min: 1 },
+        server: { version: "1.0.0" },
+        origin,
+        team: { name: origin, iconUrl: null, maskableIconUrl: null },
+        push: { key: origin.includes("a.") ? "AQID" : "BAUG" },
+        allowed: true,
+        apps: { origins: [SHELL_ORIGIN] },
+      },
+    }),
+    servers.fetch,
+  );
+  return { browser, servers, undo, ...mounted };
 }
 
 export const frameOf = (w: Workspace) => screen.getByTitle(w.name) as HTMLIFrameElement;

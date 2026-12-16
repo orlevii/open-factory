@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { serviceWorkerPlugin } from "@brownie/shared/sw-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
@@ -11,9 +12,32 @@ const { version } = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 ) as { version: string };
 
+// This build's id: the worker script's `?v=` and its cache's name, so a deploy replaces every registration's worker.
+const build = `${version}-${Date.now().toString(36)}`;
+
+/**
+ * The files the worker caches for the offline launch: every file the build writes, but the page itself (cached as
+ * "/"), the Pages config and source maps.
+ */
+const precached = (file: string) =>
+  file !== "/index.html" && file !== "/_headers" && !file.endsWith(".map");
+
 export default defineConfig({
-  define: { __BROWNIE_VERSION__: JSON.stringify(version) },
-  plugins: [react(), tailwindcss(), shellHeaders(), pwaIcons()],
+  define: { __BROWNIE_VERSION__: JSON.stringify(version), __SHELL_BUILD__: JSON.stringify(build) },
+  plugins: [
+    react(),
+    tailwindcss(),
+    shellHeaders(),
+    pwaIcons(),
+    // The one worker script (/sw.js), emitted after the rest of the build so it can cache every file of it.
+    serviceWorkerPlugin({
+      entry: "src/sw/index.ts",
+      define: (files) => ({
+        __SHELL_BUILD__: JSON.stringify(build),
+        __SHELL_ASSETS__: JSON.stringify(files.filter(precached)),
+      }),
+    }),
+  ],
   resolve: {
     alias: {
       // apps/web's source, so its files keep resolving their own `@/…` imports. What the shell may

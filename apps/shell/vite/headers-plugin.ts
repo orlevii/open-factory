@@ -55,8 +55,10 @@ export function shellHeaders(): Plugin {
       });
     },
     configurePreviewServer(server) {
-      server.middlewares.use((_req, res, next) => {
+      server.middlewares.use((req, res, next) => {
         for (const [k, v] of Object.entries(SHELL_HEADERS)) res.setHeader(k, v);
+        // The worker script, as dist/_headers (and the dev server) serve it: never cached, so a deploy is picked up.
+        if (req.url?.split("?")[0] === "/sw.js") res.setHeader("Cache-Control", "no-store");
         next();
       });
     },

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { onInstalledChange } from "~/lib/installed.ts";
 import { readEnvironment, type ShellEnvironment, sameShellEnvironment } from "./shell-state.ts";
 
@@ -6,9 +6,14 @@ import { readEnvironment, type ShellEnvironment, sameShellEnvironment } from "./
  * The page's side of every shell-state, kept current: the theme (`<html data-theme>`), the safe-area insets, the
  * page's visibility, the notification permission and whether this is the installed app. The insets come from a
  * fixed, invisible probe whose padding is `env(safe-area-inset-*)`, read at load and on every resize.
+ * `notifyDevice` (the device switch) is read again whenever it changes, with the permission (a change made in the
+ * browser's settings, or the page coming back to the front): that is what the frames' `notifications` follows.
+ * `pushed` changes after every push call, which may have asked the browser (Safari fires no permission event).
  */
-export function useShellEnvironment(): ShellEnvironment {
-  const [env, setEnv] = useState(() => readEnvironment(null));
+export function useShellEnvironment(notifyDevice: boolean, pushed: unknown): ShellEnvironment {
+  const [env, setEnv] = useState(() => readEnvironment(null, notifyDevice));
+  const switchRef = useRef(notifyDevice);
+  const refreshRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const probe = document.createElement("div");
@@ -29,9 +34,10 @@ export function useShellEnvironment(): ShellEnvironment {
     document.body.append(probe);
 
     const refresh = () => {
-      const next = readEnvironment(probe);
+      const next = readEnvironment(probe, switchRef.current);
       setEnv((prev) => (sameShellEnvironment(prev, next) ? prev : next));
     };
+    refreshRef.current = refresh;
     refresh();
 
     window.addEventListener("resize", refresh);
@@ -54,6 +60,7 @@ export function useShellEnvironment(): ShellEnvironment {
 
     return () => {
       gone = true;
+      refreshRef.current = () => {};
       window.removeEventListener("resize", refresh);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
@@ -63,6 +70,12 @@ export function useShellEnvironment(): ShellEnvironment {
       probe.remove();
     };
   }, []);
+
+  useEffect(() => {
+    switchRef.current = notifyDevice;
+    refreshRef.current();
+    void pushed;
+  }, [notifyDevice, pushed]);
 
   return env;
 }

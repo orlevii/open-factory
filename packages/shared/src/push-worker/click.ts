@@ -1,5 +1,9 @@
 import { checkedPath, sameOriginPath } from "./notifications.ts";
+import { withTimeout } from "./timeout.ts";
 import type { WorkerEnv } from "./types.ts";
+
+/** How long a click waits for the environment's `exists` before it opens the page without marking anything read. */
+export const EXISTS_TIMEOUT_MS = 1500;
 
 /**
  * Where a click goes. The notification's path is checked first, and only a same-origin path gets the base prefixed
@@ -10,10 +14,32 @@ export async function clickTarget(env: WorkerEnv, url: unknown): Promise<string>
   const path = checkedPath(url);
   if (path !== null) return env.base + path;
   if (!env.fallbackUrl) return `${env.base}/`;
+  return fallback(env);
+}
+
+/** The fallback as given (checked to be a same-origin path), else the app's root. */
+async function fallback(env: WorkerEnv): Promise<string> {
+  if (!env.fallbackUrl) return "/";
   try {
     return sameOriginPath(await env.fallbackUrl());
   } catch {
     return "/";
+  }
+}
+
+/**
+ * Whether the environment's workspace is still there: "yes", "no" (a failing check counts as gone), or "unknown"
+ * when the check doesn't settle within EXISTS_TIMEOUT_MS (a store that won't open).
+ */
+async function stillThere(env: WorkerEnv): Promise<"yes" | "no" | "unknown"> {
+  const exists = env.exists;
+  if (!exists) return "yes";
+  try {
+    const there = await withTimeout(() => exists(), EXISTS_TIMEOUT_MS);
+    if (there === undefined) return "unknown";
+    return there === true ? "yes" : "no";
+  } catch {
+    return "no";
   }
 }
 
@@ -52,6 +78,14 @@ export function onNotificationClick(
     ? itemIds.filter((id): id is string => typeof id === "string")
     : [];
   event.waitUntil(
-    Promise.all([markRead(env, ids), clickTarget(env, url).then((to) => focusOrOpen(scope, to))]),
+    stillThere(env).then((there) => {
+      // A workspace removed (say, while offline) has no page to open and no token to mark anything read with: the
+      // click opens the app instead.
+      if (there === "no") return fallback(env).then((to) => focusOrOpen(scope, to));
+      const open = clickTarget(env, url).then((to) => focusOrOpen(scope, to));
+      // Unknown (the store didn't answer): the page still opens in the workspace's own scope (the app routes a
+      // workspace that is gone), but nothing is marked read, as the token comes from that same store.
+      return there === "yes" ? Promise.all([markRead(env, ids), open]) : open;
+    }),
   );
 }

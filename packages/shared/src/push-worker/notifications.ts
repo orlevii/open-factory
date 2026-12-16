@@ -15,14 +15,30 @@ export const FALLBACK_OPTIONS: NotificationOptions = {
   data: { url: "/", key: "", newestId: "", itemIds: [] } satisfies NotificationData,
 };
 
-// A same-origin path only: "//host", "/\\host" and "/<tab>/host" are read by browsers as another origin.
+/**
+ * Whether the path part (before `?` or `#`) has a dot segment (`.` or `..`, raw or percent-encoded), an encoded slash
+ * or backslash, or a backslash (which a browser reads as a slash). Under a base (`/w/<host>`), a `..` would climb out
+ * of it into another workspace's pages once the URL is resolved.
+ */
+function climbs(path: string): boolean {
+  const pathname = path.split(/[?#]/, 1)[0] ?? "";
+  if (/\\|%2f|%5c/i.test(pathname)) return true;
+  return pathname.split("/").some((segment) => {
+    const plain = segment.replace(/%2e/gi, ".");
+    return plain === "." || plain === "..";
+  });
+}
+
+// A same-origin path only: "//host", "/\\host" and "/<tab>/host" are read by browsers as another origin. And one
+// that stays where it is put: no dot segment or encoded slash (see `climbs`).
 /** The value when it is a same-origin path, else null. */
 export const checkedPath = (value: unknown): string | null =>
   typeof value === "string" &&
   value.startsWith("/") &&
   !value.startsWith("//") &&
   !value.startsWith("/\\") &&
-  !/[\t\n\r]/.test(value)
+  !/[\t\n\r]/.test(value) &&
+  !climbs(value)
     ? value
     : null;
 
@@ -41,10 +57,15 @@ export function readPayload(data: PushMessageData | null): Payload {
   return typeof payload === "object" && payload !== null ? (payload as Payload) : {};
 }
 
-/** The payload's unread count, when it carries one. */
+/** The most an unread count can be (as the shell contract's `unread`). */
+export const MAX_UNREAD = 1_000_000;
+
+/** The payload's unread count, when it carries one: read leniently, as a whole number up to MAX_UNREAD. */
 export function unreadCount(payload: Payload): number | null {
   const n = payload.unread;
-  return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null;
+  return typeof n === "number" && Number.isFinite(n) && n >= 0
+    ? Math.min(MAX_UNREAD, Math.floor(n))
+    : null;
 }
 
 /** The notification a payload shows: its title and team (for the environment's title), and the options. */

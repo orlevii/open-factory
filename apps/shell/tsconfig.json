@@ -16,5 +16,6 @@
     "headers.test.ts",
     "manifest.test.ts",
     "vite.config.ts"
-  ]
+  ],
+  "exclude": ["src/sw"]
 }

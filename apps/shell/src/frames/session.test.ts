@@ -53,6 +53,7 @@ function setup(patch: Partial<Workspace> = {}) {
     mirrorRoute: vi.fn(),
     openPopup: vi.fn(),
     openSwitcher: vi.fn(),
+    openNotifications: vi.fn(),
     switchKey: vi.fn(),
   } satisfies SessionIO;
   const send = (m: FrameToShell) => onFrameMessage(ws, m, io);
@@ -159,11 +160,13 @@ describe("what goes to the provider", () => {
     expect(io.openSwitcher).toHaveBeenCalledOnce();
   });
 
-  test("open-notifications does nothing until PR4's sheet, and doesn't throw", async () => {
+  test("open-notifications asks the provider to open the sheet (it decides whether the workspace may)", async () => {
     const { send, io, posts } = setup();
-    await expect(send({ type: "open-notifications" })).resolves.toBeUndefined();
-    for (const fn of Object.values(io))
-      if (typeof fn === "function") expect(fn).not.toHaveBeenCalled();
+    await send({ type: "open-notifications" });
+    expect(io.openNotifications).toHaveBeenCalledOnce();
+    for (const [name, fn] of Object.entries(io))
+      if (name !== "openNotifications" && typeof fn === "function")
+        expect(fn).not.toHaveBeenCalled();
     expect(posts).toEqual([]);
   });
 

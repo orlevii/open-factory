@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createServer, type ViteDevServer } from "vite";
+import { build, createServer, type Rollup, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { bundleWorker, serviceWorkerPlugin } from "./sw-plugin.ts";
 
@@ -56,6 +56,47 @@ describe("the service worker build", () => {
     );
   });
 
+  test("a build hands the files it writes to `define`, and emits the worker last", async () => {
+    const app = join(dir, "app");
+    mkdirSync(join(app, "public", "icons"), { recursive: true });
+    writeFileSync(join(app, "public", "theme-boot.js"), "void 0;\n");
+    writeFileSync(join(app, "public", "icons", "a.png"), "png");
+    writeFileSync(join(app, "main.ts"), `console.log("app");\n`);
+    const seen: string[][] = [];
+    const result = (await build({
+      configFile: false,
+      root: app,
+      logLevel: "silent",
+      build: { write: false, rollupOptions: { input: join(app, "main.ts") } },
+      plugins: [
+        serviceWorkerPlugin({
+          entry: "../entry.ts",
+          define: (files) => {
+            seen.push(files);
+            return { __BUILD__: JSON.stringify(files.join(",")) };
+          },
+        }),
+        {
+          // A plugin after it that emits in generateBundle: its file is listed too.
+          name: "late-asset",
+          generateBundle() {
+            this.emitFile({ type: "asset", fileName: "late.txt", source: "x" });
+          },
+        },
+      ],
+    })) as Rollup.RollupOutput;
+    const files = seen[0] ?? [];
+    expect(seen).toHaveLength(1);
+    expect(files).toContain("/theme-boot.js");
+    expect(files).toContain("/icons/a.png");
+    expect(files).toContain("/late.txt");
+    expect(files.some((f) => /^\/assets\/main-[\w-]+\.js$/.test(f))).toBe(true);
+    expect(files).not.toContain("/sw.js");
+    const sw = result.output.find((o) => o.fileName === "sw.js");
+    expect(sw?.type).toBe("asset");
+    expect(String(sw?.type === "asset" ? sw.source : "")).toContain("/theme-boot.js");
+  });
+
   describe("in dev", () => {
     let server: ViteDevServer;
     let origin: string;
@@ -66,7 +107,11 @@ describe("the service worker build", () => {
         root: dir,
         logLevel: "silent",
         plugins: [
-          serviceWorkerPlugin({ entry: "entry.ts", define: { __BUILD__: JSON.stringify("dev") } }),
+          serviceWorkerPlugin({
+            entry: "entry.ts",
+            // In dev there is no build output: the list is empty.
+            define: (files) => ({ __BUILD__: JSON.stringify(`dev${files.length}`) }),
+          }),
         ],
         server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
       });
@@ -81,8 +126,9 @@ describe("the service worker build", () => {
       const res = await fetch(`${origin}/sw.js?v=1`);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe("text/javascript");
-      expect(res.headers.get("cache-control")).toBe("no-cache");
+      expect(res.headers.get("cache-control")).toBe("no-store");
       const code = await res.text();
+      expect(code).toContain("dev0");
       expect(() => new Function(code)).not.toThrow();
       expect(listenedEvents(code)).toContain("push");
     });

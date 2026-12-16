@@ -3,7 +3,18 @@ export type OfflineConfig =
   /** One page (the server's own UI): shown when a navigation fails or a proxy answers 502/503/504. */
   | { kind: "page"; cache: string; url: string }
   /** A whole static app (the shell): its assets are served from the cache, navigations fall back to its index. */
-  | { kind: "app"; cache: string; assets: string[]; index: string };
+  | {
+      kind: "app";
+      cache: string;
+      assets: string[];
+      index: string;
+      /**
+       * The name prefix of every build's cache of this app. Several registrations of one origin share its caches, and
+       * a newer build's worker drops the others when it activates; a worker whose own cache is gone then serves from
+       * another build's (the index, and the files under the build's folders), until it updates too.
+       */
+      family?: string;
+    };
 
 /** How a worker scope is wired: everything that differs between the server's own worker and the shell's. */
 export type WorkerEnv = {
@@ -16,8 +27,16 @@ export type WorkerEnv = {
   title(payload: { title: string; team: string }): Promise<string>;
   /** Called with the payload's unread count, on every push. */
   unread?(count: number): Promise<void>;
-  /** Where a click goes when its target is refused (an unset or foreign URL), as given: no base prefix. */
+  /**
+   * Where a click goes when its target is refused (an unset or foreign URL) or its workspace is gone, as given: no
+   * base prefix. "/" when unset for a gone workspace; the base's root for a refused URL.
+   */
   fallbackUrl?(): Promise<string>;
+  /**
+   * Whether the workspace this worker serves is still there, asked at click time (the shell: its host is still
+   * stored). When it isn't, or the check fails, a click goes to the fallback and marks nothing read. Unset: always.
+   */
+  exists?(): Promise<boolean>;
   /** Whether this registration handles push (false for the shell's "/" registration). */
   push: boolean;
 };

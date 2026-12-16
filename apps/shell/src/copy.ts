@@ -15,6 +15,9 @@ export const ADD = {
   useHttps: "Use https://host",
   openIt: "Open it",
   reloadToUpdate: "Reload to update",
+  /** After a claimed add code (spec §5.3, the CPO's T13 guard): which account this device is signed in as. */
+  claimed: (team: string, name: string, email: string) =>
+    `Added ${team} · signed in as ${name} (${email}).`,
 } as const;
 
 export const FIRST_RUN = {

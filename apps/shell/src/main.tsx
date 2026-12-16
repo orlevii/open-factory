@@ -7,6 +7,7 @@ import { captureArrivalCode } from "./features/add/arrival-code.ts";
 import { StorageFailed } from "./features/storage-failed.tsx";
 import { captureInstallPrompt } from "./lib/install-prompt.ts";
 import { openStore } from "./lib/store.ts";
+import { registerApp } from "./push/registrations.ts";
 import { createShellRouter } from "./router.tsx";
 import { WorkspacesProvider } from "./workspaces/provider.tsx";
 import "./styles.css";
@@ -33,3 +34,7 @@ const app = await openStore()
   })
   .catch(() => <StorageFailed />);
 createRoot(root).render(<StrictMode>{app}</StrictMode>);
+
+// The app's worker at `/`: the offline launch of the installed app. Workspaces register their own when they turn on
+// notifications. A browser without service workers, or a refused registration, runs the app as before.
+if ("serviceWorker" in navigator) registerApp().catch(() => {});

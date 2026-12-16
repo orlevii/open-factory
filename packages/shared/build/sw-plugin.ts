@@ -1,22 +1,37 @@
 // Bundles a service worker entry into one self-contained classic script (an IIFE, no imports): emitted as /sw.js by
-// `vite build`, and served at the same URL by the dev server, rebuilt when any file it is made of changes.
+// `vite build`, and served at the same URL by the dev server (never cached), rebuilt when any file it is made of
+// changes.
 //
 // A custom plugin rather than vite-plugin-pwa's injectManifest: that pulls in workbox-build (about 130 MB of
 // dependencies) and an empty precache manifest for apps/web, builds an ES module by default, serves a module worker
 // with imports in dev (the contract is one classic script with no imports), and names the output after the source.
 
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 import { build, type Plugin } from "vite";
+
+/** Replacements in the worker's code, given the URL paths of every other file the build writes ([] in dev). */
+export type WorkerDefine = Record<string, string> | ((files: string[]) => Record<string, string>);
 
 export type ServiceWorkerPluginOptions = {
   /** The worker's entry module, relative to the Vite root. */
   entry: string;
   /** The emitted file and the URL path it is served at. */
   fileName?: string;
-  /** Replacements in the worker's code, as Vite's `define`. */
-  define?: Record<string, string>;
+  /**
+   * Replacements in the worker's code, as Vite's `define`. As a function it gets the build's files (its chunks and
+   * assets, from every plugin, and the public directory's files) as URL paths, for a precache list.
+   */
+  define?: WorkerDefine;
 };
+
+/** Every file under `dir`, as URL paths ("/icons/a.png"); none when it doesn't exist. */
+function filesUnder(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => `/${relative(dir, join(e.parentPath, e.name)).split(sep).join("/")}`);
+}
 
 export type WorkerBundle = {
   code: string;
@@ -61,25 +76,40 @@ export function serviceWorkerPlugin(opts: ServiceWorkerPluginOptions): Plugin {
   const fileName = opts.fileName ?? "sw.js";
   let root = process.cwd();
   let mode = "production";
-  const bundle = () =>
-    bundleWorker({ entry: resolve(root, opts.entry), root, define: opts.define, mode });
+  let publicDir = "";
+  const bundle = (files: string[]) =>
+    bundleWorker({
+      entry: resolve(root, opts.entry),
+      root,
+      define: typeof opts.define === "function" ? opts.define(files) : opts.define,
+      mode,
+    });
 
   return {
     name: "brownie:service-worker",
     configResolved(config) {
       root = config.root;
       mode = config.mode;
+      publicDir = config.publicDir && config.build.copyPublicDir ? config.publicDir : "";
     },
-    async generateBundle() {
-      const { code } = await bundle();
-      this.emitFile({ type: "asset", fileName, source: code });
+    generateBundle: {
+      // After every other plugin's generateBundle, so the files they emit are in the list.
+      order: "post",
+      async handler(_options, output) {
+        const emitted = Object.keys(output).map((name) => `/${name}`);
+        const files = [...new Set([...emitted, ...(publicDir ? filesUnder(publicDir) : [])])]
+          .filter((f) => f !== `/${fileName}`)
+          .sort();
+        const { code } = await bundle(files);
+        this.emitFile({ type: "asset", fileName, source: code });
+      },
     },
     configureServer(server) {
       let current: Promise<WorkerBundle> | undefined;
       let files = new Set<string>();
       const latest = () => {
         if (!current) {
-          const building = bundle();
+          const building = bundle([]);
           current = building;
           building.then(
             (b) => {
@@ -105,7 +135,7 @@ export function serviceWorkerPlugin(opts: ServiceWorkerPluginOptions): Plugin {
         latest().then(
           ({ code }) => {
             res.setHeader("Content-Type", "text/javascript");
-            res.setHeader("Cache-Control", "no-cache");
+            res.setHeader("Cache-Control", "no-store");
             res.end(code);
           },
           (error: unknown) => next(error),

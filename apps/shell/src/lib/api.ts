@@ -4,6 +4,7 @@
  * bearer is for that origin and nothing else.
  */
 import { shellClaimResponseSchema, shellUnreadSchema } from "@brownie/shared";
+import { onOrigin } from "./origin.ts";
 
 const UNREAD_TIMEOUT_MS = 10_000;
 const CLAIM_TIMEOUT_MS = 10_000;
@@ -12,17 +13,6 @@ const MAX_COUNT = 1_000_000;
 
 /** The person's unread count, or signed out (a 401: the token no longer works), or null (any other failure). */
 export type UnreadAnswer = { count: number } | { signedOut: true } | null;
-
-/** `<origin><path>`, or null unless `origin` is a bare origin (scheme, host, port: no path, user or trailing slash). */
-function onOrigin(origin: string, path: string): URL | null {
-  let url: URL;
-  try {
-    url = new URL(path, origin);
-  } catch {
-    return null;
-  }
-  return url.origin === origin ? url : null;
-}
 
 /** `GET <origin>/api/shell/unread` with the bearer. The answer is parsed, never trusted: the count is clamped. */
 export async function fetchUnread(

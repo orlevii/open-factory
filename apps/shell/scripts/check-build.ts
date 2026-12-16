@@ -6,6 +6,8 @@
  *    auth client, its router or routes). Biome checks the shell's direct imports only; this catches
  *    what a shared component pulls in transitively.
  * 3. An icon the manifest or index.html names is missing from dist.
+ * 4. dist/sw.js (the one worker script) is missing, evaluates code from a string, or caches nothing for the offline
+ *    launch.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -72,8 +74,18 @@ for (const href of html.matchAll(
 for (const src of iconPaths)
   if (!existsSync(`${shell}dist${src}`)) failures.push(`icon ${src} is not in dist`);
 
+// 4. The worker script. Its CSP is the page's (dist/_headers' catch-all, checked above): no eval there either.
+const worker = read("dist/sw.js");
+for (const forbidden of [/\beval\s*\(/, /\bnew\s+Function\b/, /\bimportScripts\s*\(/])
+  if (forbidden.test(worker))
+    failures.push(`dist/sw.js matches ${forbidden}, which the CSP forbids`);
+if (worker && !worker.includes("/assets/"))
+  failures.push("dist/sw.js caches none of the build's assets for the offline launch");
+
 if (failures.length > 0) {
   console.error(`check-build failed:\n${failures.map((f) => `  - ${f}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`check-build: CSP boundary intact, ${modules.length} modules, none forbidden`);
+console.log(
+  `check-build: CSP boundary intact, ${modules.length} modules, none forbidden, sw.js without eval`,
+);

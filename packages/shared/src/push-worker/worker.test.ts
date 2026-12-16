@@ -372,6 +372,28 @@ describe("service worker", () => {
       expect(worker.showNotification.mock.calls[0]?.[0]).toBe("CTO");
     });
 
+    test.each([
+      [2.7, 2],
+      [0, 0],
+      [5_000_000, 1_000_000],
+    ])("an unread count of %s is handed on as %s", async (sent, handed) => {
+      const unread = vi.fn(async (_n: number) => {});
+      const worker = loadWorker({ env: { unread } });
+      await worker.push(JSON.stringify({ ...payload, unread: sent }));
+      expect(unread).toHaveBeenCalledWith(handed);
+    });
+
+    test.each([[-1], ["3"], [null], [Number.NaN]])(
+      "an unread count of %s is ignored",
+      async (sent) => {
+        const unread = vi.fn(async (_n: number) => {});
+        const worker = loadWorker({ env: { unread } });
+        await worker.push(`{"title":"CTO","unread":${JSON.stringify(sent)}}`);
+        expect(unread).not.toHaveBeenCalled();
+        expect(worker.showNotification).toHaveBeenCalledTimes(1);
+      },
+    );
+
     test("a push hands its unread count to the environment", async () => {
       const unread = vi.fn(async (_n: number) => {});
       const worker = loadWorker({ env: { unread } });

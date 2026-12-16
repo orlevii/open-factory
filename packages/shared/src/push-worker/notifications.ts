@@ -41,10 +41,15 @@ export function readPayload(data: PushMessageData | null): Payload {
   return typeof payload === "object" && payload !== null ? (payload as Payload) : {};
 }
 
-/** The payload's unread count, when it carries one. */
+/** The most an unread count can be (as the shell contract's `unread`). */
+export const MAX_UNREAD = 1_000_000;
+
+/** The payload's unread count, when it carries one: read leniently, as a whole number up to MAX_UNREAD. */
 export function unreadCount(payload: Payload): number | null {
   const n = payload.unread;
-  return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : null;
+  return typeof n === "number" && Number.isFinite(n) && n >= 0
+    ? Math.min(MAX_UNREAD, Math.floor(n))
+    : null;
 }
 
 /** The notification a payload shows: its title and team (for the environment's title), and the options. */

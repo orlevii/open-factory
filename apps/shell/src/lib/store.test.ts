@@ -86,4 +86,50 @@ describe("the workspace store", () => {
     expect(await store.app()).toEqual(expected);
     expect(await (await openStore()).app()).toEqual(expected);
   });
+
+  test("each workspace's unread count is kept by host, and a later count replaces it", async () => {
+    const store = await openStore();
+    await store.setUnread("a.example", 3);
+    await store.setUnread("b.example", 1);
+    await store.setUnread("a.example", 4);
+    expect(await store.unreadAll()).toEqual({ "a.example": 4, "b.example": 1 });
+  });
+
+  test("removing a workspace forgets its unread count", async () => {
+    const store = await openStore();
+    await store.put(workspace("a.example"));
+    await store.setUnread("a.example", 3);
+    await store.remove("a.example");
+    expect(await store.unreadAll()).toEqual({});
+  });
+
+  test("a closed store lets the database be deleted at once", async () => {
+    const store = await openStore();
+    store.close();
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.deleteDatabase("brownie-shell");
+      req.onblocked = () => reject(new Error("blocked"));
+      req.onsuccess = () => resolve();
+    });
+  });
+
+  test("the first version's database opens with its workspaces kept", async () => {
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open("brownie-shell", 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore("workspaces", { keyPath: "host" });
+        req.result.createObjectStore("app");
+        req.transaction?.objectStore("workspaces").put(workspace("a.example", { token: "t" }));
+      };
+      req.onsuccess = () => {
+        req.result.close();
+        resolve();
+      };
+      req.onerror = () => reject(req.error);
+    });
+    const store = await openStore();
+    expect((await store.get("a.example"))?.token).toBe("t");
+    await store.setUnread("a.example", 2);
+    expect(await store.unreadAll()).toEqual({ "a.example": 2 });
+  });
 });

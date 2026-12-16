@@ -42,10 +42,15 @@ describe("the phone header", () => {
     expect(await screen.findByRole("dialog", { name: "Workspaces" })).toBeVisible();
   });
 
-  test("it is 48px tall", async () => {
+  test("it is 48px tall with its border, like apps/web's PageHeader, plus the top inset", async () => {
     setPhone(true);
     await setupShell("/add", [A]);
-    expect(screen.getByRole("banner").innerHTML).toContain("h-12");
+    const banner = screen.getByRole("banner");
+    // Border-box: the 1px rule is inside the 48px, not under it (the e2e measured 49px when the row was h-12).
+    expect(banner.className).toContain("h-[calc(3rem+env(safe-area-inset-top,0px))]");
+    expect(banner.className).toContain("border-b");
+    expect(banner.innerHTML).not.toContain("h-12");
+    expect(within(banner).getByRole("button").className).toContain("h-full");
   });
 
   test("a live ready frame has none: the server's team row hosts the switcher", async () => {

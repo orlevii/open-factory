@@ -41,16 +41,17 @@ export function PhoneHeader({ host }: { host: string | null }) {
     </>
   );
   return (
-    <header className="shrink-0 border-b bg-background pt-[env(safe-area-inset-top,0px)] md:hidden">
+    // 48px with its rule (border-box, as apps/web's PageHeader), plus the top inset above the row.
+    <header className="h-[calc(3rem+env(safe-area-inset-top,0px))] shrink-0 border-b bg-background pt-[env(safe-area-inset-top,0px)] md:hidden">
       {state.workspaces.length === 0 ? (
-        <div className="flex h-12 items-center gap-2 px-4">{content}</div>
+        <div className="flex h-full items-center gap-2 px-4">{content}</div>
       ) : (
         <button
           type="button"
           aria-haspopup="dialog"
           aria-label={`${name}, ${RAIL.label}`}
           onClick={() => actions.setSwitcherOpen(true)}
-          className="flex h-12 w-full items-center gap-2 px-4 text-left outline-offset-[-2px]"
+          className="flex h-full w-full items-center gap-2 px-4 text-left outline-offset-[-2px]"
         >
           {content}
           <ChevronsUpDown

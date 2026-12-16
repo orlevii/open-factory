@@ -268,5 +268,4 @@ PR4a: Approach "one shared worker module built by a Vite plugin, rather than two
 - **The page title's count** comes from the in-memory counts (seeded from the store at start, written through to it); a push that arrives while the page is open updates the store and the badge, but not the title, until the next frame report or poll.
 - **A frame's `signed-out`** unsubscribes with a token-less record, so it never sends a DELETE; it relies on the server deleting the row with the session.
 - **The worker build id** uses `Date.now()`, so two builds of one commit (the tarball and Pages) get different worker URLs and cache names.
-- **Sheet layout, for the designer's call:** the device switch sits at the right edge and each workspace's switch sits left of "Send a test" (the approved wireframe's order), so there are two switch columns.
 - **PR4a's nits still open:** `customTeamName` is case-sensitive; the sw-plugin watch gaps (dev/watch only).

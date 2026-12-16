@@ -3,6 +3,7 @@
  * frame's `ready` with it (after any `token`) and sends it again whenever one of its fields changes for that frame.
  */
 import type { ShellToFrame } from "@brownie/shared";
+import { isInstalled } from "~/lib/installed.ts";
 import type { Workspace } from "~/lib/store.ts";
 
 export type ShellStateMessage = Extract<ShellToFrame, { type: "shell-state" }>;
@@ -16,7 +17,7 @@ export type ShellEnvironment = {
   /** `document.visibilityState === "visible"`. */
   pageVisible: boolean;
   notifications: NotificationsState;
-  /** Running as the installed app (`display-mode: standalone`). */
+  /** Running as the installed app (lib/installed.ts: standalone or window-controls-overlay). */
   installed: boolean;
 };
 
@@ -96,13 +97,6 @@ export function readNotifications(): NotificationsState {
   return Notification.permission === "denied" ? "blocked" : "off";
 }
 
-export function readInstalled(): boolean {
-  return (
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(display-mode: standalone)").matches
-  );
-}
-
 /** The safe-area insets, read from a probe element whose padding is `env(safe-area-inset-*)`. */
 export function readInsets(probe: HTMLElement): Insets {
   const style = getComputedStyle(probe);
@@ -121,6 +115,6 @@ export function readEnvironment(probe: HTMLElement | null): ShellEnvironment {
     insets: probe ? readInsets(probe) : { top: 0, right: 0, bottom: 0, left: 0 },
     pageVisible: document.visibilityState === "visible",
     notifications: readNotifications(),
-    installed: readInstalled(),
+    installed: isInstalled(),
   };
 }

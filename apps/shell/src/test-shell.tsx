@@ -110,3 +110,9 @@ export const fromFrame = (w: Workspace) => ({ origin: w.origin, source: frameOf(
 export function setPhone(on: boolean) {
   (window as unknown as { __phone?: boolean }).__phone = on;
 }
+
+/** The shell runs as the installed app (`display-mode: standalone`) for the rest of this test. Set it before
+ *  `setupShell`: the shell reads it at start and on a display-mode change. */
+export function setInstalled(on: boolean) {
+  (window as unknown as { __installed?: boolean }).__installed = on;
+}

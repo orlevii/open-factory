@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { onInstalledChange } from "~/lib/installed.ts";
 import { readEnvironment, type ShellEnvironment, sameShellEnvironment } from "./shell-state.ts";
 
 /**
@@ -38,11 +39,7 @@ export function useShellEnvironment(): ShellEnvironment {
     document.addEventListener("visibilitychange", refresh);
     const theme = new MutationObserver(refresh);
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const standalone =
-      typeof window.matchMedia === "function"
-        ? window.matchMedia("(display-mode: standalone)")
-        : null;
-    standalone?.addEventListener("change", refresh);
+    const offInstalled = onInstalledChange(refresh);
     // A permission change made in the browser's site settings: where the Permissions API can say so.
     let permission: PermissionStatus | null = null;
     let gone = false;
@@ -61,7 +58,7 @@ export function useShellEnvironment(): ShellEnvironment {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
       theme.disconnect();
-      standalone?.removeEventListener("change", refresh);
+      offInstalled();
       permission?.removeEventListener("change", refresh);
       probe.remove();
     };

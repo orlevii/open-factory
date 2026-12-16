@@ -43,6 +43,8 @@ import type { AddResult } from "~/lib/add-checks.ts";
 import { negotiate } from "~/lib/contract.ts";
 import { discover as discoverServer } from "~/lib/discovery.ts";
 import { FrameUrlError, parseShellPath, shellPath } from "~/lib/frame-url.ts";
+import { isInstalled } from "~/lib/installed.ts";
+import { digitOfCode, isMacPlatform, workspaceForKey } from "~/lib/keys.ts";
 import { touchLru } from "~/lib/lru.ts";
 import { isPhoneNow } from "~/lib/phone.ts";
 import type { Store, Workspace } from "~/lib/store.ts";
@@ -535,6 +537,21 @@ export function WorkspacesProvider({
     openSwitcher: () => {
       if (hostInUrl() === host && isPhoneNow()) setSwitcherOpen(true);
     },
+    // Only the workspace on screen speaks for the keyboard (a hidden frame is not the user's), only while the shell
+    // owns the shortcuts (the `shortcuts` this frame is told: the installed app), and only as "switch to workspace
+    // n" through the same mapping as the shell's own keydown. The message carries no modifier, so it reads as the
+    // platform's own (the frame forwards only a ⌘/Ctrl press).
+    switchKey: (digit) => {
+      if (hostInUrl() !== host) return;
+      const mac = isMacPlatform();
+      const to = workspaceForKey(
+        { key: digit, metaKey: mac, ctrlKey: !mac },
+        stateFor(host).shortcuts,
+        mac,
+        listRef.current.map((w) => w.host),
+      );
+      if (to !== null) actions.open(to);
+    },
   });
 
   const handle = (host: string, m: FrameToShell) => {
@@ -792,6 +809,34 @@ export function WorkspacesProvider({
     store,
     update,
   ]);
+
+  // ⌘1–9 (Ctrl elsewhere) on the shell's own page: the rail, the Add page, a state panel (design §2.4). A focused
+  // frame's keys never reach this window; the frame forwards them as `key` (above). The browser's default (its own
+  // tab switch) is stopped only for a press that names a workspace.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing) return;
+      const digit = digitOfCode(e.code);
+      if (digit === null) return;
+      const to = workspaceForKey(
+        {
+          key: digit,
+          metaKey: e.metaKey,
+          ctrlKey: e.ctrlKey,
+          altKey: e.altKey,
+          shiftKey: e.shiftKey,
+        },
+        isInstalled(),
+        isMacPlatform(),
+        listRef.current.map((w) => w.host),
+      );
+      if (to === null) return;
+      e.preventDefault();
+      actions.open(to);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [actions]);
 
   const popupState = useMemo(() => {
     const waitingForPopup: Record<string, boolean> = {};

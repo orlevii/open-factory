@@ -110,6 +110,13 @@ test("a code works once", async () => {
   expect(again.json()).toEqual(INVALID);
 });
 
+test("two claims of one code at the same moment give one session", async () => {
+  const { cookie } = await signUp(t.app);
+  const code = await mintCode(cookie);
+  const results = await Promise.all([claim(code, nextIp()), claim(code, nextIp())]);
+  expect(results.map((r) => r.statusCode).sort()).toEqual([200, 400]);
+});
+
 test("an unknown code is refused like a used one", async () => {
   const res = await claim("x".repeat(43), nextIp());
   expect(res.statusCode).toBe(400);

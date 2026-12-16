@@ -33,7 +33,7 @@ function serveClaim(answer: () => Response | Promise<Response>) {
   const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
     seen.push({
       url: String(input),
-      body: JSON.parse(String(init?.body)),
+      body: init?.body ? JSON.parse(String(init.body)) : null,
       hash: window.location.hash,
       href: window.location.href,
       state: window.history.state,
@@ -116,6 +116,34 @@ describe("an add code from a link", () => {
     await user.dblClick(continueButton());
     await waitFor(() => expect(window.location.pathname).toBe("/w/a.example/"));
     expect(claim.fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  test("Cancel during the claim stores nothing and ends the session it made", async () => {
+    serveDiscovery();
+    let release: (r: Response) => void = () => {};
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    let first = true;
+    const { store, claim, user } = await arrive(
+      `/add?server=a.example#code=${CODE}`,
+      serveClaim(() => {
+        if (!first) return new Response(null, { status: 204 });
+        first = false;
+        return gate;
+      }),
+    );
+    await screen.findByLabelText("Server address");
+    await user.click(continueButton());
+    await waitFor(() => expect(claim.fetchImpl).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    release(Response.json(CLAIMED));
+    // The claimed session is signed out on its server, and nothing is stored or opened.
+    await waitFor(() =>
+      expect(claim.seen.map((c) => c.url)).toContain("https://a.example/api/auth/sign-out"),
+    );
+    expect(await store.list()).toEqual([]);
+    expect(window.location.pathname).not.toBe("/w/a.example/");
   });
 
   test("a claimed code opens the workspace signed in", async () => {

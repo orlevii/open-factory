@@ -123,7 +123,8 @@ describe("the shell contract over HTTP", () => {
     expect(claimed).toMatchObject({ ok: true, user: s.user });
     if (!claimed.ok) return;
     // The device's own new session, which works as the shell's bearer.
-    expect(claimed.token).not.toBe(s.bearer);
+    // `s.bearer` is the signed `token.sig` form; the claim returns the raw token, so compare the token part.
+    expect(claimed.token).not.toBe(s.bearer.split(".")[0]);
     expect(await fetchUnread(s.origin, claimed.token, r.fetchImpl)).toEqual({ count: 0 });
 
     // A code works once.

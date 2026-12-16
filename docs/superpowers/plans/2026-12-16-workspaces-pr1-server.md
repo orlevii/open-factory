@@ -54,7 +54,7 @@ export DB="postgres://postgres:postgres@127.0.0.1:<PGPORT>/postgres"
 - Contract version: `SHELL_CONTRACT_VERSION = 1`, discovery `contract: { version: 1, min: 1 }`.
 - postMessage envelope: `{ brownie: "shell", v: number, type: string, ...payload }`. Unknown types and fields are ignored.
 - Team name: trimmed, at most 40 characters, no control or bidi characters (`hasUnsafeText`). Empty or missing reads as `"Brownie"`, derived and never stored.
-- Icon: PNG only. `icon` exactly 256×256 and `maskable` exactly 512×512, each at most 256 KB (262,144 bytes). Error 400 `invalid_icon` with "Use a PNG, JPG or WebP under 2 MB."
+- Icon: PNG only. `icon` exactly 256×256 and `maskable` exactly 512×512, each at most 256 KB (262,144 bytes). Error 400 `invalid_icon` with "This image couldn't be used." (the client's own checks carry the design's copy)
 - Copy is the design's §11, with the CPO's ruling for the Apps group: "Allow the Brownie app: On/Off", "Set in this server's configuration."
 - Tests follow AGENTS.md: observable behaviour, a crossing test for every boundary, no class or style assertions, no existence-only tests.
 
@@ -182,7 +182,7 @@ export DB="postgres://postgres:postgres@127.0.0.1:<PGPORT>/postgres"
 
 **Files:**
 - Modify: `apps/server/src/static.ts`. In `setHeaders` (for `index.html` and `offline.html`) and in the not-found handler's `sendFile("index.html")`, set `content-security-policy: frame-ancestors 'self' <clientOrigins…>`. `registerStatic` gains a `config` (or a `frameAncestors: string` param, computed in app.ts).
-- Modify: `apps/server/src/http/served-file.ts:34`. Default CSP becomes `default-src 'none'; sandbox; frame-ancestors 'none'`.
+- Modify: `apps/server/src/http/served-file.ts:34`. Default CSP becomes `default-src 'none'; sandbox; frame-ancestors 'none'`. Test in `apps/server/src/http/served-file.test.ts`: "a served file can't be framed" asserts the response CSP contains `frame-ancestors 'none'`.
 - Create: `apps/server/src/routes/shell.ts` (`shellRoutes`)
 - Modify: `apps/server/src/auth/scope.ts` `PUBLIC_ROUTES` (+ `{ url: "/api/shell", methods: ["GET"] }`)
 - Modify: `apps/server/src/app.ts` (register `shellRoutes` next to `inboxRoutes`)
@@ -408,7 +408,8 @@ Copy (design §9.1, §11):
 
 - [ ] **Step 1: Write the failing tests** (fake `win` with a `parent` stub recording `postMessage(data, targetOrigin)`, dispatching `MessageEvent`s):
   - "not framed → not embedded, nothing posted".
-  - "an embed origin the server doesn't allow → nothing posted, not embedded".
+  - "an embed origin the server doesn't allow → nothing posted, not embedded" (spec T3's crossing test, framed).
+  - `postTokenToOpener(token, embed)` (spec §7.3, review finding A): posts `signed-in {token}` to `window.opener` with `targetOrigin = embed` **only** when `embed` passes the same allowed-origin check as the frame (one function, shared with the embed check). No popup provider uses it yet; any future one must. Tests: "a popup whose embed isn't an allowed origin posts nothing" (spec T3's crossing test, popup) and "a popup with an allowed embed posts signed-in to exactly that origin" (a fake `window.opener` records `postMessage` calls and their `targetOrigin`).
   - "an allowed embed origin posts ready to exactly that origin": `targetOrigin === "https://web.usebrownie.co"`, and `data` is `{brownie:"shell",v:1,type:"ready",signedIn,contract}`.
   - "ancestorOrigins that disagree with embed → not embedded".
   - "a version outside the server's range → not embedded".
@@ -462,7 +463,7 @@ Copy (design §9.1, §11):
   - Embedded mode sets the four properties on `document.documentElement.style` from `shellState.insets` (px).
 - Links:
   - Create `apps/web/src/lib/in-app-path.ts`: `inAppPath(href: string, origin = location.origin): string | null`, the path+search+hash when `new URL(href).origin === origin` and the path isn't under `/api/`, else null.
-  - Use it in `components/markdown/markdown.tsx:131` (an absolute link to this server renders as a router `Link`, not `target="_blank"`) and in `features/tasks/link-list.tsx:44`, **only when embedded** (spec §7.2 and design §8: the server's own tab keeps today's behaviour). One `inAppPath` helper, gated by `useEmbedded()` at those two call sites.
+  - Use it in `components/markdown/markdown.tsx:131` (an absolute link to this server renders as a router `Link`, not `target="_blank"`) and in `features/tasks/link-list.tsx:44`. It applies in every mode, one path (CPO ruling: the old new-tab behaviour wasn't a product decision).
 - Modify: `apps/web/src/features/shortcuts/shortcuts-sheet.tsx`: a row "Switch workspace · ⌘1–9" when `shellState?.shortcuts`
 - Modify: `apps/web/src/features/shortcuts/global-shortcuts.tsx`: when `shellState?.shortcuts`, ⌘/Ctrl+1–9 send `key {key}` and `preventDefault`. It never touches ⌘K.
 - Test: `apps/web/src/components/app-sidebar.test.tsx` (create, or extend), `apps/web/src/lib/in-app-path.test.ts`, `apps/web/src/features/shortcuts/global-shortcuts.test.tsx` (create, or extend)
@@ -497,7 +498,7 @@ Use a test helper `renderEmbedded(ui, shellState)` (in `apps/web/src/test/`) tha
 - [ ] Scoped typecheck (`@brownie/web`, `@brownie/shared`) and `pnpm biome check` on the touched files. Push `feat/workspaces-embedded`.
 - [ ] Open a **draft** PR with base `spec/workspaces`, titled `feat(web): embedded mode, team name and icon in Settings (T-20 PR1b)`, filled from the PR template:
   - link the spec and PR #434
-  - Approach bullets: `lib/embedded.ts` as the one owner; embedded only after a valid `shell-state`; in-app same-server links when embedded only; insets through CSS variables
+  - Approach bullets: `lib/embedded.ts` as the one owner; embedded only after a valid `shell-state`; in-app same-server links in every mode (CPO); insets through CSS variables
   - say that cross-site framing works only after PR2
 - [ ] Report to the tech lead: the PR URL, the changed line count, the screenshots.
 

@@ -68,6 +68,8 @@
 
 ### Task 1: The shared push-worker module and its build plugin
 
+**Check first (proxy review B, 3/5):** use `vite-plugin-pwa` with `strategies: "injectManifest"` (your own TypeScript worker, bundled, precache list injected as `self.__WB_MANIFEST`, no workbox runtime needed) for both apps/web and the shell, instead of the custom plugin and `__SHELL_ASSETS__` below. Write the custom plugin only if injectManifest takes away control this plan needs (one script registered at several scopes, `?v=` URLs, dev serving), and say why in the PR's Approach. The tests below apply either way.
+
 **Files:**
 - Create: `packages/shared/src/push-worker/index.ts` (`installWorker`), `packages/shared/src/push-worker/notifications.ts` (`describe`, `dismissal`, `dismiss`, `closeOlder`, `sameOriginPath`; moved from `sw.js`), `packages/shared/src/push-worker/click.ts`, `packages/shared/src/push-worker/offline.ts`, `packages/shared/src/push-worker/types.ts`
 - Create: `packages/shared/build/sw-plugin.ts`. Modify `packages/shared/package.json` (`exports["./sw-plugin"]`, `exports["./push-worker"]`)

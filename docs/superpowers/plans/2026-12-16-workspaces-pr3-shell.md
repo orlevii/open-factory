@@ -86,7 +86,8 @@
   - "dev headers allow only localhost beyond https": `cspOf(devHeaders()).get("frame-src")` equals `["https:", "http://localhost:*"]`.
 - [ ] **Step 2: Run it:** `pnpm vitest run --project shell apps/shell/headers.test.ts`. Expected: FAIL (module missing).
 - [ ] **Step 3: Implement** the files above. The CSP string is built from a directive map, with a comment above `style-src`: "radix-ui (react-remove-scroll), vaul and sonner inject <style> at runtime; the boundary is script-src, which stays 'self' (decision D11/Q21)".
-- [ ] **Step 4: Run the tests** again (PASS). Then `pnpm --filter @brownie/shell build`: `dist/_headers` exists and `dist/index.html` contains no `<script>` without `src`. Then `pnpm --filter @brownie/web build` succeeds, and the web app still looks the same (open the dev server once and compare a page: tokens moved, not changed).
+- [ ] **Step 4: Run the tests** again (PASS). Then `pnpm --filter @brownie/shell build`: `dist/_headers` exists and `dist/index.html` contains no `<script>` without `src`.
+- [ ] **Step 4b: Build checks (proxy review).** Add `apps/shell/scripts/check-build.ts`, run after `vite build` in the shell's `build` script (so CI runs it). (1) It parses the built `dist/_headers` (generated only from `SHELL_HEADERS`, one source) and asserts the CSP's `script-src` is exactly `'self'`, `frame-ancestors 'none'` and `require-trusted-types-for 'script'`. (2) It reads Vite's build manifest (`build.manifest: true`) and fails if any bundled module id is under `apps/web/src/lib/api`, `apps/web/src/lib/auth-client`, `apps/web/src/router` or `apps/web/src/routes`. Biome checks only direct imports; this catches what they pull in transitively. Break it once (import `@/lib/api` in a scratch edit), see it fail, revert. Then `pnpm --filter @brownie/web build` succeeds, and the web app still looks the same (open the dev server once and compare a page: tokens moved, not changed).
 - [ ] **Step 5: Lint and typecheck** (Global Constraints). The Biome override must fail on `import x from "@/lib/api"` in a scratch edit: try it, then revert.
 - [ ] **Step 6: Commit** `feat(shell): the app skeleton with shared tokens and its CSP`.
 
@@ -353,11 +354,11 @@
 **Interfaces:**
 - Produces:
   - `POST /api/shell/codes` (session; no CORS) → 201 `{ url: string; expiresAt: string }`, with `url = clientOrigins[0] + "/add?server=" + host + "#code=" + code`, where host is `publicOrigin`'s host (with port). 409 `apps_off` when `clientOrigins` is empty.
-  - `POST /api/shell/claim` `{ code }` → 200 `{ token }`. The route runs `auth.api.verifyOneTimeToken({ body: { token: code } })` server-side (no request, so the client refusal doesn't apply), then `(await app.auth.$context).internalAdapter.createSession(user.id)`, and returns the new session's token as the bearer value (verify in the test that it works as `Authorization: Bearer`). Every failure is 400 `code_invalid` "This link has expired or was already used." Over the limit: 429 `rate_limited`.
+  - `POST /api/shell/claim` `{ code }` → 200 `{ token, user: { name, email } }` (the claimed account, for the shell's toast, spec §5.3). The route runs `auth.api.verifyOneTimeToken({ body: { token: code } })` server-side (no request, so the client refusal doesn't apply), then `(await app.auth.$context).internalAdapter.createSession(user.id)`, and returns the new session's token as the bearer value (verify in the test that it works as `Authorization: Bearer`). Every failure is 400 `code_invalid` "This link has expired or was already used." Over the limit: 429 `rate_limited`.
   - `createFixedWindowLimiter({ limit: number; windowMs: number; now: () => number }): { hit(key: string): boolean }`. The claim uses `limit 10, windowMs 60_000`, keyed by `request.ip`.
 
 - [ ] **Step 1: Write the failing tests** (`makeTestApp` and `sign-in-helpers`):
-  - "a claimed code gives the device its own new session": mint as a signed-in user, claim with `origin: <client origin>` → 200. The token works on `GET /api/shell/unread` and differs from the minting session's token. The minting session still works.
+  - "a claimed code gives the device its own new session": mint as a signed-in user, claim with `origin: <client origin>` → 200. The token works on `GET /api/shell/unread` and differs from the minting session's token. The minting session still works. The response's `user` is the minting user's name and email.
   - "a code works once": a second claim → 400 `code_invalid`.
   - "an expired code is refused": fake clock past 120 s → 400 `code_invalid`.
   - "the plugin's own verify is closed to clients": `POST /api/auth/one-time-token/verify` → 404, and no session token appears in the body.
@@ -414,11 +415,12 @@
 **Files:** Modify `apps/shell/src/routes/add.tsx`, `apps/shell/src/workspaces/provider.tsx`. Test `apps/shell/src/features/add/claim.test.tsx`.
 
 **Interfaces:**
-- On `/add` load with `#code=<code>`: read the code, then immediately `history.replaceState(null, "", location.pathname + location.search)`. Run the checks for `?server=`. On success, `claimCode(origin, code)`. On 200, `add(result, token)` and open the workspace (the frame's `ready {signedIn:false}` gets `token`). On `code_invalid`, add without a token (the frame shows its sign-in under the trust bar).
+- On `/add` load with `#code=<code>`: read the code, then immediately `history.replaceState(null, "", location.pathname + location.search)`. Run the checks for `?server=`. On success, `claimCode(origin, code)`. On 200, `add(result, token)`, open the workspace (the frame's `ready {signedIn:false}` gets `token`), and show the toast "Added <team name> · signed in as <user.name> (<user.email>)." (CPO, the T13 guard; the shell's sonner toaster). On `code_invalid`, add without a token (the frame shows its sign-in under the trust bar).
 
 - [ ] **Step 1: Write the failing tests:**
   - "the code leaves the address bar before it is claimed": in the fake fetch for claim, assert `location.hash === ""`.
   - "a claimed code opens the workspace signed in" (the store has the token).
+  - "a claimed code says which account it signed in as": the toast text names the claim response's user name and email.
   - "an expired code falls back to the server's sign-in" (the store has no token; status `signed-out`).
 - [ ] **Step 2: Run.** FAIL. **Step 3: Implement.** **Step 4: Run.** PASS.
 - [ ] **Step 5: Browser e2e:** an invite sign-up on the local server's own tab → "Open in the Brownie app" → the shell opens signed in. Screenshot on the PR.
@@ -426,4 +428,4 @@
 
 ## PR descriptions
 
-Each PR follows `.github/pull_request_template.md`, links the spec and this plan, and lists its Approach decisions. PR3a: the component-sharing alias over a `packages/ui` move. PR3b: TanStack or the hand router, whichever was needed and why. PR3d: better-auth's one-time token with a new session.
+Each PR follows `.github/pull_request_template.md`, links the spec and this plan, and lists its Approach decisions. PR3a: the component-sharing alias over a `packages/ui` move, **labelled a workaround**, linking issue #438 (the move after the rebrand lands). PR3b: TanStack or the hand router, whichever was needed and why. PR3d: better-auth's one-time token with a new session.

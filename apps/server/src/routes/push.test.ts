@@ -5,6 +5,7 @@ import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { FakePushSender } from "../push/sender.ts";
 import { vapidKeys } from "../push/vapid.ts";
 import { agentRowOf, makeTestApp, runtimeOf, signUp } from "../test/helpers.ts";
+import { A_HUMAN } from "../test/principals.ts";
 
 let h: Awaited<ReturnType<typeof makeTestApp>>;
 let sender: FakePushSender;
@@ -240,11 +241,26 @@ test("Send a test pushes the test copy even while a window is visible and leaves
         newestId: "test",
         url: "/inbox",
         itemIds: [],
+        unread: 0,
+        team: "",
       },
       options: {},
     },
   ]);
   expect((await rows())[0]?.lastNotifiedAt).toBeNull();
+});
+
+test("Send a test carries the unread count, and a custom team name leads its title", async () => {
+  await subscribe();
+  await say("hi");
+  await h.app.teamSettings.update({ name: "mindmount" }, or.id, A_HUMAN);
+  const r = await call("POST", "/api/push/test", { endpoint: EP });
+  expect(r.statusCode).toBe(204);
+  expect(sender.sent.at(-1)?.payload).toMatchObject({
+    title: "mindmount · Brownie",
+    team: "mindmount",
+    unread: 1,
+  });
 });
 
 test.each([404, 410])(

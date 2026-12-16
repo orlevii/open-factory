@@ -99,7 +99,7 @@
         "apps/web/src/lib/auth-transport.ts",
         "apps/web/src/lib/api-fetch.ts",
         "apps/web/src/features/session/uploads.ts",
-        "apps/web/public/sw.js",
+        "apps/web/src/sw/env.ts",
         "apps/web/public/offline.html"
       ],
       "linter": {

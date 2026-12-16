@@ -14,6 +14,7 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { signedInUser } from "../auth/scope.ts";
 import { ApiError } from "../errors.ts";
+import { withTeam } from "../push/sender.ts";
 import { vapidKeys } from "../push/vapid.ts";
 
 const idParams = z.object({ id: z.string().min(1) });
@@ -123,18 +124,20 @@ export const pushRoutes: FastifyPluginAsyncZod = async (app) => {
       .from(subs)
       .where(and(eq(subs.endpoint, req.body.endpoint), eq(subs.userId, userOf(req))));
     if (!row?.p256dh || !row.auth) throw notFound();
+    const unread = await app.inbox.unreadCount(userOf(req));
     let status: number;
     try {
       ({ status } = await app.pushSender.send(
         { endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth },
         {
-          title: "Brownie",
+          ...withTeam("Brownie", app.teamSettings.customName()),
           body: "Test notification",
           tag: "test",
           key: "test",
           newestId: "test",
           url: "/inbox",
           itemIds: [],
+          unread,
         },
       ));
     } catch (err) {

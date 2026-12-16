@@ -1,5 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "types": ["node"], "lib": ["es2024"] },
-  "include": ["src", "*.ts"]
+  "include": ["src", "build", "*.ts"],
+  "exclude": ["src/push-worker"]
 }

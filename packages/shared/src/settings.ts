@@ -130,6 +130,12 @@ export const teamNameSchema = z
 /** The name to show for a stored one: empty (or only spaces) is the default, which is never stored. */
 export const displayTeamName = (stored: string): string => stored.trim() || DEFAULT_TEAM_NAME;
 
+/** The stored name when the team was given one other than the default, else null (a push's title leads with it). */
+export const customTeamName = (stored: string): string | null => {
+  const name = displayTeamName(stored);
+  return name === DEFAULT_TEAM_NAME ? null : name;
+};
+
 /** The values stored in `team_settings.settings`; a missing key reads as its default. */
 export const teamSettingsValuesSchema = z.object({
   /** `""` is the default name (see `displayTeamName`). */

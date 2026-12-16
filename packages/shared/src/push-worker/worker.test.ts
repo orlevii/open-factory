@@ -1,9 +1,6 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { createContext, runInContext } from "node:vm";
 import { describe, expect, test, vi } from "vitest";
-
-const source = readFileSync(resolve(import.meta.dirname, "../public/sw.js"), "utf8");
+import { installWorker } from "./index.ts";
+import type { WorkerEnv } from "./types.ts";
 
 type Listener = (event: unknown) => void;
 
@@ -22,7 +19,7 @@ function fakeClient(url: string): FakeClient {
   return { url, focus: vi.fn(async () => {}), postMessage: vi.fn() };
 }
 
-/** Loads sw.js into a context whose `self` is a fake worker scope. */
+/** Installs the worker into a fake worker scope, with a server's own environment unless `env` overrides it. */
 function loadWorker(
   opts: {
     existingCaches?: string[];
@@ -30,12 +27,19 @@ function loadWorker(
     windows?: FakeClient[];
     notifications?: FakeNotification[];
     subscription?: { endpoint: string } | null;
+    env?: Partial<WorkerEnv>;
   } = {},
 ) {
   const listeners = new Map<string, Listener>();
   const stores = new Map<string, Map<string, Response>>();
   for (const name of opts.existingCaches ?? []) stores.set(name, new Map());
-  const offlineResponse = () => new Response("offline page", { status: 200 });
+  const cachedResponse = (url: string) =>
+    new Response(
+      url.endsWith(".html") && url !== "/index.html" ? "offline page" : `cached ${url}`,
+      {
+        status: 200,
+      },
+    );
   const network = opts.network ?? (() => Promise.reject(new TypeError("Failed to fetch")));
 
   const caches = {
@@ -43,7 +47,10 @@ function loadWorker(
       const store = stores.get(name) ?? new Map<string, Response>();
       stores.set(name, store);
       return {
-        add: async (url: string) => void store.set(url, offlineResponse()),
+        add: async (url: string) => void store.set(url, cachedResponse(url)),
+        addAll: async (urls: string[]) => {
+          for (const url of urls) store.set(url, cachedResponse(url));
+        },
         match: async (url: string) => store.get(url)?.clone(),
       };
     },
@@ -68,8 +75,16 @@ function loadWorker(
     },
     fetch: vi.fn(network),
   };
-  const context = createContext({ self: scope, caches, fetch: scope.fetch, Response });
-  runInContext(source, context);
+  const api = vi.fn((_path: string, _init?: RequestInit) => network());
+  const env: WorkerEnv = {
+    base: "",
+    api,
+    offline: { kind: "page", cache: "bwn-offline-v1", url: "/offline.html" },
+    title: async (p) => p.title,
+    push: true,
+    ...opts.env,
+  };
+  installWorker(scope as unknown as ServiceWorkerGlobalScope, env);
 
   /** Dispatches a lifecycle event and resolves what the worker passed to waitUntil. */
   async function lifecycle(type: "install" | "activate") {
@@ -79,9 +94,9 @@ function loadWorker(
   }
 
   /** Dispatches a fetch event; resolves the response given to respondWith, or null if not intercepted. */
-  async function navigate(mode: string) {
+  async function navigate(mode: string, url = `${ORIGIN}/x`) {
     const respondWith = vi.fn();
-    listeners.get("fetch")?.({ request: { mode, url: "https://f.example/x" }, respondWith });
+    listeners.get("fetch")?.({ request: { mode, url }, respondWith });
     if (respondWith.mock.calls.length === 0) return { intercepted: false, response: null };
     return { intercepted: true, response: (await respondWith.mock.calls[0]?.[0]) as Response };
   }
@@ -127,6 +142,7 @@ function loadWorker(
     showNotification,
     openWindow,
     fetch: scope.fetch,
+    api,
   };
 }
 
@@ -192,6 +208,60 @@ describe("service worker", () => {
       expect((await worker.navigate(mode)).intercepted).toBe(false);
     },
   );
+
+  describe("an app's offline launch", () => {
+    const offline = {
+      kind: "app" as const,
+      cache: "bwn-shell-b1",
+      assets: ["/assets/app-1.js", "/assets/app-1.css"],
+      index: "/index.html",
+    };
+
+    test("install caches the app's assets and index, and activate drops other caches", async () => {
+      const worker = loadWorker({ existingCaches: ["bwn-shell-b0"], env: { offline } });
+      await worker.lifecycle("install");
+      await worker.lifecycle("activate");
+      expect([...worker.stores.keys()]).toEqual(["bwn-shell-b1"]);
+      expect([...(worker.stores.get("bwn-shell-b1")?.keys() ?? [])].sort()).toEqual(
+        ["/assets/app-1.css", "/assets/app-1.js", "/index.html"].sort(),
+      );
+      expect(worker.skipWaiting).toHaveBeenCalled();
+    });
+
+    test("an offline navigation gets the cached app", async () => {
+      const worker = loadWorker({ env: { offline } });
+      await worker.lifecycle("install");
+      const { response } = await worker.navigate("navigate", `${ORIGIN}/w/a.example/inbox`);
+      expect(await response?.text()).toBe("cached /index.html");
+    });
+
+    test("an online navigation is the network's answer", async () => {
+      const worker = loadWorker({
+        env: { offline },
+        network: async () => new Response("fresh", { status: 200 }),
+      });
+      await worker.lifecycle("install");
+      const { response } = await worker.navigate("navigate");
+      expect(await response?.text()).toBe("fresh");
+    });
+
+    test("a cached asset is served from the cache, without the network", async () => {
+      const worker = loadWorker({ env: { offline } });
+      await worker.lifecycle("install");
+      const { response } = await worker.navigate("no-cors", `${ORIGIN}/assets/app-1.js`);
+      expect(await response?.text()).toBe("cached /assets/app-1.js");
+      expect(worker.fetch).not.toHaveBeenCalled();
+    });
+
+    test.each([`${ORIGIN}/api/inbox`, "https://other.example/assets/app-1.js"])(
+      "a request for %s is never intercepted",
+      async (url) => {
+        const worker = loadWorker({ env: { offline } });
+        await worker.lifecycle("install");
+        expect((await worker.navigate("cors", url)).intercepted).toBe(false);
+      },
+    );
+  });
 
   describe("push", () => {
     const payload = {
@@ -278,11 +348,82 @@ describe("service worker", () => {
       expect(worker.showNotification).toHaveBeenCalledTimes(2);
       expect(worker.showNotification.mock.calls[1]?.[0]).toBe("Brownie");
     });
+
+    test("the title comes from the environment, given the payload's title and team", async () => {
+      const title = vi.fn(async (p: { title: string; team: string }) => `${p.team} · ${p.title}`);
+      const worker = loadWorker({ env: { title } });
+      await worker.push(JSON.stringify({ ...payload, team: "mindmount" }));
+      expect(title).toHaveBeenCalledWith({ title: "CTO", team: "mindmount" });
+      expect(worker.showNotification.mock.calls[0]?.[0]).toBe("mindmount · CTO");
+    });
+
+    test.each([
+      ["throws", () => Promise.reject(new Error("store closed"))],
+      [
+        "throws synchronously",
+        () => {
+          throw new Error("no store");
+        },
+      ],
+    ])("an environment title that %s still shows the payload's title", async (_, title) => {
+      const worker = loadWorker({ env: { title } });
+      await worker.push(JSON.stringify(payload));
+      expect(worker.showNotification).toHaveBeenCalledTimes(1);
+      expect(worker.showNotification.mock.calls[0]?.[0]).toBe("CTO");
+    });
+
+    test("a push hands its unread count to the environment", async () => {
+      const unread = vi.fn(async (_n: number) => {});
+      const worker = loadWorker({ env: { unread } });
+      await worker.push(JSON.stringify({ ...payload, unread: 4 }));
+      expect(unread).toHaveBeenCalledWith(4);
+      expect(worker.showNotification).toHaveBeenCalledTimes(1);
+    });
+
+    test("a dismiss hands its unread count to the environment too", async () => {
+      const unread = vi.fn(async (_n: number) => {});
+      const worker = loadWorker({ env: { unread } });
+      await worker.push(JSON.stringify({ type: "dismiss", tags: [], unread: 0 }));
+      expect(unread).toHaveBeenCalledWith(0);
+    });
+
+    test("a push without a count leaves the environment's unread alone", async () => {
+      const unread = vi.fn(async (_n: number) => {});
+      const worker = loadWorker({ env: { unread } });
+      await worker.push(JSON.stringify(payload));
+      expect(unread).not.toHaveBeenCalled();
+    });
+
+    test("a failing unread update still shows the notification", async () => {
+      const worker = loadWorker({
+        env: { unread: () => Promise.reject(new Error("quota")) },
+      });
+      await worker.push(JSON.stringify({ ...payload, unread: 1 }));
+      expect(worker.showNotification).toHaveBeenCalledTimes(1);
+      expect(worker.showNotification.mock.calls[0]?.[0]).toBe("CTO");
+    });
+
+    test("an unread update that never settles does not hold back the notification", async () => {
+      const worker = loadWorker({ env: { unread: () => new Promise<void>(() => {}) } });
+      void worker.push(JSON.stringify({ ...payload, unread: 1 }));
+      await vi.waitFor(() => expect(worker.showNotification).toHaveBeenCalledTimes(1));
+    });
+
+    test("a registration without push shows nothing for a push and reports nothing", async () => {
+      const worker = loadWorker({
+        env: { push: false },
+        subscription: { endpoint: "https://fcm.googleapis.com/x" },
+      });
+      await worker.lifecycle("activate");
+      await worker.push(JSON.stringify(payload));
+      expect(worker.showNotification).not.toHaveBeenCalled();
+      expect(worker.api).not.toHaveBeenCalled();
+    });
   });
 
   describe("dismiss", () => {
-    const reported = (fetch: ReturnType<typeof vi.fn>) =>
-      fetch.mock.calls.filter(([url]) => url === "/api/push/dismissable");
+    const reported = (api: ReturnType<typeof loadWorker>["api"]) =>
+      api.mock.calls.filter(([url]) => url === "/api/push/dismissable");
 
     test("activating, or the app asking, reports that this worker handles a dismiss, for its subscription", async () => {
       const worker = loadWorker({
@@ -292,11 +433,11 @@ describe("service worker", () => {
       await worker.lifecycle("activate");
       await worker.message({ type: "report-dismissable" });
       await worker.message({ type: "something else" });
-      const calls = reported(worker.fetch);
+      const calls = reported(worker.api);
       expect(calls).toHaveLength(2);
-      expect(calls[0]?.[1]).toMatchObject({
+      expect(calls[0]?.[1]).toEqual({
         method: "POST",
-        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({ endpoint: "https://fcm.googleapis.com/x" }),
       });
     });
@@ -304,7 +445,7 @@ describe("service worker", () => {
     test("with no subscription nothing is reported, and a failed report does not fail activation", async () => {
       const none = loadWorker();
       await none.lifecycle("activate");
-      expect(reported(none.fetch)).toEqual([]);
+      expect(reported(none.api)).toEqual([]);
       const failing = loadWorker({ subscription: { endpoint: "https://fcm.googleapis.com/x" } });
       await failing.lifecycle("activate"); // the network rejects
       expect(failing.claim).toHaveBeenCalled();
@@ -353,12 +494,9 @@ describe("service worker", () => {
       });
       const { close } = await worker.click(data);
       expect(close).toHaveBeenCalled();
-      expect(worker.fetch).toHaveBeenCalledTimes(2);
+      expect(worker.api).toHaveBeenCalledTimes(2);
       for (const id of data.itemIds)
-        expect(worker.fetch).toHaveBeenCalledWith(`/api/inbox/${id}/read`, {
-          method: "POST",
-          credentials: "same-origin",
-        });
+        expect(worker.api).toHaveBeenCalledWith(`/api/inbox/${id}/read`, { method: "POST" });
       expect(win.focus).toHaveBeenCalled();
       expect(win.postMessage).toHaveBeenCalledWith({ type: "open", url: data.url });
       expect(worker.openWindow).not.toHaveBeenCalled();
@@ -393,7 +531,74 @@ describe("service worker", () => {
       const worker = loadWorker({ network: ok, windows: [] });
       await worker.click(undefined);
       expect(worker.openWindow).toHaveBeenCalledWith("/");
+      expect(worker.api).not.toHaveBeenCalled();
+    });
+
+    test("the API goes through the environment", async () => {
+      const worker = loadWorker({ network: ok, windows: [] });
+      await worker.click({ ...data, itemIds: ["x"] });
+      expect(worker.api).toHaveBeenCalledWith("/api/inbox/x/read", { method: "POST" });
       expect(worker.fetch).not.toHaveBeenCalled();
+    });
+
+    test("an id is escaped into the read path", async () => {
+      const worker = loadWorker({ network: ok, windows: [] });
+      await worker.click({ ...data, itemIds: ["a/../b"] });
+      expect(worker.api).toHaveBeenCalledWith("/api/inbox/a%2F..%2Fb/read", { method: "POST" });
+    });
+
+    test("a refused read (an expired token) does not stop the click", async () => {
+      const worker = loadWorker({ network: async () => new Response(null, { status: 401 }) });
+      await worker.click(data);
+      expect(worker.openWindow).toHaveBeenCalledWith(data.url);
+    });
+
+    describe("under a base path", () => {
+      const base = "/w/a.example";
+
+      test("a click URL is prefixed with the base", async () => {
+        const worker = loadWorker({ network: ok, windows: [], env: { base } });
+        await worker.click({ ...data, url: "/tasks/T-1" });
+        expect(worker.openWindow).toHaveBeenCalledWith("/w/a.example/tasks/T-1");
+      });
+
+      test("an existing window is routed to the prefixed URL", async () => {
+        const win = fakeClient(`${ORIGIN}/w/b.example/inbox`);
+        const worker = loadWorker({ network: ok, windows: [win], env: { base } });
+        await worker.click({ ...data, url: "/tasks/T-1" });
+        expect(win.postMessage).toHaveBeenCalledWith({
+          type: "open",
+          url: "/w/a.example/tasks/T-1",
+        });
+      });
+
+      test.each([["//evil.example/x"], ["/\\evil.example"], ["/\t/evil.example"], [undefined]])(
+        "a refused click URL (%s) opens the base's root, never another origin",
+        async (url) => {
+          const worker = loadWorker({ network: ok, windows: [], env: { base } });
+          await worker.click({ ...data, url });
+          expect(worker.openWindow).toHaveBeenCalledWith("/w/a.example/");
+        },
+      );
+
+      test("a refused click URL goes to the environment's fallback, as given", async () => {
+        const worker = loadWorker({
+          network: ok,
+          windows: [],
+          env: { base, fallbackUrl: async () => "/" },
+        });
+        await worker.click({ ...data, url: "//evil.example/x" });
+        expect(worker.openWindow).toHaveBeenCalledWith("/");
+      });
+
+      test.each([
+        ["throws", async () => Promise.reject(new Error("store closed"))],
+        ["is another origin", async () => "//evil.example/"],
+      ])("a fallback that %s opens the app root", async (_, fallbackUrl) => {
+        const worker = loadWorker({ network: ok, windows: [], env: { base, fallbackUrl } });
+        await worker.click({ ...data, url: "//evil.example/x" });
+        expect(worker.openWindow).toHaveBeenCalledWith("/");
+      });
     });
   });
 });

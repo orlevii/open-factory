@@ -52,6 +52,7 @@ export * from "./schedules.ts";
 export * from "./schemas.ts";
 export * from "./session-handle.ts";
 export * from "./settings.ts";
+export * from "./shell-contract.ts";
 export * from "./spawn-check.ts";
 export * from "./status.ts";
 export * from "./tasks.ts";

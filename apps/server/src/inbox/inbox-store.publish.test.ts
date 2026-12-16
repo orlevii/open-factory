@@ -270,3 +270,26 @@ test("a form request makes one unread item for the addressee and no unread chat,
   expect(await inbox.unreadByAgent("u1")).toEqual({});
   expect((await inbox.inboxPage("u2")).items).toEqual([]);
 });
+
+test("an agent of an open hold ending tells everyone once, after commit; an agent with no open hold tells no one", async () => {
+  await insertAgent(t.sql, { id: "a2", handle: "ceo" });
+  await insertAgent(t.sql, { id: "a3", handle: "ops" });
+  await t.sql`delete from loop_holds`;
+  await t.sql`insert into loop_holds (id, agent_a, agent_b, opened_at) values ('h1', 'a1', 'a2', now())`;
+  await t.db.transaction(async (tx) => {
+    await inbox.changedForHoldsOf(tx, "a3");
+  });
+  expect(told).toEqual([]);
+  await t.db.transaction(async (tx) => {
+    await inbox.changedForHoldsOf(tx, "a1");
+    await inbox.changedForHoldsOf(tx, "a2");
+    expect(told).toEqual([]);
+  });
+  expect(told).toEqual(["everyone"]);
+  told = [];
+  await t.sql`update loop_holds set resumed_at = now() where id = 'h1'`;
+  await t.db.transaction(async (tx) => {
+    await inbox.changedForHoldsOf(tx, "a1");
+  });
+  expect(told).toEqual([]);
+});

@@ -3,6 +3,7 @@ import "./lib/zod-jitless.ts";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { captureArrivalCode } from "./features/add/arrival-code.ts";
 import { StorageFailed } from "./features/storage-failed.tsx";
 import { captureInstallPrompt } from "./lib/install-prompt.ts";
 import { openStore } from "./lib/store.ts";
@@ -10,6 +11,9 @@ import { createShellRouter } from "./router.tsx";
 import { WorkspacesProvider } from "./workspaces/provider.tsx";
 import "./styles.css";
 
+// First, before the router reads the address or anything awaits: an add code leaves the address bar at once and is
+// held in memory until Continue (spec §5.3).
+captureArrivalCode();
 // Before anything awaits: the browser may offer to install while the store opens (the app menu's Install app).
 captureInstallPrompt();
 

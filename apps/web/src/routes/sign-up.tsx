@@ -16,10 +16,12 @@ import { FormField } from "@/components/form-field";
 import { NO_OUTCOME, useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { signUpStateQueryOptions } from "@/features/auth/api";
+import { armAppStep } from "@/features/shell-app/app-step";
 import { authClient } from "@/lib/auth-client";
-import { handOffSignIn } from "@/lib/embedded";
+import { handOffSignIn, useEmbedded } from "@/lib/embedded";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { refreshSession, sessionQueryOptions } from "@/lib/session";
+import { teamIdentityQueryOptions } from "@/lib/team-identity";
 
 export const Route = createFileRoute("/sign-up")({
   validateSearch: z.object({ invite: z.string().optional().catch(undefined) }),
@@ -96,6 +98,7 @@ const FIELDS: readonly AuthField[] = ["name", "handle", "email", "password"];
 function SignUp({ invite, bootstrap }: { invite?: string; bootstrap: boolean }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const embedded = useEmbedded() !== null;
   const [values, setValues] = useState<Values>({ name: "", handle: "", email: "", password: "" });
   const o = useOutcome();
   const [submitting, setSubmitting] = useState(false);
@@ -139,6 +142,19 @@ function SignUp({ invite, bootstrap }: { invite?: string; bootstrap: boolean }) 
         return;
       }
       await refreshSession(qc);
+      // After an invite (not the first, bootstrap owner), and not framed by the app: offer the Brownie app first,
+      // when the server allows any (design §9.3). A discovery that fails is no step.
+      if (!bootstrap && !embedded) {
+        const origins = await qc.fetchQuery(teamIdentityQueryOptions).then(
+          (d) => d.apps.origins,
+          () => [],
+        );
+        if (origins.length > 0) {
+          armAppStep();
+          await navigate({ to: "/sign-up/app" });
+          return;
+        }
+      }
       // The shell's gate decides: the Inbox, or onboarding first (spec §7.2).
       await navigate({ to: "/" });
     } catch {

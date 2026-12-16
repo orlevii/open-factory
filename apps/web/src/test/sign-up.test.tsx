@@ -302,3 +302,53 @@ test("an embedded sign-up hands the new session's token to the shell", async () 
     targetOrigin: SHELL,
   });
 });
+
+const withApps = (origins: string[]) => json({ ...discovery, apps: { origins } });
+
+async function signUpWithApps(path: string, origins: string[]) {
+  api.on("GET /api/shell", () => withApps(origins));
+  auth.signUp.email.mockResolvedValue({ data: { user: alice.user }, error: null });
+  api.on("GET /api/me", () => json(alice.user));
+  const view = renderApp(path, null);
+  await screen.findByLabelText("Name");
+  await fill(valid);
+  return view;
+}
+
+test("after an invite sign-up the app step comes before onboarding", async () => {
+  serve({ bootstrap: false, invite: "valid" });
+  const { router } = await signUpWithApps("/sign-up?invite=tok_1", [SHELL]);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sign-up/app"));
+  expect(await screen.findByRole("heading", { level: 1, name: "You're in." })).toBeInTheDocument();
+});
+
+test("the bootstrap owner goes straight on, with no app step", async () => {
+  const { router } = await signUpWithApps("/sign-up", [SHELL]);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+});
+
+test("with no allowed apps an invite sign-up goes straight on", async () => {
+  serve({ bootstrap: false, invite: "valid" });
+  const { router } = await signUpWithApps("/sign-up?invite=tok_1", []);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+});
+
+test("an invite sign-up whose discovery fails goes straight on", async () => {
+  serve({ bootstrap: false, invite: "valid" });
+  api.on("GET /api/shell", () => json({ error: { code: "boom", message: "boom" } }, 500));
+  auth.signUp.email.mockResolvedValue({ data: { user: alice.user }, error: null });
+  api.on("GET /api/me", () => json(alice.user));
+  const { router } = renderApp("/sign-up?invite=tok_1", null);
+  await screen.findByLabelText("Name");
+  await fill(valid);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+});
+
+test("an embedded invite sign-up goes straight on, with no app step", async () => {
+  serve({ bootstrap: false, invite: "valid" });
+  const frame = fakeFrame();
+  setEmbeddedController(startEmbedded({ shellOrigin: SHELL, v: 1 }, discovery, frame.win));
+  frame.receive(env({ type: "shell-state", ...shellState }));
+  const { router } = await signUpWithApps("/sign-up?invite=tok_1", [SHELL]);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+});

@@ -59,6 +59,10 @@ export type ShellDiscovery = z.infer<typeof shellDiscoverySchema>;
 /** `GET /api/shell/unread`. */
 export const shellUnreadSchema = z.object({ count: z.int().min(0) });
 
+/** `POST /api/shell/codes` (session, same-origin): a one-time link that adds this server to the Brownie app. */
+export const shellCodeResponseSchema = z.object({ url: z.string(), expiresAt: z.string() });
+export type ShellCodeResponse = z.infer<typeof shellCodeResponseSchema>;
+
 /** `POST /api/shell/claim`: the one-time add code. */
 export const shellClaimBodySchema = z.object({ code: z.string().min(1).max(200) });
 /** The new session for this device, and the account it signs in as (the shell's toast names it). */
@@ -66,6 +70,7 @@ export const shellClaimResponseSchema = z.object({
   token: z.string(),
   user: z.object({ name: z.string(), email: z.string() }),
 });
+export type ShellClaimResponse = z.infer<typeof shellClaimResponseSchema>;
 
 // ---- postMessage ----
 

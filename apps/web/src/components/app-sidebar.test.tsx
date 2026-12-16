@@ -183,3 +183,53 @@ test("with nothing unread elsewhere the navigation button keeps its name", async
   renderApp("/inbox", alice);
   expect(await screen.findByRole("button", { name: "Toggle Sidebar" })).toBeInTheDocument();
 });
+
+const shellWithApps = (origins: string[]) => () =>
+  json({
+    contract: { version: 1, min: 1 },
+    server: { version: "0.0.1" },
+    origin: location.origin,
+    team: { name: "mindmount", iconUrl: null, maskableIconUrl: null },
+    push: { key: "k" },
+    allowed: true,
+    apps: { origins },
+  });
+
+test("with no allowed apps the user menu has no Open in the Brownie app", async () => {
+  const menu = await openUserMenu();
+  expect(within(menu).queryByRole("menuitem", { name: "Open in the Brownie app" })).toBeNull();
+});
+
+test("in its own tab, with allowed apps, the menu opens the minted link in a new tab", async () => {
+  const api = mockApi({
+    "GET /api/agents?ended=exclude": () => json({ agents: [], running: { count: 0 } }),
+    "GET /api/agents?ended=only": () => json({ agents: [], more: false, running: { count: 0 } }),
+    "GET /api/shell": shellWithApps(["https://web.usebrownie.co"]),
+    "POST /api/shell/codes": () =>
+      json({ url: "https://web.usebrownie.co/add#code=c1", expiresAt: "x" }, 201),
+  });
+  const tab = { opener: {} as unknown, close: vi.fn(), location: { replace: vi.fn() } };
+  vi.stubGlobal(
+    "open",
+    vi.fn(() => tab),
+  );
+  const menu = await openUserMenu();
+  await userEvent.click(
+    await within(menu).findByRole("menuitem", { name: "Open in the Brownie app" }),
+  );
+  await vi.waitFor(() =>
+    expect(tab.location.replace).toHaveBeenCalledWith("https://web.usebrownie.co/add#code=c1"),
+  );
+  expect(api.calls.some((c) => c.method === "POST" && c.url === "/api/shell/codes")).toBe(true);
+});
+
+test("embedded, the menu has no Open in the Brownie app", async () => {
+  mockApi({
+    "GET /api/agents?ended=exclude": () => json({ agents: [], running: { count: 0 } }),
+    "GET /api/agents?ended=only": () => json({ agents: [], more: false, running: { count: 0 } }),
+    "GET /api/shell": shellWithApps(["https://web.usebrownie.co"]),
+  });
+  embedShell();
+  const menu = await openUserMenu();
+  expect(within(menu).queryByRole("menuitem", { name: "Open in the Brownie app" })).toBeNull();
+});

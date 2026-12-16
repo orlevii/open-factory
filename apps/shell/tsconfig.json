@@ -11,6 +11,7 @@
     "vite",
     "scripts",
     "e2e",
+    "contract",
     "headers.ts",
     "headers.test.ts",
     "manifest.test.ts",

@@ -18,6 +18,7 @@ import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSkillsRouteImport } from './routes/_app/skills'
 import { Route as AppUsageRouteImport } from './routes/_app/usage'
+import { Route as SignUpAppRouteImport } from './routes/sign-up_.app'
 import { Route as AppAgentsIndexRouteImport } from './routes/_app/agents.index'
 import { Route as AppAgentsRefRouteImport } from './routes/_app/agents.$ref'
 import { Route as AppKitsIndexRouteImport } from './routes/_app/kits.index'
@@ -87,6 +88,11 @@ const AppUsageRoute = AppUsageRouteImport.update({
   id: '/usage',
   path: '/usage',
   getParentRoute: () => AppRoute,
+} as any)
+const SignUpAppRoute = SignUpAppRouteImport.update({
+  id: '/sign-up_/app',
+  path: '/sign-up/app',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppAgentsIndexRoute = AppAgentsIndexRouteImport.update({
   id: '/agents/',
@@ -223,6 +229,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppSettingsRouteWithChildren
   '/skills': typeof AppSkillsRouteWithChildren
   '/usage': typeof AppUsageRoute
+  '/sign-up/app': typeof SignUpAppRoute
   '/agents/$ref': typeof AppAgentsRefRouteWithChildren
   '/kits/$name': typeof AppKitsNameRoute
   '/profiles/$name': typeof AppProfilesNameRoute
@@ -255,6 +262,7 @@ export interface FileRoutesByTo {
   '/sign-up': typeof SignUpRoute
   '/inbox': typeof AppInboxRoute
   '/usage': typeof AppUsageRoute
+  '/sign-up/app': typeof SignUpAppRoute
   '/': typeof AppIndexRoute
   '/kits/$name': typeof AppKitsNameRoute
   '/profiles/$name': typeof AppProfilesNameRoute
@@ -291,6 +299,7 @@ export interface FileRoutesById {
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/skills': typeof AppSkillsRouteWithChildren
   '/_app/usage': typeof AppUsageRoute
+  '/sign-up_/app': typeof SignUpAppRoute
   '/_app/': typeof AppIndexRoute
   '/_app/agents/$ref': typeof AppAgentsRefRouteWithChildren
   '/_app/kits/$name': typeof AppKitsNameRoute
@@ -329,6 +338,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/skills'
     | '/usage'
+    | '/sign-up/app'
     | '/agents/$ref'
     | '/kits/$name'
     | '/profiles/$name'
@@ -361,6 +371,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/inbox'
     | '/usage'
+    | '/sign-up/app'
     | '/'
     | '/kits/$name'
     | '/profiles/$name'
@@ -396,6 +407,7 @@ export interface FileRouteTypes {
     | '/_app/settings'
     | '/_app/skills'
     | '/_app/usage'
+    | '/sign-up_/app'
     | '/_app/'
     | '/_app/agents/$ref'
     | '/_app/kits/$name'
@@ -429,6 +441,7 @@ export interface RootRouteChildren {
   OnboardingRoute: typeof OnboardingRoute
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
+  SignUpAppRoute: typeof SignUpAppRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -495,6 +508,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/usage'
       preLoaderRoute: typeof AppUsageRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/sign-up_/app': {
+      id: '/sign-up_/app'
+      path: '/sign-up/app'
+      fullPath: '/sign-up/app'
+      preLoaderRoute: typeof SignUpAppRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/agents/': {
       id: '/_app/agents/'
@@ -777,6 +797,7 @@ const rootRouteChildren: RootRouteChildren = {
   OnboardingRoute: OnboardingRoute,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
+  SignUpAppRoute: SignUpAppRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

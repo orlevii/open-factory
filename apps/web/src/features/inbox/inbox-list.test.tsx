@@ -744,7 +744,7 @@ test("the selected item stays after it is read and the refetch drops it, with th
   await waitFor(() => expect(itemLinks()).toEqual(["i3", "i1"]));
 });
 
-test("scrolled halfway, select a row, move the pointer to the pane, select the next row from the pane: the first row has left, and the new one is in the list and in view", async () => {
+test("selecting the next row from the pane drops the previously selected, read row, and the new row is current and scrolled into view", async () => {
   fakeMatchMedia.installWidth(1280);
   const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
   const { api } = liveInbox([itemAt(1, 14, 10), itemAt(2, 14, 20), itemAt(3, 14, 30)]);
@@ -782,7 +782,26 @@ test("a deep link to a hidden item shows its row, read, in its time slot", async
     "GET /api/inbox/i2": () => json({ item: itemAt(2, 14, 20) }),
   });
   renderApp("/inbox?item=i2", alice);
-  const row = await screen.findByRole("link", { name: /From @dev.*14:20/ });
+  const row = await screen.findByRole("link", { name: /^From @dev.*14:20/ });
   expect(row).toHaveAttribute("aria-current", "true");
+  expect(screen.queryByRole("link", { name: /^Unread, From @dev.*14:20/ })).toBeNull();
   expect(itemLinks()).toEqual(["i3", "i2", "i1"]);
+});
+
+test("the selected item's fallback row does not move the paging cutoff: a chat between the oldest loaded item and the fallback still shows", async () => {
+  fakeMatchMedia.installWidth(1280);
+  mockApi({
+    "GET /api/inbox?": () =>
+      json({
+        chats: [chat("bo", "Bo", { latest: { createdAt: at(14, 15) } })],
+        items: [itemAt(3, 14, 30), itemAt(1, 14, 10)].map((r) => ({ ...r, read: false })),
+        nextCursor: "c1",
+      }),
+    "GET /api/inbox/unread-count": () => json({ count: 0, byAgent: {} }),
+    "GET /api/inbox/i2": () => json({ item: itemAt(2, 14, 20) }),
+  });
+  renderApp("/inbox?item=i2", alice);
+  await screen.findByRole("link", { name: /^From @dev.*14:20/ });
+  expect(rowOf("bo")).not.toBeNull();
+  expect(itemLinks()).toEqual(["i3", "i2", `chat:${refFor("bo")}`, "i1"]);
 });

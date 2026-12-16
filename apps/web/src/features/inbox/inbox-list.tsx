@@ -65,8 +65,15 @@ const NO_ITEMS: InboxItem[] = [];
  * The chats and the items by time, newest first. While more pages exist, a chat older than the oldest
  * loaded item waits until a page reaches its time (I1 §6.7).
  */
-function interleave(chats: readonly ChatRow[], items: readonly InboxItem[], more: boolean): Row[] {
-  const oldest = more ? items.at(-1)?.createdAt : undefined;
+function interleave(
+  chats: readonly ChatRow[],
+  loaded: readonly InboxItem[],
+  more: boolean,
+  extra?: InboxItem,
+): Row[] {
+  // The cutoff is the oldest LOADED item; the selected item's fallback sorts into its own slot below.
+  const oldest = more ? loaded.at(-1)?.createdAt : undefined;
+  const items = extra ? [...loaded, extra] : loaded;
   const rows: Row[] = [];
   for (const chat of chats)
     if (oldest === undefined || chat.latest.createdAt >= oldest)
@@ -132,11 +139,11 @@ export function InboxList({
     if (selectedRef && !inList && fallback?.agent.ref === selectedRef)
       shown.push({ ...fallback, unread: 0 });
     const itemFallback = lastSelectedItem.current ?? selectedItem;
-    const withItem =
+    const extra =
       selectedId && !selectedRef && !itemInList && itemFallback?.id === selectedId
-        ? [...items, { ...itemFallback, read: true }]
-        : items;
-    return interleave(shown, withItem, q.hasNextPage);
+        ? { ...itemFallback, read: true }
+        : undefined;
+    return interleave(shown, items, q.hasNextPage, extra);
   }, [
     chats,
     items,

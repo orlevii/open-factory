@@ -6,6 +6,7 @@ import { startInstallWatch } from "./features/install/install-state";
 import { installInputModality } from "./lib/input-modality";
 import { createQueryClient } from "./lib/query-client";
 import { registerServiceWorker } from "./lib/service-worker";
+import { watchTeamIdentityMeta } from "./lib/team-identity";
 import { initTheme } from "./lib/theme";
 import { createAppRouter } from "./router";
 import "./styles.css";
@@ -15,6 +16,7 @@ installInputModality();
 startInstallWatch();
 
 const queryClient = createQueryClient();
+watchTeamIdentityMeta(queryClient);
 const router = createAppRouter(queryClient);
 
 const root = document.getElementById("root");

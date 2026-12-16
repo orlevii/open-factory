@@ -1,8 +1,10 @@
-import { type FormEvent, type ReactNode, type Ref, useEffect } from "react";
+import type { FormEvent, ReactNode, Ref } from "react";
 import { FormOutcome, type Outcome } from "@/components/forms/form-outcome";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Wordmark } from "@/components/wordmark";
+import { useTeamIdentity } from "@/lib/team-identity";
+import { useDocumentTitle } from "@/lib/use-document-title";
 
 /** The auth page frame (UI design §4.1): a bare narrow column on the page background, no card. */
 export function AuthCard(props: {
@@ -18,9 +20,11 @@ export function AuthCard(props: {
   footer: ReactNode;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    document.title = `${props.title} · Brownie`;
-  }, [props.title]);
+  const team = useTeamIdentity();
+  useDocumentTitle(props.title);
+  // On a team's own server the sign-in page is for that team (design §8, §13.6).
+  const heading =
+    !team.isDefault && props.title === "Sign in" ? `Sign in to ${team.name}` : props.title;
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     props.onSubmit(e.currentTarget);
@@ -28,9 +32,27 @@ export function AuthCard(props: {
   return (
     <main className="flex min-h-svh justify-center px-4 pt-[calc(3rem_+_env(safe-area-inset-top))] pb-[calc(3rem_+_env(safe-area-inset-bottom))] sm:items-center">
       <div className="w-full max-w-[22rem]">
-        <Wordmark className="mb-10 h-8" />
+        {team.isDefault ? (
+          <Wordmark className="mb-10 h-8" />
+        ) : (
+          <div className="mb-10 flex h-10 items-center gap-3">
+            {team.iconUrl && (
+              <img
+                src={team.iconUrl}
+                alt={team.name}
+                width={40}
+                height={40}
+                className="size-10 rounded-lg"
+              />
+            )}
+            {!team.iconUrl && <span className="sr-only">{team.name}</span>}
+            <span aria-hidden className="truncate font-heading text-lg font-bold">
+              {team.name}
+            </span>
+          </div>
+        )}
         <h1 className="mb-6 font-heading text-[1.375rem] leading-7 font-bold tracking-[-0.015em]">
-          {props.title}
+          {heading}
         </h1>
         <form ref={props.ref} onSubmit={submit} noValidate className="field-stack">
           {props.children}

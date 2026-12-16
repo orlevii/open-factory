@@ -1,13 +1,20 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, expect, test } from "vitest";
 import { HeaderName, PageHeader } from "@/components/page-header";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { StatusBadge } from "@/features/session/status-badge";
+import { createQueryClient } from "@/lib/query-client";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 
 beforeEach(() => {
   fakeMatchMedia.install(false);
 });
+
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider client={createQueryClient()}>{children}</QueryClientProvider>
+);
 
 const NAME = "a-40-character-profile-name-xxxxxxxxxxxxx";
 const META = "dev-001-0123456789abcdef";
@@ -27,6 +34,7 @@ function setup(titleFromData: boolean) {
         actions={<button type="button">Delete</button>}
       />
     </SidebarProvider>,
+    { wrapper },
   );
   const h1 = screen.getByRole("heading", { level: 1 });
   return { h1, header: h1.closest("header") as HTMLElement };
@@ -50,6 +58,7 @@ test("a truncating custom heading keeps its full value in title", () => {
     <SidebarProvider>
       <PageHeader title={META} heading={<span className="font-mono">{META}</span>} />
     </SidebarProvider>,
+    { wrapper },
   );
   const h1 = screen.getByRole("heading", { level: 1 });
   expect(h1).toHaveAttribute("title", META);
@@ -71,6 +80,7 @@ test("the header title keeps its word spaces", async () => {
         }
       />
     </SidebarProvider>,
+    { wrapper },
   );
   const h1 = screen.getByRole("heading", { level: 1 });
   expect(h1).toHaveClass("tracking-[-0.01em]", "font-heading", "text-base");

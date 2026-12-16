@@ -39,6 +39,7 @@ import { invalidateLibrary, onLibraryChanged } from "@/lib/library";
 import { onWorkerOpen, sameOriginPath } from "@/lib/service-worker";
 import { SESSION_GUARD_RETRIES, sessionQueryOptions } from "@/lib/session";
 import { installShortcuts } from "@/lib/shortcuts";
+import { teamIdentityQueryOptions } from "@/lib/team-identity";
 import { reportVisibility, viewOfPath } from "@/lib/visibility-report";
 import { connectWs, type WsConnection, type WsStatus } from "@/lib/ws";
 import { WsContext, type WsHub } from "@/lib/ws-context";
@@ -176,6 +177,7 @@ function AppLayout() {
         // S10: admin screens and usage views (only mounted ones fetch).
         if (m.type === "settings_changed") {
           void qc.invalidateQueries({ queryKey: ["team-settings"] });
+          void qc.invalidateQueries({ queryKey: teamIdentityQueryOptions.queryKey });
         }
         // A rename, a new agent or person, or a state change: patch the cache and refetch what shows handles.
         if (m.type === "principal_updated") applyPrincipalUpdated(qc, m.principal);

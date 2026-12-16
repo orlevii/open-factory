@@ -1,8 +1,9 @@
 import { type ErrorComponentProps, Link, useRouter } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import type { ReactNode } from "react";
 import { useShell } from "@/components/shell-context";
 import { Button } from "@/components/ui/button";
 import { LoadingMark, Wordmark } from "@/components/wordmark";
+import { useDocumentTitle } from "@/lib/use-document-title";
 
 /** Router pending screen: only the mark, its eyes lighting up left to right. Shown only
  *  after defaultPendingMs, so fast loads never flash it. */
@@ -22,12 +23,6 @@ export function AppPending() {
   return shell ? status : <main>{status}</main>;
 }
 
-function usePageTitle(title: string) {
-  useEffect(() => {
-    document.title = `${title} · Brownie`;
-  }, [title]);
-}
-
 /** Inside the signed-in shell the state renders in the content area (the shell owns <main>);
  *  outside it (auth pages, a failed session check) it brings its own <main> and the wordmark. */
 function StateFrame({ children }: { children: ReactNode }) {
@@ -45,7 +40,7 @@ function StateFrame({ children }: { children: ReactNode }) {
 
 export function RouteError({ error }: ErrorComponentProps) {
   const router = useRouter();
-  usePageTitle("Something went wrong");
+  useDocumentTitle("Something went wrong");
   const message = error instanceof Error ? error.message : String(error);
   return (
     <StateFrame>
@@ -74,7 +69,7 @@ export function RouteError({ error }: ErrorComponentProps) {
 }
 
 export function NotFound() {
-  usePageTitle("Page not found");
+  useDocumentTitle("Page not found");
   return (
     <StateFrame>
       <h2 className="font-heading text-base leading-5 font-semibold tracking-[-0.01em]">
@@ -105,7 +100,7 @@ export function ResourceNotFound({
   /** The line under the title: tasks are never deleted, so theirs says which key was asked for. */
   detail?: string;
 }) {
-  usePageTitle(title);
+  useDocumentTitle(title);
   return (
     <StateFrame>
       <h2 className="font-heading text-base leading-5 font-semibold tracking-[-0.01em]">{title}</h2>

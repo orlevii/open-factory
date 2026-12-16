@@ -1,7 +1,8 @@
-import { type ReactNode, type Ref, useEffect } from "react";
+import type { ReactNode, Ref } from "react";
 import { useShell } from "@/components/shell-context";
 import { COARSE_ICON_GROUP } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { useDocumentTitle } from "@/lib/use-document-title";
 import { cn } from "@/lib/utils";
 
 /** The one header every signed-in screen renders: sidebar trigger, the page h1, an actions slot. */
@@ -40,9 +41,7 @@ export function PageHeader({
   headerRef?: Ref<HTMLElement>;
 }) {
   const shell = useShell();
-  useEffect(() => {
-    document.title = `${documentTitle ?? title} · Brownie`;
-  }, [title, documentTitle]);
+  useDocumentTitle(documentTitle ?? title);
   return (
     <>
       <header

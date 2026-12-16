@@ -6,12 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Wordmark } from "@/components/wordmark";
 import { signOut } from "@/features/session/sign-out";
+import { useDocumentTitle } from "@/lib/use-document-title";
 
 export type OnboardingStep = 1 | 2;
 /** A step draws its body only once every query it needs has resolved (spec §7.3). */
 export type StepState = "loading" | "error" | "ready";
 
-const TITLE = "Set up · Brownie";
+const TITLE = "Set up";
 const LOAD_FAILED = "Couldn't load this step.";
 
 /**
@@ -34,9 +35,7 @@ export function OnboardingFrame(props: {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    document.title = TITLE;
-  }, []);
+  useDocumentTitle(TITLE);
   // Arrival at each step puts focus on its heading, so Tab then follows reading order (spec §7.3).
   // biome-ignore lint/correctness/useExhaustiveDependencies: the step is the arrival this re-runs for.
   useEffect(() => {

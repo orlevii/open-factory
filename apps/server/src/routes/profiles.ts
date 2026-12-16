@@ -92,7 +92,10 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
     return reply
       .header("Content-Type", "image/svg+xml")
       .header("X-Content-Type-Options", "nosniff")
-      .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+      .header(
+        "Content-Security-Policy",
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'",
+      )
       .header("Cache-Control", "private, max-age=31536000, immutable")
       .header("ETag", `"${avatar.version}"`)
       .send(avatar.body);

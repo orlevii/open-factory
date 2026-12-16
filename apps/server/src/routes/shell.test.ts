@@ -24,6 +24,16 @@ const varies = (v: unknown) =>
     .split(",")
     .map((s) => s.trim().toLowerCase());
 
+test("HEAD discovery answers any origin with * too", async () => {
+  const res = await t.app.inject({
+    method: "HEAD",
+    url: "/api/shell",
+    headers: { origin: "https://evil.example" },
+  });
+  expect(res.headers["access-control-allow-origin"]).toBe("*");
+  expect(res.headers["access-control-allow-credentials"]).toBeUndefined();
+});
+
 test("discovery is public and answers any origin", async () => {
   const res = await discover({ origin: "https://evil.example" });
   expect(res.statusCode).toBe(200);

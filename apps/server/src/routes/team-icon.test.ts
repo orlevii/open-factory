@@ -92,7 +92,7 @@ test.each([
   ],
   ["the icons swapped", () => ({ icon: b64(pair()).maskable, maskable: b64(pair()).icon })],
   ["no maskable", () => ({ icon: b64(pair()).icon })],
-  ["not base64 text", () => ({ icon: 42, maskable: null })],
+  ["non-string fields", () => ({ icon: 42, maskable: null })],
 ])("a bad upload is refused and the old icon kept: %s", async (_name, body) => {
   const before = await upload();
   const res = await put(body());

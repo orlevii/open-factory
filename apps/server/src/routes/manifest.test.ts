@@ -65,7 +65,10 @@ test("a custom icon becomes the installed icon", async () => {
       sizes: string;
       purpose: string;
     }[];
-    expect(icons.find((i) => i.purpose === "any")?.src).toBe(`/api/team/icon/${iconHash}.png`);
+    expect(icons.find((i) => i.purpose === "any")).toMatchObject({
+      src: `/api/team/icon/${iconHash}.png`,
+      sizes: "256x256",
+    });
     expect(icons.find((i) => i.purpose === "maskable")).toMatchObject({
       src: `/api/team/maskable/${iconHash}.png`,
       sizes: "512x512",

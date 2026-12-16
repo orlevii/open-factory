@@ -105,7 +105,7 @@ export const shellToFrameSchema = z.discriminatedUnion("type", [
       left: insetSchema,
     }),
     visible: z.boolean(),
-    othersUnread: z.int().min(0),
+    othersUnread: z.int().min(0).max(1_000_000),
     notifications: z.enum(["on", "off", "blocked", "install-first", "unsupported"]),
     installed: z.boolean(),
     shortcuts: z.boolean(),

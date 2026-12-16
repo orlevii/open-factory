@@ -112,7 +112,16 @@ test("sign-out from an allowed app gets the CORS grant", async () => {
     headers: { origin: APP, authorization: `Bearer ${token}` },
     payload: {},
   });
+  expect(res.statusCode).toBe(200);
   expect(res.headers["access-control-allow-origin"]).toBe(APP);
+  expect(varies(res.headers.vary)).toContain("origin");
+  expect(res.headers["access-control-expose-headers"]).toBe("set-auth-token");
+  const me = await t.app.inject({
+    method: "GET",
+    url: "/api/me",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(me.statusCode).toBe(401);
 });
 
 test("a bearer call to a non-contract route, or from an unknown origin, gets no CORS headers", async () => {

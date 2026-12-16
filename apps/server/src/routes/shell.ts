@@ -39,11 +39,7 @@ export const shellRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     "/api/shell",
     { schema: { response: { 200: shellDiscoverySchema } } },
-    async (req, reply) => {
-      reply
-        .header("access-control-allow-origin", "*")
-        .header("vary", "Origin")
-        .header("cache-control", "no-store");
+    async (req) => {
       return {
         contract: { version: SHELL_CONTRACT_VERSION, min: SHELL_CONTRACT_MIN },
         server: { version: BROWNIE_VERSION },

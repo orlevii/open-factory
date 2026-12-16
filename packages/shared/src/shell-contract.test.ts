@@ -101,6 +101,13 @@ describe("frame to shell", () => {
     expect(parseEnvelope(wrap({ type: "key", key: "9" }), frameToShellSchema, 1)).not.toBeNull();
   });
 
+  test("othersUnread is capped at a million like unread", () => {
+    const parse = (othersUnread: number) =>
+      parseEnvelope(wrap({ ...state, othersUnread }), shellToFrameSchema, 1);
+    expect(parse(1_000_000)).not.toBeNull();
+    expect(parse(1_000_001)).toBeNull();
+  });
+
   test("an unread count must be a whole number from 0 to a million", () => {
     const parse = (count: unknown) =>
       parseEnvelope(wrap({ type: "unread", count }), frameToShellSchema, 1);

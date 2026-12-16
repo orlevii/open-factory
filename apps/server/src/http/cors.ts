@@ -3,7 +3,7 @@ import { isClientOrigin } from "../auth/origins.ts";
 
 /**
  * The shell contract's routes (spec §4.2, §5.2): the only routes an allowed Brownie app may call cross-origin.
- * Discovery (`GET /api/shell`) is not here: it answers any origin with `*` itself.
+ * Discovery (`GET /api/shell`) is not here: `corsHook` answers any origin with `*` and no credentials.
  */
 export const CONTRACT_CORS_ROUTES: readonly string[] = [
   "/api/shell/unread",
@@ -59,6 +59,11 @@ function addVaryOrigin(reply: FastifyReply): void {
  */
 export function corsHook(app: FastifyInstance): void {
   app.addHook("onRequest", async (req, reply) => {
+    if ((req.method === "GET" || req.method === "HEAD") && req.url.split("?")[0] === "/api/shell") {
+      reply.header("access-control-allow-origin", "*").header("cache-control", "no-store");
+      addVaryOrigin(reply);
+      return;
+    }
     const origin = req.headers.origin;
     if (!isClientOrigin(app.config, origin) || !isContractPath(req.url)) return;
     reply.header("access-control-allow-origin", origin);

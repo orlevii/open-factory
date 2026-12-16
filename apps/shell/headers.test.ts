@@ -17,6 +17,10 @@ describe("the shell's production CSP", () => {
   test("Trusted Types are required in production", () => {
     expect(csp.get("require-trusted-types-for")).toEqual(["'script'"]);
   });
+
+  test("only the worker script's policy may be created", () => {
+    expect(csp.get("trusted-types")).toEqual(["brownie-sw"]);
+  });
 });
 
 describe("the shell's dev CSP", () => {

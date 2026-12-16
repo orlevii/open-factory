@@ -23,6 +23,9 @@ const PRODUCTION_CSP: Csp = {
   "form-action": ["'self'"],
   "frame-ancestors": ["'none'"],
   "require-trusted-types-for": ["'script'"],
+  // The one policy the shell creates: it passes the worker script's URL to serviceWorker.register (push/registrations.ts).
+  // No 'allow-duplicates' and no `default`: nothing else may make a policy.
+  "trusted-types": ["brownie-sw"],
 };
 
 /**
@@ -35,6 +38,7 @@ const DEV_CSP: Csp = {
   "connect-src": ["https:", "http://localhost:*", "ws://localhost:*"],
   "frame-src": ["https:", "http://localhost:*"],
   "require-trusted-types-for": [],
+  "trusted-types": [],
 };
 
 function serialize(csp: Csp): string {

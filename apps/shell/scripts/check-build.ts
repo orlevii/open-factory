@@ -1,7 +1,7 @@
 /**
  * Runs after `vite build` (the shell's build script, so CI runs it) and fails the build when:
  * 1. dist/_headers' CSP lost its boundary: script-src exactly 'self', frame-ancestors 'none' and
- *    require-trusted-types-for 'script' (spec §8.7).
+ *    require-trusted-types-for 'script' and trusted-types brownie-sw alone (spec §8.7).
  * 2. The bundle pulls in apps/web code that talks to a server or runs its app (the API client, the
  *    auth client, its router or routes). Biome checks the shell's direct imports only; this catches
  *    what a shared component pulls in transitively.
@@ -48,6 +48,7 @@ const expect = (directive: string, sources: string[]) => {
 expect("script-src", ["'self'"]);
 expect("frame-ancestors", ["'none'"]);
 expect("require-trusted-types-for", ["'script'"]);
+expect("trusted-types", ["brownie-sw"]);
 
 // 2. Every bundled module (written by vite/headers-plugin.ts).
 const modules = JSON.parse(read(MODULES_FILE) || "[]") as string[];

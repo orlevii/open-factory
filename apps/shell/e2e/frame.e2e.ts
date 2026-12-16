@@ -564,6 +564,7 @@ async function run(context: BrowserContext) {
       const want: [string, string][] = [
         ["script-src", "'self'"],
         ["require-trusted-types-for", "'script'"],
+        ["trusted-types", "brownie-sw"],
         ["frame-ancestors", "'none'"],
         ["frame-src", "https:"],
       ];

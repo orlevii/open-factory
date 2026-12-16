@@ -10,6 +10,7 @@ import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { signUpStateQueryOptions } from "@/features/auth/api";
 import { authClient } from "@/lib/auth-client";
+import { handOffSignIn } from "@/lib/embedded";
 import { refreshSession, sessionQueryOptions } from "@/lib/session";
 
 export const Route = createFileRoute("/sign-in")({
@@ -57,7 +58,7 @@ function SignIn() {
     const parsed = signInSchema.parse(values);
     setSubmitting(true);
     try {
-      const failure = await authClient.signIn.email(parsed).then(
+      const failure = await authClient.signIn.email(parsed, handOffSignIn).then(
         ({ error }) => (error ? { error } : null),
         (thrown: unknown) => ({ thrown }),
       );

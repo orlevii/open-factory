@@ -15,7 +15,7 @@ import {
   type ShellToFrame,
   shellToFrameSchema,
 } from "@brownie/shared";
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /** sessionStorage key for the candidate (`{ shellOrigin, v }`), so an in-frame reload stays embedded. */
 export const EMBED_STORAGE_KEY = "bwn-embed";
@@ -286,6 +286,154 @@ function embeddedSend(): EmbeddedController["send"] | null {
 /** Sends to the shell, or null when not embedded. */
 export function useEmbeddedSend(): ((msg: FrameToShell) => void) | null {
   return useSyncExternalStore(subscribeEmbedded, embeddedSend, serverSnapshot);
+}
+
+const embeddedController = () => (current?.state() ? current : null);
+
+/** Handles one shell→frame message type while embedded (its checks are the controller's). */
+export function useShellMessage<T extends ShellToFrame["type"]>(
+  type: T,
+  handler: (msg: ShellMessage<T>) => void,
+): void {
+  const controller = useSyncExternalStore(subscribeEmbedded, embeddedController, serverSnapshot);
+  const latest = useRef(handler);
+  useEffect(() => {
+    latest.current = handler;
+  });
+  useEffect(
+    () => controller?.on(type, (msg: ShellMessage<T>) => latest.current(msg)),
+    [controller, type],
+  );
+}
+
+// ---- Boot and the session handoff (spec §5.4, §7.1, §7.3) ----
+
+/** How long a candidate waits for the shell's first `shell-state` before booting as in its own tab. */
+export const SHELL_STATE_TIMEOUT_MS = 3000;
+
+let booted: Promise<void> = Promise.resolve();
+let sessionCheckReported = false;
+
+/**
+ * Boots embedded mode for this load (main.tsx, before render; the app renders without waiting). A candidate fetches
+ * discovery, starts the bus, and holds the first session check (`sessionCheckReady`) until the first `shell-state`,
+ * so a `token` the shell sent first is used and no signed-out page flashes. With no `shell-state` within 3 s, or a
+ * candidate the server doesn't allow, it gives up embedded mode and the app boots as in its own tab.
+ */
+export function bootEmbedded(
+  fetchDiscovery: () => Promise<ShellDiscovery>,
+  win: Window = window,
+): Promise<void> {
+  setEmbeddedController(null);
+  sessionCheckReported = false;
+  const c = readEmbedCandidate(
+    win.location,
+    sessionStorageOrNull(),
+    win.parent !== win,
+    win.location.ancestorOrigins,
+  );
+  booted = c ? bootCandidate(c, fetchDiscovery, win) : Promise.resolve();
+  return booted;
+}
+
+async function bootCandidate(
+  c: EmbedCandidate,
+  fetchDiscovery: () => Promise<ShellDiscovery>,
+  win: Window,
+): Promise<void> {
+  const deadline = Date.now() + SHELL_STATE_TIMEOUT_MS;
+  const discovery = await within(fetchDiscovery(), SHELL_STATE_TIMEOUT_MS);
+  const controller = discovery && startEmbedded(c, discovery, win);
+  if (!controller) return;
+  sendTokenWithRequests(win);
+  setEmbeddedController(controller);
+  if (await waitForShellState(controller, Math.max(0, deadline - Date.now()))) return;
+  controller.stop();
+  setEmbeddedController(null);
+}
+
+/** `p`'s value, or null when it fails or takes longer than `ms`. */
+function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
+
+/**
+ * Makes every request to this server carry the frame's token (`Authorization: Bearer`) while it holds one: the one
+ * place it is added, for the API and the auth client alike. A request to any other origin never carries it.
+ */
+function sendTokenWithRequests(win: Window): void {
+  const inner = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    const token = embeddedToken();
+    if (!token || !isSameOrigin(input, win)) return inner(input, init);
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}));
+    if (!headers.has("authorization")) headers.set("authorization", `Bearer ${token}`);
+    return inner(input, { ...init, headers });
+  };
+}
+
+function isSameOrigin(input: RequestInfo | URL, win: Window): boolean {
+  const raw = input instanceof Request ? input.url : String(input);
+  try {
+    return new URL(raw, win.location.href).origin === win.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+/** Resolves when the first session check may run: at once outside a candidate, else when the boot settles. */
+export function sessionCheckReady(): Promise<void> {
+  return booted;
+}
+
+/**
+ * The first session check's outcome, told to the shell once per boot when embedded: `signed-in` with the token the
+ * frame holds, or `signed-out` (dropping a token the server refused).
+ */
+export function reportSessionCheck(signedIn: boolean): void {
+  if (sessionCheckReported) return;
+  sessionCheckReported = true;
+  const c = embeddedController();
+  if (!c) return;
+  if (!signedIn) {
+    c.setToken(null);
+    c.send({ type: "signed-out" });
+    return;
+  }
+  const token = c.token();
+  if (token) c.send({ type: "signed-in", token });
+}
+
+/**
+ * better-auth fetch options for sign-in and sign-up: when embedded, the new session's token (the bearer plugin's
+ * `set-auth-token`) is held for the frame's requests and handed to the shell (`signed-in`).
+ */
+export const handOffSignIn = {
+  onSuccess(ctx: { response: Response }): void {
+    const token = ctx.response.headers.get("set-auth-token");
+    const c = embeddedController();
+    if (!token || !c) return;
+    c.setToken(token);
+    c.send({ type: "signed-in", token });
+  },
+};
+
+/** After a sign-out's server call: the frame drops its token and, when embedded, tells the shell. */
+export function reportSignedOut(): void {
+  current?.setToken(null);
+  embeddedController()?.send({ type: "signed-out" });
 }
 
 function keepParam(part: string): boolean {

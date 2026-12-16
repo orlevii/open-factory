@@ -1,6 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { setEmbeddedController, startEmbedded } from "@/lib/embedded";
+import { discovery, env, fakeFrame, SHELL, shellState } from "@/test/fake-shell";
 import { json, mockApi } from "@/test/mock-api";
 import { alice, renderApp } from "@/test/render-app";
 
@@ -12,6 +14,8 @@ vi.mock("@/lib/ws", () => ({
 
 let bootstrap = true;
 let api: ReturnType<typeof mockApi>;
+
+afterEach(() => setEmbeddedController(null));
 
 beforeEach(() => {
   auth.signIn.email.mockReset();
@@ -170,4 +174,51 @@ test("a repeated identical failure announces again with a new text node", async 
   await waitFor(() => expect(auth.signIn.email).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.getByText("Wrong email or password.")).not.toBe(first));
   expect(screen.getByRole("alert")).toHaveTextContent("Wrong email or password.");
+});
+
+/** better-auth's answer to a successful sign-in: the bearer plugin puts the new session's token in a header. */
+function signInSucceedsWithToken(token: string) {
+  auth.signIn.email.mockImplementation(
+    async (_body: unknown, opts?: { onSuccess?: (ctx: { response: Response }) => unknown }) => {
+      await opts?.onSuccess?.({
+        response: new Response(null, { headers: { "set-auth-token": token } }),
+      });
+      return { data: { user: alice.user }, error: null };
+    },
+  );
+  api.on("GET /api/me", () => json(alice.user));
+}
+
+test("an embedded sign-in hands the token to the shell", async () => {
+  const frame = fakeFrame();
+  setEmbeddedController(startEmbedded({ shellOrigin: SHELL, v: 1 }, discovery, frame.win));
+  frame.receive(env({ type: "shell-state", ...shellState }));
+  signInSucceedsWithToken("tok");
+  const { router } = renderApp("/sign-in", null);
+  await signIn("alice@example.com", "password123");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(frame.posted).toContainEqual({
+    data: env({ type: "signed-in", token: "tok" }),
+    targetOrigin: SHELL,
+  });
+});
+
+test("a sign-in in its own tab posts nothing", async () => {
+  const post = vi.spyOn(window, "postMessage");
+  signInSucceedsWithToken("tok");
+  const { router } = renderApp("/sign-in", null);
+  await signIn("alice@example.com", "password123");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(post).not.toHaveBeenCalled();
+  post.mockRestore();
+});
+
+test("a framed candidate the shell hasn't answered posts nothing after a sign-in", async () => {
+  const frame = fakeFrame();
+  setEmbeddedController(startEmbedded({ shellOrigin: SHELL, v: 1 }, discovery, frame.win));
+  signInSucceedsWithToken("tok");
+  const { router } = renderApp("/sign-in", null);
+  await signIn("alice@example.com", "password123");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(frame.types()).toEqual(["ready"]);
 });

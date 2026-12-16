@@ -1,23 +1,32 @@
 import { ApiError, apiFetch, type Me, meSchema } from "@brownie/shared";
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { reportSessionCheck, sessionCheckReady } from "@/lib/embedded";
 
 /** The signed-in user, as `GET /api/me` answers (handle and ref come from the user's principal). */
 export type Session = { user: Me };
 
+async function checkSession(): Promise<Session | null> {
+  // Only a 401 means "signed out". A 5xx or network error must not sign the user out of the UI;
+  // throwing keeps the cached session and lets callers retry.
+  try {
+    return { user: await apiFetch("/api/me", { schema: meSchema }) };
+  } catch (e) {
+    if (e instanceof ApiError) {
+      if (e.status === 401) return null;
+      throw new Error(`Session check failed: ${e.status} ${e.message}`);
+    }
+    throw e;
+  }
+}
+
 export const sessionQueryOptions = queryOptions({
   queryKey: ["session"],
   queryFn: async (): Promise<Session | null> => {
-    // Only a 401 means "signed out". A 5xx or network error must not sign the user out of the UI;
-    // throwing keeps the cached session and lets callers retry.
-    try {
-      return { user: await apiFetch("/api/me", { schema: meSchema }) };
-    } catch (e) {
-      if (e instanceof ApiError) {
-        if (e.status === 401) return null;
-        throw new Error(`Session check failed: ${e.status} ${e.message}`);
-      }
-      throw e;
-    }
+    // A framed candidate's first check waits for the shell's token (spec §7.1); the outcome is told to the shell.
+    await sessionCheckReady();
+    const session = await checkSession();
+    reportSessionCheck(session !== null);
+    return session;
   },
   staleTime: 60_000,
 });

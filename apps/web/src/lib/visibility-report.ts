@@ -41,14 +41,23 @@ export function viewOfPath(
   return null;
 }
 
+/** Whether this window is visible: its own tab's document visibility. */
+export const defaultVisible = () => document.visibilityState === "visible";
+
 /**
  * Tells the server whether this window is visible and what it shows: now, on every visibility change or navigation,
- * and every 30 s while visible.
+ * and every 30 s while visible. `isVisible` decides visibility (a frame also asks its shell, spec §7.2), and
+ * `subscribeVisible` hears changes to it beyond the document's own.
  */
-export function reportVisibility(conn: Pick<WsConnection, "send">, view: ViewSource): () => void {
+export function reportVisibility(
+  conn: Pick<WsConnection, "send">,
+  view: ViewSource,
+  isVisible: () => boolean = defaultVisible,
+  subscribeVisible?: (onChange: () => void) => () => void,
+): () => void {
   let timer: ReturnType<typeof setInterval> | undefined;
   const report = () => {
-    const visible = document.visibilityState === "visible";
+    const visible = isVisible();
     conn.send({ type: "visibility", visible, view: view.current() });
     clearInterval(timer);
     timer = visible ? setInterval(report, VISIBLE_REFRESH_MS) : undefined;
@@ -56,9 +65,11 @@ export function reportVisibility(conn: Pick<WsConnection, "send">, view: ViewSou
   report();
   document.addEventListener("visibilitychange", report);
   const unsubscribe = view.subscribe(report);
+  const unsubscribeVisible = subscribeVisible?.(report);
   return () => {
     document.removeEventListener("visibilitychange", report);
     unsubscribe();
+    unsubscribeVisible?.();
     clearInterval(timer);
   };
 }

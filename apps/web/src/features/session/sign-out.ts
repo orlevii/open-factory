@@ -6,6 +6,7 @@ import { resetSignIn } from "@/features/settings/sign-in/use-sign-in";
 import { resetDrafts } from "@/features/sheets/drafts";
 import { resetSheets } from "@/features/sheets/sheet-store";
 import { authClient } from "@/lib/auth-client";
+import { reportSignedOut } from "@/lib/embedded";
 import { refreshSession } from "@/lib/session";
 
 /** How long sign-out waits for the browser to drop its push subscription before ending the session anyway. */
@@ -27,6 +28,8 @@ export async function signOut(qc: QueryClient) {
   resetSignIn();
   resetToasts();
   await authClient.signOut();
+  // Embedded, the shell is told (spec §5.4); the frame's token went with the call above, and is dropped now.
+  reportSignedOut();
   // Every cached answer was this user's view (their principals, agents, chats; a hidden Chief of Staff is visible to
   // its owner only; step 2's preview is keyed by credential and name, not by user): the next person in this tab must
   // see none of it. Only the session stays, refreshed below; sign-in and sign-up refetch their own state.

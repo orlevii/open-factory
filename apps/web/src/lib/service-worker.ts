@@ -1,8 +1,22 @@
+import { readEmbedCandidate, sessionStorageOrNull } from "@/lib/embedded";
+
 const supported = () => typeof navigator !== "undefined" && "serviceWorker" in navigator;
 
-/** Registers the offline-page worker once the page has loaded. No-op where unsupported and in tests. */
+/**
+ * Registers the offline-page worker once the page has loaded. No-op where unsupported, in tests, and in a frame that
+ * may be embedded: the shell owns workers there (spec §7.1).
+ */
 export function registerServiceWorker(): void {
   if (!supported() || import.meta.env.MODE === "test") return;
+  if (
+    readEmbedCandidate(
+      location,
+      sessionStorageOrNull(),
+      window.parent !== window,
+      location.ancestorOrigins,
+    )
+  )
+    return;
   window.addEventListener("load", () => {
     void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
   });

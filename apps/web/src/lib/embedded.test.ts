@@ -1,6 +1,6 @@
-import type { ShellDiscovery } from "@brownie/shared";
-import { act, renderHook } from "@testing-library/react";
+import { renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { discovery, env, fakeFrame, SHELL, shellState } from "@/test/fake-shell";
 import {
   EMBED_STORAGE_KEY,
   embeddedToken,
@@ -14,55 +14,6 @@ import {
   useEmbeddedSend,
   waitForShellState,
 } from "./embedded";
-
-const SHELL = "https://web.usebrownie.co";
-
-const discovery: ShellDiscovery = {
-  contract: { version: 1, min: 1 },
-  server: { version: "0.0.1" },
-  origin: "https://mindmount.example",
-  team: { name: "mindmount", iconUrl: null, maskableIconUrl: null },
-  push: { key: "k" },
-  allowed: true,
-  apps: { origins: [SHELL] },
-};
-
-const shellState = {
-  theme: "dark",
-  insets: { top: 0, right: 0, bottom: 20, left: 0 },
-  visible: true,
-  othersUnread: 2,
-  notifications: "on",
-  installed: true,
-  shortcuts: true,
-} as const;
-
-interface Posted {
-  data: unknown;
-  targetOrigin: string;
-}
-
-/** A window-like target with a `parent` stub that records what is posted to it. */
-function fakeFrame() {
-  const posted: Posted[] = [];
-  const parent = {
-    postMessage: (data: unknown, targetOrigin: string) => posted.push({ data, targetOrigin }),
-  };
-  const win = Object.assign(new EventTarget(), { parent }) as unknown as Window;
-  /** Delivers a message as the browser would, from `source` at `origin`. */
-  const receive = (data: unknown, origin = SHELL, source: unknown = parent) => {
-    const e = new Event("message");
-    Object.defineProperties(e, {
-      data: { value: data },
-      origin: { value: origin },
-      source: { value: source },
-    });
-    act(() => {
-      win.dispatchEvent(e);
-    });
-  };
-  return { win, posted, receive, parent };
-}
 
 function memoryStorage(entries: Record<string, string> = {}): Storage {
   const m = new Map(Object.entries(entries));
@@ -97,7 +48,6 @@ function throwingStorage(): Storage {
 
 const at = (search: string) => ({ search }) as Location;
 const ancestors = (...origins: string[]) => origins as unknown as DOMStringList;
-const env = (msg: object, v = 1) => ({ brownie: "shell", v, ...msg });
 
 afterEach(() => {
   setEmbeddedController(null);

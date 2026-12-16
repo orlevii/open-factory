@@ -1,0 +1,104 @@
+name: Deploy the Brownie app
+
+# Builds apps/shell and publishes it to the Cloudflare Pages project behind web.usebrownie.co.
+# The paths are everything the shell build reads: its own files, apps/web's source (the `@/` alias and
+# the shared stylesheets), the icon script and brand masters, packages/shared, and the install inputs.
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/shell/**
+      - apps/web/src/**
+      - apps/web/vite/pwa-icons.ts
+      - brand/**
+      - packages/shared/**
+      - package.json
+      - tsconfig.base.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/shell-deploy.yml
+  pull_request:
+    paths:
+      - apps/shell/**
+      - apps/web/src/**
+      - apps/web/vite/pwa-icons.ts
+      - brand/**
+      - packages/shared/**
+      - package.json
+      - tsconfig.base.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/shell-deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Deploys queue and never overlap. A pull request's check has its own group, so it can't cancel a queued deploy.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('shell-check-{0}', github.ref) || 'shell-deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # A pull request only builds and checks the output: no secrets, no deploy.
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the app and check its output
+        run: |
+          pnpm --filter @brownie/shell build
+          bash apps/shell/scripts/check-deploy-output.sh
+
+  # Pushes to main and manual runs from main deploy; a run from any other ref is skipped.
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # Without the secret and the variables the job ends green with a notice, so main stays green until an admin sets them.
+      - name: Check that Cloudflare Pages is set up
+        id: configured
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.PAGES_PROJECT }}
+        run: |
+          if [ -n "$TOKEN" ] && [ -n "$ACCOUNT" ] && [ -n "$PROJECT" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Cloudflare Pages isn't set up yet: an admin adds CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and PAGES_PROJECT"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the app
+        if: steps.configured.outputs.ok == 'true'
+        run: |
+          pnpm --filter @brownie/shell build
+          bash apps/shell/scripts/check-deploy-output.sh
+
+      - name: Deploy to Cloudflare Pages
+        if: steps.configured.outputs.ok == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PAGES_PROJECT: ${{ vars.PAGES_PROJECT }}
+        run: npx --yes wrangler@4.174.0 pages deploy apps/shell/dist --project-name "$PAGES_PROJECT" --branch main --commit-hash "$GITHUB_SHA"

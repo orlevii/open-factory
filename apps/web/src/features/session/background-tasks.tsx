@@ -117,7 +117,7 @@ export function BackgroundTasks({
           aria-labelledby={labelledBy}
           aria-describedby={undefined}
           onCloseAutoFocus={(e) => returnFocus(e, trigger, fallbackFocusId)}
-          className="max-h-[85svh] px-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
+          className="max-h-[85svh] px-3 pb-[max(1rem,var(--safe-bottom))]"
         >
           {panel}
         </DrawerContent>

@@ -1,6 +1,7 @@
 import { Kbd } from "@/components/ui/kbd";
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
+import { useEmbedded } from "@/lib/embedded";
 import { usePref } from "@/lib/prefs";
 import { SINGLE_KEYS_PREF } from "@/lib/shortcuts";
 import { setShortcutsSheetOpen, useShortcutsSheetOpen } from "./sheet-store";
@@ -35,6 +36,11 @@ const GROUPS: { title: string; rows: { label: string; keys: string[] }[] }[] = [
   { title: "Session", rows: [{ label: "Agent details", keys: ["]"] }] },
 ];
 
+/** Only in the Brownie app, which owns them (spec §8). */
+const EMBEDDED_GROUPS: typeof GROUPS = [
+  { title: "Workspaces", rows: [{ label: "Switch workspace", keys: ["Mod", "1–9"] }] },
+];
+
 /** The sheet's content id: `?` may fire behind it when it is the open modal (the phone drawer). */
 export const SHORTCUTS_SHEET_ID = "shortcuts-sheet";
 
@@ -46,6 +52,7 @@ const serializeOn = (on: boolean) => (on ? "on" : "off");
 export function ShortcutsSheet() {
   const open = useShortcutsSheetOpen();
   const [on, setOn] = usePref(SINGLE_KEYS_PREF, true, parseOn, serializeOn);
+  const groups = useEmbedded()?.shortcuts ? [...GROUPS, ...EMBEDDED_GROUPS] : GROUPS;
   return (
     <Sheet open={open} onOpenChange={setShortcutsSheetOpen} modal={false}>
       <SheetContent id={SHORTCUTS_SHEET_ID} aria-describedby={undefined}>
@@ -57,7 +64,7 @@ export function ShortcutsSheet() {
             <span id="single-keys-label">Single-key shortcuts</span>
             <Switch aria-labelledby="single-keys-label" checked={on} onCheckedChange={setOn} />
           </div>
-          {GROUPS.map((g) => (
+          {groups.map((g) => (
             <section key={g.title} aria-label={g.title} className="flex flex-col gap-2">
               <h3 className="text-xs font-medium text-muted-foreground">{g.title}</h3>
               <ul className="flex flex-col gap-1.5">

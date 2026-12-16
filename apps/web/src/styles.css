@@ -1182,6 +1182,14 @@
 
 /* Standalone polish (installed PWA, no browser frame; docs/designs/pwa-ux.md §4). Outside any @layer so these
    win over utilities: a `text-sm` on a field must not drop it under 16px on a coarse pointer (iOS zooms on focus). */
+/* The safe areas, as variables: the browser's own by default, and in embedded mode the shell's insets (set on
+   <html> from each shell-state), since a framed page's env() is zero. */
+:root {
+  --safe-top: env(safe-area-inset-top);
+  --safe-right: env(safe-area-inset-right);
+  --safe-bottom: env(safe-area-inset-bottom);
+  --safe-left: env(safe-area-inset-left);
+}
 html,
 body {
   overscroll-behavior: none;
@@ -1190,7 +1198,7 @@ body::before {
   content: "";
   position: fixed;
   inset: 0 0 auto;
-  height: env(safe-area-inset-top);
+  height: var(--safe-top);
   background: var(--background);
   z-index: 40;
   pointer-events: none;

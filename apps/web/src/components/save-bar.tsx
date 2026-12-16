@@ -305,7 +305,7 @@ export function SaveBar({
       <div className={GUTTER[layout]}>
         <div
           className={cn(
-            "flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] @max-[40rem]:grid @max-[40rem]:grid-cols-[minmax(0,1fr)]",
+            "flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 pt-2 pb-[max(0.5rem,var(--safe-bottom))] @max-[40rem]:grid @max-[40rem]:grid-cols-[minmax(0,1fr)]",
             width,
           )}
         >

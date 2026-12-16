@@ -3,8 +3,9 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useUnreadCount } from "@/features/inbox/api";
 import { signOut } from "@/features/session/sign-out";
-import { stripEmbedParams, useEmbeddedSend, useShellMessage } from "@/lib/embedded";
+import { stripEmbedParams, useEmbedded, useEmbeddedSend, useShellMessage } from "@/lib/embedded";
 import { sameOriginPath } from "@/lib/service-worker";
+import { applyResolvedTheme } from "@/lib/theme";
 
 const selectHref = (s: { location: { href: string } }) => s.location.href;
 
@@ -38,5 +39,29 @@ export function EmbeddedUnread() {
   useEffect(() => {
     if (count !== undefined) send?.({ type: "unread", count: Math.min(count, MAX_UNREAD) });
   }, [send, count]);
+  return null;
+}
+
+const SIDES = ["top", "right", "bottom", "left"] as const;
+
+/**
+ * Embedded mode's look, from every `shell-state`: the shell's theme (applied, never stored: the server's own
+ * choice is untouched) and its safe-area insets, as the `--safe-*` properties the page's padding reads. Renders
+ * nothing, and does nothing outside embedded mode.
+ */
+export function EmbeddedAppearance() {
+  const state = useEmbedded();
+  useEffect(() => {
+    if (state) applyResolvedTheme(state.theme);
+  }, [state]);
+  useEffect(() => {
+    if (!state) return;
+    const { insets } = state;
+    const style = document.documentElement.style;
+    for (const side of SIDES) style.setProperty(`--safe-${side}`, `${insets[side]}px`);
+    return () => {
+      for (const side of SIDES) style.removeProperty(`--safe-${side}`);
+    };
+  }, [state]);
   return null;
 }

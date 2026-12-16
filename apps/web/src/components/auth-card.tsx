@@ -30,7 +30,7 @@ export function AuthCard(props: {
     props.onSubmit(e.currentTarget);
   };
   return (
-    <main className="flex min-h-svh justify-center px-4 pt-[calc(3rem_+_env(safe-area-inset-top))] pb-[calc(3rem_+_env(safe-area-inset-bottom))] sm:items-center">
+    <main className="flex min-h-svh justify-center px-4 pt-[calc(3rem_+_var(--safe-top))] pb-[calc(3rem_+_var(--safe-bottom))] sm:items-center">
       <div className="w-full max-w-[22rem]">
         {team.isDefault ? (
           <Wordmark className="mb-10 h-8" />

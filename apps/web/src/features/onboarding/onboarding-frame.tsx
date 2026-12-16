@@ -42,7 +42,7 @@ export function OnboardingFrame(props: {
     headingRef.current?.focus({ preventScroll: true });
   }, [props.step]);
   return (
-    <main className="min-h-svh px-4 pt-[calc(3rem_+_env(safe-area-inset-top))] pb-[calc(3rem_+_env(safe-area-inset-bottom))]">
+    <main className="min-h-svh px-4 pt-[calc(3rem_+_var(--safe-top))] pb-[calc(3rem_+_var(--safe-bottom))]">
       <div className="mx-auto w-full max-w-[28rem]">
         {/* The auth pages' Wordmark line (AuthCard), with Sign out on the column's right edge. The row is the
             Wordmark's 32px, so the Wordmark sits where it does on sign-in, level with the 32px button. */}

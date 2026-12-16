@@ -24,6 +24,7 @@ import {
   UserPen,
 } from "lucide-react";
 import { TruncTooltip } from "@/components/agent-chip";
+import { TeamRow } from "@/components/team-row";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -61,6 +62,7 @@ import { signOut as endSession } from "@/features/session/sign-out";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 
+import { type ShellState, useEmbedded, useEmbeddedSend } from "@/lib/embedded";
 import { usePref } from "@/lib/prefs";
 import { safeDecode } from "@/lib/safe-decode";
 import { sessionQueryOptions } from "@/lib/session";
@@ -130,6 +132,16 @@ function matchChiefPage(pathname: string): string | undefined {
   return normaliseRef(decoded) ?? decoded;
 }
 
+/** The user menu's trailing label for the shell's notification state; a device that can't have them shows none. */
+const SHELL_NOTIFICATIONS: Record<ShellState["notifications"], string | undefined> = {
+  on: "On",
+  off: "Off",
+  blocked: "Blocked",
+  "install-first": "Install first",
+  unsupported: undefined,
+};
+const shellNotificationsLabel = (n: ShellState["notifications"]) => SHELL_NOTIFICATIONS[n];
+
 const parseCollapsed = (raw: string) =>
   raw === "true" ? true : raw === "false" ? false : undefined;
 
@@ -163,7 +175,14 @@ export function AppSidebar() {
   const push = usePushState();
   const install = useInstall();
   const pushSettled = useSyncSettled();
-  const pushLabel = pushSettled ? pushStateLabel(push) : undefined;
+  const embedded = useEmbedded();
+  const send = useEmbeddedSend();
+  // Embedded, the shell owns the notification state and its sheet, and the theme.
+  const pushLabel = embedded
+    ? shellNotificationsLabel(embedded.notifications)
+    : pushSettled
+      ? pushStateLabel(push)
+      : undefined;
 
   async function signOut() {
     await endSession(qc);
@@ -178,15 +197,19 @@ export function AppSidebar() {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="h-12 justify-center px-3 py-0 group-data-[collapsible=icon]:px-2">
-        <Link
-          to="/inbox"
-          onClick={closeMobile}
-          aria-label="Brownie"
-          className="flex items-center rounded-md group-data-[collapsible=icon]:justify-center"
-        >
-          <Wordmark className="h-[29px] group-data-[collapsible=icon]:hidden" />
-          <Mark className="hidden size-5 group-data-[collapsible=icon]:block" />
-        </Link>
+        {embedded ? (
+          <TeamRow onOpenSwitcher={closeMobile} />
+        ) : (
+          <Link
+            to="/inbox"
+            onClick={closeMobile}
+            aria-label="Brownie"
+            className="flex items-center rounded-md group-data-[collapsible=icon]:justify-center"
+          >
+            <Wordmark className="h-[29px] group-data-[collapsible=icon]:hidden" />
+            <Mark className="hidden size-5 group-data-[collapsible=icon]:block" />
+          </Link>
+        )}
       </SidebarHeader>
       {/* Large text on a short screen leaves the tree no room under the nav (200% at 390x844: a sliver
           under its sticky Agents row, so no agent row can be reached): the tree keeps 12rem, and the
@@ -375,27 +398,32 @@ export function AppSidebar() {
                   </span>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                  Theme
-                </DropdownMenuLabel>
-                <DropdownMenuRadioGroup
-                  value={theme}
-                  onValueChange={(value) => setPreference(value as ThemePreference)}
-                >
-                  {themes.map((t) => (
-                    <DropdownMenuRadioItem key={t.value} value={t.value}>
-                      <t.icon aria-hidden="true" />
-                      {t.label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-                <DropdownMenuSeparator />
+                {!embedded && (
+                  <>
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                      Theme
+                    </DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={theme}
+                      onValueChange={(value) => setPreference(value as ThemePreference)}
+                    >
+                      {themes.map((t) => (
+                        <DropdownMenuRadioItem key={t.value} value={t.value}>
+                          <t.icon aria-hidden="true" />
+                          {t.label}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
                 <DropdownMenuItem
                   onSelect={() => {
                     closeMobile();
-                    openSheet({ kind: "notifications" });
+                    if (send) send({ type: "open-notifications" });
+                    else openSheet({ kind: "notifications" });
                   }}
-                  {...sheetIntent("notifications")}
+                  {...(!send && sheetIntent("notifications"))}
                 >
                   <Bell aria-hidden="true" />
                   Notifications
@@ -403,7 +431,7 @@ export function AppSidebar() {
                     <span className="ml-auto text-xs text-muted-foreground">{pushLabel}</span>
                   )}
                 </DropdownMenuItem>
-                {install.kind !== "none" && !install.installed && (
+                {!embedded && install.kind !== "none" && !install.installed && (
                   <DropdownMenuItem
                     onSelect={() => {
                       closeMobile();

@@ -1,8 +1,10 @@
 import type { TaskLink } from "@brownie/shared";
 import { ArrowUpRight } from "lucide-react";
 import { AttributedSender } from "@/components/attributed-sender";
+import { InAppLink } from "@/components/in-app-link";
 import { AgentLink, LINK_CLASS } from "@/features/session/message-block";
 import { DeletedName } from "@/features/sessions/deleted-name";
+import { inAppPath } from "@/lib/in-app-path";
 
 const KIND = { url: "URL", pr: "PR", file: "File", agent: "Agent" } as const;
 
@@ -38,6 +40,13 @@ export function LinkList({ links }: { links: TaskLink[] }) {
             ) : l.kind === "file" || !/^https?:\/\//.test(l.target ?? "") ? (
               // A file path, or (never expected) a target that isn't http(s): text, never a link.
               <span className={l.kind === "file" ? "font-mono" : undefined}>{l.target}</span>
+            ) : inAppPath(l.target ?? "") !== null ? (
+              <InAppLink
+                path={inAppPath(l.target ?? "") ?? "/"}
+                className={`text-foreground ${LINK_CLASS}`}
+              >
+                {l.title ?? bare(l.target ?? "")}
+              </InAppLink>
             ) : (
               <a
                 href={l.target}

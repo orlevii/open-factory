@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { mintLinks } from "@/test/fake-links";
 import { json, mockApi } from "@/test/mock-api";
 import { agentSummary } from "@/test/session-fixtures";
 import { AddressLine } from "./address-line";
@@ -17,6 +18,7 @@ afterEach(() => {
 
 function routes(taken: string[] = []) {
   mockApi({
+    "POST /api/links": mintLinks(),
     "GET /api/agents?ended=exclude": () =>
       json({
         agents: taken.map((handle) => agentSummary({ handle: handle })),
@@ -271,7 +273,7 @@ test("a new agent's line draws no face: its face comes from the ref the server m
   expect(document.querySelector("[data-agent-avatar]")).toBeNull();
 });
 
-test("the edit line draws the agent's own avatar, its avatar.svg when it has one", () => {
+test("the edit line draws the agent's own avatar, its avatar.svg when it has one", async () => {
   renderLine({
     name: "Dev",
     handle: "dev",
@@ -279,8 +281,9 @@ test("the edit line draws the agent's own avatar, its avatar.svg when it has one
     agentRef: "a1b2c3d4",
     avatar: { avatarVersion: "v1", color: 4 },
   });
-  expect(document.querySelector("[data-agent-avatar] img")).toHaveAttribute(
-    "src",
-    "/api/agents/a1b2c3d4/avatar.svg?v=v1",
+  await waitFor(() =>
+    expect(document.querySelector("[data-agent-avatar] img")?.getAttribute("src")).toMatch(
+      /^\/api\/agents\/a1b2c3d4\/avatar\.svg\?v=v1&uid=u1&sid=s1&exp=\d+&sig=sig\d+$/,
+    ),
   );
 });

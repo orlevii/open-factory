@@ -1,7 +1,9 @@
 import { type AgentStatus, agentStatusSchema } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import { mintLinks } from "@/test/fake-links";
+import { mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
 import { AgentAvatar } from "./agent-avatar";
@@ -12,19 +14,28 @@ test("draws the generated face, aria-hidden", () => {
   expect(container.querySelector("svg")).not.toBeNull();
 });
 
-test("the agent's own avatar.svg lies over the face and hides on error; a new version retries", () => {
+test("the agent's own avatar.svg lies over the face and hides on error; a new version retries", async () => {
+  mockApi({ "POST /api/links": mintLinks() });
   const { container, rerender } = render(
     <AgentAvatar color={null} agentRef={refFor("a")} avatarVersion="1-6" size={20} />,
   );
-  const img = container.querySelector("img");
-  if (!img) throw new Error("no override img");
-  expect(img.getAttribute("src")).toBe(`/api/agents/${refFor("a")}/avatar.svg?v=1-6`);
+  const img = await waitFor(() => {
+    const el = container.querySelector("img");
+    if (!el) throw new Error("no override img");
+    return el;
+  });
+  // The browser loads it itself, so the link is signed (no cookie inside the shell's frame).
+  expect(img.getAttribute("src")).toMatch(
+    new RegExp(
+      `^/api/agents/${refFor("a")}/avatar\\.svg\\?v=1-6&uid=u1&sid=s1&exp=\\d+&sig=sig\\d+$`,
+    ),
+  );
   expect(img).toHaveAttribute("decoding", "async");
   fireEvent.error(img);
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector("svg")).not.toBeNull();
   rerender(<AgentAvatar color={null} agentRef={refFor("a")} avatarVersion="2-6" size={20} />);
-  expect(container.querySelector("img")).not.toBeNull();
+  await waitFor(() => expect(container.querySelector("img")).not.toBeNull());
 });
 
 test.each([
@@ -139,11 +150,12 @@ test("an explicit colour fills the face over the handle's seed; Auto keeps the s
   expect(fillOf(other.container)).toBe("var(--avatar-1)");
 });
 
-test("its avatar.svg still lies over the colour", () => {
+test("its avatar.svg still lies over the colour", async () => {
+  mockApi({ "POST /api/links": mintLinks() });
   const { container } = render(
     <AgentAvatar color={5} agentRef={refFor("a")} avatarVersion="1-6" size={20} />,
   );
-  expect(container.querySelector("img")).not.toBeNull();
+  await waitFor(() => expect(container.querySelector("img")).not.toBeNull());
 });
 
 test("a session draws its parent's face wherever it is drawn: the cached lists resolve its seed, live or ended", () => {

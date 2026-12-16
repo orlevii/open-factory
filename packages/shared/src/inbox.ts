@@ -42,4 +42,6 @@ export const inboxPageSchema = z.object({
   chats: z.array(chatRowSchema).optional(),
   items: z.array(inboxItemSchema),
   nextCursor: z.string().nullable(),
+  /** Whether read or done items exist that the default list hides (only for the default view). */
+  hasHidden: z.boolean().optional(),
 });

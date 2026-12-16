@@ -74,3 +74,10 @@ Content:
   - Add the repository secret `CLOUDFLARE_API_TOKEN` (Pages edit permission only).
   - Add the variables `CLOUDFLARE_ACCOUNT_ID` and `PAGES_PROJECT`.
   - After merging, run the workflow once (Actions → Deploy the Brownie app → Run). Then open web.usebrownie.co/w/example.com/ and check that the app loads (it shows the add flow's states, not a 404).
+
+## Deferred from PR6
+
+- **Trigger paths:** derived from the build's module ids (`apps/shell`, `apps/web/src/{components,features,hooks,lib}`, the shared CSS, all of `packages/shared/src`) plus `brand/**` (icons), `apps/web/vite/pwa-icons.ts`, the root `package.json` (version), the lockfile and workspace file. The plan's narrower list missed most of these, so the trigger is `apps/web/src/**` and `packages/shared/**`.
+- **Dry run:** a `pull_request` job on the same paths builds and checks `_headers` and the missing `404.html`, with no secrets. A deploy from a ref other than main is skipped.
+- **Not done here (Or, after merge):** the Pages project, DNS, the secret and variables, and the first run.
+- **Wrangler:** pinned to 4.174.0; bump it by hand.

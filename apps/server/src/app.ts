@@ -51,6 +51,7 @@ import { CodexDeviceLogin } from "./harnesses/codex/sign-in/device-login.ts";
 import { readAuthFile } from "./harnesses/codex/sign-in/read-auth.ts";
 import { buildHarnessRegistry } from "./harnesses/index.ts";
 import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./harnesses/types.ts";
+import { corsHook } from "./http/cors.ts";
 import { InboxStore } from "./inbox/inbox-store.ts";
 import { KitIndex } from "./kits/kit-index.ts";
 import { LibraryIndex } from "./library/library-index.ts";
@@ -306,6 +307,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("db", deps.db);
   app.decorate("auth", createAuth(config, deps.db, deps.passwordHasher));
   registerErrorHandlers(app);
+  // Spec §4.2: CORS for the shell contract routes only, ahead of the auth scope so a preflight never meets it.
+  corsHook(app);
   // C2: every route registered from here on needs a signed-in human, except the public allow-list.
   authScope(app);
 

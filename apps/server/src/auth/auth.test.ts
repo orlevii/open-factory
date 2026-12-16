@@ -463,6 +463,7 @@ describe("signed links (spec §4.6)", () => {
   test("a disabled user's link is refused", async () => {
     const s = await signUp(t.app);
     const link = await linkFor(s, "/api/me");
+    expect((await get(link)).statusCode).toBe(200);
     await t.db
       .update(schema.users)
       .set({ disabledAt: new Date() })

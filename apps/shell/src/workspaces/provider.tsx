@@ -124,6 +124,11 @@ export type FrameRegistry = {
   register(host: string, bus: FrameBus): () => void;
   /** A message the frame's bus accepted (origin, window and version already checked). */
   deliver(host: string, message: FrameToShell): void;
+  /**
+   * The frame loaded a new document that hasn't said `ready`: it hears no shell-state until its `ready` is answered
+   * (token, then shell-state).
+   */
+  unboot(host: string): void;
 };
 
 export const FrameRegistryContext = createContext<FrameRegistry | null>(null);
@@ -319,6 +324,11 @@ export function WorkspacesProvider({
   const [serverVersion, setServerVersion] = useState<Record<string, string>>({});
 
   const buses = useRef(new Map<string, FrameBus>());
+  /**
+   * Counts the messages each frame sent. A recheck that started before the frame last spoke may not paint a failure
+   * over it: the frame is there.
+   */
+  const heard = useRef(new Map<string, number>());
   /** The last shell-state each frame got. A frame is in here once its `ready` was answered, and only then. */
   const sent = useRef(new Map<string, ShellStateMessage>());
   const popupRef = useRef<Popup | null>(null);
@@ -334,8 +344,12 @@ export function WorkspacesProvider({
   }, []);
 
   /** Patches a record in memory, then stores the patched record. The pending add is patched in memory only. */
+  /** Hosts being removed: nothing they report is written again (a late write would bring the record back). */
+  const removing = useRef(new Set<string>());
+
   const update = useCallback(
     (host: string, patch: Partial<Workspace>): Promise<void> => {
+      if (removing.current.has(host)) return Promise.resolve();
       const p = pendingRef.current;
       if (p?.host === host) {
         setPending({ ...p, ...patch });
@@ -510,6 +524,7 @@ export function WorkspacesProvider({
     const ws = findNow(host);
     const bus = buses.current.get(host);
     if (!ws || !bus) return;
+    heard.current.set(host, (heard.current.get(host) ?? 0) + 1);
     onFrameMessage(ws, m, ioFor(host, bus)).catch(() => {
       // A store write failed: the record in memory has the change, and the frame reports again on its next boot.
     });
@@ -531,6 +546,9 @@ export function WorkspacesProvider({
         };
       },
       deliver: (host, m) => handleRef.current(host, m),
+      unboot: (host) => {
+        sent.current.delete(host);
+      },
     }),
     [],
   );
@@ -625,12 +643,19 @@ export function WorkspacesProvider({
       async remove(host) {
         if (isPending(host)) return leavePending(host);
         const ws = find(host);
-        await persist(() => store.remove(host));
-        // Removing signs this device's session out on the server (spec §4.5); the record is gone either way.
-        const signedOut = ws?.token ? signOutRemote(ws.origin, ws.token, fetchImpl) : undefined;
         const wasCurrent = hostInUrl() === host;
+        // Out of memory first, and its frame unloaded, so a `route` or `signed-in` that arrives while the store
+        // removes it can't queue a write that brings the record (and its token) back.
+        removing.current.add(host);
         setList((list) => list.filter((w) => w.host !== host));
         forget(host);
+        try {
+          await persist(() => store.remove(host));
+        } finally {
+          removing.current.delete(host);
+        }
+        // Removing signs this device's session out on the server (spec §4.5); the record is gone either way.
+        const signedOut = ws?.token ? signOutRemote(ws.origin, ws.token, fetchImpl) : undefined;
         // `/` opens the first remaining workspace, or first run.
         if (wasCurrent) await router.navigate({ to: "/", replace: true });
         await signedOut;
@@ -663,6 +688,7 @@ export function WorkspacesProvider({
       async recheck(host) {
         const ws = findNow(host);
         if (!ws) return "unreachable";
+        const heardBefore = heard.current.get(host) ?? 0;
         const found = await discover(ws.origin);
         const status = discoveryStatus(found);
         if (found.kind === "ok") {
@@ -679,6 +705,15 @@ export function WorkspacesProvider({
           if (was === status) return prev;
           // `loading` only lifts a failure: a frame that is loading, ready or signed out keeps its own status.
           if (status === "loading" && (was === undefined || !FAILED.has(was))) return prev;
+          // A failure covers only a frame that hasn't spoken since the check started (a late answer must not cover a
+          // frame that has since said ready or signed in), and never a ready or signed-out one.
+          if (
+            status !== "loading" &&
+            ((heard.current.get(host) ?? 0) !== heardBefore ||
+              was === "ready" ||
+              was === "signed-out")
+          )
+            return prev;
           // A lifted failure reloads the frame: it never loaded (or was never mounted), so it starts afresh.
           const reloads =
             status === "loading" && prev.live.includes(host)

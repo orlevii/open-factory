@@ -31,14 +31,15 @@ export function FramesHost() {
           return (
             <WorkspaceFrame
               // A lifted failure remounts the frame (a new key), from the last path it reported.
-              key={`${host}:${reloads}`}
+              // A new contract version remounts it too, at the new `v`.
+              key={`${host}:${v}:${reloads}`}
               host={host}
               origin={ws.origin}
               name={ws.name}
               v={v}
               initialPath={reloads > 0 ? ws.lastPath : (paths[host] ?? ws.lastPath)}
               hidden={host !== state.current}
-              loading={state.status[host] === "loading"}
+              loading={state.status[host] === "loading" || state.status[host] === "pending-add"}
               covered={covered && host === state.current}
             />
           );

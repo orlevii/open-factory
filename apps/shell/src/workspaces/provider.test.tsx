@@ -290,6 +290,34 @@ describe("the other actions", () => {
     expect(screen.queryByTitle("Team a.example")).toBeNull();
   });
 
+  test("a route during remove doesn't store the record again", async () => {
+    const { store, value } = await setup("/w/a.example/", [
+      workspace("a.example", 0, { token: "t" }),
+      workspace("b.example", 1),
+    ]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => new Response(null)),
+    );
+    const source = (screen.getByTitle("Team a.example") as HTMLIFrameElement).contentWindow;
+    const removed = value().actions.remove("a.example");
+    for (const [type, payload] of [
+      ["route", { path: "/later" }],
+      ["signed-in", { token: "t2" }],
+    ] as const) {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { brownie: "shell", v: 1, type, ...payload },
+          origin: "https://a.example",
+          source,
+        }),
+      );
+    }
+    await act(() => removed);
+    await act(async () => {});
+    expect(await store.get("a.example")).toBeUndefined();
+  });
+
   test("move swaps the order with the neighbour", async () => {
     const { store, value } = await setup("/w/a.example/", [
       workspace("a.example", 0),

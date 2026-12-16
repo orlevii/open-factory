@@ -63,6 +63,42 @@ describe("the frame load watchdog", () => {
     expect(discover).not.toHaveBeenCalled();
   });
 
+  test("a ready that arrives before load runs no recheck", async () => {
+    const { discover } = await setupShell("/w/a.example/", [A], down);
+    post(msg("ready", { contract: { version: 1, min: 1 } }), fromFrame(A));
+    loadFrame();
+    await advance(60_000);
+    expect(discover).not.toHaveBeenCalled();
+  });
+
+  test("after an in-frame reload, the new document's load arms the ready timeout again", async () => {
+    const { discover } = await setupShell("/w/a.example/", [A], down);
+    loadFrame();
+    post(msg("ready", { contract: { version: 1, min: 1 } }), fromFrame(A));
+    fireEvent.load(frameOf(A));
+    await advance(19_999);
+    expect(discover).not.toHaveBeenCalled();
+    await advance(1);
+    expect(discover).toHaveBeenCalledTimes(1);
+  });
+
+  test("a recheck that resolves after signed-in doesn't mark the workspace unreachable", async () => {
+    let answer: (r: { kind: "unreachable" }) => void = () => {};
+    const { value, discover } = await setupShell(
+      "/w/a.example/",
+      [A],
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    fireEvent.error(frameOf(A));
+    await act(async () => {});
+    expect(discover).toHaveBeenCalledTimes(1);
+    post(msg("ready", { contract: { version: 1, min: 1 } }), fromFrame(A));
+    post(msg("signed-in", { token: "t" }), fromFrame(A));
+    await act(async () => answer({ kind: "unreachable" }));
+    expect(value().state.status["a.example"]).toBe("ready");
+    expect(screen.queryByRole("heading", { name: /Can't reach/ })).toBeNull();
+  });
+
   test("a frame that never fires load or error (Firefox on a refused connection) shows Unreachable after the load timeout", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { value, discover } = await setupShell("/w/a.example/", [A], down);

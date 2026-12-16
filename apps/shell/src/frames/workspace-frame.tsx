@@ -46,7 +46,7 @@ export function WorkspaceFrame({
   v: number;
   initialPath: string;
   hidden: boolean;
-  /** The workspace's status is `loading`: the mark shows until the frame has loaded. */
+  /** The workspace's status is `loading` or `pending-add`: the mark shows until the frame has loaded. */
   loading: boolean;
   /** A state panel is drawn over this frame: it is out of the tab order and the accessibility tree. */
   covered: boolean;
@@ -56,6 +56,13 @@ export function WorkspaceFrame({
   const [loaded, setLoaded] = useState(false);
   const [markDue, setMarkDue] = useState(false);
   const watchdog = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /**
+   * Whose `ready` was it? A document can post `ready` before its own `load` fires (its subresources still loading).
+   * `loadedReady`: the document of the last `load` has said ready. A `ready` after that (or before any `load`) is the
+   * next document's: `earlyReady`, and that document's `load` then neither arms the ready timeout nor ends its boot.
+   */
+  const loadedReady = useRef(true);
+  const earlyReady = useRef(false);
   const registry = useFrameRegistry();
   const ref = useRef<HTMLIFrameElement>(null);
   const [src] = useState(() => {
@@ -81,7 +88,11 @@ export function WorkspaceFrame({
           window: () => ref.current?.contentWindow ?? null,
           onMessage: (m) => {
             // The frame spoke, so it is there: the watchdog's job is done.
-            if (m.type === "ready") clearTimeout(watchdog.current);
+            if (m.type === "ready") {
+              clearTimeout(watchdog.current);
+              if (loadedReady.current) earlyReady.current = true;
+              else loadedReady.current = true;
+            }
             registry.deliver(host, m);
           },
         }),
@@ -136,17 +147,26 @@ export function WorkspaceFrame({
         onLoad={() => {
           setLoaded(true);
           clearTimeout(watchdog.current);
-          watchdog.current = setTimeout(stuck, READY_TIMEOUT_MS);
+          // A new document. If it hasn't said `ready` yet, it hears nothing until it does, and has 20 s to.
+          loadedReady.current = earlyReady.current;
+          earlyReady.current = false;
+          if (!loadedReady.current) {
+            registry.unboot(host);
+            watchdog.current = setTimeout(stuck, READY_TIMEOUT_MS);
+          }
         }}
       />
       {showMark && markDue ? (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
           <Spinner className="size-6 text-muted-foreground" />
-          <span className="sr-only" role="status">
-            {STATES.loading}
-          </span>
         </div>
       ) : null}
+      {/* Always rendered, only its text swapped, so a screen reader announces the change. */}
+      {hidden ? null : (
+        <span className="sr-only" role="status">
+          {showMark && markDue ? STATES.loading : ""}
+        </span>
+      )}
     </>
   );
 }

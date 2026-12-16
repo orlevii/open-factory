@@ -86,6 +86,24 @@ describe("the trust bar", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "a.example" })).toBeNull());
   });
 
+  test("the bar's live regions are in place before a popup, and only their text changes", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    await setupShell("/w/a.example/", [A]);
+    post(msg("signed-out"), fromFrame(A));
+    const bar = await screen.findByRole("region", { name: "a.example" });
+    const status = within(bar).getByRole("status");
+    const alert = within(bar).getByRole("alert");
+    expect(status).toHaveTextContent("");
+    expect(alert).toHaveTextContent("");
+    post(msg("open-popup", { path: "/sign-in" }), fromFrame(A));
+    await waitFor(() => expect(alert).toHaveTextContent(/blocked the sign-in window/));
+    const popup = { closed: false, opener: {}, location: { href: "" }, close: vi.fn() };
+    open.mockReturnValue(popup as unknown as Window);
+    await act(async () => within(bar).getByRole("button", { name: "Try again" }).click());
+    expect(status).toHaveTextContent("Waiting for the sign-in window…");
+    expect(alert).toHaveTextContent("");
+  });
+
   test("a blocked popup shows the blocked line and Try again", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     await setupShell("/w/a.example/", [A]);

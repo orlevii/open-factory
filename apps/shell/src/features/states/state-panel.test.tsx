@@ -1,5 +1,5 @@
-import { act, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, test } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   discovery,
   frameOf,
@@ -80,12 +80,12 @@ describe("state panels", () => {
     ).toBeVisible();
   });
 
-  test("Needs a newer app offers Reload to update", async () => {
+  test("Needs a newer app offers Reload", async () => {
     await setupShell("/w/a.example/", [
       workspace("a.example", 0, { contract: { version: 9, min: 9 } }),
     ]);
     expect(screen.getByText("This server needs a newer app")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Reload to update" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
   });
 
   test("offline says so", async () => {
@@ -99,6 +99,53 @@ describe("state panels", () => {
       expect(screen.getByText("You're offline.")).toBeVisible();
     } finally {
       Reflect.deleteProperty(navigator, "onLine");
+    }
+  });
+
+  test("a state panel is announced as an alert", async () => {
+    const { value } = await setupShell("/w/a.example/", [A]);
+    await act(async () => {
+      await value().actions.recheck("a.example");
+    });
+    const alert = screen.getByRole("alert");
+    expect(
+      within(alert).getByRole("heading", { name: "Can't reach Team a.example." }),
+    ).toBeVisible();
+  });
+
+  test("the loading mark's live region is always there; only its text changes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await setupShell("/w/a.example/", [A]);
+      const region = screen.getByRole("status");
+      expect(region).toHaveTextContent("");
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(screen.getByRole("status")).toBe(region);
+      expect(region).toHaveTextContent("Loading");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a pending add shows the loading mark while its frame loads", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { value } = await setupShell("/w/b.example/", [workspace("b.example", 1)]);
+      await act(() =>
+        value().actions.add({
+          ok: true,
+          host: "a.example",
+          origin: "https://a.example",
+          info: discovery("a.example"),
+          v: 1,
+        }),
+      );
+      expect(value().state.status["a.example"]).toBe("pending-add");
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      const frame = within(frameOf(A).parentElement as HTMLElement);
+      expect(frame.getByText("Loading")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
     }
   });
 

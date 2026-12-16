@@ -1,5 +1,5 @@
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { use } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DiscoveryResult } from "~/lib/discovery.ts";
@@ -230,6 +230,38 @@ describe("shell-state", () => {
     act(() => value().actions.open("b.example"));
     await waitFor(() => expect(b.last("shell-state")).toMatchObject({ visible: true }));
     expect(a.last("shell-state")).toMatchObject({ visible: false });
+  });
+
+  test("after the frame reloads, nothing reaches the new document before its ready, which gets token then shell-state", async () => {
+    await setup("/w/a.example/");
+    fireEvent.load(frame(A));
+    post(ready, fromFrame(A));
+    // An in-frame reload: the new document's load comes before its ready.
+    fireEvent.load(frame(A));
+    const posts = spyPosts(A);
+    try {
+      setVisibility("hidden");
+      await act(async () => {});
+      expect(posts.types()).toEqual([]);
+      post(ready, fromFrame(A));
+      expect(posts.types()).toEqual(["token", "shell-state"]);
+      expect(posts.last("shell-state")).toMatchObject({ visible: false });
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+  });
+
+  test("a ready that arrives before the frame's load keeps it hearing shell-state", async () => {
+    await setup("/w/a.example/");
+    post(ready, fromFrame(A));
+    fireEvent.load(frame(A));
+    const posts = spyPosts(A);
+    try {
+      setVisibility("hidden");
+      await waitFor(() => expect(posts.last("shell-state")).toMatchObject({ visible: false }));
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
   });
 
   test("a frame that hasn't sent ready hears nothing", async () => {

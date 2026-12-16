@@ -55,7 +55,7 @@ export const STATES = {
   loading: "Loading",
   trying: "Trying…",
   checkAgain: "Check again",
-  reload: "Reload to update",
+  reload: "Reload",
   unreachable: {
     line: (name: string) => `Can't reach ${name}.`,
     second: (host: string) => `${host} didn't answer. Your other workspaces aren't affected.`,

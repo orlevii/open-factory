@@ -27,7 +27,8 @@ export function coversFrame(status: string | undefined): boolean {
 
 function Panel({ line, second, children }: { line: string; second: string; children: ReactNode }) {
   return (
-    <div className="absolute inset-0 z-10 grid place-items-center bg-background px-4">
+    // An alert: the panel replaces the frame, so a screen reader announces the state as it appears.
+    <div role="alert" className="absolute inset-0 z-10 grid place-items-center bg-background px-4">
       <div className="grid w-full max-w-[22rem] justify-items-center gap-1 text-center">
         <h2 className="font-heading text-[1.375rem] leading-7 font-bold tracking-[-0.015em]">
           {line}

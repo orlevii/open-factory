@@ -18,41 +18,25 @@ export function TrustBar() {
   const blocked = state.popupBlocked[host] === true;
   const address = ws.origin.replace(/^https:\/\//, "");
 
-  let line: React.ReactNode;
   let action: React.ReactNode = null;
   if (waiting) {
-    line = <span role="status">{TRUST_BAR.waiting}</span>;
     action = (
       <Button type="button" variant="ghost" size="sm" onClick={() => actions.cancelPopup(host)}>
         {TRUST_BAR.cancel}
       </Button>
     );
   } else if (blocked) {
-    line = <span role="alert">{TRUST_BAR.blocked}</span>;
     action = (
       <Button type="button" variant="ghost" size="sm" onClick={() => actions.retryPopup(host)}>
         {TRUST_BAR.tryAgain}
       </Button>
     );
-  } else {
-    line = (
-      <>
-        <span className="truncate font-medium">
-          {status === "pending-add" ? TRUST_BAR.signingIn(ws.name) : TRUST_BAR.signedOut(ws.name)}
-        </span>
-        <span aria-hidden="true" className="text-muted-foreground">
-          ·
-        </span>
-        <span className="truncate font-mono text-[13px] text-muted-foreground">{address}</span>
-      </>
+  } else if (status === "pending-add") {
+    action = (
+      <Button type="button" variant="ghost" size="sm" onClick={() => actions.cancelPending()}>
+        {TRUST_BAR.cancel}
+      </Button>
     );
-    if (status === "pending-add") {
-      action = (
-        <Button type="button" variant="ghost" size="sm" onClick={() => actions.cancelPending()}>
-          {TRUST_BAR.cancel}
-        </Button>
-      );
-    }
   }
 
   return (
@@ -61,7 +45,26 @@ export function TrustBar() {
       className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border bg-background px-3 py-1 text-sm"
     >
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 sm:flex-nowrap">
-        {line}
+        {waiting || blocked ? null : (
+          <>
+            <span className="truncate font-medium">
+              {status === "pending-add"
+                ? TRUST_BAR.signingIn(ws.name)
+                : TRUST_BAR.signedOut(ws.name)}
+            </span>
+            <span aria-hidden="true" className="text-muted-foreground">
+              ·
+            </span>
+            <span className="truncate font-mono text-[13px] text-muted-foreground">{address}</span>
+          </>
+        )}
+        {/* The live regions are always there and only their text changes, so a screen reader announces it. */}
+        <span role="status" className={waiting ? undefined : "sr-only"}>
+          {waiting ? TRUST_BAR.waiting : ""}
+        </span>
+        <span role="alert" className={blocked ? undefined : "sr-only"}>
+          {blocked ? TRUST_BAR.blocked : ""}
+        </span>
       </div>
       {action}
     </section>

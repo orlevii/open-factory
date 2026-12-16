@@ -352,7 +352,7 @@ async function storedWorkspaces(page: Page) {
       new Promise<
         { host: string; lastPath: string; order: number; muted: boolean; hasToken: boolean }[]
       >((resolve, reject) => {
-        const req = indexedDB.open("brownie-shell", 1);
+        const req = indexedDB.open("brownie-shell");
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const db = req.result;
@@ -1491,7 +1491,7 @@ async function runAddCode(context: BrowserContext, fresh: () => Promise<BrowserC
     record(
       "service workers in WebKit",
       "skip",
-      "blocked: WebKit hangs a server's own tab once its service worker runs there",
+      "blocked: WebKit (27.2, pinned image) hangs a server's own tab with service workers on, even with both workers empty scripts (R30)",
     );
   try {
     // ---- (a) The invite, the app step, the arrival and the claim ----

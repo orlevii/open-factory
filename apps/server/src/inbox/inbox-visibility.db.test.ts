@@ -189,8 +189,11 @@ describe("a held loop", () => {
     const l = await hold();
     expect(await ids()).toContain(l.item);
     await t.sql`update agents set archived_at = now() where id = 'a1'`;
-    expect(await ids()).not.toContain(l.item);
-    await t.sql`update agents set archived_at = null where id = 'a1'`;
+    try {
+      expect(await ids()).not.toContain(l.item);
+    } finally {
+      await t.sql`update agents set archived_at = null where id = 'a1'`;
+    }
   });
 });
 

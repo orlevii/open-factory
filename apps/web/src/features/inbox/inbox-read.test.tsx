@@ -474,6 +474,32 @@ describe("the Inbox by view", () => {
     expect(qc.getQueryData(unreadQueryKey)).toEqual({ count: 3, byAgent: {} });
   });
 
+  test("Undo after Mark all read over a page with one hidden unread row raises the badge by the visible ones only", async () => {
+    const rows = [item(3), item(2), item(1, { hidden: true })];
+    mockApi({
+      "GET /api/inbox?": () => json({ chats: [], items: rows, nextCursor: null }),
+      // Held, so only the optimistic counts show.
+      "GET /api/inbox/unread-count": () => new Promise(() => {}),
+      "POST /api/inbox/read-all": () => json({ readAt: "2026-11-19T15:00:00.123Z", count: 3 }),
+      "POST /api/inbox/read-all/undo": () => json({ count: 3 }),
+    });
+    const qc = new QueryClient();
+    qc.setQueryData(unreadQueryKey, { count: 5, byAgent: {} });
+    const button = { current: null };
+    const { result } = renderHook(() => useMarkAllRead(button, "all"), {
+      wrapper: wrapperFor(qc),
+    });
+    await waitFor(() => expect(qc.getQueryData<unknown>(allKey)).toBeDefined());
+    act(() => result.current.run());
+    await waitFor(() => expect(result.current.outcome?.tone).toBe("success"));
+    expect(qc.getQueryData(unreadQueryKey)).toEqual({ count: 3, byAgent: {} });
+    const o = result.current.outcome;
+    if (o?.tone !== "success") throw new Error("expected a success outcome");
+    act(() => result.current.undo(o.readAt, o.covered));
+    await waitFor(() => expect(result.current.outcome).toBeUndefined());
+    expect(qc.getQueryData(unreadQueryKey)).toEqual({ count: 5, byAgent: {} });
+  });
+
   test("a row read in one view reads read in the other's cached page", () => {
     const qc = new QueryClient();
     qc.setQueryData(inboxQueryKey, page([item(1), item(2)]));

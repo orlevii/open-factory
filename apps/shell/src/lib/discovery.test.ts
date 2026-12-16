@@ -64,6 +64,17 @@ describe("discover", () => {
     });
   });
 
+  test("a redirect is not followed and is not Brownie", async () => {
+    // A fake fetch that redirects the way a browser does: followed unless the request says otherwise. The
+    // target answers as a Brownie server, so following it would pass the check for another server's page.
+    const fetchImpl = vi.fn<typeof fetch>(async (_url, init) =>
+      init?.redirect === "manual"
+        ? Response.redirect("https://sso.example/login", 302)
+        : Response.json(info),
+    );
+    expect(await discover(origin, fetchImpl)).toEqual({ kind: "not-brownie" });
+  });
+
   test("a 404 is not Brownie", async () => {
     expect(await discover(origin, answering({ error: "nope" }, 404))).toEqual({
       kind: "not-brownie",

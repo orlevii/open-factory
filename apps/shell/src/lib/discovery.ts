@@ -14,9 +14,9 @@ const TIMEOUT_MS = 10_000;
 /**
  * Asks `<origin>/api/shell` whether it is a Brownie server (spec §5.5; the design's checks 4 and 5). The request is
  * a simple CORS GET: no custom headers and no credentials, so it never preflights and works from any origin. A
- * network error or the timeout is `unreachable` (a page can't tell a certificate error from either). A non-2xx,
- * a body that isn't JSON, a shape that doesn't parse, or a body naming another origin (a server must not claim
- * another's identity) is `not-brownie`.
+ * network error or the timeout is `unreachable` (a page can't tell a certificate error from either). A redirect
+ * (not followed), a non-2xx, a body that isn't JSON, a shape that doesn't parse, or a body naming another origin
+ * (a server must not claim another's identity) is `not-brownie`.
  */
 export async function discover(
   origin: string,
@@ -27,6 +27,10 @@ export async function discover(
   try {
     res = await fetchImpl(`${origin}/api/shell`, {
       credentials: "omit",
+      // A redirect isn't followed: the server answered, but not with its discovery (a login wall, another
+      // host), so it is `not-brownie` (the opaque redirect isn't ok). "error" would throw and read as
+      // unreachable, which tells the person the server is down when it answered.
+      redirect: "manual",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {

@@ -11,7 +11,7 @@ Status: draft for review. Author: the T-20 tech lead. The UI is the approved des
 
 Decisions are tagged with who made them: **Or** (the brief Or confirmed), **CPO** (product rulings and the approved design), **P** (the owner-proxy answering as Or, with certainty 1 to 5), **TL** (mine). The full log with the alternatives is in the decision issue.
 
-Pending on the automated frame check (running now, a separate T-20 job): the cookie in the frame (§6, CHIPS or signed links), the sandbox flags (§8.3), the number of live frames (§8.4), safe-area insets in a frame (§7). Each of those sections states both outcomes, and the spec is updated with the measurements when they arrive.
+The automated frame check (a separate T-20 job) decided the cookie in the frame (§4.6: signed links) and confirmed the sandbox flags (§8.3). Still pending on it: the number of live frames (§8.4) and safe-area insets in a frame (§7). Those sections state both outcomes.
 
 ## 1. Intent
 
@@ -91,25 +91,30 @@ Every HTML response the server sends (`index.html` and the SPA fallback; `offlin
 - **One session per device for the shell and its frame** (**P**, A2, 4/5): the frame signs in, then hands the shell that session's token (`signed-in`, §5.4). Sign-out on either side ends both. Removing a workspace from the shell signs that session out (`POST /api/auth/sign-out` with the bearer), and push subscriptions already die with their session (`routes/push.ts`).
 - **Session renewal with bearer** (T-19 unverified): `getUser` renews the row and sets a cookie on `reply`. For bearer callers the row extension is what matters. PR1 adds a route test that a bearer session used past its renewal point keeps working.
 
-### 4.6 The cookie inside the frame (pending the check; P, A3, 3/5)
+### 4.6 The cookie inside the frame: signed links (decided by the check; P, A3)
 
-Inside the frame, the server's UI is same-origin with its server: the Origin and WebSocket checks pass. The 11 cookie sites T-19 listed (avatars, attachments, workspace raw files, skill raw files, both WebSockets, uploads, the service worker's fetches, the profile avatar) fail only because the session cookie is a **third-party cookie** there, blocked by Safari and by Chrome when third-party cookies are off. Exactly one of these ships, decided by the check:
+Inside the frame, the server's UI is same-origin with its server: the Origin and WebSocket checks pass. The 11 cookie sites T-19 listed (avatars, attachments, workspace raw files, skill raw files, both WebSockets, uploads, the service worker's fetches, the profile avatar) fail only because the session cookie is a **third-party cookie** there.
 
-**(a) A partitioned cookie (CHIPS), if the check proves it.** The check must show, in WebKit and in Chrome with third-party cookies blocked: the cookie is kept across reloads; it's sent on both WebSocket upgrades, on downloads and on `<img>`; Safari ITP keeps it; and the token→cookie trade works after a popup sign-in.
-- The session cookie is always `Secure; SameSite=None; Partitioned` (one path: in a first-party tab the partition is the server's own site, so it behaves as today). better-auth's `advanced.defaultCookieAttributes` sets it.
-- **First, in its own PR (2a): a server-wide CSRF check.** Unsafe methods (anything but GET, HEAD and OPTIONS) authenticated by the cookie are refused with 403 `bad_origin`, unless `Origin` is in `trustedOrigins`. Requests with a bearer token and no cookie are exempt. Why: with `SameSite=None`, another workspace framed in the same shell page could send cross-site POSTs carrying this server's partitioned cookie; today `SameSite=Lax` is the only defense, and nothing checks Origin (**P**).
-- **The token→cookie trade:** `POST /api/shell/cookie` (bearer) sets the partitioned cookie for the bearer's session. The frame calls it after a popup sign-in, or when the shell sends `token` (§5.4) to a frame that has no cookie. One flow for both paths (**P**, A7).
-- In the frame, apps/web uses the cookie as today; the token lives only in the shell.
-- This departs from the brief Or confirmed ("signed links replace the cookie"). The decision record carries the measured results.
-
-**(b) Otherwise: signed links in every mode (T-19's design).**
+**Decision: signed links in every mode, with the bearer token in the frame (T-19's design).** The session cookie stays as today (`SameSite=Lax`).
 - `auth/signed-link.ts`: HMAC-SHA256 under an HKDF subkey `signed-link` of `BROWNIE_SECRET_KEY`, over user id, session id, expiry, method class (GET/HEAD or upgrade), path and the sorted query except `sig`/`exp`. 60 s life. `getUser` falls back to a valid link when there's no cookie or bearer, and the session it names must still be live. Disabled users are refused.
 - `POST /api/links` (session) `{ urls: string[] }` (at most 100, same-origin paths only) → `{ links: string[], expiresAt }`. A batch keeps an image list to one request.
 - apps/web: `useSignedUrl`/`useSignedUrls` (cached until 10 s before expiry, minted on demand), wired into the 11 sites. `lib/ws.ts` takes an async URL, so each connect attempt mints a link. Uploads use `Authorization` with `withCredentials = false`. The `rawUrl` helpers become async.
 - Inside the frame, apps/web holds the token in its own (partitioned) `localStorage` and sends it as `Authorization` through `apiFetch` (`credentials: "omit"`) and the better-auth client (`fetchOptions.auth`). Outside the frame the cookie is used as today. That's the one mode difference, kept to `lib/auth-transport.ts`. Every link site uses signed links in **every** mode, so there is one code path for images and downloads (**P**: never embedded-only).
 - Logging: the request logger redacts `sig` (`redact.ts`). Served files send `Referrer-Policy: no-referrer`. Avatars drop `immutable` in favour of `private, max-age=60`.
 
-Either way, embedded mode in PR1 doesn't work in Safari until PR2 lands. That's acceptable: nothing frames a server before the shell exists (**P**, A15).
+**Measured (the T-20 frame check, 2026-12-16, Chromium 1255 with third-party cookies blocked and Playwright WebKitGTK, with the §8.3 iframe markup).**
+- Email+password sign-in in the frame, the token to the shell via postMessage (origin-checked both ways), the framed UI on the bearer, surviving a shell reload: pass in both.
+- A popup provider that refuses frames: pass in both (the popup keeps `window.opener` and posts the token to the frame).
+- Downloads by signed link, the file chooser, clipboard write, fullscreen and a signed `/api/ws`: pass in both. Clipboard read is denied in WebKit without a gesture permission.
+- The frame can't navigate the top: confirmed.
+- **Rejected: a partitioned cookie (CHIPS).**
+  - Chromium sends it on `<img>`, fetch and the WebSocket, but **not on downloads from the frame**, so signed links would be needed anyway.
+  - WebKit(GTK) **drops it** (sign-in 200, then 401).
+  - The proxy's condition (proven in WebKit, never both mechanisms) fails, so no partitioned cookie and no `SameSite=None`.
+  - The Origin CSRF check that was its precondition isn't needed: the cookie stays `Lax`.
+  - Caveat: WebKitGTK isn't Safari. Or's real-device check covers Safari, and nothing here depends on Safari keeping a partitioned cookie.
+
+Embedded mode in PR1 doesn't work in Safari until PR2 lands. That's acceptable: nothing frames a server before the shell exists (**P**, A15).
 
 ## 5. The shell contract v1
 
@@ -184,7 +189,7 @@ The design's "Open in the Brownie app" lands a person in the app without a secon
 | type | payload | frame does |
 |---|---|---|
 | `shell-state` | `{ theme: "light" \| "dark", insets: { top, right, bottom, left }, visible: boolean, othersUnread: number, notifications: "on" \| "off" \| "blocked" \| "install-first" \| "unsupported", installed: boolean, shortcuts: boolean }` | turns on embedded mode at the first one; applies them; sent again whenever any field changes |
-| `token` | `{ token: string }` | stores it and signs in (CHIPS path: trades it for the cookie, §4.6 a) |
+| `token` | `{ token: string }` | stores it and signs in |
 | `navigate` | `{ path: string }` | routes in-app to `path` |
 | `sign-out` | `{}` | signs out (the server call), clears its token, then posts `signed-out` |
 
@@ -213,7 +218,7 @@ Install and notify strips: not drawn. User menu: Install app and the Theme group
 
 ### 7.3 Sign-in, sign-up and popups in the frame
 - The frame shows the server's own sign-in or sign-up page, whatever methods it has. Today that's email and password, which work in the frame with the bearer token (§4.6).
-- On success it posts `signed-in {token}` (taken from `set-auth-token`, or for CHIPS from `/api/shell/cookie`'s response).
+- On success it posts `signed-in {token}` (taken from `set-auth-token`).
 - **Popup providers** (none exist today; the contract is ready for them): the frame opens the provider in a popup itself (`allow-popups-to-escape-sandbox`). The popup's last page is on the server's origin, top-level and first-party. It posts `signed-in {token}` to `window.opener` (the frame) with `targetOrigin` = the server's own origin, then closes. If the browser won't let the frame open it, the frame sends `open-popup {path}`, the shell opens it, and the popup posts to its opener (the shell, with `targetOrigin` = the shell origin from the popup URL's `embed`), and the shell relays `token`. The server side of popup providers is built with the first such provider; the shell side and the contract ship now.
 
 ### 7.4 Open in the Brownie app (design §9.3; CPO)
@@ -301,8 +306,8 @@ Assets: each server's session tokens (in the shell's IndexedDB, and in a frame's
 | T3 | **A malicious page frames a server** (clickjacking, or getting the token handoff) | `frame-ancestors 'self' <client origins>` on every HTML response (§4.3). Embedded mode needs an `embed` origin in the server's client origins, `ancestorOrigins` agreeing, and a valid `shell-state` from `window.parent`. The token is only ever posted to that validated origin. |
 | T4 | **XSS in the shell** reads every token | Strict CSP with Trusted Types, no inline script, no third-party code, no HTML from servers ever rendered, icons only through `<img>` (§8.7). Residual: a compromised shell deploy or host reads every token. Deploys are CI-only from main with Or's secret, and an operator can set `BROWNIE_CLIENT_ORIGINS=none` or point it at their own shell. |
 | T5 | XSS in one server's UI | It stays in that server's origin: its own token at most, never another workspace's (the frames approach). |
-| T6 | CSRF through the partitioned cookie (path a) | The Origin check on unsafe cookie-authenticated requests, shipped first (§4.6 a). |
-| T7 | Signed-link leakage (path b) | 60 s life, bound to a live session and an exact path and query, `sig` redacted in logs, `no-referrer` (§4.6 b). |
+| T6 | CSRF | The cookie stays `SameSite=Lax`, as today. No partitioned or `SameSite=None` cookie (§4.6). |
+| T7 | Signed-link leakage | 60 s life, bound to a live session and an exact path and query, `sig` redacted in logs, `no-referrer` (§4.6). |
 | T8 | Add-code theft | 32 random bytes, hashed at rest, 120 s, single use, in the fragment (not logged), and the claim is rate-limited. The claim yields a new session the person can see and revoke. |
 | T9 | Push cross-delivery | Each server only receives its own subscription (separate scope, separate subscription). The push service doesn't enforce VAPID binding (T-19), so subscriptions are never shared or sent elsewhere. |
 | T10 | Open redirect or navigation through `route`/`navigate`/deep links/notification URLs | One URL builder with an origin assertion (§5.5). |
@@ -314,7 +319,7 @@ Assets: each server's session tokens (in the shell's IndexedDB, and in a frame's
 Each PR is its own branch, stacked on the previous one. A PR over about 1,500 changed lines (excluding generated files) is split by the plan (**P**, A15).
 
 1. **PR1, spec + server and embedded mode** (`spec/workspaces`): this spec and the design file; client origins and CORS; frame-ancestors; `/api/shell` and `/api/shell/unread`; team name and icon (server and Settings → Team, including the read-only Apps group); the manifest route and favicon; `shell-contract.ts`; embedded mode in apps/web (§7, except the cookie); presence. The PR says that embedded mode in Safari needs PR2.
-2. **PR2, the cookie in the frame**, per the check: **2a** the Origin CSRF check then **2b** the partitioned cookie and the token→cookie trade; or **PR2** signed links at the 11 sites (§4.6).
+2. **PR2, signed links** at the 11 sites and the bearer token in the frame (§4.6).
 3. **PR3, the shell** (apps/shell): everything in §8, the add flow, contract tests; and its server half: the add code (`/api/shell/codes`, `/api/shell/claim`, §5.3) with the invite step and the Open in the Brownie app menu item in apps/web (§7.4), which only make sense once a shell can claim (**P**, A17).
 4. **PR4, push per workspace**: the shared push-worker module, the shell's workers, payload `unread`/`team`, title prefixes, mute and unsubscribe, the badge.
 5. **PR5, release and compatibility**: the tarball on releases, the compatibility job.
@@ -330,5 +335,5 @@ Each PR is its own branch, stacked on the previous one. A PR over about 1,500 ch
 
 The full log, with alternatives, answers, certainty and reasons, is the decision issue's first comment. Where this spec departs from the brief Or confirmed:
 - `/api/shell` answers every origin and says `allowed`, rather than "answers allowed origins only": otherwise "doesn't allow this app" can't be told from "not a Brownie server" (**P**, A16).
-- If the check proves it, a partitioned cookie replaces the signed links in the frame (**P**, A3). The measurements will be recorded here.
-For Or to review (certainty 3 or lower): A21 (`style-src 'unsafe-inline'`), A3 (cookie in the frame), A4/A18 (icon mechanics), A6 (frames kept alive), A10 (host as id), A11 (router), A15 (PR boundaries), A17 (the add code via better-auth's one-time token).
+- The brief's signed links stand: the check rejected a partitioned cookie (§4.6, with the measurements).
+For Or to review (certainty 3 or lower): A21 (`style-src 'unsafe-inline'`), A4/A18 (icon mechanics), A6 (frames kept alive), A10 (host as id), A11 (router), A15 (PR boundaries), A17 (the add code via better-auth's one-time token).

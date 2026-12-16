@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { captureInstallPrompt } from "~/lib/install-prompt.ts";
@@ -145,14 +145,16 @@ describe("the notify strip", () => {
 });
 
 describe("the strip on iOS in the browser", () => {
-  test("it asks to install; Install opens the Notifications sheet where the browser can't install", async () => {
+  test("it asks to install; Install opens the Add to Home Screen drawer where the browser can't install", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IOS_SAFARI);
     await shell();
     signIn();
     expect(await screen.findByText("Install the app to get notifications.")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
     await userEvent.setup().click(screen.getByRole("button", { name: "Install" }));
-    expect(await screen.findByRole("dialog", { name: "Notifications" })).toBeVisible();
+    const drawer = within(await screen.findByRole("dialog", { name: "Add to Home Screen" }));
+    expect(drawer.getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull();
   });
 
   test("Install uses the browser's install prompt when it offered one", async () => {
@@ -168,6 +170,7 @@ describe("the strip on iOS in the browser", () => {
     signIn();
     await userEvent.setup().click(await screen.findByRole("button", { name: "Install" }));
     expect(prompt).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog", { name: "Add to Home Screen" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

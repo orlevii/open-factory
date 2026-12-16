@@ -106,6 +106,28 @@ export const NOTIFY_STRIP = {
   install: "Install",
 } as const;
 
+/**
+ * The iPhone "Add to Home Screen" how-to (the PWA design's sheet, reused): opened by the strip's Install where the
+ * browser offered no install prompt, and by the Notifications sheet's "Show me how". Rows 1 and 2 are apps/web's
+ * wording; row 3 is CPO-approved new (iOS gives the Home Screen app its own storage, so the server list is empty).
+ */
+export const ADD_TO_HOME = {
+  title: "Add to Home Screen",
+  description: "Three steps in Safari.",
+  steps: [
+    {
+      title: "Tap Share",
+      body: "In Safari, the square with an arrow, at the bottom of the screen.",
+    },
+    { title: "Choose Add to Home Screen", body: "Scroll down in the list if you don't see it." },
+    {
+      title: "Open Brownie from your Home Screen",
+      body: "It starts empty: add your servers again, then turn on Notifications.",
+    },
+  ],
+  done: "Done",
+} as const;
+
 /** The Notifications sheet (design §7.3, §11). The device help lines are the PWA design's wording. */
 export const NOTIFICATIONS = {
   title: "Notifications",
@@ -141,6 +163,8 @@ export const NOTIFICATIONS = {
   sending: "Sending…",
   testSent: "Sent. Nothing arrived? Check your device's notification settings.",
   testFailed: "Couldn't send the test. Try again.",
+  /** The help line's button on iOS in the browser; it opens ADD_TO_HOME's drawer. CPO-approved new. */
+  showMeHow: "Show me how",
   // NEW: needs CPO OK (accessible names)
   rowSwitch: (name: string) => `Notify, ${name}`,
   rowTest: (name: string) => `Send a test, ${name}`,

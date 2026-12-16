@@ -34,6 +34,7 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
     reloads: {},
     switcherOpen: false,
     notificationsOpen: false,
+    addToHomeOpen: false,
     device: "off",
     notifyDevice: false,
     push: {},
@@ -52,6 +53,7 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
     cancelPopup: () => {},
     setSwitcherOpen: () => {},
     setNotificationsOpen: () => {},
+    setAddToHomeOpen: () => {},
     notifications: {
       prepare: async () => {},
       turnOn: async () => ({}),

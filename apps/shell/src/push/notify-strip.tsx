@@ -82,9 +82,9 @@ export function NotifyStrip({ workspaceName }: { workspaceName: string }) {
           <Button
             size="sm"
             onClick={() => {
-              // The browser's own prompt where it offered one; iOS Safari never does, so the sheet explains.
+              // The browser's own prompt where it offered one; iOS Safari never does, so the how-to drawer explains.
               if (canInstall) void install();
-              else actions.setNotificationsOpen(true);
+              else actions.setAddToHomeOpen(true);
             }}
           >
             {NOTIFY_STRIP.install}

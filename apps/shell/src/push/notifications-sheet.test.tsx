@@ -168,6 +168,37 @@ describe("the Notifications sheet", () => {
     expect(sheet.getByRole("switch", { name: "Notify on this device" })).toBeDisabled();
   });
 
+  test("iOS in the browser: Show me how closes the sheet and opens the Add to Home Screen drawer; Done closes it", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IOS_SAFARI);
+    const { value } = await shell();
+    const { user, sheet } = await openSheet();
+    await user.click(sheet.getByRole("button", { name: "Show me how" }));
+    const drawer = within(await screen.findByRole("dialog", { name: "Add to Home Screen" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull());
+    expect(value().state.notificationsOpen).toBe(false);
+    const items = drawer.getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent("Tap Share");
+    expect(items[0]).toHaveTextContent(
+      "In Safari, the square with an arrow, at the bottom of the screen.",
+    );
+    expect(items[1]).toHaveTextContent("Choose Add to Home Screen");
+    expect(items[1]).toHaveTextContent("Scroll down in the list if you don't see it.");
+    expect(items[2]).toHaveTextContent("Open Brownie from your Home Screen");
+    expect(items[2]).toHaveTextContent(
+      "It starts empty: add your servers again, then turn on Notifications.",
+    );
+    expect(document.querySelector("img")).toBeNull();
+    await user.click(drawer.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(value().state.addToHomeOpen).toBe(false));
+  });
+
+  test("Show me how is only on the install-first state", async () => {
+    await shell();
+    const { sheet } = await openSheet();
+    expect(sheet.queryByRole("button", { name: "Show me how" })).toBeNull();
+  });
+
   test("a browser that can't notify has no switch, only the reason", async () => {
     await shell();
     undo?.();

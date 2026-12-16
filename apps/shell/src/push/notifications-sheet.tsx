@@ -173,6 +173,17 @@ function ThisDevice({ device }: { device: DeviceState }) {
       <p id={`${id}-help`} className="text-sm text-muted-foreground">
         {helpOf(device, pending, failed)}
       </p>
+      {device === "install-first" && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-ml-2.5 self-start"
+          onClick={() => actions.setAddToHomeOpen(true)}
+        >
+          {NOTIFICATIONS.showMeHow}
+        </Button>
+      )}
     </section>
   );
 }

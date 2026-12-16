@@ -89,6 +89,8 @@ export type WorkspacesState = {
   switcherOpen: boolean;
   /** The shell's Notifications sheet is open (the app menu's item, or the current frame's `open-notifications`). */
   notificationsOpen: boolean;
+  /** The "Add to Home Screen" how-to drawer (iOS in the browser) is open; at most one of it and the sheet is. */
+  addToHomeOpen: boolean;
   /** What this device can do about notifications (push/device-state.ts); it follows the permission and the switch. */
   device: DeviceState;
   /** The device switch (AppSettings.notifyDevice): this device notifies, for the workspaces that aren't muted. */
@@ -139,6 +141,8 @@ export type WorkspacesActions = {
   cancelPopup(host: string): void;
   setSwitcherOpen(open: boolean): void;
   setNotificationsOpen(open: boolean): void;
+  /** Opening it closes the Notifications sheet (one overlay at a time). */
+  setAddToHomeOpen(open: boolean): void;
   /**
    * A polled unread count (lib/unread.ts) for a stored workspace without a live frame. Dropped for a live frame,
    * which reports its own.
@@ -389,6 +393,11 @@ export function WorkspacesProvider({
   );
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [addToHomeOpen, setAddToHomeOpenState] = useState(false);
+  const setAddToHomeOpen = useCallback((open: boolean) => {
+    if (open) setNotificationsOpen(false);
+    setAddToHomeOpenState(open);
+  }, []);
   const [notifyDevice, setNotifyDevice] = useState(false);
   const [pushResults, setPushResults] = useState<Record<string, PushResult>>({});
   const [titles, setTitles] = useState<Record<string, string>>({});
@@ -947,6 +956,7 @@ export function WorkspacesProvider({
       },
       setSwitcherOpen,
       setNotificationsOpen,
+      setAddToHomeOpen,
       notifications: {
         prepare: () => push.prepare(listRef.current),
         turnOn() {
@@ -1013,6 +1023,7 @@ export function WorkspacesProvider({
     pushDone,
     router,
     setList,
+    setAddToHomeOpen,
     setPending,
     setPopupFlag,
     setStatusOf,
@@ -1083,6 +1094,7 @@ export function WorkspacesProvider({
         reloads: frames.reloads,
         switcherOpen,
         notificationsOpen,
+        addToHomeOpen,
         device: env.notifications,
         notifyDevice,
         push: pushResults,
@@ -1101,6 +1113,7 @@ export function WorkspacesProvider({
       serverVersion,
       switcherOpen,
       notificationsOpen,
+      addToHomeOpen,
       env.notifications,
       notifyDevice,
       pushResults,

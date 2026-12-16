@@ -6,6 +6,7 @@ import { useAutoRetry } from "~/features/states/retry.ts";
 import { PHONE_QUERY } from "~/lib/phone.ts";
 import { useSystemThemeSync } from "~/lib/theme.ts";
 import { useBadgeAndTitle, useUnreadPolling } from "~/lib/unread.ts";
+import { AddToHomeDrawer } from "~/push/add-to-home-drawer.tsx";
 import { NotificationsSheet } from "~/push/notifications-sheet.tsx";
 import { NotifyStrip } from "~/push/notify-strip.tsx";
 import { useWorkspaces } from "~/workspaces/provider.tsx";
@@ -110,6 +111,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
         <SwitcherDrawer appMenuItems={<AppMenuRows />} />
         <NotificationsSheet />
+        <AddToHomeDrawer />
         <Toaster />
       </div>
     </RemoveConfirmProvider>

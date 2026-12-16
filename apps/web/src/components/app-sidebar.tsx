@@ -2,6 +2,7 @@ import { normaliseRef } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
+  AppWindow,
   Bell,
   Blocks,
   Bot,
@@ -62,10 +63,12 @@ import { signOut as endSession } from "@/features/session/sign-out";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
 
+import { openInApp } from "@/features/shell-app/open-in-app";
 import { type ShellState, useEmbedded, useEmbeddedSend } from "@/lib/embedded";
 import { usePref } from "@/lib/prefs";
 import { safeDecode } from "@/lib/safe-decode";
 import { sessionQueryOptions } from "@/lib/session";
+import { useTeamAppOrigins } from "@/lib/team-identity";
 import { setPreference, type ThemePreference, useThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -177,6 +180,7 @@ export function AppSidebar() {
   const pushSettled = useSyncSettled();
   const embedded = useEmbedded();
   const send = useEmbeddedSend();
+  const appOrigins = useTeamAppOrigins();
   // Embedded, the shell owns the notification state and its sheet, and the theme.
   const pushLabel = embedded
     ? shellNotificationsLabel(embedded.notifications)
@@ -441,6 +445,17 @@ export function AppSidebar() {
                   >
                     <Download aria-hidden="true" />
                     Install app
+                  </DropdownMenuItem>
+                )}
+                {!embedded && appOrigins !== null && appOrigins.length > 0 && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      closeMobile();
+                      void openInApp();
+                    }}
+                  >
+                    <AppWindow aria-hidden="true" />
+                    Open in the Brownie app
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />

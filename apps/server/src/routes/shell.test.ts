@@ -2,6 +2,7 @@ import { SHELL_CONTRACT_MIN, SHELL_CONTRACT_VERSION, shellDiscoverySchema } from
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type { Actor } from "../tasks/permission.ts";
 import { makeTestApp, signUp } from "../test/helpers.ts";
+import { testPng } from "../test/png.ts";
 import { testRef } from "../test/principals.ts";
 import { BROWNIE_VERSION } from "../version.ts";
 
@@ -119,4 +120,32 @@ test("discovery carries the saved team name, and Brownie when empty", async () =
   } finally {
     await t.app.teamSettings.update({ name: "" }, or.user.id, actor);
   }
+});
+
+test("discovery points at the icon's hash URLs", async () => {
+  const { cookie } = await signUp(t.app, { handle: "iconer" });
+  const res = await t.app.inject({
+    method: "PUT",
+    url: "/api/team/icon",
+    headers: { cookie },
+    payload: {
+      icon: testPng(256, 256).toString("base64"),
+      maskable: testPng(512, 512).toString("base64"),
+    },
+  });
+  expect(res.statusCode, res.body).toBe(200);
+  const { iconHash } = res.json();
+  try {
+    const team = shellDiscoverySchema.parse((await discover()).json()).team;
+    expect(team.iconUrl).toBe(`${t.config.publicOrigin}/api/team/icon/${iconHash}.png`);
+    expect(team.maskableIconUrl).toBe(`${t.config.publicOrigin}/api/team/maskable/${iconHash}.png`);
+    const served = await t.app.inject({ url: new URL(team.iconUrl ?? "").pathname });
+    expect(served.statusCode).toBe(200);
+  } finally {
+    await t.app.inject({ method: "DELETE", url: "/api/team/icon", headers: { cookie } });
+  }
+  expect(shellDiscoverySchema.parse((await discover()).json()).team).toMatchObject({
+    iconUrl: null,
+    maskableIconUrl: null,
+  });
 });

@@ -119,6 +119,7 @@ import { settingsRoutes } from "./routes/settings.ts";
 import { shellRoutes } from "./routes/shell.ts";
 import { statusRoutes } from "./routes/status.ts";
 import { tasksRoutes } from "./routes/tasks.ts";
+import { teamIconRoutes } from "./routes/team-icon.ts";
 import { uploadsRoutes } from "./routes/uploads.ts";
 import { usageRoutes } from "./routes/usage.ts";
 import { signUpStateRoutes, usersRoutes } from "./routes/users.ts";
@@ -1091,6 +1092,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(kitsRoutes);
   await app.register(inboxRoutes);
   await app.register(shellRoutes);
+  await app.register(teamIconRoutes);
   await app.register(pushRoutes);
   await app.register(loopHoldsRoutes, {
     resume: new LoopResume({ store, guard: loopGuard, router, inbox }),

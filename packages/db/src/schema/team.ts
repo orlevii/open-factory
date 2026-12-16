@@ -140,6 +140,14 @@ export const teamSettings = pgTable(
     updatedAt: ts("updated_at"),
     /** The principal (a human or an agent) that made the last change. */
     updatedBy: text("updated_by").references(() => principals.id),
+    /**
+     * The team icon (spec §4.4): a 256×256 PNG and its 512×512 maskable twin, null for the default. Only the icon
+     * routes read these; every other read lists its columns and leaves them out.
+     */
+    iconPng: bytea("icon_png"),
+    maskablePng: bytea("maskable_png"),
+    /** The first 16 hex characters of sha256(icon ‖ maskable): the icons' URL and ETag. Null for the default. */
+    iconHash: text("icon_hash"),
   },
   (t) => [check("team_settings_singleton", sql`${t.id} = 1`)],
 );

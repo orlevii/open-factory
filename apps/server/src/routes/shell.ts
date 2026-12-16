@@ -18,10 +18,13 @@ export function teamIdentity(app: FastifyInstance): {
   iconUrl: string | null;
   maskableIconUrl: string | null;
 } {
+  const { name, iconHash } = app.teamSettings.get();
+  const url = (kind: "icon" | "maskable") =>
+    iconHash ? `${app.config.publicOrigin}/api/team/${kind}/${iconHash}.png` : null;
   return {
-    name: displayTeamName(app.teamSettings.get().name),
-    iconUrl: null,
-    maskableIconUrl: null,
+    name: displayTeamName(name),
+    iconUrl: url("icon"),
+    maskableIconUrl: url("maskable"),
   };
 }
 

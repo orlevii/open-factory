@@ -1,5 +1,7 @@
+import { schema } from "@brownie/db";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createTestDb } from "../test/helpers.ts";
+import { testPng } from "../test/png.ts";
 import { A_HUMAN, seedTestUser } from "../test/principals.ts";
 import { TeamSettings } from "./team-settings.ts";
 
@@ -13,6 +15,7 @@ beforeEach(async () => {
 afterEach(() => db.close());
 
 const BASE = {
+  name: "",
   warmWindowMinutes: 70,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
@@ -20,7 +23,7 @@ const BASE = {
 
 test("load reads the seeded row", async () => {
   const s = await TeamSettings.load(db.db);
-  expect(s.get()).toEqual({ ...BASE, updatedAt: null, updatedBy: null });
+  expect(s.get()).toEqual({ ...BASE, updatedAt: null, updatedBy: null, iconHash: null });
   expect(s.warmWindowMinutes()).toBe(70);
   expect(s.loopGuardMessages()).toBe(10);
   expect(s.loopGuardWindowMs()).toBe(600_000);
@@ -61,4 +64,36 @@ test("update returns the keys whose value changed, with the values before and af
     before: BASE,
     after: { ...BASE, loopGuardMessages: 4 },
   });
+});
+
+test("setIcon stores the bytes and the hash; the copy and every load carry only the hash", async () => {
+  const s = await TeamSettings.load(db.db);
+  const seen: unknown[] = [];
+  s.onChange((prev, next) => seen.push({ prev, next }));
+  const icon = testPng(256, 256);
+  const maskable = testPng(512, 512);
+  const hash = await s.setIcon(icon, maskable, userId, A_HUMAN);
+  expect(hash).toMatch(/^[0-9a-f]{16}$/);
+  expect(s.get()).toMatchObject({ iconHash: hash, updatedBy: userId });
+  expect(s.get()).not.toHaveProperty("iconPng");
+  expect(seen).toEqual([{ prev: BASE, next: BASE }]);
+  const reloaded = await TeamSettings.load(db.db);
+  expect(reloaded.get()).toEqual({
+    ...BASE,
+    iconHash: hash,
+    updatedAt: expect.any(Date),
+    updatedBy: userId,
+  });
+  const [row] = await db.db
+    .select({ icon: schema.teamSettings.iconPng, maskable: schema.teamSettings.maskablePng })
+    .from(schema.teamSettings);
+  expect(row?.icon?.equals(icon)).toBe(true);
+  expect(row?.maskable?.equals(maskable)).toBe(true);
+  await s.clearIcon(userId, A_HUMAN);
+  expect(s.get().iconHash).toBeNull();
+  const [cleared] = await db.db
+    .select({ icon: schema.teamSettings.iconPng, maskable: schema.teamSettings.maskablePng })
+    .from(schema.teamSettings);
+  expect(cleared).toEqual({ icon: null, maskable: null });
+  expect((await TeamSettings.load(db.db)).get().iconHash).toBeNull();
 });

@@ -3,7 +3,9 @@ import { type ReactNode, useEffect } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { RAIL } from "~/copy.ts";
 import { useAutoRetry } from "~/features/states/retry.ts";
+import { useSystemThemeSync } from "~/lib/theme.ts";
 import { useWorkspaces } from "~/workspaces/provider.tsx";
+import { AppMenu, AppMenuRows } from "./app-menu.tsx";
 import { PhoneHeader, usePhoneHeader } from "./phone-header.tsx";
 import { focusFrame, Rail } from "./rail.tsx";
 import { SwitcherDrawer } from "./switcher-drawer.tsx";
@@ -43,6 +45,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const header = usePhoneHeader(pathname);
   useAutoRetry();
   useF6();
+  useSystemThemeSync();
   return (
     <div
       className="flex h-full"
@@ -62,7 +65,7 @@ export function Layout({ children }: { children: ReactNode }) {
             {RAIL.skip}
           </a>
           <div className="hidden md:block">
-            <Rail />
+            <Rail appMenu={(trigger) => <AppMenu trigger={trigger} />} />
           </div>
         </>
       ) : null}
@@ -76,7 +79,7 @@ export function Layout({ children }: { children: ReactNode }) {
           {children}
         </div>
       </div>
-      <SwitcherDrawer />
+      <SwitcherDrawer appMenuItems={<AppMenuRows />} />
       <Toaster />
     </div>
   );

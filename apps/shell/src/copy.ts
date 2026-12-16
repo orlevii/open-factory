@@ -80,6 +80,17 @@ export const RAIL = {
   },
 } as const;
 
+/** The app menu (design §2.5, §11): the rail's App settings and the phone switcher's footer. */
+export const APP_MENU = {
+  theme: "Theme",
+  system: "System",
+  light: "Light",
+  dark: "Dark",
+  install: "Install app",
+  about: "About",
+  version: (app: string, contract: number) => `Brownie app ${app} · contract ${contract}`,
+} as const;
+
 /** The confirm before a workspace is removed (design §10, §11). `pending` is the button while it works. */
 export const REMOVE = {
   title: (name: string) => `Remove ${name} from this app?`,

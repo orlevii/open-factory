@@ -535,11 +535,16 @@ export function WorkspacesProvider({
       .then((app) => setNotifyDevice(app.notifyDevice))
       .catch(() => {});
   }, [store]);
-  /** A workspace stored or signed in again: subscribed silently when the device is on (design §7.2). */
+  /**
+   * A workspace stored or signed in again: subscribed silently when the device is on (design §7.2). It runs on every
+   * new token, even with a subscription id on the record: that id was registered under another session (the server
+   * drops it with its session), so it isn't trusted. Subscribing again keeps the browser's subscription when it is
+   * there, makes it when it isn't, and registers it with the new session (the server keys it by endpoint).
+   */
   const pushAdded = useCallback(
     (host: string) => {
       const ws = listRef.current.find((w) => w.host === host);
-      if (!ws || ws.pushSubscriptionId !== null) return;
+      if (!ws) return;
       push
         .added(ws)
         .then((result) => pushDone({ [host]: result }))
@@ -1048,12 +1053,19 @@ export function WorkspacesProvider({
       },
       async markSignedOut(host, token) {
         if (liveRef.current.includes(host) || buses.current.has(host)) return;
-        if (find(host)?.token !== token) return;
+        const before = find(host);
+        if (before?.token !== token) return;
         setStatusOf(host, "signed-out");
         learnUnread(host, null);
         await update(host, { token: null }).catch(() => {
           // Signed out in memory all the same; the stored token is one the server refuses.
         });
+        // As a frame's signed-out: the server's row went with the session, and the browser's subscription goes too,
+        // with its id (a later sign-in subscribes anew).
+        if (before.pushSubscriptionId !== null) {
+          await push.unsubscribeWorkspace({ ...before, token: null }).catch(() => {});
+          pushDone({ [host]: "signed-out" });
+        }
       },
     };
   }, [

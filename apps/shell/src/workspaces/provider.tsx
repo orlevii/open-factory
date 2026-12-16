@@ -510,6 +510,8 @@ export function WorkspacesProvider({
           return found.kind === "ok" ? found.info.push.key : null;
         },
         patch: update,
+        // The stored record as the page holds it now (never the pending add, which is never subscribed).
+        current: (host) => listRef.current.find((w) => w.host === host),
         settings: store,
         deviceName,
         timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -521,7 +523,11 @@ export function WorkspacesProvider({
   /** Records what a push call did, and the device switch as stored now. */
   const pushDone = useCallback(
     (results: Record<string, PushResult>) => {
-      setPushResults((prev) => ({ ...prev, ...results }));
+      // A workspace removed while its call ran has no row to show it on.
+      const kept = Object.entries(results).filter(([host]) =>
+        listRef.current.some((w) => w.host === host),
+      );
+      setPushResults((prev) => ({ ...prev, ...Object.fromEntries(kept) }));
       store
         .app()
         .then((app) => setNotifyDevice(app.notifyDevice))

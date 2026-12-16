@@ -193,7 +193,19 @@ function Row({ ws, deviceOn, showHost }: { ws: Workspace; deviceOn: boolean; sho
   const subscribed = deviceOn && !ws.muted && ws.pushSubscriptionId !== null;
   const failed = deviceOn && !ws.muted && state.push[ws.host] === "failed";
   const [busy, setBusy] = useState(false);
+  /** The row's mute or unmute is in flight: the switch waits for it (a second tap would cross it). */
+  const [toggling, setToggling] = useState(false);
   const [result, setResult] = useState<"sent" | "error">();
+  const toggle = async (next: boolean) => {
+    setToggling(true);
+    try {
+      await actions.setMuted(ws.host, !next);
+    } catch {
+      // The row shows the record as it is; a failed call is the provider's to report.
+    } finally {
+      setToggling(false);
+    }
+  };
   const sendTest = async () => {
     setBusy(true);
     setResult(undefined);
@@ -215,8 +227,9 @@ function Row({ ws, deviceOn, showHost }: { ws: Workspace; deviceOn: boolean; sho
         <Switch
           aria-label={NOTIFICATIONS.rowSwitch(ws.name)}
           checked={deviceOn && !ws.muted}
-          disabled={!deviceOn}
-          onCheckedChange={(next) => void actions.setMuted(ws.host, !next)}
+          disabled={!deviceOn || toggling}
+          aria-busy={toggling || undefined}
+          onCheckedChange={(next) => void toggle(next)}
         />
         <span className="flex w-24 shrink-0 justify-start">
           {subscribed ? (

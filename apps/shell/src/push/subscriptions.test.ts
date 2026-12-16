@@ -35,6 +35,15 @@ beforeEach(async () => {
   });
 });
 
+/** A promise and its resolve, for holding a step until the test lets it go. */
+function deferred<T = void>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
 async function setup(list: Workspace[], opts: { failing?: string[] } = {}) {
   const store: Store = await openStore();
   for (const w of list) await store.put(w);
@@ -42,12 +51,25 @@ async function setup(list: Workspace[], opts: { failing?: string[] } = {}) {
   const servers = fakeServers(browser.log, new Set(opts.failing ?? []));
   const badge = vi.fn(async () => {});
   const keyOf = vi.fn(async (ws: Workspace) => KEYS[ws.host] ?? null);
+  /** The records as the page holds them now (the provider's list): what `current` reads. */
+  const records = new Map(list.map((w) => [w.host, w]));
+  /** A server call held until the test releases it (by URL), else none. */
+  const holds = new Map<string, Promise<void>>();
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const hold = holds.get(String(input));
+    if (hold) await hold;
+    return servers.fetch(input, init);
+  }) as typeof fetch;
   const deps: PushDeps = {
     container: () => browser.container,
-    fetch: servers.fetch,
+    fetch: fetchImpl,
     permission: () => browser.state.permission,
     keyOf,
+    current: (host) => records.get(host),
     patch: async (host, patch) => {
+      const now = records.get(host);
+      if (!now) return; // gone: left gone
+      records.set(host, { ...now, ...patch });
       const w = await store.get(host);
       if (w) await store.put({ ...w, ...patch });
     },
@@ -63,7 +85,22 @@ async function setup(list: Workspace[], opts: { failing?: string[] } = {}) {
     if (!w) throw new Error(`no ${host}`);
     return w;
   };
-  return { store, browser, servers, push, badge, keyOf, stored };
+  /** The page changes a record (a mute, an unmute), as the provider does before it calls push. */
+  const change = async (host: string, patch: Partial<Workspace>) => {
+    await deps.patch(host, patch);
+    return records.get(host) as Workspace;
+  };
+  /** The page stores a new workspace. */
+  const add = async (w: Workspace) => {
+    records.set(w.host, w);
+    await store.put(w);
+  };
+  /** The page forgets a workspace, as the provider does before it calls `remove`. */
+  const forget = async (host: string) => {
+    records.delete(host);
+    await store.remove(host);
+  };
+  return { store, browser, servers, push, badge, keyOf, stored, holds, change, add, forget };
 }
 
 const subscriptionPosts = (calls: Call[]) =>
@@ -256,9 +293,9 @@ describe("mute and unmute", () => {
   });
 
   test("unmuting subscribes again while the device is on", async () => {
-    const { push, browser, stored } = await onWithTwo();
-    await push.mute({ ...(await stored("b.example")), muted: true });
-    const result = await push.unmute({ ...(await stored("b.example")), muted: false });
+    const { push, browser, stored, change } = await onWithTwo();
+    await push.mute(await change("b.example", { muted: true }));
+    const result = await push.unmute(await change("b.example", { muted: false }));
     expect(result).toBe("on");
     expect(browser.subs.has("b.example")).toBe(true);
     expect((await stored("b.example")).pushSubscriptionId).toBe("sub-b.example");
@@ -266,9 +303,9 @@ describe("mute and unmute", () => {
 
   test("unmuting with the device off subscribes nothing", async () => {
     const a = workspace("a.example", 0, { muted: true });
-    const { push, browser } = await setup([a]);
+    const { push, browser, change } = await setup([a]);
     browser.state.permission = "granted";
-    expect(await push.unmute({ ...a, muted: false })).toBe("off");
+    expect(await push.unmute(await change("a.example", { muted: false }))).toBe("off");
     expect(browser.log).not.toContain("subscribe a.example");
   });
 });
@@ -318,12 +355,12 @@ describe("the device switch", () => {
 describe("added and removed workspaces", () => {
   test("a new workspace subscribes silently when notifications are on", async () => {
     const a = workspace("a.example", 0);
-    const { push, browser, store, stored } = await setup([a]);
+    const { push, browser, add, stored } = await setup([a]);
     await push.prepare([a]);
     await push.turnOn(a, []);
 
     const b = workspace("b.example", 1);
-    await store.put(b);
+    await add(b);
     expect(await push.added(b)).toBe("on");
     expect(browser.subs.get("b.example")?.key).toEqual(keyBytes(KEYS["b.example"] as string));
     expect((await stored("b.example")).pushSubscriptionId).toBe("sub-b.example");
@@ -377,5 +414,98 @@ describe("send a test", () => {
     const test = servers.calls.at(-1);
     expect(test?.url).toBe("https://b.example/api/push/test");
     expect(test?.body).toEqual({ endpoint: "https://push.example/b.example" });
+  });
+});
+
+// Every decision is made on the record as it is when the workspace's turn comes, not on the one the call started with.
+describe("calls that cross", () => {
+  /** A on and the device on; B stored and muted, or new. */
+  async function onWithA(extra: Workspace[] = []) {
+    const a = workspace("a.example", 0);
+    const t = await setup([a, ...extra]);
+    await t.push.prepare([a]);
+    await t.push.turnOn(a, []);
+    return t;
+  }
+  const SUBS_B = "https://b.example/api/push/subscriptions";
+  const toB = (calls: Call[]) =>
+    calls.filter((c) => c.url.startsWith("https://b.example/")).map((c) => `${c.method} ${c.url}`);
+
+  test("unmute then mute at once ends unsubscribed, with no row left on the server", async () => {
+    const b = workspace("b.example", 1, { muted: true });
+    const { push, browser, servers, stored, change, keyOf } = await onWithA([b]);
+    const key = deferred<string | null>();
+    keyOf.mockImplementationOnce(() => key.promise);
+    const unmuting = push.unmute(await change("b.example", { muted: false }));
+    const muting = push.mute(await change("b.example", { muted: true }));
+    key.resolve(KEYS["b.example"] as string);
+    await Promise.all([unmuting, muting]);
+    expect(browser.subs.has("b.example")).toBe(false);
+    expect((await stored("b.example")).pushSubscriptionId).toBeNull();
+    expect(toB(servers.calls)).toEqual([]);
+  });
+
+  test("a mute while a new workspace's silent subscribe waits on its discovery ends unsubscribed", async () => {
+    const { push, browser, servers, keyOf, add, change } = await onWithA();
+    const key = deferred<string | null>();
+    keyOf.mockImplementationOnce(() => key.promise);
+    const b = workspace("b.example", 1);
+    await add(b);
+    const adding = push.added(b);
+    await push.mute(await change("b.example", { muted: true }));
+    key.resolve(KEYS["b.example"] as string);
+    expect(await adding).toBe("muted");
+    expect(browser.log).not.toContain("subscribe b.example");
+    expect(toB(servers.calls)).toEqual([]);
+  });
+
+  test("a remove while a subscribe waits on discovery leaves nothing registered", async () => {
+    const { push, browser, servers, keyOf, add, forget } = await onWithA();
+    const key = deferred<string | null>();
+    keyOf.mockImplementationOnce(() => key.promise);
+    const b = workspace("b.example", 1);
+    await add(b);
+    const adding = push.added(b);
+    await forget("b.example");
+    await push.remove(b);
+    key.resolve(KEYS["b.example"] as string);
+    await adding;
+    expect(browser.log).not.toContain("register b.example");
+    expect(browser.subs.has("b.example")).toBe(false);
+    expect(toB(servers.calls)).toEqual([]);
+  });
+
+  test("a remove while the server registers a subscribe deletes that row and leaves nothing", async () => {
+    const { push, browser, servers, holds, add, forget } = await onWithA();
+    const post = deferred();
+    holds.set(SUBS_B, post.promise);
+    const b = workspace("b.example", 1);
+    await add(b);
+    const adding = push.added(b);
+    await vi.waitFor(() => expect(browser.subs.has("b.example")).toBe(true));
+    await forget("b.example");
+    const removing = push.remove(b);
+    post.resolve();
+    await Promise.all([adding, removing]);
+    expect(browser.subs.has("b.example")).toBe(false);
+    expect(browser.log.at(-1)).toBe("unregister b.example");
+    expect(toB(servers.calls)).toEqual([`POST ${SUBS_B}`, `DELETE ${SUBS_B}/sub-b.example`]);
+  });
+
+  test("a mute queued behind a subscribe deletes the row that subscribe made", async () => {
+    const { push, browser, servers, holds, add, change, stored } = await onWithA();
+    const post = deferred();
+    holds.set(SUBS_B, post.promise);
+    const b = workspace("b.example", 1);
+    await add(b);
+    const adding = push.added(b);
+    await vi.waitFor(() => expect(browser.subs.has("b.example")).toBe(true));
+    // The mute starts from the record before the subscribe stored its id.
+    const muting = push.mute(await change("b.example", { muted: true }));
+    post.resolve();
+    await Promise.all([adding, muting]);
+    expect(toB(servers.calls)).toEqual([`POST ${SUBS_B}`, `DELETE ${SUBS_B}/sub-b.example`]);
+    expect(browser.subs.has("b.example")).toBe(false);
+    expect((await stored("b.example")).pushSubscriptionId).toBeNull();
   });
 });

@@ -119,6 +119,31 @@ describe("the Notifications sheet", () => {
     await waitFor(() => expect(browser.subs.has("b.example")).toBe(true));
   });
 
+  test("a row's switch waits while its mute is in flight", async () => {
+    const { servers } = await shell();
+    const { user, sheet } = await openSheet();
+    await user.click(sheet.getByRole("switch", { name: "Notify on this device" }));
+    const rowB = () => sheet.getByRole("switch", { name: "Notify, Team B" });
+    await waitFor(() => expect(rowB()).toBeEnabled());
+    // B's server holds the DELETE until the test lets it go.
+    const fetchMock = servers.fetch as unknown as ReturnType<typeof vi.fn>;
+    const serve = fetchMock.getMockImplementation() as typeof fetch;
+    let release = () => {};
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === "DELETE"
+        ? new Promise<Response>((resolve) => {
+            release = () => void serve(input, init).then(resolve);
+          })
+        : serve(input, init),
+    );
+    await user.click(rowB());
+    await waitFor(() => expect(rowB()).toBeDisabled());
+    expect(rowB()).toHaveAttribute("aria-busy", "true");
+    act(() => release());
+    await waitFor(() => expect(rowB()).toBeEnabled());
+    expect(rowB()).not.toBeChecked();
+  });
+
   test("Send a test is on the rows that are on, calls the server with the bearer and says so", async () => {
     const { servers } = await shell();
     const { user, sheet } = await openSheet();

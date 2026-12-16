@@ -13,6 +13,10 @@
  *
  * One workspace's failure never stops the others, and never marks it on: each call reports a result per workspace.
  * Nothing here logs or surfaces an endpoint or a key.
+ *
+ * Calls for one workspace run one at a time, and each decides on the record as it is when its turn comes (`current`),
+ * never on the copy it was called with: a mute, a remove or the device switch made while a subscribe waited (on its
+ * server's key, or behind another call) stops it, and an unsubscribe deletes the row the subscribe before it made.
  */
 import { deletePush, subscribePush, testPush } from "~/lib/api.ts";
 import type { AppSettings, Workspace } from "~/lib/store.ts";
@@ -36,6 +40,8 @@ export type PushDeps = {
   keyOf(ws: Workspace): Promise<string | null>;
   /** Patches the workspace's record (in memory and the store). A workspace that is gone is left gone. */
   patch(host: string, patch: Partial<Workspace>): Promise<void>;
+  /** The workspace's record as the page holds it now; undefined once it is removed (or before it is stored). */
+  current(host: string): Workspace | undefined;
   settings: { app(): Promise<AppSettings>; setApp(patch: Partial<AppSettings>): Promise<void> };
   deviceName(): string;
   timeZone(): string;
@@ -114,6 +120,11 @@ export function createPush(deps: PushDeps): Push {
   const keys = new Map<string, string>();
   /** One operation at a time per workspace (a mute while it subscribes waits for it). Idle: runs at once. */
   const running = new Map<string, Promise<unknown>>();
+  /**
+   * The id each workspace's server gave its last subscription made here, until it is deleted: a remove's unsubscribe
+   * deletes it even when the subscribe's patch found the record gone.
+   */
+  const ids = new Map<string, string>();
 
   function serial<T>(host: string, run: () => Promise<T>): Promise<T> {
     const prev = running.get(host);
@@ -152,7 +163,8 @@ export function createPush(deps: PushDeps): Push {
   }
 
   /** Why this workspace isn't subscribed now, or null when it may be. Checked before anything is asked. */
-  function blocker(ws: Workspace): PushResult | null {
+  function blocker(ws: Workspace | undefined): PushResult | null {
+    if (!ws) return "failed"; // removed
     if (ws.muted) return "muted";
     if (!ws.token) return "signed-out";
     if (ownOrigin(ws) === null) return "failed";
@@ -212,29 +224,42 @@ export function createPush(deps: PushDeps): Push {
       await quietly(sub.unsubscribe());
       throw new Refused("failed");
     }
+    ids.set(ws.host, id);
     await deps.patch(ws.host, { pushSubscriptionId: id });
     // The worker tells its server it handles a dismiss push.
     reg.active?.postMessage({ type: "report-dismissable" });
     return id;
   }
 
-  async function subscribeOne(ws: Workspace, key: string): Promise<string> {
-    const why = blocker(ws);
-    if (why !== null) throw new Refused(why);
-    const reg = await registration(ws.host);
+  /**
+   * Subscribes the workspace as its record is now. `silent` (no tap: an add, an unmute, the rest of a Turn on) also
+   * needs the device on and the permission granted, as they are now.
+   */
+  async function subscribeOne(host: string, key: string, silent: boolean): Promise<string> {
+    const ws = deps.current(host);
+    const why = blocker(ws) ?? (silent ? await silentAllowed() : null);
+    if (why !== null || !ws) throw new Refused(why ?? "failed");
+    const reg = await registration(host);
     return register(ws, reg, await browserSubscribe(reg, key));
   }
 
   const subscribeWorkspace = (ws: Workspace, key: string) =>
-    serial(ws.host, () => subscribeOne(ws, key));
+    serial(ws.host, () => subscribeOne(ws.host, key, false));
 
   const resultOf = (error: unknown): PushResult =>
     error instanceof Refused ? error.result : "failed";
 
-  async function unsubscribeOne(ws: Workspace): Promise<void> {
+  /**
+   * Deletes the server's row, drops the browser's subscription and forgets the id, from the record as it is now (a
+   * subscribe that ran first stored its id there). A removed workspace's record is gone: `given` (the record it had)
+   * stands in, with the id a subscribe made here since.
+   */
+  async function unsubscribeOne(given: Workspace): Promise<void> {
+    const ws = deps.current(given.host) ?? given;
+    const id = ws.pushSubscriptionId ?? ids.get(ws.host) ?? null;
+    ids.delete(ws.host);
     const origin = ownOrigin(ws);
-    if (ws.pushSubscriptionId && ws.token && origin)
-      await deletePush(origin, ws.token, ws.pushSubscriptionId, deps.fetch);
+    if (id && ws.token && origin) await deletePush(origin, ws.token, id, deps.fetch);
     const c = deps.container();
     if (c) {
       await quietly(
@@ -262,7 +287,7 @@ export function createPush(deps: PushDeps): Push {
       }
       try {
         const key = await keyFor(ws, given);
-        await subscribeWorkspace(ws, key);
+        await serial(ws.host, () => subscribeOne(ws.host, key, true));
         results[ws.host] = "on";
       } catch (error) {
         results[ws.host] = resultOf(error);
@@ -289,8 +314,12 @@ export function createPush(deps: PushDeps): Push {
         const key = given?.[first.host] ?? keys.get(first.host) ?? (await keyFor(first, given));
         const prepared = ready.get(first.host);
         await serial(first.host, async () => {
+          // The record as it is now, read without an await: `subscribe` stays the tap's first async step.
+          const ws = deps.current(first.host);
+          const why = blocker(ws);
+          if (why !== null || !ws) throw new Refused(why ?? "failed");
           const reg = prepared ?? (await registration(first.host));
-          return register(first, reg, await browserSubscribe(reg, key));
+          return register(ws, reg, await browserSubscribe(reg, key));
         });
         results[first.host] = "on";
       } catch (error) {
@@ -342,10 +371,12 @@ export function createPush(deps: PushDeps): Push {
   }
 
   async function silently(ws: Workspace): Promise<PushResult> {
-    const why = blocker(ws) ?? (await silentAllowed());
+    const why = blocker(deps.current(ws.host)) ?? (await silentAllowed());
     if (why !== null) return why;
     try {
-      await subscribeWorkspace(ws, await keyFor(ws));
+      const key = await keyFor(ws);
+      // Checked again in its turn: a mute, a remove or the device switch may have come while the key was read.
+      await serial(ws.host, () => subscribeOne(ws.host, key, true));
       return "on";
     } catch (error) {
       return resultOf(error);
@@ -361,7 +392,12 @@ export function createPush(deps: PushDeps): Push {
           .filter((ws) => blocker(ws) === null)
           .map(async (ws) => {
             await quietly(keyFor(ws));
-            await quietly(registration(ws.host));
+            // In turn, and not for a workspace removed meanwhile (its worker is unregistered for good).
+            await quietly(
+              serial(ws.host, async () => {
+                if (deps.current(ws.host)) await registration(ws.host);
+              }),
+            );
           }),
       );
     },
@@ -374,17 +410,22 @@ export function createPush(deps: PushDeps): Push {
       await deps.badge();
     },
     async unmute(ws) {
-      const result = await silently({ ...ws, muted: false });
+      const result = await silently(ws);
       await deps.badge();
       return result;
     },
     added: silently,
     async remove(ws) {
-      await unsubscribeWorkspace(ws).catch(() => {});
-      ready.delete(ws.host);
-      keys.delete(ws.host);
-      const c = deps.container();
-      if (c) await quietly(unregisterWorkspace(ws.host, c));
+      // One turn: unsubscribed, then the worker unregistered. A subscribe queued after it finds the record gone.
+      await quietly(
+        serial(ws.host, async () => {
+          await quietly(unsubscribeOne(ws));
+          ready.delete(ws.host);
+          keys.delete(ws.host);
+          const c = deps.container();
+          if (c) await quietly(unregisterWorkspace(ws.host, c));
+        }),
+      );
       await deps.badge();
     },
     async sendTest(ws) {

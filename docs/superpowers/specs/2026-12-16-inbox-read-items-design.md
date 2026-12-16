@@ -77,9 +77,8 @@ item, so its clock starts again.
   - `unreadCount`: counts visible unread items only (the badge). `unreadByAgent` is chats only: unchanged.
 - `GET /api/inbox`: new query param `all=true` (Show read). It is ignored with `notify`. The cursor format is
   unchanged, and the cursor is only valid with the same `all` value (the client keeps them together, as a query key).
-- `InboxEntry` / `inboxItemSchema`: new optional `hidesAt` (ISO) on a request that is seen and still waiting,
-  `read_at + 3 days`, **conditional on the design review**: added only if the design shows when a request will leave
-  ("leaves in N days"), dropped otherwise (proxy note a).
+- No `hidesAt` field (dropped in design review: forms and handoffs expire within 24 h, so only loop holds ever reach
+  the 3-day line, and a countdown would suggest a deadline that doesn't exist).
 - `InboxEntry` / `inboxItemSchema`: new optional `hidden: true` on an item the default view would not show. It is set
   only in the `all` view, computed from the same `visible()` predicate as a selected column, so the web can mute those
   rows without a copy of the rules.
@@ -117,13 +116,43 @@ item, so its clock starts again.
   `hasHidden: boolean`, i.e. `exists` an item not visible. Only computed when not `all`.
 - Toggle label (CPO): **Show read**. With it on, rows that would be hidden look muted (designer).
 
-## Design review (to be filled by the designer)
+## Design review (designer, 2026-12-16)
 
-Or asked that a designer review the need and propose the UX for:
-1. The Show read control: form, place, and label.
-2. How a request row shows "still waiting" vs "only seen" (and whether to show `hidesAt`, "leaves in 2 days").
-3. The caught-up empty state.
-4. How read rows look inside the Show read view (today's read styling, or something else).
+Key fact: forms (`FORM_TTL_HOURS` 24) and handoffs (`HANDOFF_TTL_MS` 24 h, written by the expiry sweep) resolve
+within a day, so in practice **the 3-day line only applies to loop holds**.
+
+1. **Show read control.** A ghost toggle button in the Inbox page header with an `Eye` icon (never Caramel), the label
+   "Show read" at every width, and `aria-pressed`. Pressed means the `selected` fill and medium weight. It is the header's
+   **rightmost** action, with Mark all read to its left, so it never shifts when Mark all read hides at 0 unread. It is
+   a `<button>` that navigates (push, not replace, so Back undoes it). The list swaps instantly. The selected row stays
+   selected and in view if it is in the new list; otherwise the list goes to the top. The header passes `wrapActions`.
+   Check at 320px and 200% text. If it is still crowded, Mark all read goes icon-only (`CheckCheck`, tooltip and
+   aria-label "Mark all read") before Show read loses its label. No keyboard shortcut in v1.
+2. **Request rows: waiting vs seen (blocking).** Three states, all built from existing styles:
+   - New (unread): dot + medium weight, as today.
+   - **Waiting (seen, unresolved): no dot, regular weight, muted sender. The ask or state word stays in ink.** This
+     extends N9 (a form's open ask stays in ink once read) to a handoff's "· Open" and a loop's "Held", which are
+     always muted today.
+   - Resolved: all muted, as today.
+
+   The accessible name puts the state word ("held" / "open") right after "Unread," / the sender. This is what explains
+   "Marked 5 items as read." with 2 rows left.
+3. **Caught-up empty state.** Two muted lines on the rows' grid: "You're all caught up." and "Read items are hidden.
+   **Show read**". The link is inline on line 2, in the existing underline style (MEET_CHIEF's classes), and is a real
+   `<a href="/inbox?…">`. After it is activated, focus goes to the header's (now pressed) Show read toggle. It sits
+   under Mark all read's outcome line when both show.
+4. **Rows inside Show read.** No new treatment: today's read styling, no opacity, no "hidden" badge or divider. A
+   `hidden` unread row keeps its dot. `hidden` drives only the badge-optimism rule. Rows never leave in that view.
+5. **Rows leaving.** No exit animation (DESIGN Motion: live lists apply without animation). The selected-item fallback
+   is **required** (blocking). Keep `[overflow-anchor:auto]` on the `ul`. Mark all read and Undo: rows vanish and come
+   back at once, and focus goes back to Mark all read (existing).
+6. **Narrow (<1024, nit).** Tap a row, read the target, press Back: the row is gone, and scroll restoration lands about
+   one row off. Restore anchored to the next row if cheap. Not blocking.
+
+### DESIGN.md amendments (landed in this branch)
+- A1: Empty states: the Inbox's caught-up state is two muted lines, the second ending in a Show read link.
+- A2: Inbox rows: a request waiting on you keeps its ask or state word in ink once seen; resolved, it is muted.
+- A3: Inbox components: the Show read toggle (as item 1).
 
 ## Goals, non-goals, anti-goals
 
@@ -138,11 +167,14 @@ Or asked that a designer review the need and propose the UX for:
 - `inbox-store` DB tests: each group's visibility; request resolved per kind (handoff, form incl. overdue, loop
   resumed, loop agent archived); seen 3 days ago vs 2 days ago; mark-all leaves waiting requests and Undo restores
   everything; `all=true` returns everything; cursor paging over the filtered set; badge and notify use visible.
-- Web: Show read param round-trip; selected item stays after dwell-read with the pointer outside the list, and leaves on
+- Web: Show read param round-trip and `aria-pressed`; scrolled halfway, select a row, move the pointer to the pane,
+  select the next row from the pane, and the selected row stays on screen; waiting request rows keep their state word
+  in ink; selected item stays after dwell-read with the pointer outside the list, and leaves on
   moving on; a deep link to a hidden item gets a row; the caught-up empty state; reading a `hidden` row leaves the badge
   alone.
 
 ## Decision log
 
 Full log with alternatives and certainty: in the GitHub decision issue. Calls rated 3 or lower: P2 (loop resolved
-rule), P3 (Show read = full list), P5 (non-request rows vanish at once on mark-all).
+rule), P3 (Show read = full list), P5 (non-request rows vanish at once on mark-all), P6 (a seen, still-held loop
+leaves the default list after 3 days; for Or: keep that, or exempt holds from the 3-day line?).

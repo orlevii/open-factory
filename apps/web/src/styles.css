@@ -6,6 +6,7 @@
 @import "@fontsource-variable/archivo";
 @import "./tokens.css";
 @import "./field-note.css";
+@import "./base.css";
 @plugin "@tailwindcss/typography";
 
 /* The working eyes (DESIGN.md "The eyes"): the logo's two eyes in the signal, meaning only `working`.
@@ -216,16 +217,6 @@
 }
 [data-field]:has(> .field-note > [data-shown]) + .handle-line {
   margin-top: 0;
-}
-/* The invalid edge arrives with the note (150ms) and leaves with it (100ms). */
-.field-edge-transition {
-  transition-property: border-color, background-color, color;
-  transition-duration: 100ms;
-  transition-timing-function: var(--ease-out);
-}
-.field-edge-transition[aria-invalid="true"],
-.field-edge-transition:has([aria-invalid="true"]) {
-  transition-duration: 150ms;
 }
 
 /* LoadingMark (DESIGN.md "The eyes"): the hood rests in the track colour and its eyes light in the
@@ -467,17 +458,6 @@
   body {
     @apply bg-background text-foreground text-sm;
   }
-  ::selection {
-    background: color-mix(in oklch, var(--signal) 26%, transparent);
-  }
-  input,
-  textarea {
-    caret-color: var(--signal);
-  }
-  :focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
   * {
     scrollbar-width: thin;
     scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;
@@ -599,27 +579,6 @@
     [data-agent-row]:hover .bwn-row-count,
     [data-agent-row][data-menu-open] .bwn-row-count {
       display: none;
-    }
-  }
-}
-
-/* A 40×40 hit box on coarse pointers (U4 §11.3): a positioned control's ::after grows to 40px on each axis it
-   is short of, so the glyph keeps its size. Never on a control among form fields or over prose. */
-@layer components {
-  @media (pointer: coarse) {
-    .hit-40::after {
-      content: "";
-      position: absolute;
-      inset-block: min(0px, calc((100% - 2.5rem) / 2));
-      inset-inline: min(0px, calc((100% - 2.5rem) / 2));
-    }
-    /* A control inside a dense row of text (an action row's Review, its "and N more"): 40px wide, but only as tall as
-       its 30px row, so it never overlaps the next row's (the gutter ⋯'s rule). */
-    .hit-row.hit-row::after {
-      content: "";
-      position: absolute;
-      inset-block: min(0px, calc((100% - 1.875rem) / 2));
-      inset-inline: min(0px, calc((100% - 2.5rem) / 2));
     }
   }
 }

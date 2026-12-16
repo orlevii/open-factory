@@ -124,12 +124,13 @@ export function AddForm({
           </p>
         ) : null}
         {note?.useHttps || note?.retry || note?.openIt ? (
-          <div className="-mt-1 flex gap-2">
+          <div className="-mt-1 -ml-2.5 pointer-coarse:-ml-3 flex gap-2">
             {note.useHttps ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
+                inForm
                 onClick={() => {
                   setValue(note.useHttps ?? "");
                   setFailed(null);
@@ -145,6 +146,7 @@ export function AddForm({
                 type="button"
                 variant="ghost"
                 size="sm"
+                inForm
                 onClick={() => {
                   // The button goes while the checks run: focus waits on the field.
                   field.current?.focus();
@@ -159,6 +161,7 @@ export function AddForm({
                 type="button"
                 variant="ghost"
                 size="sm"
+                inForm
                 onClick={() => failed.host && onOpenExisting(failed.host)}
               >
                 {ADD.openIt}
@@ -173,9 +176,9 @@ export function AddForm({
           <p key={attempt} role="alert" className="[overflow-wrap:anywhere]">
             {block.text}
           </p>
-          <div>
+          <div className="-ml-2.5 pointer-coarse:-ml-3">
             {block.action.kind === "link" && external ? (
-              <Button asChild variant="outline" size="sm">
+              <Button asChild variant="ghost" size="sm" inForm>
                 <a
                   ref={(el) => {
                     blockAction.current = el;
@@ -193,8 +196,9 @@ export function AddForm({
                   blockAction.current = el;
                 }}
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
+                inForm
                 onClick={() => window.location.reload()}
               >
                 {block.action.label}
@@ -208,7 +212,6 @@ export function AddForm({
         {/* aria-disabled, not disabled: a disabled button drops focus to the page. check() refuses the repeat. */}
         <Button
           type="submit"
-          className="h-9"
           aria-disabled={checking || undefined}
           aria-busy={checking || undefined}
         >
@@ -216,7 +219,7 @@ export function AddForm({
           {checking ? ADD.checking : ADD.continue}
         </Button>
         {onCancel ? (
-          <Button type="button" variant="ghost" className="h-9" onClick={onCancel}>
+          <Button type="button" variant="ghost" onClick={onCancel}>
             {ADD.cancel}
           </Button>
         ) : null}

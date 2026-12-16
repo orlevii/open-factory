@@ -22,7 +22,8 @@ export const FIRST_RUN = {
   title: "Add your Brownie server",
   intro:
     "Brownie runs on your own server. Enter its address to sign in here, alongside any other servers you use.",
-  setup: "Don't have a server yet? Set one up",
+  noServer: "Don't have a server yet?",
+  setup: "Set one up",
   invite: "Got an invite? Open the link you were sent; it goes to your server's page.",
 } as const;
 

@@ -14,7 +14,7 @@ type Props = Omit<Parameters<typeof AddForm>[0], "onAdded" | "onCancel"> & {
 export function FirstRun({ onAdded, ...props }: Props) {
   const [passed, setPassed] = useState<Extract<AddResult, { ok: true }> | null>(null);
   return (
-    <Column>
+    <Column centered>
       <Wordmark className="mb-10 h-8" />
       <Title>{FIRST_RUN.title}</Title>
       <p className="mb-6 text-sm text-muted-foreground">{FIRST_RUN.intro}</p>
@@ -40,6 +40,7 @@ function Links() {
   return (
     <div className="mt-6 grid gap-2 border-t pt-6 text-[0.8125rem] text-muted-foreground">
       <p>
+        {FIRST_RUN.noServer}{" "}
         <a
           href={SETUP_DOCS_URL}
           target="_blank"

@@ -1,0 +1,48 @@
+/* The base layer apps/web and the shell share (spec §8.1): the signal caret and selection, the focus ring,
+   the invalid field edge and the coarse-pointer hit expanders. Imported after tokens.css by both apps. */
+
+/* The invalid edge arrives with the note (150ms) and leaves with it (100ms). */
+.field-edge-transition {
+  transition-property: border-color, background-color, color;
+  transition-duration: 100ms;
+  transition-timing-function: var(--ease-out);
+}
+.field-edge-transition[aria-invalid="true"],
+.field-edge-transition:has([aria-invalid="true"]) {
+  transition-duration: 150ms;
+}
+
+@layer base {
+  ::selection {
+    background: color-mix(in oklch, var(--signal) 26%, transparent);
+  }
+  input,
+  textarea {
+    caret-color: var(--signal);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* A 40×40 hit box on coarse pointers (U4 §11.3): a positioned control's ::after grows to 40px on each axis it
+   is short of, so the glyph keeps its size. Never on a control among form fields or over prose. */
+@layer components {
+  @media (pointer: coarse) {
+    .hit-40::after {
+      content: "";
+      position: absolute;
+      inset-block: min(0px, calc((100% - 2.5rem) / 2));
+      inset-inline: min(0px, calc((100% - 2.5rem) / 2));
+    }
+    /* A control inside a dense row of text (an action row's Review, its "and N more"): 40px wide, but only as tall as
+       its 30px row, so it never overlaps the next row's (the gutter ⋯'s rule). */
+    .hit-row.hit-row::after {
+      content: "";
+      position: absolute;
+      inset-block: min(0px, calc((100% - 1.875rem) / 2));
+      inset-inline: min(0px, calc((100% - 2.5rem) / 2));
+    }
+  }
+}

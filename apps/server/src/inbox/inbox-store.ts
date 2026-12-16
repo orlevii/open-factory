@@ -65,6 +65,48 @@ const ITEM_KINDS: (typeof inboxItems.$inferSelect.kind)[] = [
 const knownRows = () =>
   and(inArray(inboxItems.kind, ITEM_KINDS), inArray(messages.kind, [...MESSAGE_KINDS]));
 
+/** The `@brownie` notices that are requests: they wait for a person to act, not only to look. */
+const REQUEST_NOTICES = ["handoff_requested", "form_requested", "loop_held"] as const;
+/** How long a request that is still open stays in the default list after it was first seen. */
+export const REQUEST_SEEN_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * True for a request message whose request is resolved, or missing (its foreign key is null or the row is gone):
+ * nothing is left to decide. Derived from each request's own state, never stored. A form reads `effective.state`, so
+ * an overdue open request counts as expired. A held loop is over once resumed or when either agent is archived or
+ * terminated. False for any other message.
+ */
+const resolvedRequest = (): SQL<boolean> => {
+  const la = alias(agents, "la");
+  const lb = alias(agents, "lb");
+  return sql<boolean>`case ${messages.notice}
+    when 'handoff_requested' then not exists (
+      select 1 from ${handoffRequests}
+      where ${handoffRequests.id} = ${messages.handoffRequestId} and ${handoffRequests.resolvedAt} is null)
+    when 'form_requested' then not exists (
+      select 1 from ${formRequests}
+      where ${formRequests.id} = ${messages.formRequestId} and ${effective.state} = 'open')
+    when 'loop_held' then not exists (
+      select 1 from ${loopHolds}
+      join ${agents} as "la" on ${la.id} = ${loopHolds.agentA}
+      join ${agents} as "lb" on ${lb.id} = ${loopHolds.agentB}
+      where ${loopHolds.id} = ${messages.loopHoldId} and ${loopHolds.resumedAt} is null
+        and ${la.terminatedAt} is null and ${la.archivedAt} is null
+        and ${lb.terminatedAt} is null and ${lb.archivedAt} is null)
+    else false end`;
+};
+
+/**
+ * What the default Inbox list shows at `now` (spec rules). A request: not resolved, and unread or first seen (`read_at`)
+ * less than REQUEST_SEEN_TTL_MS ago. Anything else: unread.
+ */
+const visible = (now: Date): SQL<boolean> => {
+  const seenAfter = sql`${now.toISOString()}::timestamptz - ${REQUEST_SEEN_TTL_MS / 1000} * interval '1 second'`;
+  return sql<boolean>`case when ${messages.kind} = 'system' and ${inArray(messages.notice, [...REQUEST_NOTICES])}
+    then not ${resolvedRequest()} and (${inboxItems.readAt} is null or ${inboxItems.readAt} > ${seenAfter})
+    else ${inboxItems.readAt} is null end`;
+};
+
 /** B4 Q132: a deleted session's parent's ref (null for any other principal): where its Inbox rows open. */
 const parentRefOf = (p: { id: AnyColumn; handle: AnyColumn }) =>
   sql<
@@ -677,7 +719,7 @@ export class InboxStore {
     userId: string,
     before?: string,
     limit = 50,
-    o: { unread?: boolean; notify?: boolean } = {},
+    o: { unread?: boolean; notify?: boolean; all?: boolean } = {},
   ): Promise<{
     chats?: UnreadChat[];
     items: InboxEntry[];
@@ -697,6 +739,7 @@ export class InboxStore {
         ne(messages.kind, "message"),
         cursor,
         o.unread || o.notify ? isNull(inboxItems.readAt) : undefined,
+        o.all ? undefined : visible(this.d.store.clock()),
         // What notifies (I8 §5.1): a mention, a credential, or an @brownie error, held loop, handoff or form request.
         o.notify
           ? or(

@@ -232,7 +232,9 @@ test.each([
   expect(got.headers["content-type"]).toBe("application/octet-stream");
   expect(String(got.headers["content-disposition"])).toMatch(/^attachment; /);
   expect(got.headers["x-content-type-options"]).toBe("nosniff");
-  expect(got.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+  expect(got.headers["content-security-policy"]).toBe(
+    "default-src 'none'; sandbox; frame-ancestors 'none'",
+  );
   expect(got.rawPayload).toEqual(data);
 });
 
@@ -262,7 +264,9 @@ test("GET sends nosniff, a sandboxing CSP, no-store and the sniffed type; text i
   expect(r1.headers["content-type"]).toBe("image/png");
   expect(r1.headers["x-content-type-options"]).toBe("nosniff");
   // Uploaded bytes are untrusted: no script, no framing, no caching of what a human sent.
-  expect(r1.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+  expect(r1.headers["content-security-policy"]).toBe(
+    "default-src 'none'; sandbox; frame-ancestors 'none'",
+  );
   expect(r1.headers["cache-control"]).toBe("private, no-store");
   expect(String(r1.headers["content-disposition"])).toMatch(/^inline/);
   expect(r1.rawPayload).toEqual(png(8, 8));
@@ -271,7 +275,9 @@ test("GET sends nosniff, a sandboxing CSP, no-store and the sniffed type; text i
   const r2 = await get("dev", txt.uploadId);
   expect(r2.headers["content-type"]).toBe("text/plain; charset=utf-8");
   expect(r2.headers["x-content-type-options"]).toBe("nosniff");
-  expect(r2.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+  expect(r2.headers["content-security-policy"]).toBe(
+    "default-src 'none'; sandbox; frame-ancestors 'none'",
+  );
   expect(r2.headers["cache-control"]).toBe("private, no-store");
   expect(String(r2.headers["content-disposition"])).toMatch(/^attachment; filename="page.md"/);
   expect(r2.body).toBe("plain\n");

@@ -17,7 +17,10 @@ export function contentDisposition(
 /** The ASCII fallback for `filename="…"`: printable ASCII only; the original name travels in `filename*`. */
 export const asciiFileName = (name: string): string => name.replace(/[^\x20-\x7e]|["\\]/g, "_");
 
-/** The headers every served user file carries: its type, no sniffing, a sandboxing CSP (or the caller's), no caching. */
+/**
+ * The headers every served user file carries: its type, no sniffing, a sandboxing CSP (or the caller's), no caching.
+ * Whichever CSP, no page may frame the file (spec §4.3): it is never part of a UI a Brownie app frames.
+ */
 export function servedFileHeaders(
   reply: FastifyReply,
   o: {
@@ -31,7 +34,10 @@ export function servedFileHeaders(
   return reply
     .header("content-type", o.mime)
     .header("x-content-type-options", "nosniff")
-    .header("content-security-policy", o.csp ?? "default-src 'none'; sandbox")
+    .header(
+      "content-security-policy",
+      `${o.csp ?? "default-src 'none'; sandbox"}; frame-ancestors 'none'`,
+    )
     .header("cache-control", "private, no-store")
     .header("content-disposition", contentDisposition(o.type, o.asciiName, o.originalName));
 }

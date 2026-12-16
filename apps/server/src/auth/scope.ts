@@ -13,6 +13,8 @@ export const PUBLIC_ROUTES: readonly { url: string; methods: readonly string[] }
   { url: "/api/status", methods: ["GET"] },
   { url: "/api/auth/*", methods: ["GET", "POST"] },
   { url: "/api/auth/sign-up-state", methods: ["GET"] },
+  /** Shell discovery (spec §5.2): public, any origin; everything in it is public anyway. */
+  { url: "/api/shell", methods: ["GET"] },
 ];
 
 /**

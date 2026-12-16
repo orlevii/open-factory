@@ -430,3 +430,14 @@
 ## PR descriptions
 
 Each PR follows `.github/pull_request_template.md`, links the spec and this plan, and lists its Approach decisions. PR3a: the component-sharing alias over a `packages/ui` move, **labelled a workaround**, linking issue #438 (the move after the rebrand lands). PR3b: TanStack or the hand router, whichever was needed and why. PR3d: better-auth's one-time token with a new session.
+
+## Deferred from PR2 (signed links)
+
+- Contract nits from PR1a, tightened in PR3a: `contractRangeSchema` doesn't require `min <= version`; `envelopeOf` returns bare `object`.
+- `postTokenToOpener(token, {shellOrigin, v} | null, discovery, opener)` has no caller yet. The first popup provider calls it, with the popup URL's `embed` and `v` (ruling R6 on #435); it is not part of PR3.
+- Canvas output (`renderIcon` / `renderMaskable`) can't run in jsdom: add a Playwright check if the repo gets browser tests.
+- The shell's own workers' fetches (the shell's service worker) still need the bearer: PR4.
+- A signed-link cache entry survives a mid-session 401 that isn't a sign-out (session revoked elsewhere): the cache clears on every sign-out and sign-in path, but not on a bare 401. Harmless (the server refuses the stale link), but a re-mint on the next sign-in is the only cleanup.
+- The link lifetime is counted on the page's own clock from the moment the mint request goes out, and the server's `expiresAt` is not compared with it (a skewed clock would otherwise re-mint in a loop). If the server ever returns a shorter life than the requested `ttlS`, the client won't notice.
+- Fastify's built-in 404 logs the raw URL without going through the `req` serializer; today `registerStatic` always installs its own not-found handler, so a signature can't reach the log. If that handler is ever removed, the log redaction needs a test for that path.
+- The WebKit run of the cross-site check needs system libraries that this host lacks (see the PR's results table); run it on a machine that has them before the shell ships.

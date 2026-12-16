@@ -75,6 +75,40 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test --shard=${{ matrix.shard }}/4
 
+  # The latest release's server against this checkout's shell contract tests; skips (with a notice) until a release
+  # that has the shell contract exists.
+  shell-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: brownie
+          POSTGRES_PASSWORD: brownie
+          POSTGRES_DB: brownie
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U brownie"
+          --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgres://brownie:brownie@localhost:5432/brownie
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/shell-compat.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   linux-reach:
     runs-on: ubuntu-latest
     steps:

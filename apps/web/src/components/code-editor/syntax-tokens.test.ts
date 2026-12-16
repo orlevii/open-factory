@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "vitest";
 
-const css = readFileSync(resolve(import.meta.dirname, "../../styles.css"), "utf8");
+const css = readFileSync(resolve(import.meta.dirname, "../../tokens.css"), "utf8");
 const NAMES = [
   "keyword",
   "string",

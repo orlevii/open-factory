@@ -131,8 +131,8 @@ test("every part stays an integer in its range, over many handles", () => {
   }
 });
 
-test("avatar ink reaches 3:1 on every fill in both themes (computed from styles.css)", () => {
-  const css = readFileSync(join(SRC, "styles.css"), "utf8");
+test("avatar ink reaches 3:1 on every fill in both themes (computed from tokens.css)", () => {
+  const css = readFileSync(join(SRC, "tokens.css"), "utf8");
   const fills = [...css.matchAll(/--avatar-(\d+):\s*oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g)];
   expect(fills.length).toBe(24);
   const inkHex = css.match(/--avatar-ink:\s*#([0-9a-f]{6})/i)?.[1] ?? "";
@@ -149,14 +149,14 @@ test("avatar ink reaches 3:1 on every fill in both themes (computed from styles.
 });
 
 test("avatar-ink is declared per theme: Night in light, the neutral dark ink in dark", () => {
-  const css = readFileSync(join(SRC, "styles.css"), "utf8");
+  const css = readFileSync(join(SRC, "tokens.css"), "utf8");
   expect(css.match(/--avatar-ink:\s*#1a100c/g)?.length).toBe(1);
   expect(css.match(/--avatar-ink:\s*oklch\(0\.2 0\.008 255\)/g)?.length).toBe(1);
   expect(css).toContain("--color-avatar-ink: var(--avatar-ink)");
 });
 
-test("styles.css tokens equal AVATAR_HUES and clear the dE gate per theme", () => {
-  const css = readFileSync(join(SRC, "styles.css"), "utf8");
+test("tokens.css tokens equal AVATAR_HUES and clear the dE gate per theme", () => {
+  const css = readFileSync(join(SRC, "tokens.css"), "utf8");
   const all = [...css.matchAll(/--avatar-(\d+):\s*oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g)].map(
     (m) => ({ index: Number(m[1]), l: Number(m[2]), c: Number(m[3]), h: Number(m[4]) }),
   );

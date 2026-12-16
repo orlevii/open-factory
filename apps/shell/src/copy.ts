@@ -15,7 +15,6 @@ export const ADD = {
   useHttps: "Use https://host",
   openIt: "Open it",
   reloadToUpdate: "Reload to update",
-  passed: "Checks passed",
 } as const;
 
 export const FIRST_RUN = {

@@ -2,8 +2,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { openStore } from "~/lib/store.ts";
-import { StoreProvider } from "~/workspaces/store-context.tsx";
+import { openStore, type Store } from "~/lib/store.ts";
+import { WorkspacesContext, type WorkspacesContextValue } from "~/workspaces/provider.tsx";
 import { AddForm } from "./add-form.tsx";
 import { FirstRun } from "./first-run.tsx";
 
@@ -16,6 +16,20 @@ const info = (over: Record<string, unknown> = {}) => ({
   allowed: true,
   apps: { origins: [] },
   ...over,
+});
+
+/** The form reads only the store from the workspaces context; the rest is inert. */
+const workspaces = (store: Store): WorkspacesContextValue => ({
+  state: { workspaces: [], current: null, live: [], status: {}, unread: {}, titles: {} },
+  actions: {
+    open: () => {},
+    add: async () => {},
+    remove: async () => {},
+    signOut: async () => {},
+    move: async () => {},
+    setMuted: async () => {},
+  },
+  meta: { shellOrigin: "https://web.usebrownie.co", store },
 });
 
 /** The network is the one boundary faked: the real checks, discovery and store run. */
@@ -34,7 +48,7 @@ async function setup(
 ) {
   const store = await openStore();
   const onAdded = vi.fn();
-  const tree = <StoreProvider store={store}>{ui({ onAdded })}</StoreProvider>;
+  const tree = <WorkspacesContext value={workspaces(store)}>{ui({ onAdded })}</WorkspacesContext>;
   render(strict ? <StrictMode>{tree}</StrictMode> : tree);
   return { onAdded, store, user: userEvent.setup() };
 }
@@ -111,6 +125,36 @@ describe("AddForm", () => {
     expect(onAdded).not.toHaveBeenCalled();
   });
 
+  test("a passing server whose record won't store is the storage failure", async () => {
+    serving(info());
+    const onAdded = vi.fn(async () => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    const { user } = await setup(() => form(onAdded));
+    await user.type(screen.getByLabelText("Server address"), "a.example");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Can't open this app's storage. Reload and try again.",
+    );
+    expect(onAdded).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Continue" })).not.toHaveAttribute("aria-disabled");
+  });
+
+  test("the form stays busy until the add settles", async () => {
+    serving(info());
+    let settle: () => void = () => {};
+    const onAdded = vi.fn(() => new Promise<void>((r) => (settle = r)));
+    const { user } = await setup(() => form(onAdded));
+    await user.type(screen.getByLabelText("Server address"), "a.example");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(onAdded).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Checking…" })).toHaveAttribute("aria-busy", "true");
+    settle();
+    expect(await screen.findByRole("button", { name: "Continue" })).not.toHaveAttribute(
+      "aria-busy",
+    );
+  });
+
   test("not allowed offers Open host in its own tab", async () => {
     serving(info({ allowed: false }));
     const { user } = await setup(({ onAdded }) => form(onAdded));
@@ -184,7 +228,7 @@ describe("AddForm", () => {
 
 describe("FirstRun", () => {
   test("shows the heading and the address field, with no Cancel", async () => {
-    await setup(() => <FirstRun onOpenExisting={() => {}} />);
+    await setup(({ onAdded }) => <FirstRun onAdded={onAdded} onOpenExisting={() => {}} />);
     expect(screen.getByRole("heading", { name: "Add your Brownie server" })).toBeVisible();
     expect(screen.getByLabelText("Server address")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();

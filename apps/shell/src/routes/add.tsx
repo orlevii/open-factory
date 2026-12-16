@@ -1,11 +1,9 @@
 import { createRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
 import { z } from "zod";
 import { ADD } from "~/copy.ts";
 import { AddForm } from "~/features/add/add-form.tsx";
-import { Checked } from "~/features/add/checked.tsx";
 import { Column, Title } from "~/features/add/column.tsx";
-import type { AddResult } from "~/lib/add-checks.ts";
+import { useWorkspaces } from "~/workspaces/provider.tsx";
 import { rootRoute } from "./__root.tsx";
 
 export const addRoute = createRoute({
@@ -19,22 +17,19 @@ export const addRoute = createRoute({
 function Add() {
   const { server } = addRoute.useSearch();
   const navigate = useNavigate();
-  const [passed, setPassed] = useState<Extract<AddResult, { ok: true }> | null>(null);
+  const { actions } = useWorkspaces();
   return (
     <Column>
       <Title>{ADD.title}</Title>
       <p className="mb-6 text-sm text-muted-foreground">{ADD.intro}</p>
-      {passed ? (
-        <Checked result={passed} />
-      ) : (
-        <AddForm
-          initialServer={server}
-          onAdded={setPassed}
-          // Back to the last workspace: `/` opens the first one, or first run if there is none.
-          onCancel={() => navigate({ to: "/" })}
-          onOpenExisting={(host) => navigate({ href: `/w/${host}` })}
-        />
-      )}
+      <AddForm
+        initialServer={server}
+        // A passing server is stored and opened (its sign-in is the frame's own page).
+        onAdded={(r) => actions.add(r)}
+        // Back to the last workspace: `/` opens the first one, or first run if there is none.
+        onCancel={() => navigate({ to: "/" })}
+        onOpenExisting={(host) => actions.open(host)}
+      />
     </Column>
   );
 }

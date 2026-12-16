@@ -5,7 +5,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ADD, failureView } from "~/copy.ts";
 import { type AddResult, runAddChecks } from "~/lib/add-checks.ts";
 import { discover } from "~/lib/discovery.ts";
-import { useStoreContext } from "~/workspaces/store-context.tsx";
+import { useWorkspaces } from "~/workspaces/provider.tsx";
 
 type Passed = Extract<AddResult, { ok: true }>;
 type Failed = Extract<AddResult, { ok: false }>;
@@ -15,7 +15,8 @@ const canHover = () =>
 
 /**
  * The address field and its ordered checks (design §4). Validates on submit only. A passed check calls
- * `onAdded`; storing the workspace and framing its sign-in is the caller's (PR3b).
+ * `onAdded`, which stores and opens the workspace; the form stays busy until it settles, and a store that refuses
+ * the write is the storage failure.
  */
 export function AddForm({
   initialServer,
@@ -25,13 +26,13 @@ export function AddForm({
 }: {
   /** `/add?server=<host>`: fills the field and runs the checks on load. */
   initialServer?: string | undefined;
-  onAdded: (result: Passed) => void;
+  onAdded: (result: Passed) => void | Promise<void>;
   /** Absent on first run. */
   onCancel?: () => void;
   /** "Open it": the workspace that is already added. */
   onOpenExisting: (host: string) => void;
 }) {
-  const { meta } = useStoreContext();
+  const { meta } = useWorkspaces();
   const [value, setValue] = useState(initialServer ?? "");
   const [checking, setChecking] = useState(false);
   const [failed, setFailed] = useState<Failed | null>(null);
@@ -47,6 +48,11 @@ export function AddForm({
   const field = useRef<HTMLInputElement>(null);
   const blockAction = useRef<HTMLElement>(null);
 
+  function fail(result: Failed) {
+    setFailed(result);
+    setAttempt((n) => n + 1);
+  }
+
   async function check(input: string, takeFocus: boolean) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -59,11 +65,13 @@ export function AddForm({
         store: meta.store,
         dev: import.meta.env.DEV,
       });
-      if (result.ok) onAdded(result);
-      else {
-        setFailed(result);
-        setAttempt((n) => n + 1);
-      }
+      if (result.ok) {
+        try {
+          await onAdded(result);
+        } catch {
+          fail({ ok: false, failure: "storage", host: result.host, origin: result.origin });
+        }
+      } else fail(result);
     } finally {
       inFlight.current = false;
       setChecking(false);

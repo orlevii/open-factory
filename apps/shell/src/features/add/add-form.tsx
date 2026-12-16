@@ -15,8 +15,8 @@ const canHover = () =>
 
 /**
  * The address field and its ordered checks (design §4). Validates on submit only. A passed check calls
- * `onAdded`, which stores and opens the workspace; the form stays busy until it settles, and a store that refuses
- * the write is the storage failure.
+ * `onAdded`, which opens the workspace (stored once it signs in); the form stays busy until it settles, and a store
+ * that refuses it is the storage failure.
  */
 export function AddForm({
   initialServer,

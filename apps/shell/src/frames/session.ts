@@ -25,7 +25,10 @@ const SIGN_OUT_TIMEOUT_MS = 10_000;
 export type SessionIO = {
   /** That workspace's frame. */
   bus: FrameBus;
-  /** Stores the token (null drops it) in the workspace's record; the next message sees the change. */
+  /**
+   * Stores the token (null drops it) in the workspace's record; the next message sees the change. For a pending add,
+   * a token is what stores the workspace for the first time.
+   */
   saveToken(token: string | null): Promise<void>;
   setStatus(status: WorkspaceStatus): void;
   /** The shell-state to post to this frame now (the provider remembers it as the last one the frame got). */
@@ -110,12 +113,17 @@ export function popupUrl(
 }
 
 /**
- * Opens the sign-in popup. Not `noopener`: with it `window.open` returns null, and the shell needs the popup's
- * Window to check that a `signed-in` came from it (`event.source`), and the popup needs `window.opener` to post
- * to. The popup is on the workspace's own origin, which the frame already runs as. Null: the browser blocked it.
+ * Opens the sign-in popup (spec §7.3) with no way back to the shell: `about:blank` first, its `opener` nulled, and
+ * only then the validated URL. With an opener the popup could navigate the shell to a look-alike (cross-origin
+ * opener navigation is allowed), escaping the frame's sandbox. The shell keeps the handle only to see the window
+ * close. Null: the browser blocked it.
  */
 export function openSignInWindow(url: URL): Window | null {
-  return window.open(url.href, "brownie-signin", "popup,width=480,height=680");
+  const w = window.open("about:blank", "_blank", "popup,width=480,height=680");
+  if (w === null) return null;
+  w.opener = null;
+  w.location.href = url.href;
+  return w;
 }
 
 /**

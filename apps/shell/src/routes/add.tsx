@@ -24,7 +24,7 @@ function Add() {
       <p className="mb-6 text-sm text-muted-foreground">{ADD.intro}</p>
       <AddForm
         initialServer={server}
-        // A passing server is stored and opened (its sign-in is the frame's own page).
+        // A passing server opens as the pending add (its sign-in is the frame's own page); it is stored once signed in.
         onAdded={(r) => actions.add(r)}
         // Back to the last workspace: `/` opens the first one, or first run if there is none.
         onCancel={() => navigate({ to: "/" })}

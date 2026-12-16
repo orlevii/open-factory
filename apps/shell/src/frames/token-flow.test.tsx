@@ -114,13 +114,6 @@ const msg = (type: string, payload: object = {}) => ({ brownie: "shell", v: 1, t
 const ready = msg("ready", { contract: { version: 1, min: 1 } });
 const fromFrame = (w: Workspace) => ({ origin: w.origin, source: win(w) });
 
-/** A real Window that isn't any workspace's frame: the stand-in for a popup, or for a stranger. */
-function otherWindow(): Window {
-  const el = document.createElement("iframe");
-  document.body.append(el);
-  return el.contentWindow as Window;
-}
-
 function setVisibility(state: "visible" | "hidden") {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
   act(() => {
@@ -295,6 +288,29 @@ describe("signing out on the server", () => {
 });
 
 describe("the sign-in popup", () => {
+  /** A stand-in for the popup's Window that records, in order, what the shell does to it. */
+  function fakePopup() {
+    const log: string[] = [];
+    let opener: unknown = window;
+    const popup = {
+      closed: false,
+      close: vi.fn(),
+      get opener() {
+        return opener;
+      },
+      set opener(value: unknown) {
+        log.push(`opener=${value === null ? "null" : "window"}`);
+        opener = value;
+      },
+      location: {
+        set href(url: string) {
+          log.push(`href=${url}`);
+        },
+      },
+    };
+    return { popup, log, win: popup as unknown as Window };
+  }
+
   async function withPopup(popup: Window | null) {
     const open = vi.spyOn(window, "open").mockReturnValue(popup);
     const s = await setup("/w/b.example/", [workspace("a.example", 0), B]);
@@ -303,82 +319,63 @@ describe("the sign-in popup", () => {
     return { ...s, open };
   }
 
-  test("opens the path on the workspace's own origin, as a popup the shell can hear", async () => {
-    const popup = otherWindow();
-    const { open, value } = await withPopup(popup);
+  test("the opened popup has no opener (opener nulled before navigation)", async () => {
+    const { popup, log, win } = fakePopup();
+    const { open, value } = await withPopup(win);
     post(msg("open-popup", { path: "/sign-in/google?popup=0&x=1" }), fromFrame(A));
-    expect(open).toHaveBeenCalledWith(
-      `https://a.example/sign-in/google?x=1&embed=${encodeURIComponent(SHELL_ORIGIN)}&v=1&popup=1`,
-      "brownie-signin",
-      "popup,width=480,height=680",
-    );
-    expect(value().state.waitingForPopup).toEqual({ "a.example": true });
-  });
-
-  test("a sign-in popup's token reaches only its own workspace", async () => {
-    const popup = otherWindow();
-    const { store, value } = await withPopup(popup);
-    const a = spyPosts(A);
-    const b = spyPosts(B);
-    post(msg("open-popup", { path: "/sign-in" }), fromFrame(A));
-
-    // The same message from b.example's origin, or from a window that isn't the popup, is dropped.
-    post(msg("signed-in", { token: "evil" }), { origin: B.origin, source: popup });
-    post(msg("signed-in", { token: "evil" }), { origin: A.origin, source: otherWindow() });
-    // Anything but signed-in from the popup is ignored.
-    post(msg("route", { path: "/x" }), { origin: A.origin, source: popup });
-    await act(async () => {});
-    expect(a.types()).toEqual([]);
-    expect((await store.get("a.example"))?.token).toBeNull();
-    expect(value().state.waitingForPopup).toEqual({ "a.example": true });
-
-    post(msg("signed-in", { token: "pt" }), { origin: A.origin, source: popup });
-    expect(a.spy.mock.calls).toEqual([
-      [{ brownie: "shell", v: 1, type: "token", token: "pt" }, "https://a.example"],
+    expect(open).toHaveBeenCalledWith("about:blank", "_blank", "popup,width=480,height=680");
+    expect(log).toEqual([
+      "opener=null",
+      `href=https://a.example/sign-in/google?x=1&embed=${encodeURIComponent(SHELL_ORIGIN)}&v=1&popup=1`,
     ]);
-    expect(b.types()).not.toContain("token");
-    await waitFor(async () => expect((await store.get("a.example"))?.token).toBe("pt"));
-    expect((await store.get("b.example"))?.token).toBe("tb");
-    expect(value().state.waitingForPopup).toEqual({});
-
-    // One token per popup: the bus is gone after it.
-    post(msg("signed-in", { token: "again" }), { origin: A.origin, source: popup });
-    await act(async () => {});
-    expect(a.spy).toHaveBeenCalledTimes(1);
+    expect(popup.opener).toBeNull();
+    expect(value().state.waitingForPopup).toEqual({ "a.example": true });
   });
 
-  test("a blocked popup is flagged for the trust bar, and Try again opens it again", async () => {
+  test("the waiting line ends when the popup closes", async () => {
+    const { popup, win } = fakePopup();
+    const { value } = await withPopup(win);
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      post(msg("open-popup", { path: "/sign-in" }), fromFrame(A));
+      expect(value().state.waitingForPopup).toEqual({ "a.example": true });
+      popup.closed = true;
+      act(() => vi.advanceTimersByTime(1000));
+      expect(value().state.waitingForPopup).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a blocked popup shows the blocked line, and Try again opens it again", async () => {
     const { open, value } = await withPopup(null);
     post(msg("open-popup", { path: "/sign-in" }), fromFrame(A));
     expect(value().state.popupBlocked).toEqual({ "a.example": true });
     expect(value().state.waitingForPopup).toEqual({});
-    const popup = otherWindow();
-    open.mockReturnValue(popup);
+    open.mockReturnValue(fakePopup().win);
     act(() => value().actions.retryPopup("a.example"));
     expect(open).toHaveBeenCalledTimes(2);
     expect(value().state.popupBlocked).toEqual({});
     expect(value().state.waitingForPopup).toEqual({ "a.example": true });
   });
 
-  test("Cancel closes the popup and stops listening to it", async () => {
-    const popup = otherWindow();
-    const close = vi.spyOn(popup, "close").mockImplementation(() => {});
-    const { store, value } = await withPopup(popup);
+  test("Cancel closes the popup and stops waiting for it", async () => {
+    const { popup, win } = fakePopup();
+    const { value } = await withPopup(win);
     post(msg("open-popup", { path: "/sign-in" }), fromFrame(A));
     act(() => value().actions.cancelPopup("a.example"));
-    expect(close).toHaveBeenCalled();
+    expect(popup.close).toHaveBeenCalled();
     expect(value().state.waitingForPopup).toEqual({});
-    post(msg("signed-in", { token: "late" }), { origin: A.origin, source: popup });
-    await act(async () => {});
-    expect((await store.get("a.example"))?.token).toBeNull();
   });
 
-  test("a path off the origin, or a workspace that isn't on screen, opens nothing", async () => {
-    const { open } = await withPopup(otherWindow());
+  test("a path off the workspace origin, or a workspace that isn't on screen, opens nothing", async () => {
+    const { open, value } = await withPopup(fakePopup().win);
     post(msg("open-popup", { path: "/.//evil.example" }), fromFrame(A));
     post(msg("open-popup", { path: "/sign-in" }), fromFrame(B));
     await act(async () => {});
     expect(open).not.toHaveBeenCalled();
+    expect(value().state.waitingForPopup).toEqual({});
+    expect(value().state.popupBlocked).toEqual({});
   });
 });
 

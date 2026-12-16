@@ -22,6 +22,7 @@ const info = (over: Record<string, unknown> = {}) => ({
 const workspaces = (store: Store): WorkspacesContextValue => ({
   state: {
     workspaces: [],
+    pending: null,
     current: null,
     live: [],
     status: {},
@@ -33,6 +34,7 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
   actions: {
     open: () => {},
     add: async () => {},
+    cancelPending: () => {},
     remove: async () => {},
     signOut: async () => {},
     move: async () => {},

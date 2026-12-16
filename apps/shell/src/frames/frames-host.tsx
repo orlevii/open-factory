@@ -1,9 +1,14 @@
 import { use } from "react";
-import { FramePathsContext, frameVersion, useWorkspaces } from "~/workspaces/provider.tsx";
+import {
+  FramePathsContext,
+  findWorkspace,
+  frameVersion,
+  useWorkspaces,
+} from "~/workspaces/provider.tsx";
 import { WorkspaceFrame } from "./workspace-frame.tsx";
 
 /**
- * One frame per live workspace; only the current one is shown. The frames render in host order, not LRU order:
+ * One frame per live workspace (the pending add included); only the current one is shown. The frames render in host order, not LRU order:
  * moving an iframe in the DOM reloads it, and a keyed list whose order changes makes React move its nodes.
  */
 export function FramesHost() {
@@ -13,7 +18,7 @@ export function FramesHost() {
   return (
     <div className="fixed inset-0" hidden={state.current === null}>
       {hosts.map((host) => {
-        const ws = state.workspaces.find((w) => w.host === host);
+        const ws = findWorkspace(state, host);
         const v = ws ? frameVersion(ws) : null;
         if (!ws || v === null) return null;
         return (

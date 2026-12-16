@@ -6,6 +6,12 @@
  * frame live (LRU, spec §8.4); a change of only its path does nothing, because the frame moved first and the URL is
  * mirroring it (spec §5.5). The shell never pushes for a frame's navigation: a `route` from the current frame is a
  * `replace`, and a switch is the one push.
+ *
+ * An add stores nothing until the server reports signed-in (design §4.3). Until then the workspace is `pending`: in
+ * memory only, with status `pending-add`, framed and routable like a stored one (it is `current` at its URL) but
+ * not in `workspaces` (the rail's list) and never written. Its frame's `signed-in` stores the full record once, with
+ * the token; a `signed-out` keeps it pending (the trust bar stays over the sign-in page). Leaving its URL (another
+ * workspace, `/add`, Back), `cancelPending`, `remove` or a reload discards it.
  */
 import type { FrameToShell } from "@brownie/shared";
 import {
@@ -20,7 +26,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
-import { createFrameBus, type FrameBus, routeMessage } from "~/frames/bus.ts";
+import { type FrameBus, routeMessage } from "~/frames/bus.ts";
 import {
   discoveryStatus,
   onFrameMessage,
@@ -50,9 +56,11 @@ export type WorkspaceStatus =
   | "needs-newer-app";
 
 export type WorkspacesState = {
-  /** Every stored workspace, in rail order. */
+  /** Every stored workspace, in rail order. Never the pending add. */
   workspaces: Workspace[];
-  /** The workspace the URL names, when it is stored and its path can be framed; else null. */
+  /** The add waiting for its first sign-in: framed and routable, never stored (status `pending-add`). */
+  pending: Workspace | null;
+  /** The workspace the URL names, when it is stored (or the pending add) and its path can be framed; else null. */
   current: string | null;
   /** Hosts with a loaded frame, most recently used first. */
   live: string[];
@@ -68,8 +76,13 @@ export type WorkspacesState = {
 export type WorkspacesActions = {
   /** Switches to `host` (the one push), at `path` or else where it was. On the current workspace, `path` is a jump. */
   open(host: string, path?: string): void;
-  /** Stores a workspace that passed the add checks and opens it. */
+  /**
+   * Opens a workspace that passed the add checks, as the pending add (stored on its first signed-in). With a token
+   * (a claimed invite) it is signed in already, and is stored at once.
+   */
   add(result: Extract<AddResult, { ok: true }>, token?: string): Promise<void>;
+  /** Discards the pending add without storing it, and leaves its URL (the trust bar's Cancel). */
+  cancelPending(): void;
   remove(host: string): Promise<void>;
   signOut(host: string): Promise<void>;
   move(host: string, delta: -1 | 1): Promise<void>;
@@ -141,6 +154,17 @@ function safeShellPath(host: string, path: string): { href: string; path: string
   }
 }
 
+/** A stored workspace or the pending add, by host. */
+export function findWorkspace(
+  state: Pick<WorkspacesState, "workspaces" | "pending">,
+  host: string,
+): Workspace | undefined {
+  return (
+    state.workspaces.find((w) => w.host === host) ??
+    (state.pending?.host === host ? state.pending : undefined)
+  );
+}
+
 /**
  * The workspace a shell URL names and its server path, or null. `parseShellPath` accepts some paths the frame URL
  * builder refuses (`/.//evil`), so the path is also run through `shellPath`, and a refusal is "nothing here".
@@ -170,6 +194,7 @@ function activate(
   host: string | null,
   path: string,
   workspaces: readonly Workspace[],
+  pendingHost: string | null,
 ): Frames {
   if (host === null) return { ...prev, seen: null };
   if (prev.live.includes(host)) {
@@ -185,7 +210,9 @@ function activate(
       ? "too-old"
       : n?.kind === "needs-newer-app"
         ? "needs-newer-app"
-        : "loading";
+        : host === pendingHost
+          ? "pending-add"
+          : "loading";
   for (const gone of evicted) {
     delete paths[gone];
     delete status[gone];
@@ -206,8 +233,8 @@ const FAILED: ReadonlySet<WorkspaceStatus> = new Set([
 /** How often the shell looks whether its sign-in popup was closed (a cross-origin window has no close event). */
 const POPUP_POLL_MS = 500;
 
-/** The one sign-in popup the shell has open (the browser has one window named "brownie-signin"). */
-type Popup = { host: string; win: Window; bus: FrameBus; timer: ReturnType<typeof setInterval> };
+/** The sign-in popup the shell opened last, watched only to see it close (it has no opener, and isn't heard). */
+type Popup = { host: string; win: Window; timer: ReturnType<typeof setInterval> };
 
 export function WorkspacesProvider({
   store,
@@ -239,20 +266,45 @@ export function WorkspacesProvider({
     setWorkspacesState(listRef.current);
   }, []);
 
+  // The pending add, likewise in state and in a ref. Never written to the store.
+  const pendingRef = useRef<Workspace | null>(null);
+  const [pending, setPendingState] = useState<Workspace | null>(null);
+  const setPending = useCallback((ws: Workspace | null) => {
+    pendingRef.current = ws;
+    setPendingState(ws);
+  }, []);
+  /** A stored workspace or the pending add, as the actions and the message handler see them now. */
+  const findNow = useCallback(
+    (host: string) =>
+      findWorkspace({ workspaces: listRef.current, pending: pendingRef.current }, host),
+    [],
+  );
+  const isPending = useCallback((host: string) => pendingRef.current?.host === host, []);
+
   const href = useSyncExternalStore(
     useCallback((onChange: () => void) => router.history.subscribe(onChange), [router]),
     () => router.history.location.href,
   );
-  const here = locate(href, workspaces);
+  const known = useMemo(
+    () => (pending === null ? workspaces : [...workspaces, pending]),
+    [workspaces, pending],
+  );
+  const here = locate(href, known);
   const current = here?.host ?? null;
 
   const [frames, setFrames] = useState<Frames>(() =>
-    activate({ seen: null, live: [], paths: {}, status: {} }, current, here?.path ?? "/", sorted),
+    activate(
+      { seen: null, live: [], paths: {}, status: {} },
+      current,
+      here?.path ?? "/",
+      sorted,
+      null,
+    ),
   );
   // A switch (or Back across one): adjust the live set while rendering, not in an effect, so the frame shows in the
   // same commit as the URL that names it.
   if (frames.seen !== current) {
-    setFrames((prev) => activate(prev, current, here?.path ?? "/", workspaces));
+    setFrames((prev) => activate(prev, current, here?.path ?? "/", known, pending?.host ?? null));
   }
 
   const [unread, setUnread] = useState<Record<string, number>>({});
@@ -273,14 +325,19 @@ export function WorkspacesProvider({
     return p;
   }, []);
 
-  /** Patches a record in memory, then stores the patched record. */
+  /** Patches a record in memory, then stores the patched record. The pending add is patched in memory only. */
   const update = useCallback(
     (host: string, patch: Partial<Workspace>): Promise<void> => {
+      const p = pendingRef.current;
+      if (p?.host === host) {
+        setPending({ ...p, ...patch });
+        return Promise.resolve();
+      }
       setList((list) => list.map((w) => (w.host === host ? { ...w, ...patch } : w)));
       const next = listRef.current.find((w) => w.host === host);
       return next ? persist(() => store.put(next)) : Promise.resolve();
     },
-    [persist, setList, store],
+    [persist, setList, setPending, store],
   );
 
   /** The host the URL names right now (read from the history, not from the last render). */
@@ -321,19 +378,19 @@ export function WorkspacesProvider({
 
   /**
    * `open-popup` (spec §7.3), only for the workspace on screen: the shell opens the path on the workspace's own
-   * origin and listens to that one window, from that one origin, for one `signed-in`. Its token is stored and
-   * posted to that workspace's own frame, nowhere else.
+   * origin, with no opener (session.ts), and waits for the window to close. Nothing the popup says reaches the shell:
+   * a token relay through the shell comes with the first provider that needs it (R15).
    */
   const openPopup = useCallback(
     (host: string, path: string) => {
-      const ws = listRef.current.find((w) => w.host === host);
+      const ws = findNow(host);
       const v = ws ? frameVersion(ws) : null;
       if (!ws || v === null || hostInUrl() !== host) return;
       let url: URL;
       try {
         url = popupUrl(ws.origin, path, { shellOrigin, v });
       } catch (error) {
-        if (error instanceof FrameUrlError) return; // off the workspace's origin: dropped
+        if (error instanceof FrameUrlError) return; // off the workspace's origin: nothing opens
         throw error;
       }
       popupPaths.current.set(host, path);
@@ -347,26 +404,63 @@ export function WorkspacesProvider({
       const popup: Popup = {
         host,
         win,
-        bus: createFrameBus({
-          origin: ws.origin,
-          v,
-          window: () => win,
-          onMessage: (m) => {
-            if (m.type !== "signed-in" || popupRef.current !== popup) return;
-            endPopup();
-            buses.current.get(host)?.post({ type: "token", token: m.token });
-            update(host, { token: m.token }).catch(() => {
-              // The frame has the token; it reports signed-in, which stores it again.
-            });
-          },
-        }),
         timer: setInterval(() => {
           if (win.closed && popupRef.current === popup) endPopup();
         }, POPUP_POLL_MS),
       };
       popupRef.current = popup;
     },
-    [endPopup, hostInUrl, setPopupFlag, shellOrigin, update],
+    [endPopup, findNow, hostInUrl, setPopupFlag, shellOrigin],
+  );
+
+  /** Unloads a workspace's frame and forgets what it reported. */
+  const forget = useCallback(
+    (host: string) => {
+      if (popupRef.current?.host === host) endPopup();
+      setPopupFlag(host, null);
+      popupPaths.current.delete(host);
+      setFrames((prev) => {
+        const { [host]: _p, ...paths } = prev.paths;
+        const { [host]: _s, ...status } = prev.status;
+        return { ...prev, live: prev.live.filter((h) => h !== host), paths, status };
+      });
+      setUnread(({ [host]: _u, ...rest }) => rest);
+      setTitles(({ [host]: _t, ...rest }) => rest);
+    },
+    [endPopup, setPopupFlag],
+  );
+
+  /** Drops the pending add without storing it. */
+  const discardPending = useCallback(() => {
+    const p = pendingRef.current;
+    if (p === null) return;
+    setPending(null);
+    forget(p.host);
+  }, [forget, setPending]);
+
+  /** The pending add signed in: its full record is stored, once, with the token. */
+  const promote = useCallback(
+    (host: string, token: string): Promise<void> => {
+      const p = pendingRef.current;
+      if (p?.host !== host) return Promise.resolve();
+      const record: Workspace = { ...p, token, lastSeen: new Date().toISOString() };
+      // One batch: the workspace never leaves the known list, so its URL and frame stay put.
+      setPending(null);
+      setList((list) => [...list.filter((w) => w.host !== host), record].sort(byOrder));
+      setStatusOf(host, "ready");
+      return persist(() => store.put(record));
+    },
+    [persist, setList, setPending, setStatusOf, store],
+  );
+
+  // Leaving the pending add's URL (a switch, `/add`, Back) discards it.
+  useEffect(
+    () =>
+      router.history.subscribe(() => {
+        const p = pendingRef.current;
+        if (p !== null && hostInUrl() !== p.host) discardPending();
+      }),
+    [router, hostInUrl, discardPending],
   );
 
   useEffect(() => endPopup, [endPopup]);
@@ -375,10 +469,15 @@ export function WorkspacesProvider({
 
   const ioFor = (host: string, bus: FrameBus): SessionIO => ({
     bus,
-    saveToken: (token) => update(host, { token }),
+    saveToken: (token) => {
+      if (!isPending(host)) return update(host, { token });
+      // The pending add's first signed-in stores it; a signed-out has nothing to drop.
+      return token === null ? Promise.resolve() : promote(host, token);
+    },
     setStatus: (status) => {
-      setStatusOf(host, status);
       if (status === "ready") setPopupFlag(host, null);
+      // The pending add stays `pending-add` (signed-out included) until its signed-in stores it (`promote`).
+      if (!isPending(host)) setStatusOf(host, status);
     },
     shellState: () => {
       const state = stateFor(host);
@@ -399,7 +498,7 @@ export function WorkspacesProvider({
   });
 
   const handle = (host: string, m: FrameToShell) => {
-    const ws = listRef.current.find((w) => w.host === host);
+    const ws = findNow(host);
     const bus = buses.current.get(host);
     if (!ws || !bus) return;
     onFrameMessage(ws, m, ioFor(host, bus)).catch(() => {
@@ -440,23 +539,24 @@ export function WorkspacesProvider({
     }
   });
 
-  // The shell's one `message` listener: each live frame's bus (and the sign-in popup's) checks origin, window and
-  // version, and the first whose window sent the event takes it.
+  // The shell's one `message` listener: each live frame's bus checks origin, window and version, and the first whose
+  // window sent the event takes it.
   useEffect(() => {
-    function* all() {
-      yield* buses.current.values();
-      if (popupRef.current !== null) yield popupRef.current.bus;
-    }
-    const listener = (e: MessageEvent) => routeMessage(e, all());
+    const listener = (e: MessageEvent) => routeMessage(e, buses.current.values());
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
   }, []);
 
   const actions = useMemo<WorkspacesActions>(() => {
     const find = (host: string) => listRef.current.find((w) => w.host === host);
+    const leavePending = async (host: string) => {
+      // `/` opens the first stored workspace, or first run; leaving the URL discards the pending add.
+      if (hostInUrl() === host) await router.navigate({ to: "/", replace: true });
+      discardPending();
+    };
     return {
       open(host, path) {
-        const ws = find(host);
+        const ws = findNow(host);
         if (!ws) return;
         if (hostInUrl() === host) {
           if (path === undefined) return;
@@ -491,31 +591,36 @@ export function WorkspacesProvider({
           lastPath: "/",
           lastSeen: new Date().toISOString(),
         };
-        await persist(() => store.put(record));
-        // The list must hold the record before the URL names it, or the route reads "nothing here" for a render.
-        flushSync(() =>
-          setList((list) => [...list.filter((w) => w.host !== record.host), record].sort(byOrder)),
-        );
+        discardPending();
+        if (token !== undefined) {
+          // A claimed invite is signed in already: stored at once.
+          await persist(() => store.put(record));
+          flushSync(() =>
+            setList((list) =>
+              [...list.filter((w) => w.host !== record.host), record].sort(byOrder),
+            ),
+          );
+        } else {
+          // Stored on its first signed-in. Known before the URL names it, or the route reads "nothing here" for
+          // a render (and the history listener would discard it).
+          flushSync(() => setPending(record));
+        }
         // Replace, not push: Back from the new workspace shouldn't land on a finished add form.
         router.history.replace(shellPath(record.host, "/"));
       },
+      cancelPending() {
+        const p = pendingRef.current;
+        if (p !== null) void leavePending(p.host);
+      },
       async remove(host) {
+        if (isPending(host)) return leavePending(host);
         const ws = find(host);
         await persist(() => store.remove(host));
         // Removing signs this device's session out on the server (spec §4.5); the record is gone either way.
         const signedOut = ws?.token ? signOutRemote(ws.origin, ws.token, fetchImpl) : undefined;
-        if (popupRef.current?.host === host) endPopup();
-        setPopupFlag(host, null);
-        popupPaths.current.delete(host);
         const wasCurrent = hostInUrl() === host;
         setList((list) => list.filter((w) => w.host !== host));
-        setFrames((prev) => {
-          const { [host]: _p, ...paths } = prev.paths;
-          const { [host]: _s, ...status } = prev.status;
-          return { ...prev, live: prev.live.filter((h) => h !== host), paths, status };
-        });
-        setUnread(({ [host]: _u, ...rest }) => rest);
-        setTitles(({ [host]: _t, ...rest }) => rest);
+        forget(host);
         // `/` opens the first remaining workspace, or first run.
         if (wasCurrent) await router.navigate({ to: "/", replace: true });
         await signedOut;
@@ -546,7 +651,7 @@ export function WorkspacesProvider({
         await update(host, { muted });
       },
       async recheck(host) {
-        const ws = find(host);
+        const ws = findNow(host);
         if (!ws) return "unreachable";
         const found = await discover(ws.origin);
         const status = discoveryStatus(found);
@@ -556,7 +661,7 @@ export function WorkspacesProvider({
           if (version !== ws.contract.version || min !== ws.contract.min)
             await update(host, { contract: { version, min } });
         }
-        if (!find(host)) return status;
+        if (!findNow(host)) return status;
         setFrames((prev) => {
           const was = prev.status[host];
           if (was === status) return prev;
@@ -580,14 +685,19 @@ export function WorkspacesProvider({
       },
     };
   }, [
+    discardPending,
     discover,
     endPopup,
     fetchImpl,
+    findNow,
+    forget,
     hostInUrl,
+    isPending,
     openPopup,
     persist,
     router,
     setList,
+    setPending,
     setPopupFlag,
     store,
     update,
@@ -607,6 +717,7 @@ export function WorkspacesProvider({
     () => ({
       state: {
         workspaces,
+        pending,
         current,
         live: frames.live,
         status: frames.status,
@@ -617,7 +728,7 @@ export function WorkspacesProvider({
       actions,
       meta: { shellOrigin, store },
     }),
-    [workspaces, current, frames, unread, titles, popupState, actions, shellOrigin, store],
+    [workspaces, pending, current, frames, unread, titles, popupState, actions, shellOrigin, store],
   );
 
   return (

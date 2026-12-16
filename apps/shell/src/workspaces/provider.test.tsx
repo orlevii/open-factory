@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { use } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { AddResult } from "~/lib/add-checks.ts";
-import { openStore, type Workspace } from "~/lib/store.ts";
+import { openStore, type Store, type Workspace } from "~/lib/store.ts";
 import { createShellRouter } from "~/router.tsx";
 import { WorkspacesContext, type WorkspacesContextValue, WorkspacesProvider } from "./provider.tsx";
 
@@ -53,6 +53,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -67,11 +68,16 @@ function Capture({ into }: { into: CtxBox }) {
 async function setup(url: string, list: Workspace[] = []) {
   const store = await openStore();
   for (const w of list) await store.put(w);
+  return { store, ...(await mount(store, url, list)) };
+}
+
+/** Renders the provider over an existing store, as main.tsx does on a load (the initial list read first). */
+async function mount(store: Store, url: string, initial: Workspace[]) {
   const history = createMemoryHistory({ initialEntries: [url] });
   const router = createShellRouter(store, { history });
   const ctx: CtxBox = { current: null };
-  render(
-    <WorkspacesProvider store={store} router={router} initial={list} shellOrigin={SHELL_ORIGIN}>
+  const view = render(
+    <WorkspacesProvider store={store} router={router} initial={initial} shellOrigin={SHELL_ORIGIN}>
       <Capture into={ctx} />
       <RouterProvider router={router} />
     </WorkspacesProvider>,
@@ -81,16 +87,44 @@ async function setup(url: string, list: Workspace[] = []) {
     if (!ctx.current) throw new Error("no context");
     return ctx.current;
   };
-  return { store, history, router, value };
+  return { history, router, value, unmount: view.unmount };
 }
 
+/** A message from the Team A frame's own window and origin. */
+function fromFrameA(type: string, payload: object = {}) {
+  const source = (screen.getByTitle("Team A") as HTMLIFrameElement).contentWindow;
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { brownie: "shell", v: 1, type, ...payload },
+        origin: "https://a.example",
+        source,
+      }),
+    );
+  });
+}
+
+const SPEC_FIELDS = [
+  "host",
+  "origin",
+  "name",
+  "iconUrl",
+  "order",
+  "muted",
+  "token",
+  "pushSubscriptionId",
+  "contract",
+  "lastPath",
+  "lastSeen",
+].sort();
+
 describe("adding a workspace", () => {
-  test("add persists a record with exactly the spec fields, then opens it in place of the add page", async () => {
+  test("add opens the pending workspace in place of the add page and stores nothing", async () => {
     const { store, history, value } = await setup("/add", [workspace("b.example", 4)]);
     const length = history.length;
     await act(() => value().actions.add(passed));
-    const saved = await store.get("a.example");
-    expect(saved).toEqual({
+    expect(await store.get("a.example")).toBeUndefined();
+    expect(value().state.pending).toEqual({
       host: "a.example",
       origin: "https://a.example",
       name: "Team A",
@@ -103,36 +137,99 @@ describe("adding a workspace", () => {
       lastPath: "/",
       lastSeen: expect.any(String),
     });
-    expect(Object.keys(saved ?? {}).sort()).toEqual(
-      [
-        "host",
-        "origin",
-        "name",
-        "iconUrl",
-        "order",
-        "muted",
-        "token",
-        "pushSubscriptionId",
-        "contract",
-        "lastPath",
-        "lastSeen",
-      ].sort(),
-    );
-    expect(new Date(saved?.lastSeen ?? "").toISOString()).toBe(saved?.lastSeen);
     expect(history.location.href).toBe("/w/a.example/");
     expect(history.length).toBe(length);
-    expect(value().state.workspaces.map((w) => w.host)).toEqual(["b.example", "a.example"]);
+    // Not in the rail's list until it signs in.
+    expect(value().state.workspaces.map((w) => w.host)).toEqual(["b.example"]);
     expect(value().state.current).toBe("a.example");
+    expect(value().state.status["a.example"]).toBe("pending-add");
     expect(screen.getByTitle("Team A")).toBeInTheDocument();
   });
 
-  test("a token handed to add is stored with the workspace", async () => {
-    const { store, value } = await setup("/");
-    await act(() => value().actions.add(passed, "tok"));
-    expect((await store.get("a.example"))?.token).toBe("tok");
+  test("an add that never signs in leaves nothing stored after reload", async () => {
+    const { store, value, unmount } = await setup("/add");
+    await act(() => value().actions.add(passed));
+    fromFrameA("ready", { contract: { version: 1, min: 1 } });
+    fromFrameA("signed-out");
+    expect(await store.list()).toEqual([]);
+    unmount();
+    // The reload: main.tsx reads the stored list, and the pending add's URL names nothing.
+    const initial = await store.list();
+    const again = await mount(store, "/w/a.example/", initial);
+    expect(await store.list()).toEqual([]);
+    expect(again.value().state.pending).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Nothing here yet" })).toBeInTheDocument();
   });
 
-  test("a passing check on the add page stores the workspace and opens it", async () => {
+  test("signed-in persists the pending workspace exactly once with the token", async () => {
+    const { store, value } = await setup("/add", [workspace("b.example", 4)]);
+    await act(() => value().actions.add(passed));
+    const put = vi.spyOn(store, "put");
+    fromFrameA("ready", { contract: { version: 1, min: 1 } });
+    fromFrameA("signed-in", { token: "fresh" });
+    fromFrameA("signed-in", { token: "fresh" });
+    await waitFor(async () => expect((await store.get("a.example"))?.token).toBe("fresh"));
+    expect(put).toHaveBeenCalledTimes(1);
+    const saved = await store.get("a.example");
+    expect(Object.keys(saved ?? {}).sort()).toEqual(SPEC_FIELDS);
+    expect(saved).toMatchObject({ host: "a.example", name: "Team A", order: 5, token: "fresh" });
+    expect(new Date(saved?.lastSeen ?? "").toISOString()).toBe(saved?.lastSeen);
+    expect(value().state.pending).toBeNull();
+    expect(value().state.workspaces.map((w) => w.host)).toEqual(["b.example", "a.example"]);
+    expect(value().state.status["a.example"]).toBe("ready");
+    expect(value().state.current).toBe("a.example");
+  });
+
+  test("a signed-out from the pending frame keeps it pending, over its sign-in page", async () => {
+    const { store, value } = await setup("/add");
+    await act(() => value().actions.add(passed));
+    fromFrameA("ready", { contract: { version: 1, min: 1 } });
+    fromFrameA("signed-out");
+    await act(async () => {});
+    expect(value().state.pending?.host).toBe("a.example");
+    expect(value().state.status["a.example"]).toBe("pending-add");
+    expect(value().state.current).toBe("a.example");
+    expect(await store.list()).toEqual([]);
+  });
+
+  test("leaving the pending workspace discards it", async () => {
+    const { store, history, value } = await setup("/add", [workspace("b.example", 4)]);
+    await act(() => value().actions.add(passed));
+    act(() => value().actions.open("b.example"));
+    expect(history.location.pathname).toBe("/w/b.example/");
+    expect(value().state.pending).toBeNull();
+    expect(screen.queryByTitle("Team A")).toBeNull();
+    expect(value().state.status["a.example"]).toBeUndefined();
+    // Back to its URL names nothing now.
+    act(() => history.back());
+    await waitFor(() => expect(history.location.pathname).toBe("/w/a.example/"));
+    expect(value().state.current).toBeNull();
+    expect(await store.list()).toEqual([workspace("b.example", 4)]);
+  });
+
+  test("cancelPending discards it and leaves its URL", async () => {
+    const { store, history, value } = await setup("/add");
+    await act(() => value().actions.add(passed));
+    await act(async () => value().actions.cancelPending());
+    expect(value().state.pending).toBeNull();
+    expect(await store.list()).toEqual([]);
+    expect(
+      await screen.findByRole("heading", { name: "Add your Brownie server" }),
+    ).toBeInTheDocument();
+    expect(history.location.pathname).toBe("/");
+  });
+
+  test("a token handed to add (a claimed invite) stores the full record at once", async () => {
+    const { store, value } = await setup("/");
+    await act(() => value().actions.add(passed, "tok"));
+    const saved = await store.get("a.example");
+    expect(saved?.token).toBe("tok");
+    expect(Object.keys(saved ?? {}).sort()).toEqual(SPEC_FIELDS);
+    expect(value().state.pending).toBeNull();
+    expect(value().state.workspaces.map((w) => w.host)).toEqual(["a.example"]);
+  });
+
+  test("a passing check on the add page opens the workspace, stored only once it signs in", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>(async () => Response.json(info)),
@@ -142,17 +239,17 @@ describe("adding a workspace", () => {
     await user.type(await screen.findByLabelText("Server address"), "a.example");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(history.location.href).toBe("/w/a.example/"));
-    expect((await store.get("a.example"))?.name).toBe("Team A");
     expect(screen.getByTitle("Team A")).toBeInTheDocument();
+    expect(await store.get("a.example")).toBeUndefined();
   });
 
-  test("a store that refuses the write is the storage failure, and nothing opens", async () => {
+  test("a store that refuses is the storage failure, and nothing opens", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>(async () => Response.json(info)),
     );
     const { store, history } = await setup("/add");
-    vi.spyOn(store, "put").mockRejectedValue(new DOMException("full", "QuotaExceededError"));
+    vi.spyOn(store, "nextOrder").mockRejectedValue(new DOMException("blocked", "UnknownError"));
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("Server address"), "a.example");
     await user.click(screen.getByRole("button", { name: "Continue" }));

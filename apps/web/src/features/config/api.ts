@@ -2,7 +2,6 @@ import {
   type AgentConfigResponse,
   type AgentDetail,
   agentConfigResponseSchema,
-  apiFetch,
   type ConfigureAgentBody,
   type ConfigureAgentResponse,
   configureAgentResponseSchema,
@@ -14,6 +13,7 @@ import {
 import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/react-query";
 import { inboxQueryKey } from "@/features/inbox/api";
 import { agentDetailQueryOptions } from "@/features/session/api";
+import { apiFetch } from "@/lib/api-fetch";
 
 const agentPath = (ref: string) => `/api/agents/${encodeURIComponent(ref)}/config`;
 const profilePath = (name: string) => `/api/profiles/${encodeURIComponent(name)}/config`;

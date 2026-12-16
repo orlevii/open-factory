@@ -1,6 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { setEmbeddedController, startEmbedded } from "@/lib/embedded";
+import { discovery, env, fakeFrame, SHELL, shellState } from "@/test/fake-shell";
 import { json, mockApi } from "@/test/mock-api";
 import { alice, renderApp } from "@/test/render-app";
 
@@ -22,6 +24,8 @@ const gateError = (code: string, message: string) => ({
   data: null,
   error: { error: { code, message }, status: 403, statusText: "Forbidden" },
 });
+
+afterEach(() => setEmbeddedController(null));
 
 beforeEach(() => {
   auth.signUp.email.mockReset();
@@ -79,7 +83,7 @@ test("HANDLE_TAKEN from the server is shown under the handle field, which takes 
     ),
   );
   expect(screen.getByLabelText("Handle")).toHaveFocus();
-  expect(auth.signUp.email).toHaveBeenCalledWith(valid);
+  expect(auth.signUp.email).toHaveBeenCalledWith(valid, expect.anything());
 });
 
 test("an email that already has an account is shown under Email, which takes focus", async () => {
@@ -181,7 +185,10 @@ test("a valid invite shows the form and sends the invite with the sign-up", asyn
   expect(api.calls[0]?.url).toBe("/api/auth/sign-up-state?invite=tok_1");
   await fill(valid);
   await waitFor(() =>
-    expect(auth.signUp.email).toHaveBeenCalledWith({ ...valid, invite: "tok_1" }),
+    expect(auth.signUp.email).toHaveBeenCalledWith(
+      { ...valid, invite: "tok_1" },
+      expect.anything(),
+    ),
   );
 });
 
@@ -273,4 +280,25 @@ test("an invalid handle shows the handle schema's first issue on blur", async ()
   await user.type(handle, "x");
   await user.tab();
   expect(handle).toHaveAccessibleDescription("Use 2 to 40 characters");
+});
+
+test("an embedded sign-up hands the new session's token to the shell", async () => {
+  const frame = fakeFrame();
+  setEmbeddedController(startEmbedded({ shellOrigin: SHELL, v: 1 }, discovery, frame.win));
+  frame.receive(env({ type: "shell-state", ...shellState }));
+  auth.signUp.email.mockImplementation(async (_body, opts) => {
+    await opts?.onSuccess?.({
+      response: new Response(null, { headers: { "set-auth-token": "tok" } }),
+    });
+    return { data: { user: alice.user }, error: null };
+  });
+  api.on("GET /api/me", () => json(alice.user));
+  const { router } = renderApp("/sign-up", null);
+  await screen.findByLabelText("Name");
+  await fill(valid);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/inbox"));
+  expect(frame.posted).toContainEqual({
+    data: env({ type: "signed-in", token: "tok" }),
+    targetOrigin: SHELL,
+  });
 });

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { embeddedState } from "./embedded";
 
 /** The user's choice. "system" follows the OS appearance and keeps following it live. */
 export type ThemePreference = "system" | "light" | "dark";
@@ -36,15 +37,20 @@ export function resolveTheme(preference: ThemePreference): ResolvedTheme {
   return preference;
 }
 
-/** Writes the resolved theme to <html data-theme>, which every token and `dark:` variant keys off. */
-export function applyTheme(preference: ThemePreference = readPreference()) {
-  const resolved = resolveTheme(preference);
+/** Applies a resolved theme to <html data-theme>, which every token and `dark:` variant keys off, without storing
+ *  it: embedded mode takes the shell's theme on every `shell-state`. */
+export function applyResolvedTheme(resolved: ResolvedTheme) {
   const root = document.documentElement;
   root.dataset.theme = resolved;
   root.style.colorScheme = resolved;
   for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
     meta.content = THEME_COLOR[resolved];
   }
+}
+
+/** Applies the user's preference (resolving "system" against the OS appearance). */
+export function applyTheme(preference: ThemePreference = readPreference()) {
+  applyResolvedTheme(resolveTheme(preference));
 }
 
 export function setPreference(preference: ThemePreference) {
@@ -78,10 +84,11 @@ export function initTheme() {
   // Another tab changing the theme updates this one too.
   window.addEventListener("storage", (e) => {
     if (e.key !== THEME_STORAGE_KEY) return;
-    applyTheme();
+    if (!embeddedState()) applyTheme();
     for (const notify of listeners) notify();
   });
   window.matchMedia(DARK_QUERY).addEventListener("change", () => {
-    if (readPreference() === "system") applyTheme("system");
+    // Embedded, the shell's theme stands, whatever the OS does.
+    if (readPreference() === "system" && !embeddedState()) applyTheme("system");
   });
 }

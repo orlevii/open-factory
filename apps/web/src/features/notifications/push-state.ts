@@ -1,6 +1,5 @@
 import {
   ApiError,
-  apiFetch,
   type PushDevice,
   pushDeviceSchema,
   pushDevicesSchema,
@@ -9,6 +8,7 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 import { serviceWorkerReady } from "@/lib/service-worker";
 import { decided, readHint, writeHint } from "../install/hint-policy";
 import { pushDevicesQueryOptions } from "./api";

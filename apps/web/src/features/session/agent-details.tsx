@@ -940,7 +940,7 @@ export function AgentDetails({
   const canConfigure = !isTerminated(agent) && !session;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-[calc(3rem_+_env(safe-area-inset-top))] shrink-0 items-center justify-between gap-2 border-b border-border px-4 pt-[env(safe-area-inset-top)]">
+      <div className="flex h-[calc(3rem_+_var(--safe-top))] shrink-0 items-center justify-between gap-2 border-b border-border px-4 pt-[var(--safe-top)]">
         <h2 className="text-sm font-medium">Agent details</h2>
         <div className="flex min-w-0 items-center gap-1">
           {canConfigureAgent(agent) && <ConfigureLink agent={agent} />}

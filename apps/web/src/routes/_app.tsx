@@ -3,6 +3,7 @@ import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-quer
 import { createFileRoute, Outlet, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
+import { EmbeddedUnread } from "@/components/embedded-bridge";
 import { SaveBarSlot } from "@/components/save-bar";
 import { ShellContext } from "@/components/shell-context";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -34,12 +35,14 @@ import { preloadAllSheets } from "@/features/sheets/sheet-bodies";
 import { SheetHost } from "@/features/sheets/sheet-host";
 import { GlobalShortcuts } from "@/features/shortcuts/global-shortcuts";
 import { useConnectionLost } from "@/lib/connection";
+import { embeddedState, subscribeEmbedded } from "@/lib/embedded";
 import { installFileDropGuard } from "@/lib/file-drop";
 import { invalidateLibrary, onLibraryChanged } from "@/lib/library";
 import { onWorkerOpen, sameOriginPath } from "@/lib/service-worker";
 import { SESSION_GUARD_RETRIES, sessionQueryOptions } from "@/lib/session";
 import { installShortcuts } from "@/lib/shortcuts";
-import { reportVisibility, viewOfPath } from "@/lib/visibility-report";
+import { teamIdentityQueryOptions } from "@/lib/team-identity";
+import { defaultVisible, reportVisibility, viewOfPath } from "@/lib/visibility-report";
 import { connectWs, type WsConnection, type WsStatus } from "@/lib/ws";
 import { WsContext, type WsHub } from "@/lib/ws-context";
 
@@ -176,6 +179,7 @@ function AppLayout() {
         // S10: admin screens and usage views (only mounted ones fetch).
         if (m.type === "settings_changed") {
           void qc.invalidateQueries({ queryKey: ["team-settings"] });
+          void qc.invalidateQueries({ queryKey: teamIdentityQueryOptions.queryKey });
         }
         // A rename, a new agent or person, or a state change: patch the cache and refetch what shows handles.
         if (m.type === "principal_updated") applyPrincipalUpdated(qc, m.principal);
@@ -243,6 +247,9 @@ function AppLayout() {
             },
             subscribe: (fn) => router.subscribe("onResolved", fn),
           },
+          // A frame the shell hides isn't visible, whatever its document says (spec §7.2).
+          () => defaultVisible() && (embeddedState()?.visible ?? true),
+          subscribeEmbedded,
         );
         setOpenCount((n) => n + 1);
         // A status frame dropped while the socket was down would leave "Restarting…" until reload.
@@ -340,6 +347,7 @@ function AppLayout() {
           <ArchiveConfirmHost />
           <DeleteConfirmHost />
           <AddToHomeDrawer />
+          <EmbeddedUnread />
         </SidebarProvider>
       </ShellContext.Provider>
     </WsContext.Provider>

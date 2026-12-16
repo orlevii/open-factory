@@ -4,6 +4,8 @@ import { memo, type ReactNode, useId, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import { inAppPath } from "@/lib/in-app-path";
+import { InAppLink } from "../in-app-link";
 import { onCopyMentions } from "../mention/copy-mentions";
 import { InsideLinkContext, MarkdownMention } from "../mention/mention";
 import { remarkMentions } from "../mention/remark-mentions";
@@ -128,6 +130,14 @@ function makeComponents(
           </span>
         );
       }
+      // An absolute link to this server opens in the app, in every mode.
+      const inApp = typeof href === "string" && HTTP.test(href) ? inAppPath(href) : null;
+      if (inApp !== null)
+        return (
+          <InAppLink path={inApp} title={title}>
+            <InsideLinkContext value>{children}</InsideLinkContext>
+          </InAppLink>
+        );
       const external = typeof href === "string" && HTTP.test(href);
       return external ? (
         // The accessible name stays the link text; "Opens in a new tab" is a shared description.

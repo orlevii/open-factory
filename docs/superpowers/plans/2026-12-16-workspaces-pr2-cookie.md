@@ -161,3 +161,13 @@ export DB="postgres://postgres:postgres@127.0.0.1:<PGPORT>/postgres"   # your ow
   - §5.4 `token` handling: B3
   - T7: crossing tests in B1, B2
 - **Out of scope here:** the shell's own workers' fetches (PR4); popup providers (none exist).
+
+## Deferred from PR1b (for PR2 and later)
+
+- Bearer transport lives in `apps/web/src/lib/auth-transport.ts` (`bearerFetch`, used by `auth-client.ts` and the web `lib/api-fetch.ts` seam). PR2 extends the same module: WebSocket links, the upload XHR, `credentials: "omit"` inside the frame (spec §4.6), and the localStorage mirror of the token (`readEmbedCandidate` already takes `Storage | null`).
+- A frame signed in by cookie only (a same-site dev host in PR1) has no token to put in `signed-in` after its session check, so it posts nothing. It goes away once the frame is always on the bearer.
+- Add a Biome `noRestrictedImports` rule so a web file can't import `apiFetch` from `@brownie/shared` and skip the bearer (use `@/lib/api-fetch`).
+- Canvas output (`renderIcon` / `renderMaskable`) can't run in jsdom: the 256 px and 512 px PNGs were checked in a browser, and the crop math is unit-tested. Add a Playwright check if the repo gets browser tests.
+- `postTokenToOpener(token, {shellOrigin, v} | null, discovery, opener)` has no caller yet; the first popup provider must call it with the popup URL's `embed` and `v`.
+- Still open from PR1a's list: `contractRangeSchema` doesn't require `min <= version`; `envelopeOf` returns bare `object`.
+

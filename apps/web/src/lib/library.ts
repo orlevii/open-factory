@@ -1,5 +1,4 @@
 import {
-  apiFetch,
   type ServerMessage,
   type SkillGroupsResponse,
   skillDetailSchema,
@@ -14,6 +13,7 @@ import {
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { z } from "zod";
 import { notify } from "@/components/ui/toaster";
+import { apiFetch } from "@/lib/api-fetch";
 
 // Keys are arrays of primitives under the `["library"]` prefix, which a `library_changed` frame invalidates. A skill's
 // files (`["skill-files", ...]`, see skill-root.ts) are deliberately outside it.

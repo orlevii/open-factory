@@ -1065,7 +1065,10 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
 
   await app.register(statusRoutes, { sql: deps.sql });
-  await app.register(authRoutes, { db: deps.db });
+  await app.register(authRoutes, {
+    db: deps.db,
+    frameAncestors: frameAncestors(clientOrigins(config)),
+  });
   await app.register(meRoutes);
   await app.register(chiefOfStaffRoutes);
   await app.register(onboardingRoutes);

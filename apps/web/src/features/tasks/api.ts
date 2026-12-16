@@ -1,5 +1,4 @@
 import {
-  apiFetch,
   type createTaskBodySchema,
   type patchTaskBodySchema,
   type TaskDetail,
@@ -18,6 +17,7 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 import type { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 
 export const tasksQueryKey = ["tasks"] as const;
 

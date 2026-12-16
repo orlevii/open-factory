@@ -1,5 +1,4 @@
 import {
-  apiFetch,
   folderListingSchema,
   MAX_TEXT_BYTES,
   openFileSchema,
@@ -7,6 +6,7 @@ import {
 } from "@brownie/shared";
 import { apiPath } from "@/features/files/paths";
 import type { EditableRoot } from "@/features/files/root";
+import { apiFetch } from "@/lib/api-fetch";
 
 const roots = new Map<string, EditableRoot>();
 

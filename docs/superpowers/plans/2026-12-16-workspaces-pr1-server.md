@@ -533,3 +533,4 @@ Use a test helper `renderEmbedded(ui, shellState)` (in `apps/web/src/test/`) tha
 - The Chief of Staff parity test (`org-tools.parity.db.test.ts`) has no `name` case.
 - Icon `PUT` with an oversized or malformed body answers the global 413/400/415, not `invalid_icon`; a no-op icon reset or identical re-upload still emits `settings_changed`.
 - PR3: discovery has no preflight grant, so the shell's `/api/shell` fetch must stay a simple GET (no custom headers or content type); `/api/shell/claim` must be added to `PUBLIC_ROUTES` (it is already in the CORS list).
+- Frame-opened popup (spec §7.3): the popup posts to the server's own origin (same-origin, outside the contract, no boundary). It is built with the first popup provider; PR1b ships only `postTokenToOpener` for the shell-opened path.

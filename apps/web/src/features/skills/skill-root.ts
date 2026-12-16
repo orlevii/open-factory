@@ -1,7 +1,8 @@
-import { apiFetch, folderListingSchema, openFileSchema } from "@brownie/shared";
+import { folderListingSchema, openFileSchema } from "@brownie/shared";
 import { apiPath } from "@/features/files/paths";
 import type { FileRoot } from "@/features/files/root";
 import { skillHref } from "@/features/skills/skill-link";
+import { apiFetch } from "@/lib/api-fetch";
 import { skillQueryOptions } from "@/lib/library";
 
 const TEXT_CAP = 256 * 1024;

@@ -1,7 +1,6 @@
 import {
   type AnswerBody,
   ApiError,
-  apiFetch,
   formNotOpenSchema,
   formPickerFeedSchema,
   formRequestResponseSchema,
@@ -10,6 +9,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { useCallback } from "react";
 import { refreshOpenChat } from "@/features/chat/use-chat";
 import { inboxQueryKey, unreadQueryKey } from "@/features/inbox/api";
+import { apiFetch } from "@/lib/api-fetch";
 import type { NotOpen } from "./form-request-state";
 
 /** Form requests (spec §9.4): the request, its picker feed, its answer and its decline. Addressee only. */

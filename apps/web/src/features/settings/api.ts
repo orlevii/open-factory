@@ -1,5 +1,4 @@
 import {
-  apiFetch,
   type CredentialKind,
   createInviteResponseSchema,
   credentialResponseSchema,
@@ -18,6 +17,7 @@ import {
 } from "@brownie/shared";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 
 const none = z.undefined();
 const enc = encodeURIComponent;
@@ -150,6 +150,23 @@ export const teamSettingsQueryOptions = queryOptions({
 });
 export const patchTeamSettings = (body: PatchTeamSettings) =>
   apiFetch("/api/settings/team", { method: "PATCH", body, schema: teamSettingsSchema });
+
+/** A Blob as base64 (the icon upload's body carries both PNGs as text). */
+function toBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).slice(String(r.result).indexOf(",") + 1));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+export const putTeamIcon = async (icon: Blob, maskable: Blob) =>
+  apiFetch("/api/team/icon", {
+    method: "PUT",
+    body: { icon: await toBase64(icon), maskable: await toBase64(maskable) },
+    schema: z.object({ iconHash: z.string() }),
+  });
+export const deleteTeamIcon = () => apiFetch("/api/team/icon", { method: "DELETE", schema: none });
 
 export const usersQueryOptions = queryOptions({
   queryKey: ["users"],

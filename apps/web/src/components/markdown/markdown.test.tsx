@@ -139,6 +139,19 @@ test("internal links have no new-tab note", () => {
   expect(a).not.toHaveAccessibleDescription();
 });
 
+test("a link to this server opens in the app: its path, no new tab", async () => {
+  renderInRouter(<Markdown source={`[z](${location.origin}/tasks/T-1?x=1#c)`} />);
+  const a = await screen.findByRole("link", { name: "z" });
+  expect(a).toHaveAttribute("href", "/tasks/T-1?x=1#c");
+  expect(a).not.toHaveAttribute("target");
+  expect(a).not.toHaveAccessibleDescription();
+});
+
+test("a link to this server's api keeps opening in a new tab", () => {
+  render(<Markdown source={`[raw](${location.origin}/api/files/a)`} />);
+  expect(screen.getByRole("link", { name: "raw" })).toHaveAttribute("target", "_blank");
+});
+
 test("unlabeled fenced blocks render inside <pre>, inline code does not", () => {
   const { container } = render(<Markdown source={"Use `x` here.\n\n```\nplain block\n```"} />);
   const pre = container.querySelector("pre");

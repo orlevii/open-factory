@@ -18,6 +18,7 @@ import { MEET_CHIEF, useChiefOfStaff } from "@/features/chief-of-staff/chief";
 import { InstallStrip } from "@/features/install/install-strip";
 import { NotifyStrip } from "@/features/notifications/notify-strip";
 import { requestComposerFocus } from "@/features/session/session-commands";
+import { useEmbedded } from "@/lib/embedded";
 import { onRowKeyDown } from "@/lib/row-nav";
 import { runInstantOn } from "@/lib/run-instant";
 import { sessionQueryOptions } from "@/lib/session";
@@ -119,6 +120,17 @@ function interleave(
  *  marked read at once, a chat by the pane after INBOX_DWELL_MS. `j`/`k` move the selection (replace).
  *  Enter or `r` on a chat row also moves focus to the pane's composer. While the pointer or focus is in
  *  the list, rows are not removed, re-sorted or inserted (`useHeldList`). */
+/** The install and notify suggestions: the shell owns both when embedded, so none is drawn. */
+function Suggestions({ ruled }: { ruled?: boolean }) {
+  if (useEmbedded()) return null;
+  return (
+    <>
+      <InstallStrip ruled={ruled} />
+      <NotifyStrip ruled={ruled} />
+    </>
+  );
+}
+
 export function InboxList({
   view = "live",
   selectedId,
@@ -344,8 +356,7 @@ export function InboxList({
   if (rows.length === 0)
     return (
       <div className="grid gap-4">
-        <InstallStrip ruled />
-        <NotifyStrip ruled />
+        <Suggestions ruled />
         {chief === null ? (
           // Design §6: the one reminder in the Inbox for a human who hasn't met their Chief of Staff (or skipped).
           <EmptyState
@@ -373,8 +384,7 @@ export function InboxList({
   return (
     <div className="grid gap-4">
       <div className="grid gap-4">
-        <InstallStrip />
-        <NotifyStrip />
+        <Suggestions />
         <ul
           ref={list}
           aria-label="Inbox"

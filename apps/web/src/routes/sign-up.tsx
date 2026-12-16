@@ -17,6 +17,7 @@ import { NO_OUTCOME, useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { signUpStateQueryOptions } from "@/features/auth/api";
 import { authClient } from "@/lib/auth-client";
+import { handOffSignIn } from "@/lib/embedded";
 import { FORM_MSG } from "@/lib/form-messages.ts";
 import { refreshSession, sessionQueryOptions } from "@/lib/session";
 
@@ -126,7 +127,7 @@ function SignUp({ invite, bootstrap }: { invite?: string; bootstrap: boolean }) 
       // `invite` isn't a user field the client knows; the server's catch-all consumes it (spec §9.3).
       const withInvite = { ...parsed, ...(invite ? { invite } : {}) };
       const body: typeof parsed = withInvite;
-      const failure = await authClient.signUp.email(body).then(
+      const failure = await authClient.signUp.email(body, handOffSignIn).then(
         ({ error }) => (error ? { error } : null),
         (thrown: unknown) => ({ thrown }),
       );

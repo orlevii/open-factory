@@ -1,12 +1,12 @@
 import {
   type AgentSummary,
   agentResponseSchema,
-  apiFetch,
   type CreateChiefOfStaffBody,
   onboardingSchema,
 } from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 
 /** `GET /api/onboarding` (spec §7.5): step 2's face, handle and options for a credential and the name being previewed. */
 export const onboardingQueryOptions = (credential: string, name?: string) =>

@@ -1,5 +1,6 @@
-import { ApiError, apiFetch, type Me, meSchema, type PatchMeBody } from "@brownie/shared";
+import { ApiError, type Me, meSchema, type PatchMeBody } from "@brownie/shared";
 import type { QueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api-fetch";
 import { type Session, sessionQueryOptions } from "@/lib/session";
 
 /** `PATCH /api/me`: the signed-in person's own name and handle. */

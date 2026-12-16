@@ -3,7 +3,6 @@ import {
   agentDetailSchema,
   agentListSchema,
   agentResponseSchema,
-  apiFetch,
   eventsPageSchema,
   messageLookupSchema,
   queueItemResponseSchema,
@@ -11,6 +10,7 @@ import {
 } from "@brownie/shared";
 import { type QueryClient, queryOptions, skipToken } from "@tanstack/react-query";
 import { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 
 type Running = { count: number };
 const fetchList = (ended: "exclude" | "only") =>

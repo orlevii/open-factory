@@ -1,11 +1,7 @@
-import {
-  ApiError,
-  apiFetch,
-  codexAttemptResponseSchema,
-  codexSignInStatusSchema,
-} from "@brownie/shared";
+import { ApiError, codexAttemptResponseSchema, codexSignInStatusSchema } from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 
 export const codexSignInQueryOptions = queryOptions({
   queryKey: ["codex-sign-in"],

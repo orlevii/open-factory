@@ -1,7 +1,9 @@
-import { type ReactNode, type Ref, useEffect } from "react";
+import type { ReactNode, Ref } from "react";
 import { useShell } from "@/components/shell-context";
 import { COARSE_ICON_GROUP } from "@/components/ui/button";
-import { SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
+import { useEmbedded } from "@/lib/embedded";
+import { useDocumentTitle } from "@/lib/use-document-title";
 import { cn } from "@/lib/utils";
 
 /** The one header every signed-in screen renders: sidebar trigger, the page h1, an actions slot. */
@@ -40,9 +42,7 @@ export function PageHeader({
   headerRef?: Ref<HTMLElement>;
 }) {
   const shell = useShell();
-  useEffect(() => {
-    document.title = `${documentTitle ?? title} · Brownie`;
-  }, [title, documentTitle]);
+  useDocumentTitle(documentTitle ?? title);
   return (
     <>
       <header
@@ -52,11 +52,11 @@ export function PageHeader({
           // so the 3rem row keeps its size below it. Border-box, so the inset is added to the height, not taken from it.
           "@container flex shrink-0 items-center gap-2 border-b px-4 md:px-6",
           wrap
-            ? "min-h-[calc(3rem_+_env(safe-area-inset-top))] flex-wrap gap-y-1 pt-[calc(0.25rem_+_env(safe-area-inset-top))] pb-1"
-            : "h-[calc(3rem_+_env(safe-area-inset-top))] pt-[env(safe-area-inset-top)]",
+            ? "min-h-[calc(3rem_+_var(--safe-top))] flex-wrap gap-y-1 pt-[calc(0.25rem_+_var(--safe-top))] pb-1"
+            : "h-[calc(3rem_+_var(--safe-top))] pt-[var(--safe-top)]",
         )}
       >
-        <SidebarTrigger className="-ml-1.5" />
+        <NavTrigger />
         {leading}
         <h1
           className={cn(
@@ -133,4 +133,25 @@ function ReconnectStrip({ lost }: { lost: boolean }) {
 /** Screen body below the PageHeader. */
 export function PageBody({ children }: { children: ReactNode }) {
   return <div className="px-4 py-6 md:px-6">{children}</div>;
+}
+
+/**
+ * The button that opens the navigation. Embedded, a 6px dot and a longer name tell that other workspaces have
+ * unread, since the shell's own switcher is out of sight on a phone.
+ */
+function NavTrigger() {
+  const shell = useEmbedded();
+  const { isMobile } = useSidebar();
+  // Only on a phone: on a desktop the shell's own rail shows the unread.
+  const others = shell !== null && isMobile && shell.othersUnread > 0;
+  if (!others) return <SidebarTrigger className="-ml-1.5" />;
+  return (
+    <span className="relative -ml-1.5 inline-flex">
+      <SidebarTrigger aria-label="Open navigation, other workspaces have unread" />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-foreground ring-2 ring-background"
+      />
+    </span>
+  );
 }

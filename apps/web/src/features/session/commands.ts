@@ -1,7 +1,6 @@
 import {
   type AgentCommandsResponse,
   agentCommandsResponseSchema,
-  apiFetch,
   type Command,
   classifyInput,
   deniedReason,
@@ -10,6 +9,7 @@ import {
 import { hashKey, type QueryClient, queryOptions, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { CompletionItem, CompletionSource } from "@/components/composer/composer";
+import { apiFetch } from "@/lib/api-fetch";
 import { formatTime } from "./format";
 
 /** The list changes only when the agent's process starts, so an opening menu refreshes it at most this often. */

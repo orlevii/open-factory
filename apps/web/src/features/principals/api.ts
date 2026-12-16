@@ -1,5 +1,4 @@
 import {
-  apiFetch,
   MAX_PRINCIPAL_REFS,
   normaliseRef,
   type PrincipalItem,
@@ -7,6 +6,7 @@ import {
   type VisiblePrincipalItem,
 } from "@brownie/shared";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api-fetch";
 
 export interface PrincipalsCache {
   byRef: Map<string, VisiblePrincipalItem>;

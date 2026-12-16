@@ -1,12 +1,12 @@
 import {
   agentsUsageSchema,
   agentUsageSchema,
-  apiFetch,
   credentialsUsageSchema,
   dailyUsageSchema,
   type UsageDays,
 } from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api-fetch";
 
 /** Every key starts with "usage": one invalidation refreshes all views. */
 export const dailyUsageQuery = (days: UsageDays) =>

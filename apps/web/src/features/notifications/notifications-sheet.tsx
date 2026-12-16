@@ -1,4 +1,4 @@
-import { ApiError, apiFetch, type PushDevice, type pushDevicesSchema } from "@brownie/shared";
+import { ApiError, type PushDevice, type pushDevicesSchema } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { CircleAlert } from "lucide-react";
@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { notify } from "@/components/ui/toaster";
 import type { BodyProps } from "@/features/sheets/sheet-bodies";
+import { apiFetch } from "@/lib/api-fetch";
 import { openAddToHome } from "../install/install-state";
 import { pushDevicesQueryOptions } from "./api";
 import { deviceName, labelDevices, lastNotifiedLabel } from "./device-name";

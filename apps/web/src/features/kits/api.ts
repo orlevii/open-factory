@@ -1,6 +1,5 @@
 import {
   ApiError,
-  apiFetch,
   type CreateKitBody,
   kitDetailResponseSchema,
   kitsListResponseSchema,
@@ -8,6 +7,7 @@ import {
 } from "@brownie/shared";
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 
 const path = (name: string) => `/api/kits/${encodeURIComponent(name)}`;
 

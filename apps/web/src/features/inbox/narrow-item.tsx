@@ -14,7 +14,7 @@ import { InboxPane } from "./inbox-pane";
 
 function BackBar({ view }: { view: InboxView }) {
   return (
-    <div className="flex min-h-[calc(3rem_+_env(safe-area-inset-top))] shrink-0 items-center border-b px-4 pt-[env(safe-area-inset-top)] md:px-6">
+    <div className="flex min-h-[calc(3rem_+_var(--safe-top))] shrink-0 items-center border-b px-4 pt-[var(--safe-top)] md:px-6">
       <Button asChild variant="ghost" size="sm" className="-ml-2">
         <Link to="/inbox" search={view === "all" ? { read: true } : {}}>
           <ArrowLeft aria-hidden="true" />

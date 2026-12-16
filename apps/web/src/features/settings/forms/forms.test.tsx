@@ -335,18 +335,20 @@ test("ref reaches the <form> in the sheet and inline frames, AuthCard and Inline
   a.unmount();
   const auth = createRef<HTMLFormElement>();
   render(
-    <AuthCard
-      ref={auth}
-      title="Sign in"
-      submitLabel="Go"
-      pendingLabel="Going"
-      submitting={false}
-      outcome={NO_OUTCOME}
-      onSubmit={() => {}}
-      footer={null}
-    >
-      <input aria-label="x" />
-    </AuthCard>,
+    <QueryClientProvider client={createQueryClient()}>
+      <AuthCard
+        ref={auth}
+        title="Sign in"
+        submitLabel="Go"
+        pendingLabel="Going"
+        submitting={false}
+        outcome={NO_OUTCOME}
+        onSubmit={() => {}}
+        footer={null}
+      >
+        <input aria-label="x" />
+      </AuthCard>
+    </QueryClientProvider>,
   );
   expect(auth.current).toBeInstanceOf(HTMLFormElement);
   expect(auth.current?.contains(screen.getByLabelText("x"))).toBe(true);

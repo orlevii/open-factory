@@ -15,15 +15,26 @@ import { SaveBar } from "@/components/save-bar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FORM_MSG } from "@/lib/form-messages.ts";
-import { patchTeamSettings, teamSettingsQueryOptions } from "./api";
+import { teamIdentityQueryOptions } from "@/lib/team-identity";
+import { deleteTeamIcon, patchTeamSettings, putTeamIcon, teamSettingsQueryOptions } from "./api";
+import { AppsGroup } from "./apps-group";
+import type { IconCropHandle } from "./icon-crop";
 import { SettingsSection, smallClass } from "./shared";
+import { type IconDraft, TeamIdentityGroup } from "./team-identity-group";
 
-const FIELDS = ["warmWindowMinutes", "loopGuardMessages", "loopGuardWindowMinutes"] as const;
+const FIELDS = [
+  "name",
+  "warmWindowMinutes",
+  "loopGuardMessages",
+  "loopGuardWindowMinutes",
+] as const;
 type Field = (typeof FIELDS)[number];
+type NumberField = Exclude<Field, "name">;
 
 type Values = Record<Field, string>;
 
 const valuesOf = (s: TeamSettingsDto): Values => ({
+  name: s.name,
   warmWindowMinutes: String(s.warmWindowMinutes),
   loopGuardMessages: String(s.loopGuardMessages),
   loopGuardWindowMinutes: String(s.loopGuardWindowMinutes),
@@ -33,15 +44,19 @@ const toNumber = (s: string) => (s.trim() === "" ? Number.NaN : Number(s));
 
 /** The shared PATCH schema's sentence for the field ("Enter a whole number from 1 to 1440."). */
 function check(f: Field, raw: string): string | undefined {
-  const r = patchTeamSettingsSchema.shape[f].safeParse(toNumber(raw));
+  const r =
+    f === "name"
+      ? patchTeamSettingsSchema.shape.name.safeParse(raw)
+      : patchTeamSettingsSchema.shape[f].safeParse(toNumber(raw));
   return r.success ? undefined : r.error.issues[0]?.message;
 }
 /** One changed key as the PATCH sends it. */
 function patchOf(body: PatchTeamSettings, k: Field, raw: string) {
-  body[k] = toNumber(raw);
+  if (k === "name") body.name = raw;
+  else body[k] = toNumber(raw);
 }
 
-const HINTS: Record<Field, string> = {
+const HINTS: Record<NumberField, string> = {
   warmWindowMinutes:
     "How long an idle agent stays running before it hibernates (1–1440 min). Agents and profiles can set their own with `warm_window_minutes`.",
   loopGuardMessages:
@@ -49,7 +64,7 @@ const HINTS: Record<Field, string> = {
   loopGuardWindowMinutes:
     "How far back the limit counts. A human message to either agent starts a new window (1–1440 min).",
 };
-const LABELS: Record<Field, string> = {
+const LABELS: Record<NumberField, string> = {
   warmWindowMinutes: "Warm window",
   loopGuardMessages: "Loop guard limit",
   loopGuardWindowMinutes: "Loop guard window",
@@ -77,14 +92,20 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
   const o = useOutcome();
   const [conflict, setConflict] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  // The icon is held until Save: its own draft, not a text value.
+  const [icon, setIcon] = useState<IconDraft>({ kind: "keep" });
+  // The image in the open crop: an open crop is a change too, and Save uses it first.
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const cropRef = useRef<IconCropHandle | null>(null);
 
   const changed = (k: Field) => v[k] !== base.current[k];
-  const dirty = FIELDS.some(changed);
+  const dirty = FIELDS.some(changed) || icon.kind !== "keep" || image !== null;
 
   const f = useFieldErrors<Field>({
     form,
     fields: FIELDS,
     checks: {
+      name: () => check("name", v.name),
       warmWindowMinutes: () => check("warmWindowMinutes", v.warmWindowMinutes),
       loopGuardMessages: () => check("loopGuardMessages", v.loopGuardMessages),
       loopGuardWindowMinutes: () => check("loopGuardWindowMinutes", v.loopGuardWindowMinutes),
@@ -118,6 +139,8 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
   function reload() {
     base.current = serverValues;
     setV(serverValues);
+    setIcon({ kind: "keep" });
+    setImage(null);
     f.reset();
     o.clear();
     setConflict(false);
@@ -125,6 +148,8 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
 
   function discard() {
     setV(base.current);
+    setIcon({ kind: "keep" });
+    setImage(null);
     f.reset();
     o.clear();
   }
@@ -144,17 +169,39 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
     const body: PatchTeamSettings = {};
     for (const k of changedKeys) patchOf(body, k, v[k]);
     setPending(true);
+    let iconSaved = false;
     try {
-      const saved = await patchTeamSettings(body);
-      const next = valuesOf(saved);
+      // An open crop is used as it stands, as if "Use this image" had been pressed. If the image can't be
+      // used the crop says so itself and nothing is sent.
+      let draft = icon;
+      if (image) {
+        const icons = await cropRef.current?.render();
+        if (!icons) {
+          setPending(false);
+          return;
+        }
+        draft = { kind: "set", ...icons };
+        setImage(null);
+      }
+      // The icon first, then the name: a failed icon leaves the name unsent and everything still unsaved.
+      if (draft.kind === "set") await putTeamIcon(draft.icon, draft.maskable);
+      else if (draft.kind === "reset") await deleteTeamIcon();
+      iconSaved = draft.kind !== "keep";
+      // The icon is on the server now: a retry after a failed PATCH must not send it again.
+      setIcon({ kind: "keep" });
+      const saved = changedKeys.length > 0 ? await patchTeamSettings(body) : undefined;
+      const next = saved ? valuesOf(saved) : base.current;
       // `base` first: the cache update below must not read as someone else's change.
       base.current = next;
       setV(next);
       setConflict(false);
-      qc.setQueryData(teamSettingsQueryOptions.queryKey, saved);
+      if (saved) qc.setQueryData(teamSettingsQueryOptions.queryKey, saved);
+      void qc.invalidateQueries({ queryKey: teamIdentityQueryOptions.queryKey });
       setPending(false);
       o.succeed("Saved.");
     } catch (err) {
+      // The PATCH failed after the icon was saved: the team's icon changed all the same.
+      if (iconSaved) void qc.invalidateQueries({ queryKey: teamIdentityQueryOptions.queryKey });
       setPending(false);
       const fields =
         err instanceof ApiError ? (err.body.fields as Record<string, string>) : undefined;
@@ -162,7 +209,7 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
     }
   }
 
-  const numberField = (k: Field, suffix: string) => (
+  const numberField = (k: NumberField, suffix: string) => (
     <FieldShell name={k} label={LABELS[k]} error={f.errors[k]} help={HINTS[k]}>
       {(a) => (
         <div className="flex items-center gap-2">
@@ -204,17 +251,46 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
         </div>
       ) : null}
       <fieldset disabled={pending} className="field-stack">
-        {numberField("warmWindowMinutes", "min")}
-        {numberField("loopGuardMessages", "messages")}
-        {numberField("loopGuardWindowMinutes", "min")}
-        <div className="grid gap-0.5">
-          <p className="text-[0.8125rem] font-medium">
-            {`Local runtime: ${server.allowLocalRuntime ? "Allowed" : "Not allowed"}`}
-          </p>
-          <p className={`${smallClass} text-muted-foreground`}>
-            <CodeText text="Set `BROWNIE_ALLOW_LOCAL_RUNTIME` on the server and restart to change it." />
-          </p>
-        </div>
+        <TeamIdentityGroup.Root
+          name={v.name}
+          nameError={f.errors.name}
+          onNameChange={(value) => edit("name", value)}
+          onNameBlur={(e) => f.blur("name", e)}
+          icon={icon}
+          image={image}
+          onImageChange={setImage}
+          cropRef={cropRef}
+          onIconChange={(draft) => {
+            setIcon(draft);
+            o.clear();
+          }}
+        >
+          <TeamIdentityGroup.Name />
+          <TeamIdentityGroup.Icon />
+        </TeamIdentityGroup.Root>
+        <section
+          aria-labelledby="agents-group-title"
+          className="field-stack border-t border-border pt-2"
+        >
+          <h3
+            id="agents-group-title"
+            className="text-[0.8125rem] font-medium text-muted-foreground"
+          >
+            Agents
+          </h3>
+          {numberField("warmWindowMinutes", "min")}
+          {numberField("loopGuardMessages", "messages")}
+          {numberField("loopGuardWindowMinutes", "min")}
+          <div className="grid gap-0.5">
+            <p className="text-[0.8125rem] font-medium">
+              {`Local runtime: ${server.allowLocalRuntime ? "Allowed" : "Not allowed"}`}
+            </p>
+            <p className={`${smallClass} text-muted-foreground`}>
+              <CodeText text="Set `BROWNIE_ALLOW_LOCAL_RUNTIME` on the server and restart to change it." />
+            </p>
+          </div>
+        </section>
+        <AppsGroup />
       </fieldset>
       {/* Enter in a field still submits: the form's own default button, never rendered. */}
       <button type="submit" hidden />

@@ -44,7 +44,7 @@ const DESKTOP_STYLE = {
     "min(356px, calc(100vw - var(--sidebar-current-width, 0px) - 32px - var(--composer-inset-right, 0px)))",
 } as CSSProperties;
 const PHONE_OFFSET = {
-  bottom: "calc(16px + var(--composer-h, 0px) + env(safe-area-inset-bottom))",
+  bottom: "calc(16px + var(--composer-h, 0px) + var(--safe-bottom))",
 };
 
 /** One <Toaster /> in the _app layout; nothing else imports sonner. */

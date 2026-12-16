@@ -89,6 +89,39 @@ test("reports the view on start and again on every navigation, and the refresh c
   stop();
 });
 
+test("a frame the shell hides reports not visible, even when the document is visible", () => {
+  const stop = reportVisibility(conn, route, () => false);
+  expect(sent).toEqual([{ type: "visibility", visible: false, view: null }]);
+  sent.length = 0;
+  vi.advanceTimersByTime(VISIBLE_REFRESH_MS * 2); // not visible: no refresh
+  expect(sent).toEqual([]);
+  stop();
+});
+
+test("a shell visibility change re-reports at once", () => {
+  let shellVisible = true;
+  const shell = new Set<() => void>();
+  const stop = reportVisibility(
+    conn,
+    route,
+    () => shellVisible,
+    (fn) => {
+      shell.add(fn);
+      return () => shell.delete(fn);
+    },
+  );
+  shellVisible = false;
+  for (const fn of shell) fn();
+  expect(sent).toEqual([
+    { type: "visibility", visible: true, view: null },
+    { type: "visibility", visible: false, view: null },
+  ]);
+  stop();
+  sent.length = 0;
+  for (const fn of shell) fn();
+  expect(sent).toEqual([]);
+});
+
 test.each([
   ["/agents/abc123/chat", { kind: "chat", agent: "abc123" }],
   ["/agents/abc123/chat/", { kind: "chat", agent: "abc123" }],

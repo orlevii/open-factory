@@ -1,5 +1,6 @@
-import { apiFetch, signUpStateSchema } from "@brownie/shared";
+import { signUpStateSchema } from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api-fetch";
 
 /** Whether sign-up is open (bootstrap) and, with an invite, whether that invite is usable. Always refetched. */
 export const signUpStateQueryOptions = (invite?: string) =>

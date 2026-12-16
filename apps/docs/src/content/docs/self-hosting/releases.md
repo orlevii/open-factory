@@ -37,3 +37,13 @@ Build custom images `FROM ghcr.io/usebrownie/brownie/base:0.0.N`, matching the B
 ## Making a release
 
 Maintainers run the **Release** workflow from the Actions tab, on `main`. It bumps the version, commits "release v0.0.N" as `github-actions[bot]`, tags and pushes it, builds or retags both images, and creates the GitHub Release last, once both images are published. Its `force_rebuild` input rebuilds both images even if nothing changed (for OS security updates). If a run fails part-way, resume it with **Re-run failed jobs**.
+
+### Before you release: the Safari pass (required)
+
+Playwright's WebKit hangs whenever a service worker is registered, so the WebKit end-to-end run blocks service workers (see PR #446), and no automated run covers service workers in a Safari engine. Before each release, check these by hand in real Safari, on macOS and on iOS (with the app installed to the Home Screen). Tick each box on both.
+
+- [ ] **Add a workspace by link.** Open a server's "Add to the app" link in the Brownie app. You should see the server's tile appear and open to its own UI, with no sign-in prompt.
+- [ ] **Turn on notifications.** In the app's menu choose "Turn on notifications" and accept Safari's prompt. You should see the switch show on, with no error.
+- [ ] **A push and its click.** Make an agent send a message while the app is in the background. You should get a notification naming the workspace, and clicking it should open that workspace at the right place.
+- [ ] **Mute.** Mute that workspace from its tile menu, then trigger another push. You should get no notification, and unmuting brings them back.
+- [ ] **The offline launch.** Turn the network off and open the app from the Home Screen (iOS) or a fresh tab (macOS). You should see the app and your workspace tiles, with the offline state shown instead of a blank page.

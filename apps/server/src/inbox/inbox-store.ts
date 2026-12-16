@@ -785,7 +785,7 @@ export class InboxStore {
     // `chats` are unpaginated: only the first page carries them.
     if (before) return { items, nextCursor };
     const chats = await this.unreadChats(userId);
-    if (o.all || items.length > 0) return { chats, items, nextCursor };
+    if (o.all || o.unread || o.notify || items.length > 0) return { chats, items, nextCursor };
     const hid = await this.d.db
       .select({ id: inboxItems.id })
       .from(inboxItems)

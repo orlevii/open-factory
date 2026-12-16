@@ -276,8 +276,7 @@ describe("the Show read view", () => {
     const c = await errored();
     await inbox.markRead("u1", b);
     const all = (await inbox.inboxPage("u1", undefined, 50, { all: true })).items;
-    expect(all.map((i) => i.id)).toHaveLength(3);
-    expect(new Set(all.map((i) => i.id))).toEqual(new Set([a, b, c]));
+    expect(all.map((i) => i.id)).toEqual([c, b, a]);
     const times = all.map((i) => i.createdAt);
     expect([...times].sort().reverse()).toEqual(times);
     const byId = new Map(all.map((i) => [i.id, i]));
@@ -332,6 +331,9 @@ describe("the Show read view", () => {
     const empty = await inbox.inboxPage("u1");
     expect(empty.items).toEqual([]);
     expect(empty.hasHidden).toBe(true);
+    const unread = await inbox.inboxPage("u1", undefined, 50, { unread: true });
+    expect(unread.items).toEqual([]);
+    expect("hasHidden" in unread).toBe(false);
   });
 
   test("paging the default view with limit 2 over 6 items, 3 of them read, yields the 3 visible ids once in order", async () => {

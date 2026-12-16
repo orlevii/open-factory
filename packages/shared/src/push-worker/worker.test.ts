@@ -28,10 +28,12 @@ function loadWorker(
     notifications?: FakeNotification[];
     subscription?: { endpoint: string } | null;
     env?: Partial<WorkerEnv>;
+    /** The origin's caches, shared with another worker (another registration of the same origin). */
+    stores?: Map<string, Map<string, Response>>;
   } = {},
 ) {
   const listeners = new Map<string, Listener>();
-  const stores = new Map<string, Map<string, Response>>();
+  const stores = opts.stores ?? new Map<string, Map<string, Response>>();
   for (const name of opts.existingCaches ?? []) stores.set(name, new Map());
   const cachedResponse = (url: string) =>
     new Response(
@@ -251,6 +253,51 @@ describe("service worker", () => {
       const { response } = await worker.navigate("no-cors", `${ORIGIN}/assets/app-1.js`);
       expect(await response?.text()).toBe("cached /assets/app-1.js");
       expect(worker.fetch).not.toHaveBeenCalled();
+    });
+
+    test("a workspace worker of an older build still serves the app offline after a newer build's worker dropped its cache", async () => {
+      const stores = new Map<string, Map<string, Response>>();
+      const family = "bwn-shell-";
+      const old = loadWorker({
+        stores,
+        env: { offline: { ...offline, assets: ["/assets/app-1.js", "/theme-boot.js"], family } },
+      });
+      await old.lifecycle("install");
+      await old.lifecycle("activate");
+      // The deploy: the app's worker at / updates first, and its activate drops every other cache.
+      const next = loadWorker({
+        stores,
+        env: {
+          offline: {
+            ...offline,
+            cache: "bwn-shell-b2",
+            assets: ["/assets/app-2.js", "/theme-boot.js"],
+            family,
+          },
+        },
+      });
+      await next.lifecycle("install");
+      await next.lifecycle("activate");
+      expect([...stores.keys()]).toEqual(["bwn-shell-b2"]);
+
+      // Offline, the old workspace worker serves the newer build's page and its files.
+      const page = await old.navigate("navigate", `${ORIGIN}/w/a.example/inbox`);
+      expect(await page.response?.text()).toBe("cached /index.html");
+      for (const file of ["/assets/app-2.js", "/theme-boot.js"]) {
+        const { intercepted, response } = await old.navigate("no-cors", `${ORIGIN}${file}`);
+        expect(intercepted).toBe(true);
+        expect(await response?.text()).toBe(`cached ${file}`);
+      }
+      // Still nothing outside the build's files.
+      expect((await old.navigate("cors", `${ORIGIN}/api/inbox`)).intercepted).toBe(false);
+    });
+
+    test("a worker never serves from another app's caches", async () => {
+      const stores = new Map<string, Map<string, Response>>();
+      stores.set("other-app", new Map([["/index.html", new Response("other")]]));
+      const worker = loadWorker({ stores, env: { offline: { ...offline, family: "bwn-shell-" } } });
+      const { response } = await worker.navigate("navigate");
+      expect(response?.type).toBe("error");
     });
 
     test.each([`${ORIGIN}/api/inbox`, "https://other.example/assets/app-1.js"])(

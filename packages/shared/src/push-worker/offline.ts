@@ -21,6 +21,25 @@ export async function dropOtherCaches(scope: ServiceWorkerGlobalScope, offline: 
   );
 }
 
+/**
+ * The cached response for `url`: from this worker's own cache, else (an app with a `family`) from another build's
+ * cache of the same app, which is there when a newer build's worker dropped this one's.
+ */
+async function cached(
+  scope: ServiceWorkerGlobalScope,
+  offline: OfflineConfig,
+  url: string,
+): Promise<Response | undefined> {
+  const own = await (await scope.caches.open(offline.cache)).match(url);
+  if (own || offline.kind !== "app" || !offline.family) return own;
+  for (const name of await scope.caches.keys()) {
+    if (name === offline.cache || !name.startsWith(offline.family)) continue;
+    const hit = await (await scope.caches.open(name)).match(url);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
 // The cached page, or `fallback()` when it isn't there (a cleared cache): respondWith must never get undefined.
 async function cachedOr(
   scope: ServiceWorkerGlobalScope,
@@ -28,11 +47,23 @@ async function cachedOr(
   url: string,
   fallback: () => Response,
 ): Promise<Response> {
-  const cache = await scope.caches.open(offline.cache);
-  return (await cache.match(url)) ?? fallback();
+  return (await cached(scope, offline, url)) ?? fallback();
 }
 
-/** The cached asset a request asks for (the "app" kind only, same origin), else null: not intercepted. */
+/** The build's folders (`/assets/`, …): where another build's files are, by the same rule as this build's. */
+function buildFolders(assets: readonly string[]): string[] {
+  const folders = new Set<string>();
+  for (const asset of assets) {
+    const i = asset.lastIndexOf("/");
+    if (i > 0) folders.add(asset.slice(0, i + 1));
+  }
+  return [...folders];
+}
+
+/**
+ * The cached asset a request asks for (the "app" kind only, same origin), else null: not intercepted. With a
+ * `family`, a file under one of the build's folders counts too (another build's file, served from its cache).
+ */
 function cachedAsset(
   scope: ServiceWorkerGlobalScope,
   offline: OfflineConfig,
@@ -41,7 +72,10 @@ function cachedAsset(
   if (offline.kind !== "app") return null;
   const url = new URL(request.url);
   if (url.origin !== scope.location.origin) return null;
-  return offline.assets.includes(url.pathname) ? url.pathname : null;
+  if (offline.assets.includes(url.pathname)) return url.pathname;
+  if (offline.family && buildFolders(offline.assets).some((f) => url.pathname.startsWith(f)))
+    return url.pathname;
+  return null;
 }
 
 async function cachedAssetOrNetwork(
@@ -50,8 +84,7 @@ async function cachedAssetOrNetwork(
   asset: string,
   request: Request,
 ): Promise<Response> {
-  const cache = await scope.caches.open(offline.cache);
-  return (await cache.match(asset)) ?? scope.fetch(request);
+  return (await cached(scope, offline, asset)) ?? scope.fetch(request);
 }
 
 // Navigations, and for an app its own build files. Scripts, API calls and images are otherwise never intercepted.

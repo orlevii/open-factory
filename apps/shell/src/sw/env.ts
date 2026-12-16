@@ -51,6 +51,9 @@ export function shellWorkerEnv(deps: ShellWorkerDeps): WorkerEnv {
   const offline = {
     kind: "app" as const,
     cache: `bwn-shell-${deps.build}`,
+    // Every registration (/ and each /w/<host>/) shares the caches, and a newer build's worker drops the others when
+    // it activates: a workspace worker not yet updated then serves from the newer build's cache.
+    family: "bwn-shell-",
     assets: deps.assets,
     // "/" rather than "/index.html": Cloudflare Pages redirects that to "/", and a cached redirected response can't
     // answer a navigation.

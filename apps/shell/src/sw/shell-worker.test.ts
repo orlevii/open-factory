@@ -51,6 +51,7 @@ describe("the shell's worker environment", () => {
       cache: "bwn-shell-b1",
       assets: ASSETS,
       index: "/",
+      family: "bwn-shell-",
     });
   });
 

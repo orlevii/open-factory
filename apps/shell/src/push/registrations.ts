@@ -6,6 +6,7 @@
  * The page is outside a workspace's scope, so it waits on that registration's own worker becoming active, never on
  * `navigator.serviceWorker.ready`, which never resolves for a page outside the scope.
  */
+import type { Workspace } from "../lib/store.ts";
 import { SHELL_BUILD } from "./build.ts";
 import { workspaceScope } from "./scope.ts";
 
@@ -50,6 +51,29 @@ export async function registerApp(
   container: ServiceWorkerContainer = navigator.serviceWorker,
 ): Promise<void> {
   await register(container, "/");
+}
+
+/**
+ * On each start, after `registerApp`: registers again (with this build's script) each workspace that has a worker or
+ * a subscription, so its worker updates to this build with the app's. Without it a workspace worker kept an older
+ * build, whose cache the app's new worker drops on activate. Waits for no worker; a refused registration is skipped.
+ */
+export async function refreshWorkspaces(
+  workspaces: readonly Pick<Workspace, "host" | "pushSubscriptionId">[],
+  container: ServiceWorkerContainer = navigator.serviceWorker,
+): Promise<void> {
+  await Promise.all(
+    workspaces.map(async (ws) => {
+      try {
+        const scope = new URL(workspaceScope(ws.host), location.origin).href;
+        const own = (await container.getRegistration(scope))?.scope === scope;
+        if (own || ws.pushSubscriptionId !== null)
+          await register(container, workspaceScope(ws.host));
+      } catch {
+        // This workspace's worker updates on its own later (the browser's update check).
+      }
+    }),
+  );
 }
 
 /** Resolves once the registration has an active worker; rejects when its new worker turns redundant. */

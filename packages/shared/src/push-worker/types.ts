@@ -3,7 +3,18 @@ export type OfflineConfig =
   /** One page (the server's own UI): shown when a navigation fails or a proxy answers 502/503/504. */
   | { kind: "page"; cache: string; url: string }
   /** A whole static app (the shell): its assets are served from the cache, navigations fall back to its index. */
-  | { kind: "app"; cache: string; assets: string[]; index: string };
+  | {
+      kind: "app";
+      cache: string;
+      assets: string[];
+      index: string;
+      /**
+       * The name prefix of every build's cache of this app. Several registrations of one origin share its caches, and
+       * a newer build's worker drops the others when it activates; a worker whose own cache is gone then serves from
+       * another build's (the index, and the files under the build's folders), until it updates too.
+       */
+      family?: string;
+    };
 
 /** How a worker scope is wired: everything that differs between the server's own worker and the shell's. */
 export type WorkerEnv = {

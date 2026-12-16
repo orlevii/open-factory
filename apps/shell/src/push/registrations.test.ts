@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { openStore, type Workspace } from "~/lib/store.ts";
 import { setBadgeFromStore } from "./badge.ts";
 import {
+  refreshWorkspaces,
   registerApp,
   registerWorkspace,
   scopeHost,
@@ -90,6 +91,34 @@ describe("a registration's scope", () => {
     ["not a url", null],
   ])("a workspace worker reads its host from its scope: %s → %s", (scope, host) => {
     expect(scopeHost(scope)).toBe(host);
+  });
+});
+
+describe("a new build's start", () => {
+  const ws = (host: string, pushSubscriptionId: string | null = null) =>
+    ({ host, pushSubscriptionId }) as Pick<Workspace, "host" | "pushSubscriptionId">;
+
+  test("re-registers each workspace that has a worker or a subscription, so its worker is this build's", async () => {
+    const { container, register } = fakeContainer();
+    await registerWorkspace("a.example", container); // its worker is an older build's
+    register.mockClear();
+    await refreshWorkspaces(
+      [ws("a.example"), ws("b.example", "sub-b"), ws("c.example")],
+      container,
+    );
+    expect(register.mock.calls).toEqual([
+      [WORKER_URL, { scope: "/w/a.example/", updateViaCache: "none" }],
+      [WORKER_URL, { scope: "/w/b.example/", updateViaCache: "none" }],
+    ]);
+  });
+
+  test("never waits for a worker, and a refused registration stops nothing", async () => {
+    const { container, register } = fakeContainer({ activate: "later" });
+    register.mockRejectedValueOnce(new Error("refused"));
+    await expect(
+      refreshWorkspaces([ws("a.example", "sub-a"), ws("b.example", "sub-b")], container),
+    ).resolves.toBeUndefined();
+    expect(register).toHaveBeenCalledTimes(2);
   });
 });
 

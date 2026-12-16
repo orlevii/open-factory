@@ -66,7 +66,9 @@ describe("the shell contract over HTTP", () => {
 
   test("this shell accepts the server's contract range", async () => {
     const body = shellDiscoverySchema.parse(
-      await (await fetchFrom(s.clientOrigin)(`${s.origin}/api/shell`, { credentials: "omit" })).json(),
+      await (
+        await fetchFrom(s.clientOrigin)(`${s.origin}/api/shell`, { credentials: "omit" })
+      ).json(),
     );
     const { version, min } = body.contract;
     // Against a release server (CONTRACT_SERVER_URL) this is the version check: too old or too new fails by name.

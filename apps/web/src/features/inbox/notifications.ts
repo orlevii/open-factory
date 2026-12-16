@@ -1,6 +1,7 @@
-import { apiFetch, burstsOf, inboxPageSchema } from "@brownie/shared";
+import { burstsOf, inboxPageSchema } from "@brownie/shared";
 import { useEffect } from "react";
 import { pushIsOn, usePushState } from "@/features/notifications/push-state";
+import { apiFetch } from "@/lib/api-fetch";
 import { askWorkerToReport, serviceWorkerReady } from "@/lib/service-worker";
 
 /**

@@ -1,4 +1,4 @@
-import { apiFetch, type SkillGroupsResponse } from "@brownie/shared";
+import type { SkillGroupsResponse } from "@brownie/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCw } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
+import { apiFetch } from "@/lib/api-fetch";
 import { FORM_MSG } from "@/lib/form-messages";
 import { libraryQueryOptions } from "@/lib/library";
 import { arrive } from "@/lib/use-arrival";

@@ -1,5 +1,4 @@
 import {
-  apiFetch,
   type MessageAttachment,
   messageAttachmentSchema,
   type SessionEvent,
@@ -12,6 +11,7 @@ import {
   type UploadView,
 } from "@/components/composer/attachments";
 import { NETWORK_ERROR } from "@/components/composer/composer";
+import { apiFetch } from "@/lib/api-fetch";
 import { refOfWho } from "./who";
 
 /** A 413 that isn't the server's JSON: a reverse proxy's own limit (U3 §13.5). */

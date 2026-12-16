@@ -1,6 +1,5 @@
 import {
   ApiError,
-  apiFetch,
   type ChatRow,
   inboxItemResponseSchema,
   type inboxItemSchema,
@@ -25,6 +24,7 @@ import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 import { chatQueryOptions } from "@/features/chat/api";
 import { taskDetailOptions } from "@/features/tasks/api";
+import { apiFetch } from "@/lib/api-fetch";
 
 export type InboxItem = z.infer<typeof inboxItemSchema>;
 type Page = z.infer<typeof inboxPageSchema>;

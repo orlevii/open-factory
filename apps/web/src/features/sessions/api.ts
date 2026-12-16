@@ -1,11 +1,11 @@
 import {
   type AgentSummary,
   agentResponseSchema,
-  apiFetch,
   sessionInfoSchema,
   sessionListSchema,
 } from "@brownie/shared";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api-fetch";
 
 /**
  * Starts a session (`POST /api/agents/:ref/sessions`): From main or Empty, with an optional first message and name.

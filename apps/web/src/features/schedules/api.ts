@@ -1,5 +1,4 @@
 import {
-  apiFetch,
   type createScheduleBodySchema,
   type patchScheduleBodySchema,
   scheduleListSchema,
@@ -8,6 +7,7 @@ import {
 } from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 import type { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 
 export const schedulesQueryKey = ["schedules"] as const;
 

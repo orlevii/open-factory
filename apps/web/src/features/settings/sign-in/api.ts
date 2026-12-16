@@ -1,7 +1,6 @@
 import {
   ApiError,
   type AttemptView,
-  apiFetch,
   attemptResponseSchema,
   type CredentialSummary,
   credentialSummarySchema,
@@ -9,6 +8,7 @@ import {
 } from "@brownie/shared";
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 
 export const signInQueryOptions = queryOptions({
   queryKey: ["claude-sign-in"],

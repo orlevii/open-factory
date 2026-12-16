@@ -1,5 +1,6 @@
-import { ApiError, apiFetch, type Me, meSchema } from "@brownie/shared";
+import { ApiError, type Me, meSchema } from "@brownie/shared";
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api-fetch";
 import { reportSessionCheck, sessionCheckReady } from "@/lib/embedded";
 
 /** The signed-in user, as `GET /api/me` answers (handle and ref come from the user's principal). */

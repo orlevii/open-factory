@@ -1,5 +1,4 @@
 import {
-  apiFetch,
   type CredentialKind,
   createInviteResponseSchema,
   credentialResponseSchema,
@@ -18,6 +17,7 @@ import {
 } from "@brownie/shared";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 
 const none = z.undefined();
 const enc = encodeURIComponent;

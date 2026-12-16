@@ -345,7 +345,6 @@ async function bootCandidate(
   const discovery = await within(fetchDiscovery(), SHELL_STATE_TIMEOUT_MS);
   const controller = discovery && startEmbedded(c, discovery, win);
   if (!controller) return;
-  sendTokenWithRequests(win);
   setEmbeddedController(controller);
   if (await waitForShellState(controller, Math.max(0, deadline - Date.now()))) return;
   controller.stop();
@@ -367,30 +366,6 @@ function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
       },
     );
   });
-}
-
-/**
- * Makes every request to this server carry the frame's token (`Authorization: Bearer`) while it holds one: the one
- * place it is added, for the API and the auth client alike. A request to any other origin never carries it.
- */
-function sendTokenWithRequests(win: Window): void {
-  const inner = globalThis.fetch;
-  globalThis.fetch = (input, init) => {
-    const token = embeddedToken();
-    if (!token || !isSameOrigin(input, win)) return inner(input, init);
-    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}));
-    if (!headers.has("authorization")) headers.set("authorization", `Bearer ${token}`);
-    return inner(input, { ...init, headers });
-  };
-}
-
-function isSameOrigin(input: RequestInfo | URL, win: Window): boolean {
-  const raw = input instanceof Request ? input.url : String(input);
-  try {
-    return new URL(raw, win.location.href).origin === win.location.origin;
-  } catch {
-    return false;
-  }
 }
 
 /** Resolves when the first session check may run: at once outside a candidate, else when the boot settles. */

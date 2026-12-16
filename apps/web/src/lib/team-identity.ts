@@ -1,5 +1,6 @@
-import { apiFetch, type ShellDiscovery, shellDiscoverySchema } from "@brownie/shared";
+import { type ShellDiscovery, shellDiscoverySchema } from "@brownie/shared";
 import { type QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api-fetch";
 
 const DEFAULT_NAME = "Brownie";
 

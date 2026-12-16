@@ -1,5 +1,6 @@
-import { apiFetch, chatPageSchema } from "@brownie/shared";
+import { chatPageSchema } from "@brownie/shared";
 import { infiniteQueryOptions } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api-fetch";
 
 type ChatQuery = { before?: string; around?: string; limit?: number };
 

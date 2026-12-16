@@ -1,5 +1,6 @@
-import { agentResponseSchema, apiFetch, type CreateAgentBody } from "@brownie/shared";
+import { agentResponseSchema, type CreateAgentBody } from "@brownie/shared";
 import { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 
 // The list query lives with the session API (it feeds the shell and the session screens):
 export { agentsListQueryOptions } from "@/features/session/api";

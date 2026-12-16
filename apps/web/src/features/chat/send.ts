@@ -1,5 +1,6 @@
-import { apiFetch, type RefusalCode, sendMessagesResponseSchema } from "@brownie/shared";
+import { type RefusalCode, sendMessagesResponseSchema } from "@brownie/shared";
 import { refOfWho, whoHandle } from "@/features/session/who";
+import { apiFetch } from "@/lib/api-fetch";
 
 export type SendMessagesInput = {
   /** Agent refs, the chat's own first. */

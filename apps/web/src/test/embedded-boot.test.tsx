@@ -1,5 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
+import { apiFetch } from "@/lib/api-fetch";
 import { bootEmbedded, embeddedState, setEmbeddedController } from "@/lib/embedded";
 import { createQueryClient } from "@/lib/query-client";
 import { sessionQueryOptions } from "@/lib/session";
@@ -141,10 +143,15 @@ test("the frame's token is never sent to another origin", async () => {
   const { inner } = network("shell-tok");
   await embeddedFrame();
   inner.mockClear();
-  await fetch("https://elsewhere.example/x");
-  await fetch("/api/agents");
-  const auths = inner.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization"));
-  expect(auths).toEqual([null, "Bearer shell-tok"]);
+  const any = z.unknown();
+  await apiFetch("/x", { baseUrl: "https://elsewhere.example", schema: any }).catch(() => {});
+  await apiFetch("/api/agents", { schema: any }).catch(() => {});
+  const authOf = (url: string) =>
+    inner.mock.calls
+      .filter(([u]) => u === url)
+      .map(([, init]) => new Headers(init?.headers).get("authorization"));
+  expect(authOf("https://elsewhere.example/x")).toEqual([null]);
+  expect(authOf("/api/agents")).toEqual(["Bearer shell-tok"]);
 });
 
 test("the frame tells the shell its route, without the embed parameters, and its title", async () => {

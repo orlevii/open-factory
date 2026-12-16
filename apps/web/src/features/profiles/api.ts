@@ -1,5 +1,4 @@
 import {
-  apiFetch,
   type createProfileBodySchema,
   issuesResponseSchema,
   type ProfileDetail,
@@ -12,6 +11,7 @@ import {
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type z, z as zod } from "zod";
 import { profileConfigQueryOptions } from "@/features/config/api";
+import { apiFetch } from "@/lib/api-fetch";
 
 const path = (name: string) => `/api/profiles/${encodeURIComponent(name)}`;
 

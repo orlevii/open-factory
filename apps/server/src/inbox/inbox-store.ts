@@ -65,6 +65,48 @@ const ITEM_KINDS: (typeof inboxItems.$inferSelect.kind)[] = [
 const knownRows = () =>
   and(inArray(inboxItems.kind, ITEM_KINDS), inArray(messages.kind, [...MESSAGE_KINDS]));
 
+/** The `@brownie` notices that are requests: they wait for a person to act, not only to look. */
+const REQUEST_NOTICES = ["handoff_requested", "form_requested", "loop_held"] as const;
+/** How long a request that is still open stays in the default list after it was first seen. */
+export const REQUEST_SEEN_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * True for a request message whose request is resolved, or missing (its foreign key is null or the row is gone):
+ * nothing is left to decide. Derived from each request's own state, never stored. A form reads `effective.state`, so
+ * an overdue open request counts as expired. A held loop is over once resumed or when either agent is archived or
+ * terminated. False for any other message.
+ */
+const resolvedRequest = (): SQL<boolean> => {
+  const la = alias(agents, "la");
+  const lb = alias(agents, "lb");
+  return sql<boolean>`case ${messages.notice}
+    when 'handoff_requested' then not exists (
+      select 1 from ${handoffRequests}
+      where ${handoffRequests.id} = ${messages.handoffRequestId} and ${handoffRequests.resolvedAt} is null)
+    when 'form_requested' then not exists (
+      select 1 from ${formRequests}
+      where ${formRequests.id} = ${messages.formRequestId} and ${effective.state} = 'open')
+    when 'loop_held' then not exists (
+      select 1 from ${loopHolds}
+      join ${agents} as "la" on ${la.id} = ${loopHolds.agentA}
+      join ${agents} as "lb" on ${lb.id} = ${loopHolds.agentB}
+      where ${loopHolds.id} = ${messages.loopHoldId} and ${loopHolds.resumedAt} is null
+        and ${la.terminatedAt} is null and ${la.archivedAt} is null
+        and ${lb.terminatedAt} is null and ${lb.archivedAt} is null)
+    else false end`;
+};
+
+/**
+ * What the default Inbox list shows at `now` (spec rules). A request: not resolved, and unread or first seen (`read_at`)
+ * less than REQUEST_SEEN_TTL_MS ago. Anything else: unread.
+ */
+const visible = (now: Date): SQL<boolean> => {
+  const seenAfter = sql`${now.toISOString()}::timestamptz - ${REQUEST_SEEN_TTL_MS / 1000} * interval '1 second'`;
+  return sql<boolean>`case when ${messages.kind} = 'system' and ${inArray(messages.notice, [...REQUEST_NOTICES])}
+    then not ${resolvedRequest()} and (${inboxItems.readAt} is null or ${inboxItems.readAt} > ${seenAfter})
+    else ${inboxItems.readAt} is null end`;
+};
+
 /** B4 Q132: a deleted session's parent's ref (null for any other principal): where its Inbox rows open. */
 const parentRefOf = (p: { id: AnyColumn; handle: AnyColumn }) =>
   sql<
@@ -112,6 +154,10 @@ export interface InboxEntry {
   handoff?: InboxItem["handoff"];
   /** A `form_requested` notice's request (Chief of Staff spec §9.3). */
   form?: InboxItem["form"];
+  /** A request notice that is not resolved: still waits for a person to act. */
+  waiting?: true;
+  /** The default list would not show this item now (only seen in the `all` view, or opened by id). */
+  hidden?: true;
   link:
     | { kind: "session"; agentRef: string; seq?: number }
     | { kind: "task"; key: string; commentId?: string }
@@ -130,6 +176,24 @@ export class InboxStore {
       log: { error: (o: object, msg: string) => void };
     },
   ) {}
+
+  /**
+   * A held loop's notice and request leave the list once either agent ends: if an open hold names `agentId`, everyone's
+   * Inbox is told (as `loop-resume.ts` does), once `exec`'s transaction commits.
+   */
+  async changedForHoldsOf(exec: Exec, agentId: string): Promise<void> {
+    const [open] = await exec
+      .select({ id: loopHolds.id })
+      .from(loopHolds)
+      .where(
+        and(
+          isNull(loopHolds.resumedAt),
+          or(eq(loopHolds.agentA, agentId), eq(loopHolds.agentB, agentId)),
+        ),
+      )
+      .limit(1);
+    if (open) this.changed(exec, "all");
+  }
 
   /**
    * C1: tells the people (or everyone) that their Inbox changed, once `exec`'s transaction has committed (at once
@@ -290,7 +354,7 @@ export class InboxStore {
   }
 
   /** The inbox item rows (item, message and the joined names) matching `where`, unordered. */
-  private inboxRows(where: SQL | undefined) {
+  private inboxRows(where: SQL | undefined, now: Date) {
     const sa = alias(agents, "sa");
     const sp = alias(principals, "sp");
     const tu = alias(principals, "tu");
@@ -316,6 +380,8 @@ export class InboxStore {
         taskNumber: tasks.number,
         taskTitle: tasks.title,
         preview: sql<string>`left(${messages.body}, 280)`,
+        visible: visible(now),
+        waiting: sql<boolean>`${messages.kind} = 'system' and ${inArray(messages.notice, [...REQUEST_NOTICES])} and not ${resolvedRequest()}`,
         createdAtIso: sql<string>`to_char(${inboxItems.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       })
       .from(inboxItems)
@@ -376,6 +442,7 @@ export class InboxStore {
           preview: r.preview,
           urgent: r.m.urgent,
           createdAt: r.item.createdAt.toISOString(),
+          ...(r.visible ? {} : { hidden: true as const }),
           credential: {
             name: r.credName,
             expiresAt: r.credExpiresAt?.toISOString() ?? null,
@@ -434,6 +501,8 @@ export class InboxStore {
         preview: r.preview,
         urgent: r.m.urgent,
         createdAt: r.item.createdAt.toISOString(),
+        ...(r.visible ? {} : { hidden: true as const }),
+        ...(r.waiting ? { waiting: true as const } : {}),
         ...(gone
           ? {
               deleted: true as const,
@@ -665,7 +734,10 @@ export class InboxStore {
 
   /** One item of the user's inbox, or null when it does not exist or belongs to someone else. */
   async inboxItem(userId: string, id: string): Promise<InboxEntry | null> {
-    const rows = await this.inboxRows(and(eq(inboxItems.userId, userId), eq(inboxItems.id, id)));
+    const rows = await this.inboxRows(
+      and(eq(inboxItems.userId, userId), eq(inboxItems.id, id)),
+      this.d.store.clock(),
+    );
     return (await this.toEntries(userId, rows))[0] ?? null;
   }
 
@@ -677,12 +749,15 @@ export class InboxStore {
     userId: string,
     before?: string,
     limit = 50,
-    o: { unread?: boolean; notify?: boolean } = {},
+    o: { unread?: boolean; notify?: boolean; all?: boolean } = {},
   ): Promise<{
     chats?: UnreadChat[];
     items: InboxEntry[];
     nextCursor: string | null;
+    /** First page of the default view only, and only when it is empty: items exist but none is visible. */
+    hasHidden?: boolean;
   }> {
+    const now = this.d.store.clock();
     let cursor: SQL | undefined;
     if (before) {
       const [at, id] = Buffer.from(before, "base64url").toString().split("|");
@@ -697,6 +772,7 @@ export class InboxStore {
         ne(messages.kind, "message"),
         cursor,
         o.unread || o.notify ? isNull(inboxItems.readAt) : undefined,
+        o.all ? undefined : visible(now),
         // What notifies (I8 §5.1): a mention, a credential, or an @brownie error, held loop, handoff or form request.
         o.notify
           ? or(
@@ -713,6 +789,7 @@ export class InboxStore {
             )
           : undefined,
       ),
+      now,
     )
       .orderBy(desc(inboxItems.createdAt), desc(inboxItems.id))
       .limit(limit + 1);
@@ -725,7 +802,22 @@ export class InboxStore {
         : null;
     // `chats` are unpaginated: only the first page carries them.
     if (before) return { items, nextCursor };
-    return { chats: await this.unreadChats(userId), items, nextCursor };
+    const chats = await this.unreadChats(userId);
+    if (o.all || o.unread || o.notify || items.length > 0) return { chats, items, nextCursor };
+    const hid = await this.d.db
+      .select({ id: inboxItems.id })
+      .from(inboxItems)
+      .innerJoin(messages, eq(messages.id, inboxItems.messageId))
+      .where(
+        and(
+          knownRows(),
+          eq(inboxItems.userId, userId),
+          ne(messages.kind, "message"),
+          sql`not ${visible(now)}`,
+        ),
+      )
+      .limit(1);
+    return { chats, items, nextCursor, hasHidden: hid.length > 0 };
   }
 
   /**
@@ -915,7 +1007,14 @@ export class InboxStore {
       .select({ n: count() })
       .from(inboxItems)
       .innerJoin(messages, eq(messages.id, inboxItems.messageId))
-      .where(and(knownRows(), eq(inboxItems.userId, userId), isNull(inboxItems.readAt)));
+      .where(
+        and(
+          knownRows(),
+          eq(inboxItems.userId, userId),
+          isNull(inboxItems.readAt),
+          visible(this.d.store.clock()),
+        ),
+      );
     return r?.n ?? 0;
   }
 

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { captureInstallPrompt } from "~/lib/install-prompt.ts";
 import {
+  frameOf,
   fromFrame,
   msg,
   post,
@@ -42,7 +43,26 @@ const signIn = (w = A) => {
 async function shell(list = [A, B], url = "/w/a.example/") {
   const mounted = await setupPushShell(url, list);
   undo = mounted.undo;
-  return mounted;
+  // Every settings read the shell starts from now on, so a test can wait until the strip's own has answered.
+  const reads: Promise<unknown>[] = [];
+  const read = mounted.store.app.bind(mounted.store);
+  vi.spyOn(mounted.store, "app").mockImplementation(() => {
+    const p = read();
+    reads.push(p.catch(() => {}));
+    return p;
+  });
+  /**
+   * The positive anchor for "the strip doesn't show": A is signed in (so the layout has mounted the strip), and every
+   * settings read started by then (the strip's included) has answered and rendered. A strip that would show is on
+   * screen by now.
+   */
+  const stripSettled = async (w = A) => {
+    await waitFor(() => expect(mounted.value().state.status[w.host]).toBe("ready"));
+    await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+    await act(() => Promise.all(reads));
+    await act(async () => {});
+  };
+  return { ...mounted, stripSettled };
 }
 
 describe("the notify strip", () => {
@@ -57,20 +77,39 @@ describe("the notify strip", () => {
     expect(screen.getByRole("button", { name: "Not now" })).toBeVisible();
   });
 
-  test("it is above the frame, not over it, and is gone when permission is decided", async () => {
-    const { browser } = await shell();
+  test("it is above the frame, not over it", async () => {
+    await shell();
+    signIn();
+    const strip = await screen.findByText(ask());
+    const frameArea = document.getElementById("workspace");
+    if (!frameArea) throw new Error("no frame area");
+    expect(frameArea.contains(strip)).toBe(false);
+    // Before the frame's container in the page, in the same column: the frame area shrinks by its height.
+    expect(
+      strip.compareDocumentPosition(frameArea) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(frameArea.contains(frameOf(A))).toBe(true);
+  });
+
+  test("a decided permission never shows it", async () => {
+    const { browser, stripSettled } = await shell();
     browser.state.permission = "granted";
     signIn();
-    await act(async () => {});
+    await stripSettled();
     expect(screen.queryByText(ask())).toBeNull();
   });
 
   test("a browser that can't notify never sees it", async () => {
-    await shell();
+    const { stripSettled, value } = await shell();
     undo?.();
     undo = null;
+    // The shell reads the browser again when the window comes back to the front.
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
     signIn();
-    await act(async () => {});
+    await stripSettled();
+    expect(value().state.device).toBe("unsupported");
     expect(screen.queryByText(ask())).toBeNull();
   });
 
@@ -109,9 +148,9 @@ describe("the notify strip", () => {
     // Opened again within 14 days: still hidden.
     cleanup();
     undo?.();
-    await shell();
+    const within14 = await shell();
     signIn();
-    await act(async () => {});
+    await within14.stripSettled();
     expect(screen.queryByText(ask())).toBeNull();
 
     // 15 days on: it comes back, once.
@@ -130,9 +169,9 @@ describe("the notify strip", () => {
     await store.setApp({ stripDismissedAt: new Date(Date.now() - 400 * DAY).toISOString() });
     cleanup();
     undo?.();
-    await shell();
+    const later = await shell();
     signIn();
-    await act(async () => {});
+    await later.stripSettled();
     expect(screen.queryByText(ask())).toBeNull();
   });
 

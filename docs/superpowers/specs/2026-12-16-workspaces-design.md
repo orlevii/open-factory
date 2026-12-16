@@ -11,7 +11,7 @@ Status: draft for review. Author: the T-20 tech lead. The UI is the approved des
 
 Decisions are tagged with who made them: **Or** (the brief Or confirmed), **CPO** (product rulings and the approved design), **P** (the owner-proxy answering as Or, with certainty 1 to 5), **TL** (mine). The full log with the alternatives is in the decision issue.
 
-The automated frame check (a separate T-20 job) decided the cookie in the frame (§4.6: signed links) and confirmed the sandbox flags (§8.3). Still pending on it: the number of live frames (§8.4) and safe-area insets in a frame (§7). Those sections state both outcomes.
+The automated frame check (a separate T-20 job; findings `docs/spikes/2026-12-16-workspaces-frame.md` on branch `spike/workspaces-frame`) decided the cookie in the frame (§4.6), the sandbox flags (§8.3), history mirroring (§5.5), the boot handshake (§7.1) and the live-frame cap (§8.4). It ran Chromium and WebKitGTK. Not run: Android, a real Safari or iPhone (Or's device steps are in the findings), the Inbox inside a WebKit frame (WebKitGTK hangs on the Inbox even top-level), and safe-area insets in a frame (§7.2).
 
 ## 1. Intent
 
@@ -72,7 +72,7 @@ A Fastify `onRequest` hook, `http/cors.ts`, registered before `authScope`:
 
 ### 4.3 frame-ancestors on every server (TL; agreed by the CTO)
 
-Every HTML response the server sends (`index.html` and the SPA fallback; `offline.html`) gets `Content-Security-Policy: frame-ancestors 'self' <clientOrigins…>`. With client origins off, that is `'self'` only. Today nothing stops any site from framing a server: this closes that for every server, embedded or not. Served files keep their own `default-src 'none'; sandbox` (`http/served-file.ts`) and gain `frame-ancestors 'none'`, with a test.
+Every HTML response the server sends (`index.html` and the SPA fallback; `offline.html`) gets `Content-Security-Policy: frame-ancestors 'self' <clientOrigins…>`. With client origins off, that is `'self'` only. Today nothing stops any site from framing a server: this closes that for every server, embedded or not. Served files keep their own `default-src 'none'; sandbox` (`http/served-file.ts`) and gain `frame-ancestors 'none'`, with a test. **Every route that sets its own CSP carries a `frame-ancestors`** (measured: a route's own CSP replaces the default), including the library's SVG CSP (`routes/library.ts`). Raw files open in a new window, never inside a frame, so `'none'` breaks nothing.
 
 ### 4.4 Team name and icon (Or; CPO, design §9.1; P, A4 and A18)
 
@@ -99,7 +99,7 @@ Inside the frame, the server's UI is same-origin with its server: the Origin and
 - `auth/signed-link.ts`: HMAC-SHA256 under an HKDF subkey `signed-link` of `BROWNIE_SECRET_KEY`, over user id, session id, expiry, method class (GET/HEAD or upgrade), path and the sorted query except `sig`/`exp`. 60 s life. `getUser` falls back to a valid link when there's no cookie or bearer, and the session it names must still be live. Disabled users are refused.
 - `POST /api/links` (session) `{ urls: string[] }` (at most 100, same-origin paths only) → `{ links: string[], expiresAt }`. A batch keeps an image list to one request.
 - apps/web: `useSignedUrl`/`useSignedUrls` (cached until 10 s before expiry, minted on demand), wired into the 11 sites. `lib/ws.ts` takes an async URL, so each connect attempt mints a link. Uploads use `Authorization` with `withCredentials = false`. The `rawUrl` helpers become async.
-- Inside the frame, apps/web holds the token in its own (partitioned) `localStorage` and sends it as `Authorization` through `apiFetch` (`credentials: "omit"`) and the better-auth client (`fetchOptions.auth`). Outside the frame the cookie is used as today. That's the one mode difference, kept to `lib/auth-transport.ts`. Every link site uses signed links in **every** mode, so there is one code path for images and downloads (**P**: never embedded-only).
+- Inside the frame, apps/web holds the token in memory and sends it as `Authorization` through `apiFetch` (`credentials: "omit"`) and the better-auth client (`fetchOptions.auth`). Outside the frame the cookie is used as today. That's the one mode difference, kept to `lib/auth-transport.ts`. The **shell's registry is the token's source of truth**: the frame gets the token from the shell at every boot (§7.1). It mirrors it to its partitioned `localStorage` only as a cache, with every storage access in `try/catch`. The check showed that with the legacy "block third-party cookies" setting, frame `localStorage`/`sessionStorage` **throw**, and WebKitGTK's frame storage didn't survive a browser restart. Every link site uses signed links in **every** mode, so there is one code path for images and downloads (**P**: never embedded-only).
 - Logging: the request logger redacts `sig` (`redact.ts`). Served files send `Referrer-Policy: no-referrer`. Avatars drop `immutable` in favour of `private, max-age=60`.
 
 **Measured (the T-20 frame check, 2026-12-16, Chromium 1255 with third-party cookies blocked and Playwright WebKitGTK, with the §8.3 iframe markup).**
@@ -174,9 +174,9 @@ The design's "Open in the Brownie app" lands a person in the app without a secon
 **Frame → shell.**
 | type | payload | shell does |
 |---|---|---|
-| `ready` | `{ signedIn: boolean, contract: { version, min } }` | sends `shell-state`; if `!signedIn` and it holds a token, sends `token` |
-| `signed-in` | `{ token: string }` | stores the token for this workspace; ends the trust bar; may show the notify strip |
-| `signed-out` | `{}` | drops this workspace's token; unsubscribes its push; shows the trust bar "Signed out of …" |
+| `ready` | `{ contract: { version, min } }` | sends `token` (if it holds one for this workspace) and **then** `shell-state`, in that order |
+| `signed-in` | `{ token: string }` | stores the token for this workspace; ends the trust bar; may show the notify strip. Also sent after every boot whose session check succeeded (idempotent) |
+| `signed-out` | `{}` | drops this workspace's token; unsubscribes its push; shows the trust bar "Signed out of …". Also sent after a boot whose session check failed (no token, or an expired one) |
 | `route` | `{ path: string }` (path + search + hash, server-relative, without the embed parameter) | mirrors to `/w/<host><path>` with `history.replaceState` |
 | `title` | `{ title: string }` (at most 200 characters) | the window title: "(badge) title" (design §7.1) |
 | `unread` | `{ count: number }` (an integer ≥ 0) | updates the tile and badge |
@@ -185,17 +185,21 @@ The design's "Open in the Brownie app" lands a person in the app without a secon
 | `open-notifications` | `{}` | opens the shell's Notifications sheet |
 | `key` | `{ key: "1" … "9" }` | switches to the nth workspace (installed app only) |
 
+**Boot order (from the frame check).** Messages from one window arrive in order, so the frame knows it has received any `token` once `shell-state` arrives.
+
 **Shell → frame.**
 | type | payload | frame does |
 |---|---|---|
 | `shell-state` | `{ theme: "light" \| "dark", insets: { top, right, bottom, left }, visible: boolean, othersUnread: number, notifications: "on" \| "off" \| "blocked" \| "install-first" \| "unsupported", installed: boolean, shortcuts: boolean }` | turns on embedded mode at the first one; applies them; sent again whenever any field changes |
 | `token` | `{ token: string }` | stores it and signs in |
-| `navigate` | `{ path: string }` | routes in-app to `path` |
+| `navigate` | `{ path: string }` | routes in-app to `path`. Only for jumps that start in the shell (a deep link or notification click for a live frame); the frame's own navigations never echo back |
 | `sign-out` | `{}` | signs out (the server call), clears its token, then posts `signed-out` |
 
 `visible` folds the agreed `visibility` message into `shell-state`. The frame's presence (§7.2) uses `document.visibilityState === "visible" && shellState.visible` (**P**, A6). The shell sends `visible: false` to every frame whenever it is hidden itself, and `true` only to the frame on screen. `shortcuts` says whether ⌘1–9 are the app's (the installed app), so the frame knows whether to forward `key` and show the shortcuts row.
 
 ### 5.5 The frame URL (P, A12)
+
+**History (measured).** Mirroring the frame's route with `pushState` in the shell is broken: both pushes land in the joint history, giving two entries per navigation, so Back flip-flops. `replaceState`-only mirroring works in Chromium and WebKit: native Back and Forward walk the frame's own entries, the shell URL follows `/w/<host>/<path>`, and reload and deep links restore. So the shell never `pushState`s for a frame navigation. Its one push is a workspace switch.
 
 One function in the shell, `frameUrl(host, path)`: `new URL(path, "https://" + host)`, then assert that `url.origin === "https://" + host` (so `//evil`, `https:…` and the like throw), then set `embed=<shell origin>` and `v=<negotiated version>` (§5.1). The frame uses that `v` for every message from the first `ready` on, and refuses embedded mode (behaving as in its own tab, posting nothing) if it isn't within its own `[min, version]`, so the handshake never depends on a message both sides can read (**TL**, from the builder check). Deep links, `route`, `navigate`, notification clicks and the add flow all go through it, or through its inverse `shellPath(host, url)`, which strips `embed` and `v`. One function also canonicalizes hosts (**P**, A10): lowercase, IDN to punycode, drop `:443`, no path, no trailing dot; anything else is refused with the design's check-2 message.
 
@@ -208,7 +212,9 @@ A workspace is identified by its **host** (`host[:port]`, canonical, §5.5), in 
 ### 7.1 Entering it
 - The frame URL carries `embed=<shell origin>`. On load, apps/web enters **embedded candidate** mode when `window.parent !== window` and `embed` is present, and the origin is in the server's client origins, which the app reads from `/api/shell` (`apps.origins`, one source). Where `location.ancestorOrigins` exists (Chromium, WebKit), `ancestorOrigins[0]` must equal it too. frame-ancestors (§4.3) already limits who can frame at all.
 - A candidate posts `ready` to `window.parent` with `targetOrigin = shellOrigin`, and becomes **embedded** only on the first valid `shell-state`. Until then, and forever when framed by anything else, it behaves exactly as in its own tab (design §8).
-- The shell origin is kept in `sessionStorage`, so an in-frame reload stays embedded.
+- **No signed-out first paint:** a candidate holds its first session check (`GET /api/me`) until the first `shell-state`, so a `token` the shell sent first is used, and it never flashes its sign-in page. With no `shell-state` within 3 s, it gives up embedded mode and boots as in its own tab. After the check it posts `signed-in {token}` or `signed-out` (§5.4).
+- The shell origin is kept in `sessionStorage` (inside `try/catch`; when storage throws, an in-frame reload falls back to the URL's `embed`, which the shell always sets), so an in-frame reload stays embedded.
+- Measured limits of a cross-origin frame: it can't ask for notification permission (denied at once in both engines), so the shell asks (design §7.2). `autofocus` is ignored, so nothing may depend on it. It must not register the server's `sw.js`.
 - One module, `lib/embedded.ts`, owns: the state (`useEmbedded()`), the message bus (send, receive, the checks of §5.4) and the derived values (theme, insets, visibility). Components read it; none talk to `postMessage` directly.
 
 ### 7.2 What changes (design §8 in full; CPO)
@@ -237,14 +243,14 @@ IndexedDB, database `brownie-shell`, store `workspaces` keyed by host: `{ host, 
 ### 8.3 The frame element (P, A13 and A20, 4/5; pending the check)
 ```html
 <iframe src="{frameUrl}" title="{team name}"
-  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-storage-access-by-user-activation"
+  sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals"
   allow="clipboard-read; clipboard-write; fullscreen"
   referrerpolicy="no-referrer"></iframe>
 ```
-The frame is cross-origin to the shell, so the sandbox is enforced: the frame can't navigate the top (no top-navigation flags), so a hostile server can't replace the app with a look-alike shell page. Isolation of storage and DOM comes from the origins. If the check shows a flag breaks something, the narrowest flag that fixes it is added (for example `allow-top-navigation-by-user-activation`, never the plain flag). The sandbox attribute is never removed. If no narrow flag fixes it, it goes to Or through the CTO (**P**). No camera or microphone until a feature needs them.
+The frame is cross-origin to the shell, so the sandbox is enforced: the frame can't navigate the top (no top-navigation flags), so a hostile server can't replace the app with a look-alike shell page. Isolation of storage and DOM comes from the origins. **Measured (drop-one test):** needed are `allow-scripts`, `allow-same-origin`, `allow-popups` and `allow-downloads`, plus `allow="clipboard-write; fullscreen"`. `allow-popups-to-escape-sandbox` stays for real providers' pages. `allow-modals` stays because the web app's leave guards use `window.confirm` (the check didn't exercise them). `allow-forms` and `allow-storage-access-by-user-activation` weren't needed, so they're dropped (narrowest set). `clipboard-read` stays in `allow`: the browser view's Paste button reads the clipboard, which works in Chromium. In WebKit it's refused, and the button falls back to its paste field, as it does today. If something later needs a flag, the narrowest flag that fixes it is added (for example `allow-top-navigation-by-user-activation`, never the plain flag). The sandbox attribute is never removed. If no narrow flag fixes it, it goes to Or through the CTO (**P**). No camera or microphone until a feature needs them.
 
 ### 8.4 Frames kept alive (design §2.3; P, A6 and A19)
-Up to `LIVE_FRAMES = 5` frames stay loaded; the least recently used beyond that is unloaded and reopens at its last path. The constant cites the check's per-frame memory measurement and is lowered if that says so (pending). An unloaded frame posts nothing; its unread comes from polling and push.
+Up to `LIVE_FRAMES` frames stay loaded: **5 on desktop, 3 on a phone** (a coarse pointer or a viewport under 768px). The least recently used beyond that is unloaded and reopens at its last path. Measured: about 45 MB per extra live frame (Chromium PSS, idle Inbox, each in its own renderer), 588 MB for five. The constants cite it. An unloaded frame posts nothing; its unread comes from polling and push.
 
 ### 8.5 Unread and badge
 Live frames post `unread`. Workspaces with **no live frame** are polled with `GET /api/shell/unread` every 60 s while the shell is visible, and on focus (**P**, A8). Pushes also carry `unread` (§9.2). Badge = the sum over workspaces that notify (not muted) (**CPO**). It's set with `navigator.setAppBadge` by the page and by the workers, and the window title's "(n)" uses it too.
@@ -268,6 +274,7 @@ Permissions-Policy: camera=(), microphone=(), geolocation=()
 
 ### 9.1 Workers and subscriptions (Or; P, A14)
 - One worker script, `/sw.js?v=<build>` (at the root, so its maximum scope already covers every `/w/<host>/`), registered once per workspace with scope `/w/<host>/`, and once at `/` (**TL**, from the builder check). Static hosting then needs no per-host files. Every registration runs the same code and reads its host from its own scope. All of them cache the shell's build for an offline launch: network-first for navigations, falling back to the cached `index.html`, so the installed app opens offline and shows the design's offline states. Only the per-workspace registrations subscribe to push. The push logic (show, dismiss, badge, click) moves out of `apps/web/public/sw.js` into a shared module, `packages/shared/src/push-worker/` (plain JS-compatible TS, built into both the server's `sw.js`, which becomes a build output rather than a file in `public/`, and the shell's worker). It is parametrized by the base path, the API base and how to get the token (the cookie for the server's own, IndexedDB for the shell's), so there is one implementation.
+- Pages outside a registration's scope must wait on `registration.active` (or its `statechange`), never `navigator.serviceWorker.ready`, which never resolves outside the page's own scope (measured).
 - Subscribing: with the permission granted (the design's single ask, §7.2), the shell's worker registration for that host calls `pushManager.subscribe({ applicationServerKey: discovery.push.key })`, then `POST /api/push/subscriptions` with the bearer. It stores the returned `id`. Safari needs `subscribe` as the first call in the tap (T-19): the Turn on handler subscribes the current workspace first, then the others.
 - **Mute** = `DELETE /api/push/subscriptions/:id` plus `subscription.unsubscribe()`; **unmute** subscribes again (design §7.3). **Removing a workspace** unsubscribes, deletes the subscription, unregisters that worker and signs out (**P**, A14).
 - Isolation: each server only ever receives its own workspace's subscription (T-19's finding that VAPID binding isn't enforced).

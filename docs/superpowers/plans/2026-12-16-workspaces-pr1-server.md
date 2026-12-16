@@ -119,7 +119,7 @@ export DB="postgres://postgres:postgres@127.0.0.1:<PGPORT>/postgres"
 - `shellUnreadSchema = { count: int ≥ 0 }`
 - `shellClaimBodySchema = { code: string(1..200) }`, `shellClaimResponseSchema = { token: string, user: { name: string, email: string } }` (spec §5.2). Defined now; the routes land in PR3.
 - `frameToShellSchema`: a discriminated union on `type`:
-  - `ready {signedIn: boolean, contract: {version, min}}`
+  - `ready {contract: {version, min}}` (no `signedIn`: the frame can't know before the handshake. The shell answers with `token`, if held, then `shell-state`, in that order. Comment this on the schemas.)
   - `signed-in {token: string(1..512)}`
   - `signed-out {}`
   - `route {path}`
@@ -410,7 +410,8 @@ Copy (design §9.1, §11):
   - "not framed → not embedded, nothing posted".
   - "an embed origin the server doesn't allow → nothing posted, not embedded" (spec T3's crossing test, framed).
   - `postTokenToOpener(token, embed)` (spec §7.3, review finding A): posts `signed-in {token}` to `window.opener` with `targetOrigin = embed` **only** when `embed` passes the same allowed-origin check as the frame (one function, shared with the embed check). No popup provider uses it yet; any future one must. Tests: "a popup whose embed isn't an allowed origin posts nothing" (spec T3's crossing test, popup) and "a popup with an allowed embed posts signed-in to exactly that origin" (a fake `window.opener` records `postMessage` calls and their `targetOrigin`).
-  - "an allowed embed origin posts ready to exactly that origin": `targetOrigin === "https://web.usebrownie.co"`, and `data` is `{brownie:"shell",v:1,type:"ready",signedIn,contract}`.
+  - "an allowed embed origin posts ready to exactly that origin": `targetOrigin === "https://web.usebrownie.co"`, and `data` is `{brownie:"shell",v:1,type:"ready",contract}`.
+  - "storage that throws doesn't break embedded mode": a fake `sessionStorage`/`localStorage` whose methods throw (the legacy third-party-cookie block, measured) → still embedded via the URL's `embed`, and the token is kept in memory.
   - "ancestorOrigins that disagree with embed → not embedded".
   - "a version outside the server's range → not embedded".
   - "embedded only after a valid shell-state": `state()` is null after `ready`, then non-null after a `shell-state` event.
@@ -425,7 +426,7 @@ Copy (design §9.1, §11):
 ### Task 12: Booting embedded mode, and what the frame reports
 
 **Files:**
-- Modify: `apps/web/src/main.tsx`: `bootEmbedded()` before render. It reads the candidate, fetches discovery (Task 9's query client: `queryClient.fetchQuery(teamIdentityQueryOptions)`), and calls `startEmbedded`. The app renders without waiting for it.
+- Modify: `apps/web/src/main.tsx`: `bootEmbedded()` before render. It reads the candidate, fetches discovery (Task 9's query client: `queryClient.fetchQuery(teamIdentityQueryOptions)`), and calls `startEmbedded`. The app renders without waiting for it, **but a candidate's first session check (`GET /api/me`, the `_app` guard) waits for the first `shell-state`, or 3 s, so a `token` the shell sent first is used, and no signed-out page flashes** (spec §7.1, measured first-paint race). After the timeout it boots as in its own tab.
 - Modify: `apps/web/src/lib/service-worker.ts`: `registerServiceWorker()` returns early when `readEmbedCandidate(...)` is non-null (no worker and no offline page in a frame)
 - Modify: `apps/web/src/lib/visibility-report.ts`:
   - `reportVisibility(conn, view, isVisible = defaultVisible, subscribeVisible?)`
@@ -436,12 +437,14 @@ Copy (design §9.1, §11):
   - `routes/sign-in.tsx:60` and `routes/sign-up.tsx:129`: when embedded, take `set-auth-token` from the response (better-auth client `fetchOptions.onSuccess: (ctx) => ctx.response.headers.get("set-auth-token")`) and send `signed-in {token}`
   - `app-sidebar.tsx` `signOut()`: when embedded, send `signed-out` after the server call
   - on a `sign-out` message: run the same `signOut()`
-  - `ready.signedIn` is whether `GET /api/me` succeeded at boot
+  - after the held session check: success → `signed-in {token}` (idempotent), failure → `signed-out` (spec §5.4)
 - Test: `apps/web/src/lib/visibility-report.test.ts`, `apps/web/src/routes/sign-in.test.tsx` (create, or extend the closest existing auth test)
 
 - [ ] **Step 1: Write the failing tests.**
   - "a frame the shell hides reports not visible, even when the document is visible": `isVisible` returns false, and the socket send records `visible: false`.
   - "a shell visibility change re-reports at once": fire the subscribe callback → a second send.
+  - "a candidate doesn't check its session before the handshake": with a parent stub that answers `ready` with `token` then `shell-state`, the first `/api/me` request carries `Authorization: Bearer <that token>`, and no sign-in page renders before it.
+  - "a candidate that never hears from the shell boots as in its own tab after 3 s" (fake timers).
   - "an embedded sign-in hands the token to the shell": mock the sign-in response with `set-auth-token: tok` → the parent stub got `signed-in {token:"tok"}` with the shell origin.
   - "a sign-in in its own tab posts nothing".
 - [ ] **Step 2: Run** `DATABASE_URL=$DB pnpm vitest run apps/web/src/lib/visibility-report.test.ts apps/web/src/routes/sign-in.test.tsx` → FAIL.

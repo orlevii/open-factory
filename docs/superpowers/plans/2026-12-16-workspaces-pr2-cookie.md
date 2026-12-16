@@ -114,7 +114,7 @@ export DB="postgres://postgres:postgres@127.0.0.1:<PGPORT>/postgres"   # your ow
 - Create: `apps/web/src/lib/auth-transport.ts`, the one place that knows the mode:
   - `authHeaders(): Record<string, string>`: `{ authorization: "Bearer …" }` when embedded with a stored token, else `{}`
   - `fetchCredentials(): RequestCredentials`: `"omit"` when embedded, else `"same-origin"`
-  - the token is stored in `localStorage` key `bwn-frame-token` (partitioned by the browser)
+  - the token lives **in memory** (set by the shell's `token` message at every boot, spec §7.1). It's mirrored to `localStorage` key `bwn-frame-token` only as a cache, with every access in `try/catch`: frame storage throws under the legacy third-party-cookie block (measured). The shell's registry is the source of truth.
   - `setFrameToken(t: string | null)`
 - Modify: `packages/shared/src/api-fetch.ts`: an injectable config (`configureApiFetch({ headers: () => Record<string,string>, credentials: () => RequestCredentials })`) so apps/web supplies `auth-transport` (T-19 did this; read its branch's diff of this file).
 - Modify: `apps/web/src/lib/auth-client.ts`: `createAuthClient({ basePath, fetchOptions: { auth: { type: "Bearer", token: () => frameTokenOrUndefined() }, credentials } })`. Check the option names in better-auth's client types.
@@ -151,7 +151,7 @@ export DB="postgres://postgres:postgres@127.0.0.1:<PGPORT>/postgres"   # your ow
 ### Task B4: Cross-site browser check, and the PR
 
 - [ ] **Step 1: A cross-site setup.** You need two different **sites**, not just ports: use `localhost` for the server and `127.0.0.1` for the host page (different sites for cookie purposes). Run the server with `BROWNIE_CLIENT_ORIGINS=http://127.0.0.1:<HOSTPORT>` (allowed outside production) and the PR1b Task 14 host page.
-- [ ] **Step 2:** In Chromium with third-party cookies blocked, and in WebKit: sign in inside the frame; avatar, attachment open/download, workspace image and download, skill raw file, upload, `/api/ws` and the viewport socket all work; a reload keeps the session (partitioned localStorage). Note that WebKit evicts partitioned storage after 7 days without interaction: the shell's `token` message covers that (spec D7). Record a results table in the PR.
+- [ ] **Step 2:** In Chromium with third-party cookies blocked, and in WebKit: sign in inside the frame; avatar, attachment open/download, workspace image and download, skill raw file, upload, `/api/ws` and the viewport socket all work; a reload keeps the session (the shell hands the token again at boot). Note that WebKit evicts partitioned storage after 7 days without interaction: the shell's `token` message covers that (spec D7). Record a results table in the PR.
 - [ ] **Step 3:** Screenshots to `/tmp/<you>/`, attached. Scoped typecheck and lint, push, open a draft PR with base `feat/workspaces-embedded`, titled `feat: signed links replace the cookie at browser-loaded URLs (T-20 PR2)`. Report to the tech lead with the line count.
 
 ## Self-review notes

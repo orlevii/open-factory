@@ -53,6 +53,7 @@
   - A shell with 2 or more workspaces makes sure every title has a prefix, adding `"<workspace name> · "` when the server sent none.
   - When two workspaces share a name, the prefix becomes `"<name> (<host>) · "`.
 - **The worker script** is one URL, `/sw.js?v=<build id>`, served `no-store`. Workspace registrations use scope `/w/<host>/`; the app registration uses `/`.
+- **Measured gotcha (frame check, push A):** a page outside a registration's scope must wait on that registration's `active` worker (`registration.active`, or `installing`/`waiting` → `statechange` to `activated`), **never** `navigator.serviceWorker.ready`, which never resolves for a page outside the scope. The check also confirmed: two VAPID keys under `/w/a/` and `/w/b/` in one origin, the right worker per push, shared IndexedDB sums, and server A pushing to B's endpoint gets 404.
 
 ## Review Focus
 

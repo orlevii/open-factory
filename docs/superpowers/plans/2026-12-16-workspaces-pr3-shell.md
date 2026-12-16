@@ -47,7 +47,7 @@
 - **The contract** is `SHELL_CONTRACT_VERSION = 1` from `@brownie/shared`. The shell never defines a message or response shape itself; it parses with the shared schemas.
 - **Workspace record** (spec §8.2), exactly: `{ host, origin, name, iconUrl, order, muted, token: string | null, pushSubscriptionId: string | null, contract: { version, min }, lastPath, lastSeen }`.
 - **The iframe attributes** are exactly spec §8.3. The sandbox is never removed. A break gets the narrowest added flag, or goes to the TL.
-- **Live frames:** `LIVE_FRAMES = 5`, one constant in `apps/shell/src/lib/limits.ts`, with a comment citing the frame check's per-frame memory measurement (fill in from the check's results, which the TL forwards).
+- **Live frames:** `LIVE_FRAMES_DESKTOP = 5`, `LIVE_FRAMES_PHONE = 3` (a coarse pointer or a viewport under 768px), in `apps/shell/src/lib/limits.ts`, with a comment citing the frame check: about 45 MB per extra live frame (Chromium PSS, idle Inbox), 588 MB for five (`docs/spikes/2026-12-16-workspaces-frame.md`).
 - **Copy:** exactly design §11. Check 6 and the Not allowed state use "An admin can allow web.usebrownie.co in the server's configuration." (CPO ruling, spec §8.1). Strings live in `apps/shell/src/copy.ts`.
 - **No `localStorage` for workspace data:** IndexedDB only. One exception: the theme preference key `bwn-shell-theme`, which the pre-paint script must read synchronously. It isn't sensitive.
 - **Production CSP** (spec §8.7, plus A21): `style-src 'self' 'unsafe-inline'`. `script-src 'self'`, never with `unsafe-*`. No inline `<script>` in `index.html`.
@@ -229,8 +229,8 @@
 
 **Interfaces:**
 - Produces:
-  - `LIVE_FRAMES = 5`.
-  - `touchLru(live: readonly string[], host: string, cap = LIVE_FRAMES): { live: string[]; evicted: string[] }` (most recent first).
+  - `liveFrameCap(): number` (5 desktop, 3 phone, from `limits.ts`).
+  - `touchLru(live: readonly string[], host: string, cap = liveFrameCap()): { live: string[]; evicted: string[] }` (most recent first).
   - `WorkspacesProvider` exposes `use(WorkspacesContext)` as `{ state: { workspaces: Workspace[]; current: string | null; live: string[]; status: Record<string, WorkspaceStatus>; unread: Record<string, number>; titles: Record<string, string> }, actions: { open(host, path?): void; add(result, token?): Promise<void>; remove(host): Promise<void>; signOut(host): Promise<void>; move(host, delta: -1 | 1): Promise<void>; setMuted(host, muted): Promise<void> }, meta: { shellOrigin: string } }` (composition pattern: state / actions / meta).
   - `type WorkspaceStatus = "loading" | "ready" | "pending-add" | "signed-out" | "unreachable" | "too-old" | "not-allowed" | "needs-newer-app"`.
   - `<WorkspaceFrame host origin v initialPath hidden />` renders exactly the spec §8.3 iframe (`title` = the workspace name). Its `src` is computed **once** at mount from `initialPath`, never from later URL changes.
@@ -257,8 +257,8 @@
 **Interfaces:**
 - Produces:
   - `onFrameMessage(ws: Workspace, m: FrameToShellMessage, io: { bus: FrameBus; store: Store; setStatus; signOutRemote(origin, token): Promise<void> }): Promise<void>`:
-    - `ready {signedIn:false}` with a token in the store → post `token`. Without one → status `signed-out` (the trust bar shows over the frame's own page).
-    - `ready {signedIn:true}` → `ready`.
+    - `ready` → post `token` if the store holds one for this workspace, **then** `shell-state`, always in that order (spec §5.4, boot order). Status stays `loading` until the frame reports.
+    - `signed-in {token}` after boot (idempotent) → status `ready`. `signed-out` after boot → drop the token, status `signed-out` (the trust bar shows over the frame's own page).
     - `signed-in {token}` → store it, status `ready`, end the trust bar.
     - `signed-out` → drop the token, status `signed-out`.
     - `title`, `unread` (clamp to an integer 0..1e6) and `route` → the provider.
@@ -270,8 +270,9 @@
   - `remove(host)` and `signOut(host)` call `POST <origin>/api/auth/sign-out` with the bearer (`credentials: "omit"`). `signOut` first posts `sign-out` to a live frame.
 
 - [ ] **Step 1: Write the failing tests:**
-  - "a frame that lost its storage gets the token back": `ready {signedIn:false}` with a stored token → `bus.post` called with `{type:"token", token}`.
-  - "a token is never sent to a frame that signed out": after `signed-out`, a following `ready {signedIn:false}` posts nothing.
+  - "the token goes before shell-state": `ready` with a stored token → `bus.post` calls are `token` then `shell-state`, in that order.
+  - "a token is never sent to a frame that signed out": after `signed-out`, a following `ready` posts only `shell-state`.
+  - "an expired token is dropped when the frame reports signed-out after boot".
   - "removing a workspace signs its session out on the server": a fake fetch receives `POST https://a.example/api/auth/sign-out` with `authorization: Bearer t`.
   - "hidden shell tells every frame it is not visible".
   - "a sign-in popup's token reaches only its own workspace": a `signed-in` from the popup window of a.example stores a.example's token and posts `token` to a.example's frame only. The same message from b.example's origin, or from a window that isn't the popup, is dropped.
@@ -415,7 +416,7 @@
 **Files:** Modify `apps/shell/src/routes/add.tsx`, `apps/shell/src/workspaces/provider.tsx`. Test `apps/shell/src/features/add/claim.test.tsx`.
 
 **Interfaces:**
-- On `/add` load with `#code=<code>`: read the code, then immediately `history.replaceState(null, "", location.pathname + location.search)`. Run the checks for `?server=`. On success, `claimCode(origin, code)`. On 200, `add(result, token)`, open the workspace (the frame's `ready {signedIn:false}` gets `token`), and show the toast "Added <team name> · signed in as <user.name> (<user.email>)." (CPO, the T13 guard; the shell's sonner toaster). On `code_invalid`, add without a token (the frame shows its sign-in under the trust bar).
+- On `/add` load with `#code=<code>`: read the code, then immediately `history.replaceState(null, "", location.pathname + location.search)`. Run the checks for `?server=`. On success, `claimCode(origin, code)`. On 200, `add(result, token)`, open the workspace (the frame's `ready` gets `token`), and show the toast "Added <team name> · signed in as <user.name> (<user.email>)." (CPO, the T13 guard; the shell's sonner toaster). On `code_invalid`, add without a token (the frame shows its sign-in under the trust bar).
 
 - [ ] **Step 1: Write the failing tests:**
   - "the code leaves the address bar before it is claimed": in the fake fetch for claim, assert `location.hash === ""`.

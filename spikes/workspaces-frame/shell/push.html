@@ -1,0 +1,31 @@
+<!doctype html><meta charset=utf-8><title>push test</title><pre id=log></pre>
+<script>
+const SERVERS = { a: "https://a.localhost:3221", b: "https://b.localhost:3222" };
+const log = (...a) => { document.getElementById("log").textContent += a.join(" ") + "\n"; };
+window.__push = { got: [], tokens: {} };
+navigator.serviceWorker.addEventListener("message", (e) => window.__push.got.push(e.data));
+const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+window.signIn = async (id) => {
+  const r = await fetch(`${SERVERS[id]}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "oauth@example.com", password: "password-123" }) });
+  window.__push.tokens[id] = r.headers.get("set-auth-token") ?? (await r.json()).token;
+};
+const api = (id, path, init = {}) => fetch(`${SERVERS[id]}${path}`, { ...init, headers: { authorization: `Bearer ${window.__push.tokens[id]}`, "content-type": "application/json" } });
+// subscribe is the FIRST async call of the handler (Safari lesson): key + registration are prepared beforehand
+window.prepare = async (id) => {
+  const key = (await (await api(id, "/api/push/key")).json()).publicKey;
+  const reg = await navigator.serviceWorker.register(`/w/${id}/sw.js`, { scope: `/w/${id}/` });
+  // not `serviceWorker.ready`: it waits for a worker controlling THIS page, and this page is outside the scope
+  while (!reg.active) await new Promise((r) => setTimeout(r, 100));
+  window.__push["prep-" + id] = { key, reg };
+};
+window.enable = async (id) => {
+  const { key, reg } = window.__push["prep-" + id];
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });
+  const j = sub.toJSON();
+  const r = await api(id, "/api/push/subscriptions", { method: "POST", body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, deviceName: "shell " + id, timeZone: "UTC" }) });
+  return { status: r.status, host: new URL(j.endpoint).host, endpoint: j.endpoint, keyHead: Array.from(new Uint8Array(sub.options.applicationServerKey).slice(0, 6)) };
+};
+window.sendTest = async (id, endpoint) => (await api(id, "/api/push/test", { method: "POST", body: JSON.stringify({ endpoint }) })).status;
+window.regs = async () => (await navigator.serviceWorker.getRegistrations()).map((r) => r.scope);
+window.badge = () => new Promise((res) => { const r = indexedDB.open("spike-badge", 1); r.onsuccess = () => { const s = r.result.transaction("n").objectStore("n"); const o = {}; const c = s.openCursor(); c.onsuccess = () => { const cur = c.result; if (cur) { o[cur.key] = cur.value; cur.continue(); } else res(o); }; }; r.onupgradeneeded = () => res({}); });
+</script>

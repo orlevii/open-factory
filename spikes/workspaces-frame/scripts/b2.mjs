@@ -10,7 +10,7 @@ await t.setContent(`<iframe id=f src="https://oidc.localhost:3224/authorize?redi
 await sleep(2500);
 out("provider framed directly", await Promise.all(t.frames().map(async (f) => ({ url: f.url().slice(0, 50), text: await f.evaluate(() => document.body?.innerText.slice(0, 40)).catch(() => "(no access)") }))));
 await t.close();
-await page.goto(`${SHELL}/w/a/`);
+await page.goto(`${SHELL}/w/a/${process.env.SBX ? "?sandbox=" + encodeURIComponent(process.env.SBX) : ""}`);
 const fr = await until(() => { const f = frameOf(page); return f?.url().includes("/sign-in") && f; }, 20000, "sign-in");
 const [pop] = await Promise.all([ctx.waitForEvent("page", { timeout: 10000 }), fr.click('[data-testid="oauth-popup"]')]);
 await pop.waitForLoadState();

@@ -1,10 +1,11 @@
 // Test shell for the T-20 frame check. URL: /w/<id>/<path>; ?allow=...&sandbox=...&auth=cookie|token&embedx=0 tune the frame.
-const SERVERS = { a: "https://a.localhost:3221", b: "https://b.localhost:3222" };
+const SERVERS = { a: "https://a.localhost:3221", b: "https://b.localhost:3222", c: "https://c.localhost:3221", d: "https://d.localhost:3221", e: "https://e.localhost:3221", f: "https://f.localhost:3221" };
 const V = 1;
+if (location.pathname === "/mem") throw new Error("mem page: no frame (the script adds its own)");
 window.__log = [];
 const log = (m) => { window.__log.push(m); };
 const q = new URLSearchParams(location.search);
-const m = /^\/w\/([ab])(\/.*)?$/.exec(location.pathname);
+const m = /^\/w\/([a-f])(\/.*)?$/.exec(location.pathname);
 const id = m ? m[1] : q.get("ws") || "a";
 const server = SERVERS[id];
 const inner = ((m && m[2]) || q.get("path") || "/") + (m ? location.search.replace(/[?&](auth|plain|sandbox|allow)=[^&]*/g, "").replace(/^&/, "?") : "");
@@ -42,7 +43,7 @@ addEventListener("message", (e) => {
 });
 document.getElementById("back").onclick = () => history.back();
 if (q.get("mirror") !== "replace") addEventListener("popstate", () => {
-  const mm = /^\/w\/[ab](\/.*)?$/.exec(location.pathname);
+  const mm = /^\/w\/[a-f](\/.*)?$/.exec(location.pathname);
   mirrored = location.pathname;
   f.contentWindow.postMessage({ brownie: V, type: "navigate", path: (mm && mm[1]) || "/" }, server);
 });

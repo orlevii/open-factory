@@ -15,7 +15,7 @@ http
       "cache-control": "no-store",
       "service-worker-allowed": "/",
       // the shell's own policy: it may frame only the workspaces' servers
-      "content-security-policy": "frame-src https://a.localhost:3221 https://b.localhost:3222",
+      "content-security-policy": "frame-src https://*.localhost:3221 https://b.localhost:3222",
     });
     fs.createReadStream(f).pipe(res);
   })

@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: start-server.sh a|b [chips]   (throwaway scratch; clean env, own ports)
 x=$1; T=/tmp/dev-ws-check
-if [ "$x" = a ]; then PORT=3221; BP=13221; AP=3231; DB=5520; ORIG="https://shell.localhost:3223,https://other.localhost:3223"; else PORT=3222; BP=13222; AP=3232; DB=5521; ORIG="https://shell.localhost:3223"; fi
+if [ "$x" = a ]; then PORT=3221; BP=13221; AP=3231; DB=5520; ORIG="https://shell.localhost:3223,https://other.localhost:3223,https://c.localhost:3221,https://d.localhost:3221,https://e.localhost:3221,https://f.localhost:3221"; else PORT=3222; BP=13222; AP=3232; DB=5521; ORIG="https://shell.localhost:3223"; fi
 cd /home/ubuntu/projects/open-factory/.worktrees/workspaces-check/apps/server || exit 1
 chips=""; [ "$2" = chips ] && chips="SPIKE_CHIPS=1"
 echo $$ > $T/pids/server-$x.pid

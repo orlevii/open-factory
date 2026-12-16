@@ -16,6 +16,7 @@ import {
   shellToFrameSchema,
 } from "@brownie/shared";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { frameToken, setFrameEmbedded, setFrameToken } from "./auth-transport";
 
 /** sessionStorage key for the candidate (`{ shellOrigin, v }`), so an in-frame reload stays embedded. */
 export const EMBED_STORAGE_KEY = "bwn-embed";
@@ -38,9 +39,6 @@ export interface EmbeddedController {
   on<T extends ShellToFrame["type"]>(type: T, handler: (msg: ShellMessage<T>) => void): () => void;
   /** Null until the first valid `shell-state`. */
   state(): ShellState | null;
-  /** The session token, held in memory only: the shell's `token`, or one set after a sign-in in the frame. */
-  token(): string | null;
-  setToken(token: string | null): void;
   /** Called when the state changes. */
   subscribe(fn: () => void): () => void;
   /** Stops listening (giving up embedded mode). */
@@ -146,7 +144,6 @@ export function startEmbedded(
   const { shellOrigin, v } = c;
   const parent = win.parent;
   let state: ShellState | null = null;
-  let token: string | null = null;
   const listeners = new Set<() => void>();
   const handlers = new Map<ShellToFrame["type"], Set<(msg: ShellToFrame) => void>>();
 
@@ -162,7 +159,8 @@ export function startEmbedded(
       state = next;
       for (const l of listeners) l();
     } else if (msg.type === "token") {
-      token = msg.token;
+      // The frame's requests carry it from now on (lib/auth-transport.ts).
+      setFrameToken(msg.token);
     }
     for (const h of handlers.get(msg.type) ?? []) h(msg);
   };
@@ -185,10 +183,6 @@ export function startEmbedded(
       return () => set.delete(h);
     },
     state: () => state,
-    token: () => token,
-    setToken(next) {
-      token = next;
-    },
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -246,6 +240,8 @@ let offCurrent: (() => void) | null = null;
 const moduleListeners = new Set<() => void>();
 
 function notifyModule() {
+  // Embedded from the first valid `shell-state`: from then on the frame's requests use the bearer, never the cookie.
+  setFrameEmbedded(current?.state() != null);
   for (const l of moduleListeners) l();
 }
 
@@ -260,11 +256,6 @@ export function setEmbeddedController(c: EmbeddedController | null): void {
 /** The shell's state, or null when not embedded. */
 export function embeddedState(): ShellState | null {
   return current?.state() ?? null;
-}
-
-/** The in-memory session token the frame holds, or null. */
-export function embeddedToken(): string | null {
-  return current?.token() ?? null;
 }
 
 export function subscribeEmbedded(fn: () => void): () => void {
@@ -375,20 +366,21 @@ export function sessionCheckReady(): Promise<void> {
 
 /**
  * The first session check's outcome, told to the shell once per boot when embedded: `signed-in` with the token the
- * frame holds, or `signed-out` (dropping a token the server refused).
+ * frame holds, or `signed-out` (dropping a token the server refused). Embedded, the check went with the bearer and no
+ * cookie, so a signed-in check always had a token.
  */
 export function reportSessionCheck(signedIn: boolean): void {
   if (sessionCheckReported) return;
   sessionCheckReported = true;
   const c = embeddedController();
   if (!c) return;
-  if (!signedIn) {
-    c.setToken(null);
-    c.send({ type: "signed-out" });
+  const token = frameToken();
+  if (signedIn && token) {
+    c.send({ type: "signed-in", token });
     return;
   }
-  const token = c.token();
-  if (token) c.send({ type: "signed-in", token });
+  setFrameToken(null);
+  c.send({ type: "signed-out" });
 }
 
 /**
@@ -400,14 +392,14 @@ export const handOffSignIn = {
     const token = ctx.response.headers.get("set-auth-token");
     const c = embeddedController();
     if (!token || !c) return;
-    c.setToken(token);
+    setFrameToken(token);
     c.send({ type: "signed-in", token });
   },
 };
 
 /** After a sign-out's server call: the frame drops its token and, when embedded, tells the shell. */
 export function reportSignedOut(): void {
-  current?.setToken(null);
+  setFrameToken(null);
   embeddedController()?.send({ type: "signed-out" });
 }
 

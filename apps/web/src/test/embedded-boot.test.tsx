@@ -109,6 +109,16 @@ test("after the held check fails the frame tells the shell it is signed out", as
   expect(authOfMe()).toEqual(["Bearer expired-tok", null]);
 });
 
+test("a new token from the shell is checked at once with that bearer", async () => {
+  const { api, authOfMe } = network("shell-tok");
+  const { frame } = await embeddedFrame("/inbox");
+  await screen.findByRole("heading", { level: 1, name: "Inbox" });
+  const before = authOfMe().length;
+  api.on("GET /api/me", () => json(alice.user));
+  frame.receive(env({ type: "token", token: "new-tok" }));
+  await waitFor(() => expect(authOfMe().slice(before)).toContain("Bearer new-tok"));
+});
+
 test("a candidate that never hears from the shell boots as in its own tab after 3 s", async () => {
   vi.useFakeTimers();
   const { authOfMe } = network(null);

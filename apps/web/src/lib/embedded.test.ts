@@ -1,9 +1,9 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { discovery, env, fakeFrame, SHELL, shellState } from "@/test/fake-shell";
+import { frameToken } from "./auth-transport";
 import {
   EMBED_STORAGE_KEY,
-  embeddedToken,
   postTokenToOpener,
   readEmbedCandidate,
   routePathOf,
@@ -141,7 +141,7 @@ test("storage that throws doesn't break embedded mode", () => {
   receive(env({ type: "token", token: "shell-tok" }));
   receive(env({ type: "shell-state", ...shellState }));
   expect(controller?.state()).toEqual(shellState);
-  expect(embeddedToken()).toBe("shell-tok");
+  expect(frameToken()).toBe("shell-tok");
 });
 
 test("a window whose sessionStorage can't be read still reads the URL's embed", () => {
@@ -203,7 +203,7 @@ test("a shell-state from the right origin but another window is dropped", () => 
   receive(env({ type: "shell-state", ...shellState }), SHELL, popup);
   receive(env({ type: "token", token: "popup-tok" }), SHELL, popup);
   expect(controller?.state()).toBeNull();
-  expect(controller?.token()).toBeNull();
+  expect(frameToken()).toBeNull();
 });
 
 test("a shell-state from another origin is dropped", () => {
@@ -212,7 +212,7 @@ test("a shell-state from another origin is dropped", () => {
   receive(env({ type: "shell-state", ...shellState }), "https://evil.example");
   receive(env({ type: "token", token: "evil-tok" }), "https://evil.example");
   expect(controller?.state()).toBeNull();
-  expect(controller?.token()).toBeNull();
+  expect(frameToken()).toBeNull();
 });
 
 test("a navigate from the shell reaches its handler, and nothing after unsubscribing", () => {
@@ -233,11 +233,11 @@ test("a message type this frame doesn't know, from the shell, is ignored", () =>
   const controller = startEmbedded({ shellOrigin: SHELL, v: 1 }, discovery, win);
   receive(env({ type: "shell-state", ...shellState }));
   receive(env({ type: "future", token: "future-tok", theme: "light" }));
-  expect(controller?.token()).toBeNull();
+  expect(frameToken()).toBeNull();
   expect(controller?.state()).toEqual(shellState);
   expect(types()).toEqual(["ready"]);
   receive(env({ type: "token", token: "shell-tok" }));
-  expect(controller?.token()).toBe("shell-tok");
+  expect(frameToken()).toBe("shell-tok");
 });
 
 test("after a reload the stored candidate is used", () => {

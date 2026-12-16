@@ -180,3 +180,31 @@ describe("parseShellPath", () => {
     expect(parseShellPath(pathname)).toBeNull();
   });
 });
+
+describe("the dev localhost origin", () => {
+  // Tests run as a dev build; `dev: false` is what a production build compiles to.
+  const production = { dev: false };
+
+  test("a production build refuses an http://localhost origin", () => {
+    expect(() => frameUrl("http://localhost:3226", "/inbox", embed, production)).toThrow(
+      FrameUrlError,
+    );
+    expect(() =>
+      frameUrl(
+        "https://a.example",
+        "/",
+        { shellOrigin: "http://localhost:3231", v: 1 },
+        production,
+      ),
+    ).toThrow(FrameUrlError);
+  });
+
+  test("a production build refuses a localhost:<port> workspace key", () => {
+    expect(() => shellPath("localhost:3226", "/inbox", production)).toThrow(FrameUrlError);
+    expect(parseShellPath("/w/localhost:3226/inbox", production)).toBeNull();
+    expect(parseShellPath("/w/localhost:3226/inbox")).toEqual({
+      host: "localhost:3226",
+      path: "/inbox",
+    });
+  });
+});

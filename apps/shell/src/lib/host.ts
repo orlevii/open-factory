@@ -64,8 +64,9 @@ export function canonicalHost(input: string, opts: { dev?: boolean } = {}): Host
     return { ok: false, reason: "invalid" };
 
   if (url.protocol === "http:") {
-    // Dev builds only (the app passes `import.meta.env.DEV`): a local server.
-    if (opts.dev === true && hostname === "localhost" && url.port !== "") {
+    // Dev builds only: a local server. The caller passes `import.meta.env.DEV`, and the check repeats it
+    // so a production build compiles this branch out whatever it is passed.
+    if (import.meta.env.DEV && opts.dev === true && hostname === "localhost" && url.port !== "") {
       const host = `localhost:${url.port}`;
       return { ok: true, host, origin: `http://${host}` };
     }

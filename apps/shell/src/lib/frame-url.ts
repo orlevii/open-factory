@@ -17,9 +17,18 @@ const UNSAFE = /[\u0000-\u001f\u007f\\]/;
 const LEADING_CROSSING = /^\/(?:\/|%(?:25)*(?:2f|5c))/i;
 const DEV_HOST = /^localhost:[1-9]\d{0,4}$/;
 
-// A canonical origin: https, or http for a localhost dev server (canonicalHost
-// only lets those into the store with `dev`).
-function isOrigin(value: string): boolean {
+/** `dev: false` is how a test sees a production build; nothing else passes it. */
+export type FrameUrlOptions = { dev?: boolean };
+
+// A local dev server (http://localhost:<port>) is accepted in a dev build only.
+// `import.meta.env.DEV` is `false` in a production build, so the minifier drops
+// every localhost branch below: production can't be talked into one.
+function devAllowed(opts: FrameUrlOptions): boolean {
+  return import.meta.env.DEV && opts.dev !== false;
+}
+
+// A canonical origin: https, or (dev build only) http for a localhost dev server.
+function isOrigin(value: string, dev: boolean): boolean {
   let url: URL;
   try {
     url = new URL(value);
@@ -27,18 +36,19 @@ function isOrigin(value: string): boolean {
     return false;
   }
   if (url.origin !== value) return false;
-  return url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "localhost");
+  if (url.protocol === "https:") return true;
+  return dev && url.protocol === "http:" && url.hostname === "localhost";
 }
 
-// A workspace key exactly as canonicalHost produces it (or a dev localhost:<port>).
-function isHostKey(host: string): boolean {
-  if (DEV_HOST.test(host)) return true;
+// A workspace key exactly as canonicalHost produces it (or, dev build only, localhost:<port>).
+function isHostKey(host: string, dev: boolean): boolean {
+  if (dev && DEV_HOST.test(host)) return true;
   const result = canonicalHost(host);
   return result.ok && result.host === host;
 }
 
-function originOfHost(host: string): string {
-  return DEV_HOST.test(host) ? `http://${host}` : `https://${host}`;
+function originOfHost(host: string, dev: boolean): string {
+  return dev && DEV_HOST.test(host) ? `http://${host}` : `https://${host}`;
 }
 
 function isSafePath(path: string): boolean {
@@ -63,9 +73,11 @@ export function frameUrl(
   origin: string,
   path: string,
   embed: { shellOrigin: string; v: number },
+  opts: FrameUrlOptions = {},
 ): URL {
-  if (!isOrigin(origin)) throw new FrameUrlError(`not an origin: ${JSON.stringify(origin)}`);
-  if (!isOrigin(embed.shellOrigin))
+  const dev = devAllowed(opts);
+  if (!isOrigin(origin, dev)) throw new FrameUrlError(`not an origin: ${JSON.stringify(origin)}`);
+  if (!isOrigin(embed.shellOrigin, dev))
     throw new FrameUrlError(`not an origin: ${JSON.stringify(embed.shellOrigin)}`);
   if (!Number.isInteger(embed.v) || embed.v < 1 || embed.v > SHELL_CONTRACT_VERSION) {
     throw new FrameUrlError(`not a contract version: ${embed.v}`);
@@ -101,9 +113,11 @@ function withoutEmbed(search: string): string {
 
 // The inverse of frameUrl: the shell URL `/w/<host><path>` mirroring a frame's
 // URL (or a server path), without `embed` and `v`.
-export function shellPath(host: string, url: URL | string): string {
-  if (!isHostKey(host)) throw new FrameUrlError(`not a workspace host: ${JSON.stringify(host)}`);
-  const origin = originOfHost(host);
+export function shellPath(host: string, url: URL | string, opts: FrameUrlOptions = {}): string {
+  const dev = devAllowed(opts);
+  if (!isHostKey(host, dev))
+    throw new FrameUrlError(`not a workspace host: ${JSON.stringify(host)}`);
+  const origin = originOfHost(host, dev);
   let resolved: URL;
   if (typeof url === "string") {
     if (url.startsWith("/")) {
@@ -127,11 +141,14 @@ export function shellPath(host: string, url: URL | string): string {
 const SHELL_PATH = /^\/w\/([^/]+)(\/.*)?$/;
 
 // `/w/<host>[/<path>]` → the workspace host and the server path; anything else is null.
-export function parseShellPath(pathname: string): { host: string; path: string } | null {
+export function parseShellPath(
+  pathname: string,
+  opts: FrameUrlOptions = {},
+): { host: string; path: string } | null {
   const match = SHELL_PATH.exec(pathname);
   if (match === null) return null;
   const host = match[1] ?? "";
   const path = match[2] ?? "/";
-  if (!isHostKey(host) || !isSafePath(path)) return null;
+  if (!isHostKey(host, devAllowed(opts)) || !isSafePath(path)) return null;
   return { host, path };
 }

@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { serviceWorkerPlugin } from "@brownie/shared/sw-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
@@ -11,6 +12,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     pwaIcons(),
+    serviceWorkerPlugin({ entry: "src/sw/index.ts" }),
   ],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {

@@ -1,0 +1,35 @@
+/** What a worker caches for an offline launch. */
+export type OfflineConfig =
+  /** One page (the server's own UI): shown when a navigation fails or a proxy answers 502/503/504. */
+  | { kind: "page"; cache: string; url: string }
+  /** A whole static app (the shell): its assets are served from the cache, navigations fall back to its index. */
+  | { kind: "app"; cache: string; assets: string[]; index: string };
+
+/** How a worker scope is wired: everything that differs between the server's own worker and the shell's. */
+export type WorkerEnv = {
+  /** Path prefix for click URLs: "" for a server's own worker, "/w/<host>" in the shell. */
+  base: string;
+  /** Calls the server's API (the cookie for its own worker; the shell's bearer from IndexedDB). */
+  api(path: string, init?: RequestInit): Promise<Response>;
+  offline: OfflineConfig;
+  /** The notification title to show for a payload. */
+  title(payload: { title: string; team: string }): Promise<string>;
+  /** Called with the payload's unread count, on every push. */
+  unread?(count: number): Promise<void>;
+  /** Where a click goes when its target is refused (an unset or foreign URL), as given: no base prefix. */
+  fallbackUrl?(): Promise<string>;
+  /** Whether this registration handles push (false for the shell's "/" registration). */
+  push: boolean;
+};
+
+/** What a shown notification carries, for a dismiss, a later burst and the click. */
+export type NotificationData = {
+  /** A same-origin path, without the base. */
+  url: string;
+  key: string;
+  newestId: string;
+  itemIds: string[];
+};
+
+/** A decoded push payload: an object, else empty. Fields are checked where they are read. */
+export type Payload = Record<string, unknown>;

@@ -25,45 +25,66 @@ const previewOf = (markdown: string) => {
 };
 
 /** The agent as a 16px chip (a hidden Chief of Staff as the attributed sender), the Brownie mark and name (about whom) or the human's
- *  name: the first thing on line one. */
-function Sender({ item }: { item: InboxItem }) {
+ *  name: the first thing on line one. `trailing` is what follows the sender (the kind or state word, the Urgent badge). */
+function Sender({ item, trailing }: { item: InboxItem; trailing?: ReactNode }) {
   const about = aboutOf(item);
   // Design §10.4: a form request's row starts with its requester, not the system notice that carried it.
   const requester = requesterOf(item);
-  if (requester)
-    return requester.ownerLabel !== undefined ? (
+  const lead = requester ? (
+    requester.ownerLabel !== undefined ? (
       <AttributedSender principalRef={requester.ref} ownerLabel={requester.ownerLabel} size="row" />
     ) : (
       <AgentChip agentRef={requester.ref} size={16} />
-    );
-  if (item.from.kind === "system")
+    )
+  ) : item.from.kind === "system" ? (
+    <>
+      <SystemMark className="size-4" />
+      <span className="min-w-0 shrink truncate">Brownie</span>
+    </>
+  ) : "private" in item.from ? (
+    <AttributedSender
+      principalRef={item.from.ref}
+      ownerLabel={item.from.private.ownerLabel}
+      size="row"
+    />
+  ) : item.from.deleted ? (
+    <DeletedName name={item.from.handle} />
+  ) : item.from.kind === "agent" ? (
+    <AgentChip agentRef={item.from.ref} size={16} />
+  ) : (
+    <span className="truncate font-mono">@{item.from.handle}</span>
+  );
+  if (requester || item.from.kind !== "system" || !about)
     return (
       <>
-        <SystemMark className="size-4" />
-        <span className="shrink-0">Brownie</span>
-        {about && (
-          <span className="min-w-0 truncate text-muted-foreground">
-            about{" "}
-            {item.deleted && typeof item.about === "string" ? (
-              <DeletedName name={item.about} />
-            ) : (
-              <span className="font-mono">{about}</span>
-            )}
-          </span>
-        )}
+        {lead}
+        {trailing}
       </>
     );
-  if ("private" in item.from)
-    return (
-      <AttributedSender
-        principalRef={item.from.ref}
-        ownerLabel={item.from.private.ownerLabel}
-        size="row"
-      />
-    );
-  if (item.from.deleted) return <DeletedName name={item.from.handle} />;
-  if (item.from.kind === "agent") return <AgentChip agentRef={item.from.ref} size={16} />;
-  return <span className="truncate font-mono">@{item.from.handle}</span>;
+  return (
+    <>
+      {lead}
+      {/* Gives way before the state word and the time: the handle truncates (down to `@b…`), then the whole "about @x"
+          wraps onto a clipped second line and vanishes, taking no room. Reversed, the state word is laid out first and stays
+          on line one; the sender name truncates only after this group is down to the state word. */}
+      <span className="flex h-[1.125rem] min-w-min grow shrink-[1000] flex-row-reverse flex-wrap justify-end gap-x-1.5 overflow-hidden">
+        {trailing && <span className="flex shrink-0 gap-x-1.5">{trailing}</span>}
+        <span
+          aria-hidden="true"
+          className="flex w-[4.5rem] min-w-0 max-w-max flex-[1_1_4.5rem] gap-1 text-muted-foreground"
+        >
+          <span className="shrink-0">about</span>{" "}
+          {item.deleted && typeof item.about === "string" ? (
+            <span className="min-w-0 truncate">
+              <DeletedName name={item.about} />
+            </span>
+          ) : (
+            <span className="min-w-0 truncate font-mono">{about}</span>
+          )}
+        </span>
+      </span>
+    </>
+  );
 }
 
 /** Line one, left of the time: the sender and the kind word (what happened). It never wraps. */
@@ -71,38 +92,40 @@ function SenderLine({ item }: { item: InboxItem }) {
   const muted = item.read ? "text-muted-foreground" : "text-foreground";
   if (item.kind === "mention")
     return (
-      <>
-        <Sender item={item} />
-        <span className="shrink-0 text-muted-foreground">mentioned you</span>
-      </>
+      <Sender
+        item={item}
+        trailing={<span className="shrink-0 text-muted-foreground">mentioned you</span>}
+      />
     );
   if (item.kind === "task_event")
-    return (
-      <>
-        <Sender item={item} />
-        {item.fact && <StatusLabel status={item.fact} />}
-      </>
-    );
+    return <Sender item={item} trailing={item.fact && <StatusLabel status={item.fact} />} />;
+  // A request still waiting keeps its state word in ink; the server's `waiting` flag says which.
+  const stateTone = item.waiting ? "text-foreground" : "text-muted-foreground";
+  const waiting = item.waiting ? "true" : undefined;
   return (
-    <>
-      <Sender item={item} />
-      {item.loopHold && (
-        <span className="shrink-0 font-normal text-muted-foreground">
-          {item.loopHold.resumedAt ? "Resumed" : "Held"}
-        </span>
-      )}
-      {item.handoff && (
-        <span className="shrink-0 font-normal text-muted-foreground">
-          · {HANDOFF_STATE_WORD[item.handoff.state]}
-        </span>
-      )}
-      {item.urgent && (
-        // 16px of text inside the border: the badge fits line one's 18px.
-        <span className={`shrink-0 rounded-sm border border-border px-1.5 leading-4 ${muted}`}>
-          Urgent
-        </span>
-      )}
-    </>
+    <Sender
+      item={item}
+      trailing={
+        <>
+          {item.loopHold && (
+            <span data-waiting={waiting} className={`shrink-0 font-normal ${stateTone}`}>
+              · {item.loopHold.resumedAt ? "Resumed" : "Held"}
+            </span>
+          )}
+          {item.handoff && (
+            <span data-waiting={waiting} className={`shrink-0 font-normal ${stateTone}`}>
+              · {HANDOFF_STATE_WORD[item.handoff.state]}
+            </span>
+          )}
+          {item.urgent && (
+            // 16px of text inside the border: the badge fits line one's 18px.
+            <span className={`shrink-0 rounded-sm border border-border px-1.5 leading-4 ${muted}`}>
+              Urgent
+            </span>
+          )}
+        </>
+      }
+    />
   );
 }
 
@@ -127,7 +150,7 @@ function ContextLine({
   if (item.form)
     return (
       <span
-        className={`min-w-0 truncate ${item.form.state === "open" ? "text-foreground" : "text-muted-foreground"}`}
+        className={`min-w-0 truncate text-[0.8125rem] leading-[1.125rem] ${item.form.state === "open" ? "text-foreground" : "text-muted-foreground"}`}
       >
         {formLine(item.form, new Date(now))}
       </span>
@@ -190,7 +213,9 @@ function labelOf(item: InboxItem, time: string, now: number): string {
       : whoOf(item.from);
   const hold = item.loopHold ? `, ${item.loopHold.resumedAt ? "resumed" : "held"}` : "";
   const handoff = item.handoff ? `, ${HANDOFF_STATE_WORD[item.handoff.state].toLowerCase()}` : "";
-  return `${unread}From ${who} to ${item.to}${item.urgent ? ", urgent" : ""}${hold}${handoff}, ${time}`;
+  // The state word comes right after the sender: `From @dev, held, to @or, 10:22`.
+  const state = `${hold}${handoff}`;
+  return `${unread}From ${who}${state}${state ? "," : ""} to ${item.to}${item.urgent ? ", urgent" : ""}, ${time}`;
 }
 
 // A grid row's single track would stretch to the 4.5rem minimum, and the lines' auto tracks with it
@@ -322,7 +347,7 @@ function RowLink({
 }) {
   if (fullWidth)
     return (
-      <Link to="/inbox" search={{ item: id }} {...common}>
+      <Link to="/inbox" search={(s: { read?: boolean }) => ({ ...s, item: id })} {...common}>
         {children}
       </Link>
     );

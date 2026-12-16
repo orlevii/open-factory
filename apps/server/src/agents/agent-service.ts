@@ -37,6 +37,7 @@ import { FIELD_MSG } from "../field-messages.ts";
 import type { FormService } from "../forms/form-service.ts";
 import { effortLookupFor } from "../harnesses/efforts.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import { liveAgent } from "../messaging/neighborhood.ts";
 import type { SessionRestorer } from "../messaging/peer-body.ts";
@@ -412,6 +413,8 @@ export class AgentService {
       };
       /** Chief of Staff spec §9.7: archiving withdraws the agent's open form requests in its transaction. */
       forms?: Pick<FormService, "withdrawFor">;
+      /** A held loop's notice leaves the Inbox when its agent is archived: clients refetch. */
+      inbox?: Pick<InboxStore, "changedForHoldsOf">;
       /** B3 §8.1: a session's archive beyond its own row (absent in tests that build the service alone). */
       ending?: SessionEnding;
     },
@@ -1962,6 +1965,7 @@ export class AgentService {
         if (isSession && !o.withParent) moved = await moveToParent(tx, row.id, row.reportsTo);
         // Spec §9.7 (U3): its open form requests are withdrawn with it, after its row lock (agent rows before requests).
         await this.d.forms?.withdrawFor(tx, row.id, by?.principalId ?? null);
+        await this.d.inbox?.changedForHoldsOf(tx, row.id);
         return snap;
       });
       if (done === "already") return false;

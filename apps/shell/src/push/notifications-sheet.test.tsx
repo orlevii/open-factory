@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { NOTIFICATIONS } from "~/copy.ts";
 import {
   fromFrame,
   msg,
@@ -62,8 +63,45 @@ describe("the Notifications sheet", () => {
     ]);
     expect(sheet.getByRole("switch", { name: "Notify on this device" })).not.toBeChecked();
     // Off until the device is on: the rows can't be switched, and there is nothing to test.
-    expect(sheet.getByRole("switch", { name: "Notify, Team A" })).toBeDisabled();
+    const rowA = sheet.getByRole("switch", { name: "Notify, Team A" });
+    expect(rowA).toHaveAttribute("aria-disabled", "true");
+    expect(rowA).not.toBeDisabled();
+    expect(rowA.className).not.toMatch(/opacity/);
+    // Described by the device help line, which says why.
+    const helpId = rowA.getAttribute("aria-describedby");
+    expect(helpId).toBeTruthy();
+    expect(document.getElementById(helpId ?? "")).toHaveTextContent(/^Get a notification when/);
     expect(sheet.queryByRole("button", { name: /Send a test/ })).toBeNull();
+  });
+
+  test("a disabled row switch stays focusable and a click does nothing", async () => {
+    await shell();
+    const { user, sheet } = await openSheet();
+    const rowA = sheet.getByRole("switch", { name: "Notify, Team A" });
+    rowA.focus();
+    expect(rowA).toHaveFocus();
+    await user.click(rowA);
+    expect(rowA).not.toBeChecked();
+    expect(rowA).toHaveAttribute("aria-disabled", "true");
+  });
+
+  test("one column of switches: the device switch and every row's end their line, Send a test before them", async () => {
+    const { browser } = await shell();
+    browser.state.permission = "granted";
+    const { user, sheet } = await openSheet();
+    await user.click(sheet.getByRole("switch", { name: "Notify on this device" }));
+    const test = await sheet.findAllByRole("button", { name: /^Send a test/ });
+    const rowA = sheet.getByRole("switch", { name: "Notify, Team A" });
+    const li = rowA.closest("li") as HTMLElement;
+    // The slot before the switch is reserved on every row, so the switches never move.
+    const slotOf = (el: Element) => el.parentElement as HTMLElement;
+    expect(slotOf(test[0] as HTMLElement).nextElementSibling).toBe(rowA);
+    expect(li.querySelector("svg.lucide-send")).not.toBeNull();
+    const rows = sheet.getAllByRole("listitem");
+    for (const row of rows) {
+      const sw = within(row).getByRole("switch");
+      expect(sw.previousElementSibling).toHaveClass("w-28");
+    }
   });
 
   test("the sheet is 420px wide", async () => {
@@ -84,7 +122,7 @@ describe("the Notifications sheet", () => {
     await waitFor(() =>
       expect(sheet.getByRole("switch", { name: "Notify on this device" })).toBeChecked(),
     );
-    expect(sheet.getByText("On for this device.")).toBeVisible();
+    await waitFor(() => expect(sheet.getByText("On for this device.")).toBeVisible());
     expect(sheet.getByRole("switch", { name: "Notify, Team A" })).toBeChecked();
 
     await user.click(sheet.getByRole("switch", { name: "Notify on this device" }));
@@ -99,7 +137,9 @@ describe("the Notifications sheet", () => {
     const { user, sheet } = await openSheet();
     await user.click(sheet.getByRole("switch", { name: "Notify on this device" }));
     await waitFor(() =>
-      expect(sheet.getByRole("switch", { name: "Notify, Team B" })).toBeEnabled(),
+      expect(sheet.getByRole("switch", { name: "Notify, Team B" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
     );
 
     await user.click(sheet.getByRole("switch", { name: "Notify, Team B" }));
@@ -124,7 +164,7 @@ describe("the Notifications sheet", () => {
     const { user, sheet } = await openSheet();
     await user.click(sheet.getByRole("switch", { name: "Notify on this device" }));
     const rowB = () => sheet.getByRole("switch", { name: "Notify, Team B" });
-    await waitFor(() => expect(rowB()).toBeEnabled());
+    await waitFor(() => expect(rowB()).not.toHaveAttribute("aria-disabled"));
     // B's server holds the DELETE until the test lets it go.
     const fetchMock = servers.fetch as unknown as ReturnType<typeof vi.fn>;
     const serve = fetchMock.getMockImplementation() as typeof fetch;
@@ -137,10 +177,10 @@ describe("the Notifications sheet", () => {
         : serve(input, init),
     );
     await user.click(rowB());
-    await waitFor(() => expect(rowB()).toBeDisabled());
+    await waitFor(() => expect(rowB()).toHaveAttribute("aria-disabled", "true"));
     expect(rowB()).toHaveAttribute("aria-busy", "true");
     act(() => release());
-    await waitFor(() => expect(rowB()).toBeEnabled());
+    await waitFor(() => expect(rowB()).not.toHaveAttribute("aria-disabled"));
     expect(rowB()).not.toBeChecked();
   });
 
@@ -149,7 +189,9 @@ describe("the Notifications sheet", () => {
     const { user, sheet } = await openSheet();
     await user.click(sheet.getByRole("switch", { name: "Notify on this device" }));
     await waitFor(() =>
-      expect(sheet.getByRole("switch", { name: "Notify, Team B" })).toBeEnabled(),
+      expect(sheet.getByRole("switch", { name: "Notify, Team B" })).not.toHaveAttribute(
+        "aria-disabled",
+      ),
     );
     await user.click(sheet.getByRole("switch", { name: "Notify, Team B" }));
     await waitFor(() =>
@@ -181,6 +223,30 @@ describe("the Notifications sheet", () => {
     await waitFor(() => expect(sheet.getByText(/^Blocked in your browser/)).toBeVisible());
     expect(sheet.getByRole("switch", { name: "Notify on this device" })).toBeDisabled();
     expect(sheet.getByText("Use the icon at the left of the address bar.")).toBeVisible();
+    expect(sheet.queryByText(/Settings ›/)).toBeNull();
+  });
+
+  test("blocked on Android names only Android's place", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
+    );
+    const { browser } = await shell();
+    browser.state.permission = "denied";
+    window.dispatchEvent(new Event("focus"));
+    const { sheet } = await openSheet();
+    await waitFor(() => expect(sheet.getByText("Site settings › Notifications.")).toBeVisible());
+    expect(sheet.queryByText("Use the icon at the left of the address bar.")).toBeNull();
+  });
+
+  test("the blocked help is the CPO's two lines", () => {
+    expect(NOTIFICATIONS.help.blocked).toBe(
+      "Blocked in your browser. Allow notifications for Brownie, then come back: this updates by itself.",
+    );
+    expect(NOTIFICATIONS.help.blockedWhere).toEqual({
+      ios: "Settings › Notifications › Brownie.",
+      android: "Site settings › Notifications.",
+      desktop: "Use the icon at the left of the address bar.",
+    });
   });
 
   test("iOS in the browser: install first, locked", async () => {
@@ -249,9 +315,32 @@ describe("the Notifications sheet", () => {
     await user.click(sheet.getByRole("switch", { name: "Notify on this device" }));
     // The permission is granted, so the device is on; each workspace that didn't subscribe says so on its row.
     await waitFor(() =>
-      expect(sheet.getAllByText("Couldn't turn on notifications. Try again.")).toHaveLength(2),
+      expect(sheet.getAllByText("Couldn't turn on notifications. Try again.")).toHaveLength(3),
     );
     expect(sheet.queryByRole("button", { name: /^Send a test/ })).toBeNull();
+  });
+
+  test("a whole-device failure says so inline under the device switch, never as a toast", async () => {
+    const { browser } = await shell();
+    const { user, sheet } = await openSheet();
+    browser.state.permission = "granted";
+    for (const reg of await Promise.all(
+      ["a.example", "b.example"].map((h) => browser.container.getRegistration(`/w/${h}/`)),
+    ))
+      if (reg)
+        vi.mocked(reg.pushManager.subscribe).mockRejectedValue(new Error("push service down"));
+    await user.click(sheet.getByRole("switch", { name: "Notify on this device" }));
+    const sw = sheet.getByRole("switch", { name: "Notify on this device" });
+    await waitFor(() =>
+      expect(document.getElementById(sw.getAttribute("aria-describedby") ?? "")).toHaveTextContent(
+        "Couldn't turn on notifications. Try again.",
+      ),
+    );
+    // Under the switch and on each row; no toast and no status region anywhere.
+    await waitFor(() =>
+      expect(sheet.getAllByText("Couldn't turn on notifications. Try again.")).toHaveLength(3),
+    );
+    expect(document.querySelector("[data-sonner-toast], [data-sonner-toaster] li")).toBeNull();
   });
 
   test("on a phone it is a bottom drawer opened from the switcher's footer, which it replaces", async () => {

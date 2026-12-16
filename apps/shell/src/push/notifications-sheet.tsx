@@ -1,4 +1,4 @@
-import { CircleAlert, X } from "lucide-react";
+import { ChevronRight, CircleAlert, Send, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -67,9 +67,10 @@ function Body() {
   const names = new Map<string, number>();
   for (const w of state.workspaces) names.set(w.name, (names.get(w.name) ?? 0) + 1);
   const id = useId();
+  const helpId = `${id}-help`;
   return (
     <>
-      <ThisDevice device={device} />
+      <ThisDevice device={device} helpId={helpId} />
       <section aria-labelledby={`${id}-ws`} className="flex flex-col gap-2">
         <h3 id={`${id}-ws`} className={sectionLabel}>
           {NOTIFICATIONS.workspaces}
@@ -80,6 +81,7 @@ function Body() {
               key={ws.host}
               ws={ws}
               deviceOn={device === "on"}
+              helpId={helpId}
               showHost={(names.get(ws.name) ?? 0) > 1}
             />
           ))}
@@ -98,6 +100,14 @@ function Body() {
 
 function helpOf(device: DeviceState, pending: boolean, failed: boolean) {
   if (pending) return NOTIFICATIONS.turningOn;
+  // A whole-device failure (every workspace refused, or the device switch threw) is said here, inline, never as a toast.
+  if (failed && (device === "on" || device === "off"))
+    return (
+      <span className="flex items-start gap-1.5">
+        <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+        {NOTIFICATIONS.failed}
+      </span>
+    );
   switch (device) {
     case "on":
       return NOTIFICATIONS.help.on;
@@ -113,18 +123,11 @@ function helpOf(device: DeviceState, pending: boolean, failed: boolean) {
     case "unsupported":
       return NOTIFICATIONS.help.unsupported[unsupportedReason()];
     case "off":
-      return failed ? (
-        <span className="flex items-start gap-1.5">
-          <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-          {NOTIFICATIONS.failed}
-        </span>
-      ) : (
-        NOTIFICATIONS.help.off
-      );
+      return NOTIFICATIONS.help.off;
   }
 }
 
-function ThisDevice({ device }: { device: DeviceState }) {
+function ThisDevice({ device, helpId }: { device: DeviceState; helpId: string }) {
   const { actions } = useWorkspaces();
   const id = useId();
   const [pending, setPending] = useState(false);
@@ -165,12 +168,12 @@ function ThisDevice({ device }: { device: DeviceState }) {
             checked={device === "on" || pending}
             disabled={locked || pending}
             aria-busy={pending || undefined}
-            aria-describedby={`${id}-help`}
+            aria-describedby={helpId}
             onCheckedChange={change}
           />
         </div>
       )}
-      <p id={`${id}-help`} className="text-sm text-muted-foreground">
+      <p id={helpId} className="text-sm text-muted-foreground">
         {helpOf(device, pending, failed)}
       </p>
       {device === "install-first" && (
@@ -182,13 +185,24 @@ function ThisDevice({ device }: { device: DeviceState }) {
           onClick={() => actions.setAddToHomeOpen(true)}
         >
           {NOTIFICATIONS.showMeHow}
+          <ChevronRight aria-hidden="true" className="size-3.5" />
         </Button>
       )}
     </section>
   );
 }
 
-function Row({ ws, deviceOn, showHost }: { ws: Workspace; deviceOn: boolean; showHost: boolean }) {
+function Row({
+  ws,
+  deviceOn,
+  showHost,
+  helpId,
+}: {
+  ws: Workspace;
+  deviceOn: boolean;
+  showHost: boolean;
+  helpId: string;
+}) {
   const { state, actions } = useWorkspaces();
   const subscribed = deviceOn && !ws.muted && ws.pushSubscriptionId !== null;
   const failed = deviceOn && !ws.muted && state.push[ws.host] === "failed";
@@ -196,6 +210,7 @@ function Row({ ws, deviceOn, showHost }: { ws: Workspace; deviceOn: boolean; sho
   /** The row's mute or unmute is in flight: the switch waits for it (a second tap would cross it). */
   const [toggling, setToggling] = useState(false);
   const [result, setResult] = useState<"sent" | "error">();
+  const inert = !deviceOn || toggling;
   const toggle = async (next: boolean) => {
     setToggling(true);
     try {
@@ -224,14 +239,8 @@ function Row({ ws, deviceOn, showHost }: { ws: Workspace; deviceOn: boolean; sho
             <span className="block truncate text-[0.8125rem] text-muted-foreground">{ws.host}</span>
           ) : null}
         </span>
-        <Switch
-          aria-label={NOTIFICATIONS.rowSwitch(ws.name)}
-          checked={deviceOn && !ws.muted}
-          disabled={!deviceOn || toggling}
-          aria-busy={toggling || undefined}
-          onCheckedChange={(next) => void toggle(next)}
-        />
-        <span className="flex w-24 shrink-0 justify-start">
+        {/* The slot is reserved on every row, so the switch column never moves when a row turns on. */}
+        <span className="flex w-28 shrink-0 justify-end">
           {subscribed ? (
             <Button
               type="button"
@@ -244,10 +253,23 @@ function Row({ ws, deviceOn, showHost }: { ws: Workspace; deviceOn: boolean; sho
                 if (!busy) void sendTest();
               }}
             >
+              <Send aria-hidden="true" className="size-3.5 text-muted-foreground" />
               {busy ? NOTIFICATIONS.sending : NOTIFICATIONS.sendTest}
             </Button>
           ) : null}
         </span>
+        {/* aria-disabled, not disabled: it keeps its shape (no fade), stays focusable and says why. */}
+        <Switch
+          aria-label={NOTIFICATIONS.rowSwitch(ws.name)}
+          checked={deviceOn && !ws.muted}
+          aria-disabled={inert || undefined}
+          aria-busy={toggling || undefined}
+          aria-describedby={deviceOn ? undefined : helpId}
+          className="aria-disabled:cursor-not-allowed"
+          onCheckedChange={(next) => {
+            if (!inert) void toggle(next);
+          }}
+        />
       </div>
       {subscribed && result === "sent" ? (
         <p role="status" className="pt-1 pl-11 text-sm text-muted-foreground">

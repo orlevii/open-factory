@@ -145,8 +145,8 @@ export const NOTIFICATIONS = {
     blocked:
       "Blocked in your browser. Allow notifications for Brownie, then come back: this updates by itself.",
     blockedWhere: {
-      ios: "On iPhone: Settings › Notifications › Brownie.",
-      android: "In Chrome: Site settings › Notifications.",
+      ios: "Settings › Notifications › Brownie.",
+      android: "Site settings › Notifications.",
       desktop: "Use the icon at the left of the address bar.",
     },
     installFirst: "iPhone only allows notifications for apps on the Home Screen.",

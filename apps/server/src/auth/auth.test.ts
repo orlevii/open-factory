@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { schema } from "@brownie/db";
 import { refOf } from "@brownie/shared";
 import { eq } from "drizzle-orm";
@@ -6,6 +8,8 @@ import { insertAgent } from "../agents/testing/rows.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { makeTestApp, signUp, TEST_ORIGIN, testInvite } from "../test/helpers.ts";
+import { agentConfigDir } from "../workspace/paths.ts";
+import { signLink } from "./signed-link.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 beforeAll(async () => {
@@ -392,5 +396,105 @@ describe("session renewal", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.headers["set-cookie"]).toBeUndefined();
+  });
+});
+
+describe("signed links (spec §4.6)", () => {
+  const SVG = "<svg xmlns='http://www.w3.org/2000/svg'/>";
+  let owner: Awaited<ReturnType<typeof signUp>>;
+  let avatarPath: string;
+  let agentRef: string;
+  beforeAll(async () => {
+    owner = await signUp(t.app);
+    const agent = await t.seedAgent({ handle: "linked", reportsTo: owner.user.id });
+    agentRef = agent.ref;
+    writeFileSync(path.join(agentConfigDir(t.brownieHome, agentRef), "avatar.svg"), SVG);
+    avatarPath = `/api/agents/${agentRef}/avatar.svg`;
+  });
+  const sessionIdOf = async (userId: string) => {
+    const [row] = await t.db
+      .select({ id: schema.sessions.id })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.userId, userId));
+    if (!row) throw new Error("no session row");
+    return row.id;
+  };
+  const linkFor = async (s: { user: { id: string } }, pathAndQuery: string, sessionId?: string) =>
+    signLink(t.config.secretKey, {
+      userId: s.user.id,
+      sessionId: sessionId ?? (await sessionIdOf(s.user.id)),
+      path: pathAndQuery,
+      upgrade: false,
+      now: Date.now(),
+    });
+  const get = (url: string) => t.app.inject({ method: "GET", url });
+
+  test("an <img>-style GET with a fresh link and no cookie is served", async () => {
+    const res = await get(await linkFor(owner, avatarPath));
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toBe(SVG);
+  });
+
+  test("a link is the user it names: /api/me answers for the link's user", async () => {
+    const res = await get(await linkFor(owner, "/api/me"));
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(owner.user);
+  });
+
+  test("the same link after sign-out is refused", async () => {
+    const s = await signUp(t.app);
+    const link = await linkFor(s, "/api/me");
+    expect((await get(link)).statusCode).toBe(200);
+    const out = await post("/api/auth/sign-out", {}, { authorization: `Bearer ${s.token}` });
+    expect(out.statusCode).toBe(200);
+    expect((await get(link)).statusCode).toBe(401);
+  });
+
+  test("a link on an expired session is refused", async () => {
+    const s = await signUp(t.app);
+    const link = await linkFor(s, "/api/me");
+    await t.db
+      .update(schema.sessions)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(schema.sessions.userId, s.user.id));
+    expect((await get(link)).statusCode).toBe(401);
+  });
+
+  test("a disabled user's link is refused", async () => {
+    const s = await signUp(t.app);
+    const link = await linkFor(s, "/api/me");
+    await t.db
+      .update(schema.users)
+      .set({ disabledAt: new Date() })
+      .where(eq(schema.users.id, s.user.id));
+    expect((await get(link)).statusCode).toBe(401);
+  });
+
+  test("a link minted for user A's session doesn't work if sid is swapped to B's", async () => {
+    const b = await signUp(t.app);
+    // Validly signed, so only the session's owner check can refuse it.
+    const link = await linkFor(owner, "/api/me", await sessionIdOf(b.user.id));
+    expect((await get(link)).statusCode).toBe(401);
+  });
+
+  test("a link for one path used for another path is refused", async () => {
+    const link = await linkFor(owner, "/api/me");
+    expect((await get(link.replace("/api/me?", `${avatarPath}?`))).statusCode).toBe(401);
+  });
+
+  test("a link with an extra query parameter is refused", async () => {
+    const link = await linkFor(owner, avatarPath);
+    expect((await get(`${link}&download=1`)).statusCode).toBe(401);
+  });
+
+  test("a link never authorizes a mutating method", async () => {
+    const configure = `/api/agents/${agentRef}/configure`;
+    const res = await t.app.inject({
+      method: "PUT",
+      url: await linkFor(owner, configure),
+      headers: { origin: TEST_ORIGIN },
+      payload: { files: {} },
+    });
+    expect(res.statusCode).toBe(401);
   });
 });

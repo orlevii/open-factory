@@ -6,6 +6,7 @@ import WebSocket from "ws";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { sendAs } from "../agents/testing/runtime-harness.ts";
 import { DEFAULT_CLIENT_ORIGIN } from "../auth/origins.ts";
+import { signLink } from "../auth/signed-link.ts";
 import { makeTestApp, runtimeOf, signUp, TEST_ORIGIN } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
 
@@ -136,6 +137,44 @@ test.each([
   const h = { ...headers } as Record<string, string>;
   if ("cookie" in h) h.cookie = session.cookie;
   await expect(open(h)).rejects.toThrow("status 401");
+});
+
+describe("signed links (spec §4.6)", () => {
+  const linkOf = async (upgrade: boolean) => {
+    const [row] = await t.db
+      .select({ id: schema.sessions.id })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.userId, session.user.id));
+    if (!row) throw new Error("no session row");
+    const link = signLink(t.config.secretKey, {
+      userId: session.user.id,
+      sessionId: row.id,
+      path: "/api/ws",
+      upgrade,
+      now: Date.now(),
+    });
+    return url.replace("/api/ws", link);
+  };
+
+  test("an upgrade link from an own origin opens the socket with no cookie", async () => {
+    const { ws, first } = await open({ origin: TEST_ORIGIN }, await linkOf(true));
+    expect(first).toEqual({ type: "hello", userId: session.user.id });
+    ws.close();
+  });
+
+  test("a GET link can't open the socket", async () => {
+    await expect(open({ origin: TEST_ORIGIN }, await linkOf(false))).rejects.toThrow("status 401");
+  });
+
+  test("an upgrade link without an Origin still needs a bearer", async () => {
+    await expect(open({}, await linkOf(true))).rejects.toThrow("status 401");
+  });
+
+  test("an upgrade link from a foreign origin is refused", async () => {
+    await expect(open({ origin: "http://evil.example" }, await linkOf(true))).rejects.toThrow(
+      "status 401",
+    );
+  });
 });
 
 test("a frame over 64 KiB closes the socket with 1009", async () => {

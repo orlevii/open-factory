@@ -161,7 +161,7 @@ test("framed with no URL params and storage that throws → not a candidate", ()
   expect(readEmbedCandidate(at(""), throwingStorage(), true)).toBeNull();
 });
 
-test("ancestorOrigins that disagree with embed → not embedded", () => {
+test("a real ancestor origin that disagrees with embed is refused", () => {
   const search = `?embed=${SHELL}&v=1`;
   expect(
     readEmbedCandidate(at(search), memoryStorage(), true, ancestors("https://evil.example")),
@@ -170,6 +170,18 @@ test("ancestorOrigins that disagree with embed → not embedded", () => {
     shellOrigin: SHELL,
     v: 1,
   });
+});
+
+test("ancestorOrigins reporting 'null' (Firefox with no-referrer) falls back to embed", () => {
+  const read = (embed: string) =>
+    readEmbedCandidate(at(`?embed=${embed}&v=1`), memoryStorage(), true, ancestors("null"));
+  expect(read(SHELL)).toEqual({ shellOrigin: SHELL, v: 1 });
+  // The embed is still checked against the server's allowed origins.
+  const { win, posted } = fakeFrame();
+  const evil = read("https://evil.example");
+  expect(evil).toEqual({ shellOrigin: "https://evil.example", v: 1 });
+  expect(startEmbedded(evil as NonNullable<typeof evil>, discovery, win)).toBeNull();
+  expect(posted).toEqual([]);
 });
 
 test.each([0, 2])("a version outside the server's range (v=%i) → not embedded", (v) => {

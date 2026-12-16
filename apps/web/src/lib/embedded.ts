@@ -93,7 +93,9 @@ export function sessionStorageOrNull(): Storage | null {
 /**
  * The embed candidate of this load, or null. `framed` is `window.parent !== window`. `embed` and `v` come from the
  * URL first (and are stored, so an in-frame reload keeps them), else from `storage`. Where the browser has
- * `ancestorOrigins`, the parent's must equal `embed`. Whether the server allows it is `startEmbedded`'s check.
+ * `ancestorOrigins`, the parent's must equal `embed`; the literal "null" (Firefox under the frame's
+ * `referrerpolicy="no-referrer"`) is unknown, as if there were none. Whether the server allows it is
+ * `startEmbedded`'s check.
  */
 export function readEmbedCandidate(
   loc: Pick<Location, "search">,
@@ -128,7 +130,7 @@ export function readEmbedCandidate(
   }
   if (!c) return null;
   const parent = ancestorOrigins?.[0];
-  if (parent !== undefined && parent !== c.shellOrigin) return null;
+  if (parent !== undefined && parent !== "null" && parent !== c.shellOrigin) return null;
   return c;
 }
 

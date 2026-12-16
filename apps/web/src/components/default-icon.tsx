@@ -7,23 +7,24 @@ import { cn } from "@/lib/utils";
  */
 export function DefaultIcon({ size, className }: { size: number; className?: string }) {
   return (
-    <svg
-      viewBox={SMALL_VIEWBOX}
-      width={size}
-      height={size}
+    <span
       aria-hidden="true"
-      className={cn("shrink-0 bg-(--brand-fudge) p-[15%]", className)}
+      // A fixed box: percentage padding on the svg itself resolves against the parent's width, not the icon's.
+      style={{ width: size, height: size, padding: size * 0.15 }}
+      className={cn("block shrink-0 bg-(--brand-fudge)", className)}
     >
-      <path fill="var(--brand-caramel)" d={SMALL_REVERSED.d} />
-      {SMALL_REVERSED.eyes.map((eye) => (
-        <circle
-          key={`${eye.cx}-${eye.cy}`}
-          fill="var(--brand-paper)"
-          cx={eye.cx}
-          cy={eye.cy}
-          r={eye.r}
-        />
-      ))}
-    </svg>
+      <svg viewBox={SMALL_VIEWBOX} aria-hidden="true" className="block size-full">
+        <path fill="var(--brand-caramel)" d={SMALL_REVERSED.d} />
+        {SMALL_REVERSED.eyes.map((eye) => (
+          <circle
+            key={`${eye.cx}-${eye.cy}`}
+            fill="var(--brand-paper)"
+            cx={eye.cx}
+            cy={eye.cy}
+            r={eye.r}
+          />
+        ))}
+      </svg>
+    </span>
   );
 }

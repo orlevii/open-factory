@@ -13,6 +13,7 @@ import {
   unreadCount,
 } from "./notifications.ts";
 import { dropOtherCaches, onFetch, precache } from "./offline.ts";
+import { withTimeout } from "./timeout.ts";
 import type { Payload, WorkerEnv } from "./types.ts";
 
 export type { NotificationData, OfflineConfig, WorkerEnv } from "./types.ts";
@@ -119,17 +120,4 @@ async function showPush(
     return fallback();
   }
   await closeOlder(registration, options).catch(() => {});
-}
-
-/** The promise `run` returns, or undefined once `ms` pass first. A synchronous throw rejects. */
-async function withTimeout<T>(run: () => Promise<T>, ms: number): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), ms);
-  });
-  try {
-    return await Promise.race([Promise.resolve().then(run), late]);
-  } finally {
-    clearTimeout(timer);
-  }
 }

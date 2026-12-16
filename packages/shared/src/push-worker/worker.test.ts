@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { EXISTS_TIMEOUT_MS } from "./click.ts";
 import { installWorker, TITLE_TIMEOUT_MS } from "./index.ts";
 import type { WorkerEnv } from "./types.ts";
 
@@ -676,6 +677,26 @@ describe("service worker", () => {
         await worker.click({ ...data, url: "/tasks/T-1" });
         expect(worker.openWindow).toHaveBeenCalledWith("/");
         expect(worker.api).not.toHaveBeenCalled();
+      });
+
+      test("a check that never settles opens the workspace's own page after a short wait, and marks nothing read", async () => {
+        vi.useFakeTimers();
+        try {
+          const worker = loadWorker({
+            network: ok,
+            windows: [],
+            env: { base, exists: () => new Promise<boolean>(() => {}) },
+          });
+          const clicked = worker.click({ ...data, url: "/tasks/T-1" });
+          await vi.advanceTimersByTimeAsync(EXISTS_TIMEOUT_MS - 1);
+          expect(worker.openWindow).not.toHaveBeenCalled();
+          await vi.advanceTimersByTimeAsync(1);
+          await clicked;
+          expect(worker.openWindow).toHaveBeenCalledWith("/w/a.example/tasks/T-1");
+          expect(worker.api).not.toHaveBeenCalled();
+        } finally {
+          vi.useRealTimers();
+        }
       });
 
       test("a workspace that is still there opens its page and marks read", async () => {

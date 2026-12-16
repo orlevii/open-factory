@@ -244,3 +244,11 @@
 ## PR descriptions
 
 PR4a: Approach "one shared worker module built by a Vite plugin, rather than two copies of sw.js, because the payload is contract and both workers must handle it the same way." PR4b: say that mute removes the subscription (iOS), and that the push service doesn't enforce VAPID binding, so isolation is one subscription per server.
+
+## Deferred from PR4a (push worker)
+
+- **vite-plugin-pwa `injectManifest` was tried and not used.** It builds a worker from TypeScript, but it pulls `workbox-build` (about 130 MB of dependencies and lockfile churn) for an empty precache list (apps/web precaches only the offline page), emits an ES module by default and serves a module worker with imports in dev (the contract is one classic script with no imports), and names the output after the source file. The custom plugin is about 100 lines. PR4b's shell worker (one script, several scopes, `?v=`) uses the same plugin.
+- **The WebKit hang from PR3d is not reproduced.** In the pinned Playwright image (v1.65.1, WebKit), apps/web's own tab loads, its worker activates and the tab keeps answering with: a minimal page and an empty worker; apps/web with an empty worker; apps/web with the old `sw.js`; apps/web with the new built worker; and apps/web opened with `window.open` + `opener = null` from another origin. All over `http://localhost`. PR3d's hang was in the add-code e2e (https fronts, hosts-mapped names, the shell's frames), which was not re-run: whoever owns the shell e2e should try it again with service workers on, now that the worker is the new one. It isn't evidence against WebKit itself, only that the worker and a plain tab are not the cause.
+- **`env.unread` that never settles** keeps the push event's `waitUntil` open until the browser times it out (it never delays or blocks the notification). PR4b's `unread` writes to IndexedDB, which settles.
+- **A `push: false` registration** (the shell's "/" one) registers no push listener, so a stray push there shows nothing; it never subscribes.
+- **Headless Chromium can't subscribe to a real push service** ("permission denied"), so the smoke test used a local https stand-in as the subscription endpoint, decrypted the server's real push, and delivered it to the worker over CDP.

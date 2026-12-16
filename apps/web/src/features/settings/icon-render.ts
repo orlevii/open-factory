@@ -2,8 +2,12 @@
 export const VIEWPORT = 192;
 const ICON_SIZE = 256;
 const MASKABLE_SIZE = 512;
-/** The crop sits at 80% of the maskable tile (410 of 512), the rest is the Fudge fill. */
-const MASKABLE_CONTENT = 410;
+/**
+ * The crop sits at 56% of the maskable tile (287 of 512), the rest is the Fudge fill. The maskable safe zone is a
+ * circle 80% of the icon wide, and the largest square inside it is 80% / sqrt(2) = 56.6%: at 80% a circular mask
+ * (many Android launchers) cuts the crop's corners. 56%, not 57%, so antialiasing doesn't nick them.
+ */
+const MASKABLE_CONTENT = 287;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const TYPES = ["image/png", "image/jpeg", "image/webp"];
 
@@ -91,12 +95,13 @@ function fudge(): string {
   return v;
 }
 
-/** The crop as a 512×512 PNG for a maskable icon: a Fudge fill, the crop at 80% in the middle. */
+/** The crop as a 512×512 PNG for a maskable icon: a Fudge fill, the crop at 56% in the middle. */
 export async function renderMaskable(img: CanvasImageSource, crop: Crop): Promise<Blob> {
   const { canvas, ctx } = canvasOf(MASKABLE_SIZE);
   ctx.fillStyle = fudge();
   ctx.fillRect(0, 0, MASKABLE_SIZE, MASKABLE_SIZE);
-  const inset = (MASKABLE_SIZE - MASKABLE_CONTENT) / 2;
+  // A whole pixel: 112.5 would blur the crop's edges.
+  const inset = Math.floor((MASKABLE_SIZE - MASKABLE_CONTENT) / 2);
   ctx.drawImage(
     img,
     crop.x,

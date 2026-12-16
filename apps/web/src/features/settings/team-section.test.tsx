@@ -1,6 +1,6 @@
 import type { TeamSettingsDto } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { teamSettingsQueryOptions } from "@/features/settings/api";
@@ -273,4 +273,67 @@ test("leaving with the crop open gives its image up", async () => {
   await screen.findByRole("button", { name: "Use this image" });
   act(() => unmount());
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:fake");
+});
+
+test("Save with the crop still open uses the image first, then sends the icon and the name", async () => {
+  stubImage(400);
+  const api = mockApi({
+    "GET /api/shell": () => json(discovery()),
+    "PUT /api/team/icon": () => json({ iconHash: "0123456789abcdef" }),
+    "PATCH /api/settings/team": () => json(settings({ name: "mindmount" })),
+  });
+  renderSection(settings());
+  await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "mindmount");
+  await userEvent.upload(
+    screen.getByLabelText("Upload image"),
+    new File([new Uint8Array(10)], "a.png", { type: "image/png" }),
+  );
+  await screen.findByRole("button", { name: "Use this image" });
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(api.calls.some((c) => c.method === "PATCH")).toBe(true));
+  const writes = api.calls.filter((c) => c.method !== "GET");
+  expect(writes.map((c) => `${c.method} ${c.url}`)).toEqual([
+    "PUT /api/team/icon",
+    "PATCH /api/settings/team",
+  ]);
+  expect(writes[0]?.body).toEqual({ icon: btoa("icon-png"), maskable: btoa("maskable-png") });
+  expect(screen.queryByRole("button", { name: "Use this image" })).toBeNull();
+});
+
+test("an open crop alone shows the save bar, and Discard closes it", async () => {
+  stubImage(400);
+  mockApi({ "GET /api/shell": () => json(discovery()) });
+  renderSection(settings());
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  await userEvent.upload(
+    screen.getByLabelText("Upload image"),
+    new File([new Uint8Array(10)], "a.png", { type: "image/png" }),
+  );
+  await screen.findByRole("button", { name: "Use this image" });
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+  expect(screen.queryByRole("button", { name: "Use this image" })).toBeNull();
+  expect(screen.getByLabelText("Upload image")).toBeInTheDocument();
+});
+
+test("the name's counter is announced with the field once it shows", async () => {
+  mockApi({ "GET /api/shell": () => json(discovery()) });
+  renderSection(settings());
+  const name = screen.getByRole("textbox", { name: "Name" });
+  await userEvent.click(name);
+  await userEvent.paste("x".repeat(32));
+  expect(name).toHaveAccessibleDescription(/32 \/ 40/);
+});
+
+test("the operating settings sit under an Agents heading, between Workspace and Apps", async () => {
+  mockApi({ "GET /api/shell": () => json(discovery()) });
+  renderSection(settings());
+  await screen.findByRole("heading", { name: "Apps" });
+  const titles = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+  expect(titles).toEqual(["Workspace", "Agents", "Apps"]);
+  const agents = screen.getByRole("region", { name: "Agents" });
+  expect(within(agents).getByRole("spinbutton", { name: "Warm window" })).toBeInTheDocument();
+  expect(within(agents).getByRole("spinbutton", { name: "Loop guard limit" })).toBeInTheDocument();
+  expect(within(agents).getByRole("spinbutton", { name: "Loop guard window" })).toBeInTheDocument();
+  expect(within(agents).getByText("Local runtime: Not allowed")).toBeInTheDocument();
 });

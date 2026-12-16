@@ -4,23 +4,25 @@ import {
   createContext,
   type FocusEvent,
   type ReactNode,
+  type RefObject,
   use,
   useEffect,
   useRef,
   useState,
 } from "react";
-import { SMALL_REVERSED, SMALL_VIEWBOX } from "@/components/brand-paths";
+import { DefaultIcon } from "@/components/default-icon";
 import { FieldShell } from "@/components/field-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTeamIdentity } from "@/lib/team-identity";
 import { cn } from "@/lib/utils";
-import { IconCrop } from "./icon-crop";
+import { IconCrop, type IconCropHandle } from "./icon-crop";
 import { readImageFile } from "./icon-render";
 import { smallClass } from "./shared";
 
 const NAME_MAX = 40;
 const COUNTER_FROM = 32;
+const COUNTER_ID = "field-name-counter";
 
 /** What Save does with the icon: nothing, delete the custom one, or upload the cropped PNGs. */
 export type IconDraft =
@@ -35,6 +37,10 @@ interface Identity {
   onNameBlur: (e: FocusEvent<HTMLInputElement>) => void;
   icon: IconDraft;
   onIconChange: (draft: IconDraft) => void;
+  /** The image being cropped, held by the page so an open crop counts as a change and Save can use it. */
+  image: HTMLImageElement | null;
+  onImageChange: (image: HTMLImageElement | null) => void;
+  cropRef: RefObject<IconCropHandle | null>;
 }
 const IdentityContext = createContext<Identity | null>(null);
 function useIdentity(): Identity {
@@ -51,7 +57,10 @@ function Root({ children, ...value }: Identity & { children: ReactNode }) {
   return (
     <IdentityContext value={value}>
       <section aria-labelledby="workspace-group-title" className="grid gap-4">
-        <h3 id="workspace-group-title" className="text-[0.9375rem] font-medium">
+        <h3
+          id="workspace-group-title"
+          className="text-[0.8125rem] font-medium text-muted-foreground"
+        >
           Workspace
         </h3>
         {children}
@@ -69,7 +78,7 @@ function Name() {
       name="name"
       label="Name"
       help={`Shown in the Brownie app, in notifications and in this server's tab title. Leave empty for "Brownie".`}
-      describedBy={nameError ? "field-name-alert" : undefined}
+      describedBy={nameError ? `field-name-alert ${COUNTER_ID}` : COUNTER_ID}
       below={
         nameError ? (
           <p
@@ -92,47 +101,30 @@ function Name() {
             placeholder="Brownie"
             aria-invalid={nameError ? true : undefined}
             aria-describedby={a.describedBy}
-            className="h-9"
+            className="h-9 max-w-80"
             value={name}
             onChange={(e: ChangeEvent<HTMLInputElement>) => onNameChange(e.target.value)}
             onBlur={onNameBlur}
           />
-          {length >= COUNTER_FROM ? (
-            <span
-              className={cn(
-                `${smallClass} flex shrink-0 items-center gap-1 tabular-nums`,
-                over ? "text-destructive" : "text-muted-foreground",
-              )}
-            >
-              {over ? <CircleAlert aria-hidden="true" className="size-3.5" /> : null}
-              {`${length} / ${NAME_MAX}`}
-            </span>
-          ) : null}
+          {/* Always in the layout at a fixed width, so the field never changes width when the counter appears. */}
+          <span
+            id={COUNTER_ID}
+            className={cn(
+              `${smallClass} flex w-16 shrink-0 items-center justify-end gap-1 tabular-nums`,
+              over ? "text-destructive" : "text-muted-foreground",
+              length < COUNTER_FROM && "invisible",
+            )}
+          >
+            {length >= COUNTER_FROM ? (
+              <>
+                {over ? <CircleAlert aria-hidden="true" className="size-3.5" /> : null}
+                {`${length} / ${NAME_MAX}`}
+              </>
+            ) : null}
+          </span>
         </div>
       )}
     </FieldShell>
-  );
-}
-
-/** The default icon: the Brownie mark on a Fudge tile (the brand's own tile colour, `--brand-fudge`). */
-function DefaultIcon() {
-  return (
-    <svg
-      viewBox={SMALL_VIEWBOX}
-      aria-hidden="true"
-      className="size-full rounded-lg bg-(--brand-fudge) p-2.5"
-    >
-      <path fill="var(--brand-caramel)" d={SMALL_REVERSED.d} />
-      {SMALL_REVERSED.eyes.map((eye) => (
-        <circle
-          key={`${eye.cx}-${eye.cy}`}
-          fill="var(--brand-paper)"
-          cx={eye.cx}
-          cy={eye.cy}
-          r={eye.r}
-        />
-      ))}
-    </svg>
   );
 }
 
@@ -149,9 +141,8 @@ function useObjectUrl(blob: Blob | null): string | null {
 }
 
 function Icon() {
-  const { icon, onIconChange } = useIdentity();
+  const { icon, onIconChange, image, onImageChange, cropRef } = useIdentity();
   const team = useTeamIdentity();
-  const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [refusal, setRefusal] = useState<string>();
   const picker = useRef<HTMLInputElement>(null);
   const draftUrl = useObjectUrl(icon.kind === "set" ? icon.icon : null);
@@ -165,7 +156,7 @@ function Icon() {
     return () => URL.revokeObjectURL(image.src);
   }, [image]);
 
-  const closeCrop = () => setImage(null);
+  const closeCrop = () => onImageChange(null);
 
   async function choose(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -173,7 +164,7 @@ function Icon() {
     if (!file) return;
     setRefusal(undefined);
     try {
-      setImage(await readImageFile(file));
+      onImageChange(await readImageFile(file));
     } catch (err) {
       setRefusal(err instanceof Error ? err.message : "Use a PNG, JPG or WebP under 2 MB.");
     }
@@ -202,6 +193,7 @@ function Icon() {
       {() =>
         image ? (
           <IconCrop
+            ref={cropRef}
             image={image}
             onCancel={closeCrop}
             onUse={(icons) => {
@@ -211,11 +203,11 @@ function Icon() {
           />
         ) : (
           <div className="flex items-center gap-4">
-            <div className="size-16 shrink-0 overflow-hidden rounded-lg">
+            <div className="size-16 shrink-0 overflow-hidden rounded-[21%]">
               {previewUrl ? (
                 <img src={previewUrl} alt="Current icon" className="size-full object-cover" />
               ) : (
-                <DefaultIcon />
+                <DefaultIcon size={64} className="size-full" />
               )}
             </div>
             <div className="grid gap-1">
@@ -230,8 +222,9 @@ function Icon() {
                 />
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
+                  inForm
                   onClick={() => picker.current?.click()}
                 >
                   Upload image
@@ -241,6 +234,7 @@ function Icon() {
                     type="button"
                     variant="ghost"
                     size="sm"
+                    inForm
                     onClick={() => {
                       setRefusal(undefined);
                       onIconChange({ kind: "reset" });

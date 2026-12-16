@@ -13,8 +13,8 @@ export function AppsGroup() {
   if (!origins) return null;
   const others = origins.filter((o) => o !== BROWNIE_APP);
   return (
-    <section aria-labelledby="apps-group-title" className="grid gap-3">
-      <h3 id="apps-group-title" className="text-[0.9375rem] font-medium">
+    <section aria-labelledby="apps-group-title" className="grid gap-3 border-t border-border pt-2">
+      <h3 id="apps-group-title" className="text-[0.8125rem] font-medium text-muted-foreground">
         Apps
       </h3>
       <div className="grid gap-0.5">

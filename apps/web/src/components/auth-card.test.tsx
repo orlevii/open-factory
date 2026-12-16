@@ -51,6 +51,14 @@ test("the sign-in page shows the team's name and icon when set", async () => {
   await waitFor(() => expect(document.title).toBe("Sign in · mindmount"));
 });
 
+test("a custom name with no icon shows the default icon beside it, named for the team", async () => {
+  mockApi({ "GET /api/shell": () => json(discovery("mindmount", null)) });
+  card();
+  expect(await screen.findByText("mindmount", { selector: "span.sr-only" })).toBeInTheDocument();
+  expect(screen.queryByRole("img", { name: "Brownie" })).toBeNull();
+  expect(document.querySelector("main svg path")).not.toBeNull();
+});
+
 test("with the defaults the sign-in page shows the Brownie wordmark", async () => {
   const api = mockApi({ "GET /api/shell": () => json(discovery("Brownie", null)) });
   card();

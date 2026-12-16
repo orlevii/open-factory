@@ -1,6 +1,6 @@
 import { ChevronsUpDown } from "lucide-react";
+import { DefaultIcon } from "@/components/default-icon";
 import { useSidebar } from "@/components/ui/sidebar";
-import { Mark } from "@/components/wordmark";
 import { useEmbedded, useEmbeddedSend } from "@/lib/embedded";
 import { useTeamIdentity } from "@/lib/team-identity";
 
@@ -23,10 +23,10 @@ export function TeamRow({ onOpenSwitcher }: { onOpenSwitcher?: () => void }) {
           alt=""
           width={28}
           height={28}
-          className="size-7 shrink-0 rounded-md"
+          className="size-7 shrink-0 rounded-lg"
         />
       ) : (
-        <Mark className="size-7 shrink-0" />
+        <DefaultIcon size={28} className="rounded-lg" />
       )}
       <span className="min-w-0 flex-1 truncate text-left font-heading text-[0.9375rem] font-semibold group-data-[collapsible=icon]:hidden">
         {team.name}
@@ -43,17 +43,18 @@ export function TeamRow({ onOpenSwitcher }: { onOpenSwitcher?: () => void }) {
   return (
     <button
       type="button"
-      aria-label="Switch workspace"
       onClick={() => {
         onOpenSwitcher?.();
         send?.({ type: "open-switcher" });
       }}
-      className="flex w-full items-center gap-2 rounded-md"
+      className="-mx-1.5 flex min-h-10 w-[calc(100%+0.75rem)] items-center gap-2 rounded-md px-1.5 focus-visible:outline-offset-[-2px] active:bg-sidebar-accent"
     >
       {identity}
+      <span className="sr-only">, switch workspace</span>
       {unread > 0 && (
-        <span aria-hidden="true" className="text-[0.8125rem] text-muted-foreground tabular-nums">
-          {unread}
+        <span className="text-[0.8125rem] text-muted-foreground tabular-nums">
+          {unread > 99 ? "99+" : unread}
+          <span className="sr-only"> unread in other workspaces</span>
         </span>
       )}
       <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />

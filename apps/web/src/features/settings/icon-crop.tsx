@@ -1,4 +1,12 @@
-import { type KeyboardEvent, type PointerEvent, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type Ref,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import {
   clampOffset,
@@ -17,6 +25,11 @@ export interface CroppedIcon {
   maskable: Blob;
 }
 
+/** What the page's Save calls to use the crop as it stands (null when the image couldn't be used). */
+export interface IconCropHandle {
+  render: () => Promise<CroppedIcon | null>;
+}
+
 const NUDGE = 8;
 const MAX_ZOOM = 4;
 
@@ -28,7 +41,9 @@ export function IconCrop({
   image,
   onUse,
   onCancel,
+  ref,
 }: {
+  ref?: Ref<IconCropHandle>;
   image: HTMLImageElement;
   onUse: (icons: CroppedIcon) => void;
   onCancel: () => void;
@@ -81,7 +96,7 @@ export function IconCrop({
     move({ x: offset.x + d.x, y: offset.y + d.y });
   }
 
-  async function use() {
+  async function render(): Promise<CroppedIcon | null> {
     setBusy(true);
     setFailed(false);
     try {
@@ -90,11 +105,18 @@ export function IconCrop({
         renderIcon(image, crop),
         renderMaskable(image, crop),
       ]);
-      onUse({ icon, maskable });
+      return { icon, maskable };
     } catch {
       setFailed(true);
       setBusy(false);
+      return null;
     }
+  }
+  useImperativeHandle(ref, () => ({ render }));
+
+  async function use() {
+    const icons = await render();
+    if (icons) onUse(icons);
   }
 
   return (
@@ -116,7 +138,7 @@ export function IconCrop({
         }}
         onKeyDown={onKeyDown}
         style={{ width: VIEWPORT, height: VIEWPORT }}
-        className="relative cursor-grab touch-none overflow-hidden rounded-lg border border-border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+        className="relative cursor-grab touch-none overflow-hidden rounded-[21%] border border-border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:cursor-grabbing"
       >
         <img
           src={image.src}
@@ -151,10 +173,10 @@ export function IconCrop({
         </p>
       ) : null}
       <div className="flex gap-2">
-        <Button type="button" size="sm" onClick={() => void use()} disabled={busy}>
+        <Button type="button" size="sm" inForm onClick={() => void use()} disabled={busy}>
           Use this image
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
+        <Button type="button" variant="ghost" size="sm" inForm onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
       </div>

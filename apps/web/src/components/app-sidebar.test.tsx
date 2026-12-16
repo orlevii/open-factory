@@ -123,7 +123,8 @@ test("the phone team row opens the switcher and shows others' unread", async () 
   renderApp("/inbox", alice);
   await screen.findByRole("heading", { level: 1, name: "Inbox" });
   await userEvent.click(screen.getByRole("button", { name: /Open navigation/ }));
-  const row = await screen.findByRole("button", { name: /Switch workspace/ });
+  const row = await screen.findByRole("button", { name: /switch workspace/i });
+  expect(row).toHaveAccessibleName(/mindmount.*switch workspace.*3\s*unread in other workspaces/i);
   expect(row).toHaveTextContent("3");
   expect(row).toHaveTextContent("mindmount");
   await userEvent.click(row);
@@ -136,8 +137,9 @@ test("on a phone with no unread the switcher row shows no count", async () => {
   renderApp("/inbox", alice);
   await screen.findByRole("heading", { level: 1, name: "Inbox" });
   await userEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
-  const row = await screen.findByRole("button", { name: "Switch workspace" });
+  const row = await screen.findByRole("button", { name: /switch workspace/i });
   expect(row).not.toHaveTextContent(/\d/);
+  expect(row).not.toHaveAccessibleName(/unread/i);
 });
 
 test("on a desktop the team row is not a button", async () => {
@@ -154,6 +156,25 @@ test("the page header's navigation button says other workspaces have unread", as
   expect(
     await screen.findByRole("button", { name: "Open navigation, other workspaces have unread" }),
   ).toBeInTheDocument();
+});
+
+test("the phone team row caps the unread count at 99+", async () => {
+  fakeMatchMedia.install(true);
+  embedShell({ othersUnread: 150 });
+  renderApp("/inbox", alice);
+  await screen.findByRole("heading", { level: 1, name: "Inbox" });
+  await userEvent.click(screen.getByRole("button", { name: /Open navigation/ }));
+  const row = await screen.findByRole("button", { name: /switch workspace/i });
+  expect(row).toHaveTextContent("99+");
+  expect(row).not.toHaveTextContent("150");
+});
+
+test("on a desktop the navigation button has no unread dot or label", async () => {
+  fakeMatchMedia.install(false);
+  embedShell({ othersUnread: 3 });
+  renderApp("/inbox", alice);
+  expect(await screen.findByRole("button", { name: "Toggle Sidebar" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /other workspaces have unread/ })).toBeNull();
 });
 
 test("with nothing unread elsewhere the navigation button keeps its name", async () => {

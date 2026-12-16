@@ -18,6 +18,7 @@ import { FORM_MSG } from "@/lib/form-messages.ts";
 import { teamIdentityQueryOptions } from "@/lib/team-identity";
 import { deleteTeamIcon, patchTeamSettings, putTeamIcon, teamSettingsQueryOptions } from "./api";
 import { AppsGroup } from "./apps-group";
+import type { IconCropHandle } from "./icon-crop";
 import { SettingsSection, smallClass } from "./shared";
 import { type IconDraft, TeamIdentityGroup } from "./team-identity-group";
 
@@ -93,9 +94,12 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
   const form = useRef<HTMLFormElement>(null);
   // The icon is held until Save: its own draft, not a text value.
   const [icon, setIcon] = useState<IconDraft>({ kind: "keep" });
+  // The image in the open crop: an open crop is a change too, and Save uses it first.
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const cropRef = useRef<IconCropHandle | null>(null);
 
   const changed = (k: Field) => v[k] !== base.current[k];
-  const dirty = FIELDS.some(changed) || icon.kind !== "keep";
+  const dirty = FIELDS.some(changed) || icon.kind !== "keep" || image !== null;
 
   const f = useFieldErrors<Field>({
     form,
@@ -136,6 +140,7 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
     base.current = serverValues;
     setV(serverValues);
     setIcon({ kind: "keep" });
+    setImage(null);
     f.reset();
     o.clear();
     setConflict(false);
@@ -144,6 +149,7 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
   function discard() {
     setV(base.current);
     setIcon({ kind: "keep" });
+    setImage(null);
     f.reset();
     o.clear();
   }
@@ -165,10 +171,22 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
     setPending(true);
     let iconSaved = false;
     try {
+      // An open crop is used as it stands, as if "Use this image" had been pressed. If the image can't be
+      // used the crop says so itself and nothing is sent.
+      let draft = icon;
+      if (image) {
+        const icons = await cropRef.current?.render();
+        if (!icons) {
+          setPending(false);
+          return;
+        }
+        draft = { kind: "set", ...icons };
+        setImage(null);
+      }
       // The icon first, then the name: a failed icon leaves the name unsent and everything still unsaved.
-      if (icon.kind === "set") await putTeamIcon(icon.icon, icon.maskable);
-      else if (icon.kind === "reset") await deleteTeamIcon();
-      iconSaved = icon.kind !== "keep";
+      if (draft.kind === "set") await putTeamIcon(draft.icon, draft.maskable);
+      else if (draft.kind === "reset") await deleteTeamIcon();
+      iconSaved = draft.kind !== "keep";
       // The icon is on the server now: a retry after a failed PATCH must not send it again.
       setIcon({ kind: "keep" });
       const saved = changedKeys.length > 0 ? await patchTeamSettings(body) : undefined;
@@ -239,6 +257,9 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
           onNameChange={(value) => edit("name", value)}
           onNameBlur={(e) => f.blur("name", e)}
           icon={icon}
+          image={image}
+          onImageChange={setImage}
+          cropRef={cropRef}
           onIconChange={(draft) => {
             setIcon(draft);
             o.clear();
@@ -247,17 +268,28 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
           <TeamIdentityGroup.Name />
           <TeamIdentityGroup.Icon />
         </TeamIdentityGroup.Root>
-        {numberField("warmWindowMinutes", "min")}
-        {numberField("loopGuardMessages", "messages")}
-        {numberField("loopGuardWindowMinutes", "min")}
-        <div className="grid gap-0.5">
-          <p className="text-[0.8125rem] font-medium">
-            {`Local runtime: ${server.allowLocalRuntime ? "Allowed" : "Not allowed"}`}
-          </p>
-          <p className={`${smallClass} text-muted-foreground`}>
-            <CodeText text="Set `BROWNIE_ALLOW_LOCAL_RUNTIME` on the server and restart to change it." />
-          </p>
-        </div>
+        <section
+          aria-labelledby="agents-group-title"
+          className="field-stack border-t border-border pt-2"
+        >
+          <h3
+            id="agents-group-title"
+            className="text-[0.8125rem] font-medium text-muted-foreground"
+          >
+            Agents
+          </h3>
+          {numberField("warmWindowMinutes", "min")}
+          {numberField("loopGuardMessages", "messages")}
+          {numberField("loopGuardWindowMinutes", "min")}
+          <div className="grid gap-0.5">
+            <p className="text-[0.8125rem] font-medium">
+              {`Local runtime: ${server.allowLocalRuntime ? "Allowed" : "Not allowed"}`}
+            </p>
+            <p className={`${smallClass} text-muted-foreground`}>
+              <CodeText text="Set `BROWNIE_ALLOW_LOCAL_RUNTIME` on the server and restart to change it." />
+            </p>
+          </div>
+        </section>
         <AppsGroup />
       </fieldset>
       {/* Enter in a field still submits: the form's own default button, never rendered. */}

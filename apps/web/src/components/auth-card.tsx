@@ -1,4 +1,5 @@
 import type { FormEvent, ReactNode, Ref } from "react";
+import { DefaultIcon } from "@/components/default-icon";
 import { FormOutcome, type Outcome } from "@/components/forms/form-outcome";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -36,16 +37,20 @@ export function AuthCard(props: {
           <Wordmark className="mb-10 h-8" />
         ) : (
           <div className="mb-10 flex h-10 items-center gap-3">
-            {team.iconUrl && (
+            {team.iconUrl ? (
               <img
                 src={team.iconUrl}
                 alt={team.name}
                 width={40}
                 height={40}
-                className="size-10 rounded-lg"
+                className="size-10 rounded-xl"
               />
+            ) : (
+              <>
+                <DefaultIcon size={40} className="rounded-xl" />
+                <span className="sr-only">{team.name}</span>
+              </>
             )}
-            {!team.iconUrl && <span className="sr-only">{team.name}</span>}
             <span aria-hidden className="truncate font-heading text-lg font-bold">
               {team.name}
             </span>

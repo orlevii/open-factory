@@ -100,8 +100,8 @@ test("the crop square is in source pixels", () => {
 });
 
 // jsdom has no canvas, so the real PNG output (256 and 512 px) is a browser check; here a stand-in canvas
-// shows what the maskable draws: the Fudge token as the fill and the crop at 80%, centred.
-test("the maskable is a 512 px square: Fudge fill with the crop at 80%, centred", async () => {
+// shows what the maskable draws: the Fudge token as the fill and the crop at 56%, centred (the largest square inside the 80% safe-zone circle is 56.6%, so a circular mask keeps its corners).
+test("the maskable is a 512 px square: Fudge fill with the crop at 56%, centred", async () => {
   document.documentElement.style.setProperty("--brand-fudge", "#123456");
   const calls: unknown[][] = [];
   const fills: string[] = [];
@@ -128,5 +128,5 @@ test("the maskable is a 512 px square: Fudge fill with the crop at 80%, centred"
   expect(size).toBe(512);
   expect(fills).toContain("#123456");
   expect(calls).toContainEqual(["fillRect", 0, 0, 512, 512]);
-  expect(calls).toContainEqual(["drawImage", 10, 20, 200, 200, 51, 51, 410, 410]);
+  expect(calls).toContainEqual(["drawImage", 10, 20, 200, 200, 112, 112, 287, 287]);
 });

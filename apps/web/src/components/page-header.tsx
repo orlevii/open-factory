@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from "react";
 import { useShell } from "@/components/shell-context";
 import { COARSE_ICON_GROUP } from "@/components/ui/button";
-import { SidebarTrigger } from "@/components/ui/sidebar";
+import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { useEmbedded } from "@/lib/embedded";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { cn } from "@/lib/utils";
@@ -141,14 +141,16 @@ export function PageBody({ children }: { children: ReactNode }) {
  */
 function NavTrigger() {
   const shell = useEmbedded();
-  const others = shell !== null && shell.othersUnread > 0;
+  const { isMobile } = useSidebar();
+  // Only on a phone: on a desktop the shell's own rail shows the unread.
+  const others = shell !== null && isMobile && shell.othersUnread > 0;
   if (!others) return <SidebarTrigger className="-ml-1.5" />;
   return (
     <span className="relative -ml-1.5 inline-flex">
       <SidebarTrigger aria-label="Open navigation, other workspaces have unread" />
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-foreground"
+        className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-foreground ring-2 ring-background"
       />
     </span>
   );

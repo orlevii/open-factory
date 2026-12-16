@@ -40,6 +40,22 @@
 //        mcr.microsoft.com/playwright:v<version>-noble node <dir>/e2e/frame.e2e.ts --browser webkit \
 //        --dist <dir>/dist --certs <dir>/certs …
 //
+// The add code (plan Task 15 step 5; spec §5.3, design §9.3) is its own run, `--flow add-code`, on A alone (a fresh
+// database; A's owner, team name and invite are made through its API), so it needs only three ports:
+//
+//      node --import tsx apps/shell/e2e/frame.e2e.ts --flow add-code --browser chromium --certs /tmp/e2e-certs \
+//        --shots /tmp/shots --dist apps/shell/dist --shell https://shell.e2e.example:3242 \
+//        --a https://a.e2e.example:3243 --a-up http://127.0.0.1:3244
+//
+//    A new person signs up through the invite on A's own tab, takes "Open in the Brownie app" on the "You're in."
+//    step and Continues in the shell's tab it opens; then a used, an expired (it waits out the 2 minutes) and a
+//    rate-limited code fall back to the frame's sign-in, on new devices (fresh contexts); the user menu's item mints
+//    and opens the shell; the plugin's own verify is refused from the browser. Each link is read from the mint's
+//    response and kept in memory: no code, invite, token or password is printed (`redact`), and a shot that would show
+//    one isn't taken. Its shots (Chromium only) are `<what>-<desktop|phone>-<light|dark>.png`, in reduced motion; while
+//    shooting, the first claim is held 8 s so "Checking…" can be shot, and each look's success toast is its own claim.
+//    WebKit runs with service workers blocked (a SKIP): there it hangs a server's own tab once its worker runs.
+//
 // Fixtures, not the flow: onboarding is skipped through the API with the frame's own token; B and C's owners, team
 // names and the unread items (a second user's task comment that mentions the owner) are made through the servers'
 // API by this script. "A server that stopped" is C's front closed mid-run. The installed app (⌘/Ctrl+1–9) is a real
@@ -80,6 +96,7 @@ const { values: args } = parseArgs({
     "b-up": { type: "string" },
     "c-up": { type: "string" },
     shots: { type: "string" },
+    flow: { type: "string", default: "shell" },
     headed: { type: "boolean", default: false },
   },
 });
@@ -92,18 +109,25 @@ const need = (name: string, value: string | undefined) => {
   if (!value) throw new Error(`--${name} is required`);
   return value;
 };
+/** `shell` (the default): the shell's own run on A, B, C and D. `add-code`: only the add-code flow, on A alone. */
+const FLOW = args.flow === "add-code" ? "add-code" : "shell";
+if (args.flow !== FLOW) throw new Error("--flow must be shell or add-code");
 const SHELL = new URL(args.shell ?? "https://shell.e2e.example:3237").origin;
 const A = new URL(args.a ?? "https://a.e2e.example:3240").origin;
 const B = new URL(args.b ?? "https://b.e2e.example:3241").origin;
 const C = new URL(args.c ?? "https://c.e2e.example:3242").origin;
 /** A fourth server (only ever added pending, for the rail-plus-pending-add shot; it needs no owner). */
 const D = new URL(args.d ?? "https://d.e2e.example:3243").origin;
-const UP = {
-  [A]: need("a-up", args["a-up"]),
-  [B]: need("b-up", args["b-up"]),
-  [C]: need("c-up", args["c-up"]),
-  [D]: need("d-up", args["d-up"]),
-};
+/** The servers this run uses: the add-code flow needs only A. */
+const SERVERS = FLOW === "add-code" ? [A] : [A, B, C, D];
+const UP: Record<string, string> = {};
+for (const [o, name] of [
+  [A, "a-up"],
+  [B, "b-up"],
+  [C, "c-up"],
+  [D, "d-up"],
+] as const)
+  if (SERVERS.includes(o)) UP[o] = need(name, args[name]);
 const DIST = need("dist", args.dist);
 const CERTS = need("certs", args.certs);
 const SHOTS = args.shots ?? process.env.E2E_SHOTS;
@@ -112,8 +136,8 @@ const portOf = (origin: string) => Number(new URL(origin).port || 443);
 const hostA = hostOf(A);
 const hostB = hostOf(B);
 const hostC = hostOf(C);
-/** The team names: A keeps a fresh server's default; B and C are named by the fixture. */
-const NAME = { [A]: "Brownie", [B]: "Bravo", [C]: "Charlie" };
+/** The team names: A keeps a fresh server's default (the add-code flow names it); B and C are named by the fixture. */
+const NAME = { [A]: FLOW === "add-code" ? "Alpha" : "Brownie", [B]: "Bravo", [C]: "Charlie" };
 
 /** Long enough for a cold server's first page; the load watchdog alone is 20 s. */
 const STEP_MS = 30_000;
@@ -123,7 +147,21 @@ type Result = { step: string; ok: boolean | "skip"; detail: string };
 const results: Result[] = [];
 const consoleLines: string[] = [];
 
+/** Every code, invite, token and password the run holds: never printed, never on screen in a shot. */
+const secrets = new Set<string>();
+const keep = (secret: string) => {
+  if (secret.length >= 8) secrets.add(secret);
+  return secret;
+};
+/** A line with every secret the run holds cut out: what goes to the log. */
+const redact = (line: string) => {
+  let out = line;
+  for (const s of secrets) out = out.split(s).join("<redacted>");
+  return out;
+};
+
 function record(step: string, ok: boolean | "skip", detail = "") {
+  detail = redact(detail);
   results.push({ step, ok, detail });
   const word = ok === "skip" ? "SKIP" : ok ? "PASS" : "FAIL";
   console.log(`${word} ${step}${detail ? ` (${detail})` : ""}`);
@@ -171,11 +209,11 @@ type ApiAnswer = {
   json: unknown;
 };
 
-/** A request to a workspace through its https front, as its own origin (better-auth checks Origin). */
+/** A request to a workspace through its https front, as its own origin (better-auth checks Origin) or `from`'s. */
 function api(
   origin: string,
   pathname: string,
-  o: { method?: string; body?: unknown; bearer?: string } = {},
+  o: { method?: string; body?: unknown; bearer?: string; from?: string } = {},
 ): Promise<ApiAnswer> {
   const url = new URL(pathname, origin);
   const body = o.body === undefined ? undefined : JSON.stringify(o.body);
@@ -190,7 +228,7 @@ function api(
         path: `${url.pathname}${url.search}`,
         headers: {
           host: url.host,
-          origin,
+          origin: o.from ?? origin,
           ...(body === undefined ? {} : { "content-type": "application/json" }),
           ...(o.bearer === undefined ? {} : { authorization: `Bearer ${o.bearer}` }),
         },
@@ -221,12 +259,12 @@ type Account = { email: string; password: string; token: string };
 
 async function signUpApi(origin: string, handle: string, invite?: string): Promise<Account> {
   const email = `${handle}-${randomBytes(4).toString("hex")}@example.test`;
-  const password = `e2e-${randomBytes(12).toString("hex")}`;
+  const password = keep(`e2e-${randomBytes(12).toString("hex")}`);
   const res = await api(origin, "/api/auth/sign-up/email", {
     method: "POST",
     body: { name: `E2E ${handle}`, handle, email, password, ...(invite ? { invite } : {}) },
   });
-  const token = String(res.headers["set-auth-token"] ?? "");
+  const token = keep(String(res.headers["set-auth-token"] ?? ""));
   if (res.status !== 200 || !token)
     throw new Error(`sign-up of ${handle} on ${hostOf(origin)} answered ${res.status}`);
   return { email, password, token };
@@ -254,7 +292,7 @@ async function mentionOwner(origin: string, owner: Account, other: { account?: A
   if (!other.account) {
     const invite = await api(origin, "/api/invites", { method: "POST", bearer: owner.token });
     const link = (invite.json as { link?: string } | null)?.link;
-    const code = link ? new URL(link).searchParams.get("invite") : null;
+    const code = link ? keep(new URL(link).searchParams.get("invite") ?? "") : null;
     if (invite.status !== 201 || !code) throw new Error(`the invite answered ${invite.status}`);
     other.account = await signUpApi(origin, "sam", code);
   }
@@ -1217,13 +1255,593 @@ async function setThemeOnPhone(page: Page, theme: "Light" | "Dark") {
   await page.keyboard.press("Escape");
 }
 
+// ---- The add code (plan Task 15; spec §5.3, design §9.3): an invite, the app step, the claim ----
+
+/** Every page of `context`, popups included, reports its CSP and Trusted Types violations and console errors. */
+async function watch(context: BrowserContext) {
+  await context.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (e) => {
+      console.error(
+        `[securitypolicyviolation] ${e.violatedDirective} blocked ${e.blockedURI} in ${location.origin} (${e.sample})`,
+      );
+    });
+  });
+  const listen = (p: Page) => {
+    p.on("console", (m) => {
+      if (m.type() === "error" || m.type() === "warning")
+        consoleLines.push(`${m.type()}: ${m.text().slice(0, 300)}`);
+    });
+    p.on("pageerror", (e) => consoleLines.push(`pageerror: ${e.message.slice(0, 300)}`));
+  };
+  for (const p of context.pages()) listen(p);
+  context.on("page", listen);
+}
+
+type Seen = { page: Page | null; method: string; path: string; status?: number };
+
+/**
+ * What `context`'s pages ask A's /api/shell routes, and the links the browser mints (kept in memory for the later
+ * steps, their codes added to the secrets at once: never printed).
+ */
+function track(context: BrowserContext) {
+  const seen: Seen[] = [];
+  const minted: string[] = [];
+  const pageOf = (r: import("playwright-core").Request) => {
+    try {
+      return r.frame().page();
+    } catch {
+      return null;
+    }
+  };
+  context.on("request", (r) => {
+    const u = new URL(r.url());
+    if (u.origin === A && u.pathname.startsWith("/api/shell"))
+      seen.push({ page: pageOf(r), method: r.method(), path: u.pathname });
+  });
+  context.on("response", async (r) => {
+    const u = new URL(r.url());
+    if (u.origin !== A || !u.pathname.startsWith("/api/shell")) return;
+    const req = [...seen]
+      .reverse()
+      .find((s) => s.path === u.pathname && s.method === r.request().method() && !s.status);
+    if (req) req.status = r.status();
+    if (u.pathname === "/api/shell/codes" && r.request().method() === "POST") {
+      const url = ((await r.json().catch(() => null)) as { url?: string } | null)?.url;
+      if (url) {
+        keep(codeOf(url));
+        minted.push(url);
+      }
+    }
+  });
+  return {
+    seen,
+    minted,
+    claims: () => seen.filter((s) => s.path === "/api/shell/claim" && s.method === "POST"),
+  };
+}
+
+const codeOf = (link: string) => new URLSearchParams(new URL(link).hash.slice(1)).get("code") ?? "";
+
+/** A page's path and search, and whether it has a fragment: never the fragment itself (it may hold a code). */
+const safeHref = (page: Page) => {
+  const u = new URL(page.url());
+  return `${u.pathname}${u.search}${u.hash ? "#…" : ""}`;
+};
+
+async function safeUrlIs(page: Page, expected: RegExp) {
+  await until(`the address to match ${expected}`, async () => expected.test(safeHref(page))).catch(
+    (error: Error) => {
+      throw new Error(`${error.message}; it reads ${safeHref(page)}`);
+    },
+  );
+}
+
+/** Mints an add link through the API with a session's bearer token, as the web app's menu item does. */
+async function mintApi(token: string): Promise<string> {
+  const res = await api(A, "/api/shell/codes", { method: "POST", bearer: token });
+  const url = (res.json as { url?: string } | null)?.url;
+  if (res.status !== 201 || !url) throw new Error(`minting answered ${res.status}`);
+  keep(codeOf(url));
+  return url;
+}
+
+/** Claims a code through the API from the shell's origin, as the shell does; the session it makes is kept secret. */
+async function claimApi(code: string): Promise<number> {
+  const res = await api(A, "/api/shell/claim", { method: "POST", body: { code }, from: SHELL });
+  const token = (res.json as { token?: string } | null)?.token;
+  if (token) keep(token);
+  return res.status;
+}
+
+type Look = { viewport: "desktop" | "phone"; theme: "light" | "dark" };
+const LOOKS: readonly Look[] = [
+  { viewport: "desktop", theme: "light" },
+  { viewport: "desktop", theme: "dark" },
+  { viewport: "phone", theme: "light" },
+  { viewport: "phone", theme: "dark" },
+];
+const shotFiles: string[] = [];
+
+async function setLook(page: Page, look: Look) {
+  await page.setViewportSize(
+    look.viewport === "desktop" ? { width: 1280, height: 800 } : { width: 375, height: 812 },
+  );
+  await page.emulateMedia({ colorScheme: look.theme, reducedMotion: "reduce" });
+}
+
+/** Whether any secret the run holds is in the page's text or a field's value, in any of its frames. */
+async function showsSecret(page: Page): Promise<boolean> {
+  for (const frame of page.frames()) {
+    const text = await frame
+      .evaluate(() =>
+        [
+          document.body?.textContent ?? "",
+          document.title,
+          ...Array.from(
+            document.querySelectorAll("input, textarea"),
+            (e) => (e as HTMLInputElement).value,
+          ),
+        ].join("\n"),
+      )
+      .catch(() => "");
+    for (const s of secrets) if (text.includes(s)) return true;
+  }
+  return false;
+}
+
+/**
+ * Shoots `page` in every look (desktop 1280×800 and phone 375 wide, light and dark, reduced motion) as
+ * `<name>-<viewport>-<theme>.png`, `prepare` putting the UI back in each; a shot that would show a secret is not
+ * taken (a FAIL). The page is left in the desktop light look.
+ */
+async function looks(page: Page, name: string, prepare?: (look: Look) => Promise<void>) {
+  if (!SHOTS || browserName !== "chromium") return;
+  mkdirSync(SHOTS, { recursive: true });
+  for (const look of LOOKS) {
+    const file = `${name}-${look.viewport}-${look.theme}.png`;
+    try {
+      await setLook(page, look);
+      if (prepare) await prepare(look);
+      await page.waitForTimeout(500);
+      if (await showsSecret(page))
+        throw new Error("a code, invite or token is on screen: not taken");
+      await page.screenshot({ path: path.join(SHOTS, file) });
+      shotFiles.push(file);
+    } catch (error) {
+      record(`shot ${file}`, false, error instanceof Error ? error.message.split("\n")[0] : "");
+    }
+  }
+  await setLook(page, LOOKS[0] as Look);
+}
+
+const toast = (page: Page) => page.getByText(/^Added .* · signed in as /);
+
+/** Whether the toast is drawn on screen and on top (what is at its centre is the toast), and where it is. */
+async function toastOnTop(page: Page): Promise<{ ok: boolean; where: string }> {
+  return toast(page).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const at = document.elementFromPoint(x, y);
+    const inside = r.width > 0 && x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight;
+    const where = `at ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}×${Math.round(r.height)} in ${innerWidth}×${innerHeight}; on top: ${at ? at.tagName.toLowerCase() : "nothing"}; the toaster's bottom: ${(() => {
+      const ol = el.closest("ol");
+      return ol ? `${getComputedStyle(ol).bottom} (${ol.getAttribute("style") ?? ""})` : "no list";
+    })()}`;
+    return {
+      ok:
+        inside &&
+        at !== null &&
+        (el.contains(at) || at.contains(el) || el.closest("li")?.contains(at) === true),
+      where,
+    };
+  });
+}
+
+/** On a fresh device (no workspaces), a used, expired or refused code falls back to the frame's own sign-in. */
+async function fallsBack(page: Page, seen: ReturnType<typeof track>, status: number) {
+  const before = seen.claims().length;
+  const cont = page.getByRole("button", { name: "Continue" });
+  await cont.waitFor({ timeout: STEP_MS });
+  if (!(await cont.evaluate((el) => el === document.activeElement)))
+    throw new Error("Continue isn't focused");
+  await page.keyboard.press("Enter");
+  const bar = await trustBar(page, A);
+  await bar.getByText("Signing in to").waitFor({ timeout: STEP_MS });
+  await frameLocator(page, A).getByLabel("Email").waitFor({ timeout: STEP_MS });
+  const claims = seen.claims().slice(before);
+  await until("the claim's answer", async () => claims.every((c) => c.status !== undefined));
+  if (claims.length !== 1 || claims[0]?.status !== status)
+    throw new Error(`claims: ${claims.map((c) => c.status).join(", ") || "none"}`);
+  await page.waitForTimeout(1500);
+  if ((await toast(page).count()) > 0) throw new Error("a toast says it was added");
+  const stored = await storedWorkspaces(page);
+  if (stored.some((w) => w.hasToken)) throw new Error("a token was stored");
+  return `claim ${status}, the frame's sign-in under the trust bar, no toast`;
+}
+
+async function runAddCode(context: BrowserContext, fresh: () => Promise<BrowserContext>) {
+  await watch(context);
+  const net = track(context);
+  const server = await context.newPage();
+  const extra: BrowserContext[] = [];
+  const hex = randomBytes(4).toString("hex");
+  const person = {
+    name: "E2E Newcomer",
+    handle: `newcomer${hex}`,
+    email: `newcomer-${hex}@e2e.example`,
+    password: keep(`e2e-${randomBytes(12).toString("hex")}`),
+  };
+  let owner: Account | null = null;
+  let invite = "";
+  let expiring: { link: string; at: number } | null = null;
+  await step("fixture: A has an owner, a team name and an invite (API)", async () => {
+    owner = await bootstrap(A);
+    const res = await api(A, "/api/invites", { method: "POST", bearer: owner.token });
+    invite = (res.json as { link?: string } | null)?.link ?? "";
+    if (res.status !== 201 || !invite) throw new Error(`the invite answered ${res.status}`);
+    keep(new URL(invite).searchParams.get("invite") ?? "");
+    // A code to let expire: minted now, opened once its 2 minutes are over.
+    expiring = { link: await mintApi(owner.token), at: Date.now() };
+    return NAME[A];
+  });
+
+  if (browserName === "webkit")
+    record(
+      "service workers in WebKit",
+      "skip",
+      "blocked: WebKit hangs a server's own tab once its service worker runs there",
+    );
+  try {
+    // ---- (a) The invite, the app step, the arrival and the claim ----
+    await step("invite: the new person signs up through the link on A's own tab", async () => {
+      await server.goto(invite);
+      await server.getByLabel("Name").fill(person.name, { timeout: STEP_MS });
+      await server.getByLabel("Handle").fill(person.handle);
+      await server.getByLabel("Email").fill(person.email);
+      await server.getByLabel("Password").fill(person.password);
+      await server.getByRole("button", { name: "Sign up" }).click();
+      return undefined;
+    });
+    await step('invite: the full-screen "You\'re in." step comes before onboarding', async () => {
+      await server
+        .getByRole("heading", { name: "You're in.", level: 1 })
+        .waitFor({ timeout: STEP_MS });
+      await server.getByRole("button", { name: "Open in the Brownie app" }).waitFor();
+      await server.getByRole("button", { name: "Continue in the browser" }).waitFor();
+      await server.getByText(`Open ${NAME[A]} in the Brownie app`, { exact: false }).waitFor();
+      return `at ${safeHref(server)}`;
+    });
+    await looks(server, "invite-step");
+
+    let arrival: Page | null = null;
+    await step(
+      "Open in the Brownie app: a new tab opens the shell at /add?server=<host>",
+      async () => {
+        const opened = context.waitForEvent("page", { timeout: STEP_MS });
+        await server.getByRole("button", { name: "Open in the Brownie app" }).click();
+        const tab = await opened;
+        arrival = tab;
+        await until("the shell in the new tab", async () => tab.url().startsWith(`${SHELL}/`));
+        await tab.getByRole("button", { name: "Continue" }).waitFor({ timeout: STEP_MS });
+        await safeUrlIs(tab, new RegExp(`^/add\\?server=${escapeRe(hostA)}$`));
+        return `at ${safeHref(tab)}`;
+      },
+    );
+    if (!arrival) throw new Error("no arrival tab");
+    const tab: Page = arrival;
+    await step("arrival: the code is gone from the address and the history entry", async () => {
+      const out = await tab.evaluate(() => {
+        const nav = (window as unknown as { navigation?: { entries(): { url: string }[] } })
+          .navigation;
+        return {
+          hash: location.hash,
+          href: location.href.includes("code="),
+          state: JSON.stringify(history.state ?? null).includes("code"),
+          entries: nav ? nav.entries().filter((e) => e.url.includes("code=")).length : null,
+        };
+      });
+      if (out.hash !== "" || out.href) throw new Error("the address still has a fragment");
+      if (out.state) throw new Error("the history entry's state holds the code");
+      if (out.entries !== null && out.entries > 0)
+        throw new Error(`${out.entries} history entries hold the code`);
+      return `location.hash is ''${out.entries === null ? "; no Navigation API to list entries" : "; no history entry holds it"}`;
+    });
+    await step("arrival: the field holds the server, Continue is focused", async () => {
+      const value = await tab.getByLabel("Server address").inputValue();
+      if (value !== hostA) throw new Error(`the field reads ${value}`);
+      const focused = await tab
+        .getByRole("button", { name: "Continue" })
+        .evaluate((el) => el === document.activeElement);
+      if (!focused) throw new Error("Continue isn't focused");
+      return undefined;
+    });
+    await step("arrival: nothing is claimed or discovered before Continue", async () => {
+      await tab.waitForTimeout(1500);
+      const asked = net.seen.filter((s) => s.page === tab);
+      if (asked.length > 0) throw new Error(`asked ${asked.map((s) => `${s.method} ${s.path}`)}`);
+      if (net.claims().length > 0) throw new Error("a claim was made");
+      return "no request to A's /api/shell or /api/shell/claim";
+    });
+    const l1 = net.minted[0];
+    await looks(tab, "arrival-code");
+
+    // While shooting, the claim is held a moment so its state can be seen (a test delay, nothing else changes).
+    const holding = Boolean(SHOTS && browserName === "chromium");
+    if (holding)
+      await tab.route(`${A}/api/shell/claim`, async (route) => {
+        await new Promise((r) => setTimeout(r, 8000));
+        await route.continue();
+      });
+    await step("Continue claims the code once and opens the workspace signed in", async () => {
+      await tab.keyboard.press("Enter");
+      if (holding) {
+        await until("the claim to start", async () => net.claims().length > 0);
+        await looks(tab, "claiming");
+      }
+      await safeUrlIs(tab, new RegExp(`^/w/${escapeRe(hostA)}/`));
+      const t = toast(tab);
+      await t.waitFor({ timeout: STEP_MS });
+      await t.hover();
+      const text = (await t.textContent())?.trim();
+      const want = `Added ${NAME[A]} · signed in as ${person.name} (${person.email}).`;
+      if (text !== want) throw new Error(`the toast reads "${text}"`);
+      const seen = await toastOnTop(tab);
+      if (!seen.ok) throw new Error(`the toast isn't on screen: ${seen.where}`);
+      return `the toast: "${text}"`;
+    });
+    if (holding) await tab.unroute(`${A}/api/shell/claim`);
+    await step("claimed: the frame lands on the server's next page as the new person", async () => {
+      const claims = net.claims();
+      if (claims.length !== 1 || claims[0]?.status !== 200)
+        throw new Error(`claims: ${claims.map((c) => c.status).join(", ")}`);
+      if ((await (await trustBar(tab, A)).count()) > 0) throw new Error("a trust bar shows");
+      const stored = await until("the stored record", async () =>
+        (await storedWorkspaces(tab)).find((w) => w.host === hostA && w.hasToken),
+      );
+      const frame = await until("A's frame", async () => frameOf(tab, A));
+      await until(
+        "the frame to leave the sign-in",
+        async () => !/^\/sign-(in|up)/.test(new URL(frame.url()).pathname),
+      );
+      await frameLocator(tab, A).getByRole("heading", { level: 1 }).first().waitFor();
+      const handle = await frame.evaluate(async () => {
+        const raw = localStorage.getItem("bwn-frame-token");
+        const token = raw ? (JSON.parse(raw) as { token?: string }).token : undefined;
+        const res = await fetch("/api/me", { headers: { authorization: `Bearer ${token}` } });
+        return ((await res.json()) as { handle?: string }).handle;
+      });
+      if (handle !== person.handle) throw new Error(`signed in as ${handle}`);
+      const minting = await server.evaluate(async () => (await fetch("/api/me")).status);
+      if (minting !== 200) throw new Error(`the minting tab's session answers ${minting}`);
+      return `frame at ${new URL(frame.url()).pathname}, URL ${safeHref(tab)}, lastPath ${stored.lastPath}; the minting tab is still signed in`;
+    });
+
+    // ---- (d) The plugin's own endpoints are refused from the browser ----
+    await step(
+      "the plugin's /api/auth/one-time-token/verify is refused from the browser",
+      async () => {
+        const out = await server.evaluate(async () => {
+          const mint = await fetch("/api/shell/codes", { method: "POST" });
+          const { url } = (await mint.json()) as { url: string };
+          const code = new URLSearchParams(new URL(url).hash.slice(1)).get("code") ?? "";
+          const verify = await fetch("/api/auth/one-time-token/verify", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ token: code }),
+          });
+          const generate = await fetch("/api/auth/one-time-token/generate");
+          return { mint: mint.status, verify: verify.status, generate: generate.status, code };
+        });
+        keep(out.code);
+        if (out.mint !== 201) throw new Error(`minting answered ${out.mint}`);
+        if (out.verify !== 404) throw new Error(`verify answered ${out.verify}`);
+        if (out.generate !== 404) throw new Error(`generate answered ${out.generate}`);
+        // The refused verify consumed nothing: the code still claims (once).
+        const claimed = await claimApi(out.code);
+        if (claimed !== 200) throw new Error(`the code then claimed ${claimed}`);
+        return "verify 404, generate 404; the code still claimed 200 afterwards";
+      },
+    );
+
+    // The toast lasts 5 s and a phone's toaster is another one: each look is its own claim on a new device, shot
+    // as the toast shows (shots only: 4 more claims, under the 10 a minute the rate-limit step counts on).
+    if (SHOTS && browserName === "chromium")
+      for (const look of LOOKS) {
+        const file = `claim-success-${look.viewport}-${look.theme}.png`;
+        const ctx = await fresh();
+        try {
+          await watch(ctx);
+          const page = await ctx.newPage();
+          await setLook(page, look);
+          const link = await server.evaluate(async () => {
+            const res = await fetch("/api/shell/codes", { method: "POST" });
+            return ((await res.json()) as { url: string }).url;
+          });
+          keep(codeOf(link));
+          await page.goto(link);
+          await page.getByRole("button", { name: "Continue" }).click({ timeout: STEP_MS });
+          await toast(page).waitFor({ timeout: STEP_MS });
+          await frameLocator(page, A).getByRole("heading", { level: 1 }).first().waitFor();
+          await page.waitForTimeout(500);
+          const seen = await toastOnTop(page);
+          if (!seen.ok)
+            record(
+              `claim success (${look.viewport}): the toast shows on screen`,
+              false,
+              seen.where,
+            );
+          if (await showsSecret(page)) throw new Error("a code, invite or token is on screen");
+          await page.screenshot({ path: path.join(SHOTS, file) });
+          shotFiles.push(file);
+        } catch (error) {
+          record(`shot ${file}`, false, error instanceof Error ? error.message.split("\n")[0] : "");
+        } finally {
+          await ctx.close();
+        }
+      }
+
+    // ---- (c) The user menu's Open in the Brownie app ----
+    await step("fixture: the new person skips onboarding (their own session)", async () => {
+      const status = await server.evaluate(
+        async () => (await fetch("/api/onboarding/skip", { method: "POST" })).status,
+      );
+      if (status !== 204) throw new Error(`skipping answered ${status}`);
+      return undefined;
+    });
+    // The shell tabs opened since are in front: a menu in a background tab closes as it loses focus.
+    await server.bringToFront();
+    await server.goto(`${A}/inbox`);
+    const userButton = () => server.getByRole("button", { name: new RegExp(person.name) }).last();
+    const openUserMenu = async (look: Look) => {
+      if ((await server.getByRole("menu").count()) > 0) {
+        await server.keyboard.press("Escape");
+        await server.getByRole("menu").waitFor({ state: "detached", timeout: STEP_MS });
+      }
+      // A phone's sidebar is a drawer, opened from the page header.
+      const drawer = server.getByRole("dialog", { name: "Sidebar" });
+      if (look.viewport === "phone" && !(await drawer.isVisible())) {
+        await server.getByRole("button", { name: "Toggle Sidebar" }).first().click();
+        await drawer.waitFor({ timeout: STEP_MS });
+        await server.waitForTimeout(500);
+      }
+      await (look.viewport === "phone"
+        ? drawer.getByRole("button", { name: new RegExp(person.name) })
+        : userButton()
+      ).click({ timeout: STEP_MS });
+      await server
+        .getByRole("menuitem", { name: "Open in the Brownie app" })
+        .waitFor({ timeout: STEP_MS });
+    };
+    await step("the user menu on A's own tab has Open in the Brownie app", async () => {
+      await server.getByRole("heading", { name: "Inbox", level: 1 }).waitFor({ timeout: STEP_MS });
+      await openUserMenu(LOOKS[0] as Look);
+      return undefined;
+    });
+    await looks(server, "user-menu-open-in-app", openUserMenu);
+    let second: Page | null = null;
+    await step("the user menu's item mints a link and opens the shell at /add", async () => {
+      await openUserMenu(LOOKS[0] as Look);
+      const before = net.minted.length;
+      const opened = context.waitForEvent("page", { timeout: STEP_MS });
+      await server.getByRole("menuitem", { name: "Open in the Brownie app" }).click();
+      const t = await opened;
+      second = t;
+      await until("the shell in the new tab", async () => t.url().startsWith(`${SHELL}/`));
+      await t.getByRole("button", { name: "Continue" }).waitFor({ timeout: STEP_MS });
+      await safeUrlIs(t, new RegExp(`^/add\\?server=${escapeRe(hostA)}$`));
+      if ((await t.evaluate(() => location.hash)) !== "") throw new Error("a fragment is left");
+      await until("the minted link", async () => net.minted.length > before);
+      return `at ${safeHref(t)}`;
+    });
+    const l2 = net.minted.at(-1);
+    await step("an added server: Continue offers Open it and claims nothing", async () => {
+      if (!second) throw new Error("no tab");
+      const t: Page = second;
+      const before = net.claims().length;
+      await t.getByRole("button", { name: "Continue" }).click();
+      await t
+        .getByText(`${hostA} is already in your workspaces.`)
+        .first()
+        .waitFor({ timeout: STEP_MS });
+      await t.getByRole("button", { name: "Open it" }).waitFor();
+      await t.waitForTimeout(1000);
+      if (net.claims().length !== before) throw new Error("a claim was made");
+      await t.close();
+      return undefined;
+    });
+
+    // ---- (b) A used and an expired code: the frame's own sign-in, no toast ----
+    await step("a used code (the invite's link again, on a new device) falls back", async () => {
+      if (!l1) throw new Error("the first link wasn't captured");
+      const ctx = await fresh();
+      extra.push(ctx);
+      await watch(ctx);
+      const seen = track(ctx);
+      const page = await ctx.newPage();
+      await page.goto(l1);
+      return fallsBack(page, seen, 400);
+    });
+    await step("an expired code (over 2 minutes old, never claimed) falls back", async () => {
+      if (!expiring) throw new Error("no code to let expire");
+      const { link, at } = expiring as { link: string; at: number };
+      const wait = at + 125_000 - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      const ctx = await fresh();
+      extra.push(ctx);
+      await watch(ctx);
+      const seen = track(ctx);
+      const page = await ctx.newPage();
+      await page.goto(link);
+      const detail = await fallsBack(page, seen, 400);
+      await looks(page, "expired-code-fallback");
+      return `waited ${Math.max(0, Math.round(wait / 1000))} s; ${detail}`;
+    });
+
+    // ---- A refused claim (429: the rate limit) falls back silently too ----
+    await step("rate limit: bad claims from one address reach 429 within 11", async () => {
+      const statuses: number[] = [];
+      for (let i = 0; i < 11; i++) {
+        statuses.push(await claimApi(randomBytes(32).toString("base64url")));
+        if (statuses.at(-1) === 429) break;
+      }
+      if (statuses.at(-1) !== 429 || statuses.slice(0, -1).some((s) => s !== 400))
+        throw new Error(`statuses ${statuses.join(", ")}`);
+      return `${statuses.length - 1} × 400 then 429 (earlier claims in the minute count too)`;
+    });
+    await step("a rate-limited claim (a valid code) falls back silently", async () => {
+      if (!l2) throw new Error("the menu's link wasn't captured");
+      const ctx = await fresh();
+      extra.push(ctx);
+      await watch(ctx);
+      const seen = track(ctx);
+      const page = await ctx.newPage();
+      await page.goto(l2);
+      const detail = await fallsBack(page, seen, 429);
+      await looks(page, "claim-rate-limited-fallback");
+      return detail;
+    });
+
+    await step("no CSP or Trusted Types violation in the whole run", async () => {
+      const bad = consoleLines.filter((l) =>
+        /content.security.policy|securitypolicyviolation|trusted.?type|TrustedHTML|TrustedScript|Refused to (load|execute|frame|connect|apply|create)/i.test(
+          l,
+        ),
+      );
+      if (bad.length > 0) throw new Error(bad.slice(0, 5).join(" | "));
+      return `${consoleLines.length} other console errors/warnings`;
+    });
+    await step("control: a deliberate Trusted Types violation is enforced and heard", async () => {
+      const before = consoleLines.length;
+      const threw = await tab.evaluate(() => {
+        try {
+          document.createElement("div").innerHTML = "<b>x</b>";
+          return false;
+        } catch {
+          return true;
+        }
+      });
+      if (!threw)
+        throw new Error("a plain string reached innerHTML: Trusted Types aren't enforced");
+      await until("the violation in the console", async () =>
+        consoleLines.slice(before).some((l) => /securitypolicyviolation|trusted.?type/i.test(l)),
+      );
+      return "innerHTML with a string threw and was reported";
+    });
+    if (shotFiles.length > 0) console.log(`shots in ${SHOTS}: ${shotFiles.join(", ")}`);
+  } finally {
+    for (const c of extra) await c.close();
+    await context.close();
+  }
+}
+
 // ---- The fronts, then the browser ----
-const names = [SHELL, A, B, C, D].map((o) => new URL(o).hostname);
+const names = [SHELL, ...SERVERS].map((o) => new URL(o).hostname);
 TLS = ensureCert(CERTS, names);
 const fronts = new Map<string, import("node:https").Server>();
 (globalThis as unknown as { __fronts: typeof fronts }).__fronts = fronts;
 fronts.set(SHELL, await startStatic({ dist: DIST, port: portOf(SHELL), tls: TLS }));
-for (const o of [A, B, C, D])
+for (const o of SERVERS)
   fronts.set(o, await startProxy({ port: portOf(o), upstream: UP[o] as string, tls: TLS }));
 
 const contextOptions = {
@@ -1231,21 +1849,33 @@ const contextOptions = {
   colorScheme: "light" as const,
   // Chromium trusts the run's certificate by its key (launch flags); the other engines need this.
   ignoreHTTPSErrors: browserName !== "chromium",
+  // WebKit (the pinned image's) stops answering a server's own tab once its service worker runs there (the add-code
+  // flow's top-level pages): no service workers in WebKit, reported as a SKIP below.
+  ...(browserName === "webkit" && FLOW === "add-code" ? { serviceWorkers: "block" as const } : {}),
 };
 let context: BrowserContext;
 let browser: Browser | null = null;
 let profile: string | null = null;
-if (browserName === "chromium") {
+const chromiumArgs = [
+  `--host-resolver-rules=${names.map((n) => `MAP ${n} 127.0.0.1`).join(", ")}`,
+  `--ignore-certificate-errors-spki-list=${TLS.spki}`,
+];
+if (browserName === "chromium" && FLOW === "add-code") {
+  // The full Chromium, as a browser of fresh contexts: the add-code flow starts devices that never saw the server.
+  browser = await chromium.launch({
+    channel: "chromium",
+    headless: !args.headed,
+    args: chromiumArgs,
+  });
+  context = await browser.newContext(contextOptions);
+} else if (browserName === "chromium") {
   // The full Chromium (not the headless shell) in a throwaway profile: installing the app needs both.
   profile = mkdtempSync(path.join(tmpdir(), "shell-e2e-"));
   context = await chromium.launchPersistentContext(profile, {
     ...contextOptions,
     channel: "chromium",
     headless: !args.headed,
-    args: [
-      `--host-resolver-rules=${names.map((n) => `MAP ${n} 127.0.0.1`).join(", ")}`,
-      `--ignore-certificate-errors-spki-list=${TLS.spki}`,
-    ],
+    args: chromiumArgs,
   });
 } else {
   browser = await BROWSERS[browserName as "firefox" | "webkit"].launch({
@@ -1257,10 +1887,15 @@ if (browserName === "chromium") {
   context = await browser.newContext(contextOptions);
 }
 console.log(
-  `${browserName} ${context.browser()?.version() ?? ""}: shell ${SHELL}, A ${A}, B ${B}, C ${C}`,
+  `${browserName} ${context.browser()?.version() ?? ""} (${FLOW}): shell ${SHELL}, ${SERVERS.map((o) => hostOf(o)).join(", ")}`,
 );
+const freshContext = async () => {
+  if (!browser) throw new Error("no browser for a fresh context");
+  return browser.newContext(contextOptions);
+};
 try {
-  await run(context);
+  if (FLOW === "add-code") await runAddCode(context, freshContext);
+  else await run(context);
 } catch (error) {
   record(
     "the run finished",
@@ -1275,7 +1910,7 @@ try {
 const failed = results.filter((r) => r.ok === false);
 const skipped = results.filter((r) => r.ok === "skip");
 // Console errors and warnings, deduplicated: frames' own messages included (never logs, which may hold tokens).
-for (const line of [...new Set(consoleLines)]) console.log(`console ${line}`);
+for (const line of [...new Set(consoleLines)]) console.log(`console ${redact(line)}`);
 console.log(
   `${browserName}: ${results.length - failed.length - skipped.length} passed, ${failed.length} failed, ${skipped.length} skipped`,
 );

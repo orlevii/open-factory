@@ -105,3 +105,8 @@ export function post(data: unknown, from: { origin: string; source: Window | nul
   });
 }
 export const fromFrame = (w: Workspace) => ({ origin: w.origin, source: frameOf(w).contentWindow });
+
+/** The viewport is a phone (below 48rem) for the rest of this test; the setup puts the desktop back after it. */
+export function setPhone(on: boolean) {
+  (window as unknown as { __phone?: boolean }).__phone = on;
+}

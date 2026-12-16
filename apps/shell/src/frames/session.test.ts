@@ -52,6 +52,7 @@ function setup(patch: Partial<Workspace> = {}) {
     setUnread: vi.fn(),
     mirrorRoute: vi.fn(),
     openPopup: vi.fn(),
+    openSwitcher: vi.fn(),
   } satisfies SessionIO;
   const send = (m: FrameToShell) => onFrameMessage(ws, m, io);
   return { io, posts, send, ws: () => ws };
@@ -151,9 +152,14 @@ describe("what goes to the provider", () => {
     expect(io.setUnread.mock.calls).toEqual([[2], [0], [1_000_000]]);
   });
 
-  test("the phone switcher, notifications and keys are not this module's", async () => {
-    const { send, io, posts } = setup();
+  test("open-switcher asks the provider to open the switcher (it decides whether the workspace may)", async () => {
+    const { send, io } = setup();
     await send({ type: "open-switcher" });
+    expect(io.openSwitcher).toHaveBeenCalledOnce();
+  });
+
+  test("notifications and keys are not this module's", async () => {
+    const { send, io, posts } = setup();
     await send({ type: "open-notifications" });
     await send({ type: "key", key: "2" });
     for (const fn of Object.values(io))

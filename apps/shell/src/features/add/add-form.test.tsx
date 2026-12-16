@@ -32,6 +32,7 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
     popupBlocked: {},
     serverVersion: {},
     reloads: {},
+    switcherOpen: false,
   },
   actions: {
     open: () => {},
@@ -45,6 +46,7 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
     recheck: async () => "loading",
     retryPopup: () => {},
     cancelPopup: () => {},
+    setSwitcherOpen: () => {},
   },
   meta: { shellOrigin: "https://web.usebrownie.co", store },
 });

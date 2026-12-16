@@ -50,6 +50,12 @@ export const TRUST_BAR = {
   tryAgain: "Try again",
 } as const;
 
+/** The app's own name: the phone header on the shell's pages. */
+export const APP_NAME = "Brownie";
+
+/** The phone switcher drawer (design §3.3): its title is RAIL.label; the close button's name is the platform's word. */
+export const SWITCHER = { close: "Close" } as const;
+
 /** The rail, its tooltips and the workspace menu (design §2.1, §11). */
 export const RAIL = {
   label: "Workspaces",

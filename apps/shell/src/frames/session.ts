@@ -39,6 +39,8 @@ export type SessionIO = {
   mirrorRoute(path: string): void;
   /** An `open-popup` path, opened through the frame URL builder (same origin only). */
   openPopup(path: string): void;
+  /** Opens the phone switcher. The provider drops it unless this workspace is on screen and the viewport is a phone. */
+  openSwitcher(): void;
 };
 
 const clampCount = (n: number) =>
@@ -86,9 +88,11 @@ export async function onFrameMessage(ws: Workspace, m: FrameToShell, io: Session
       io.openPopup(m.path);
       return;
     case "open-switcher":
+      io.openSwitcher();
+      return;
     case "open-notifications":
     case "key":
-      // The phone switcher, the Notifications sheet and the keyboard switch come with the shell's chrome (PR3c).
+      // The Notifications sheet and the keyboard switch come with the shell's chrome (PR3c).
       return;
   }
 }

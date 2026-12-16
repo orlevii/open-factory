@@ -58,7 +58,10 @@ describe("the rail", () => {
     await act(async () => {
       await value().actions.recheck("a.example");
     });
-    expect(tile(/Team a\.example/)).toHaveAccessibleName("Team a.example, Can't reach it");
+    // The rail's tile (on a phone the header's button names the workspace too).
+    expect(within(toolbar()).getByRole("button", { name: /Team a\.example/ })).toHaveAccessibleName(
+      "Team a.example, Can't reach it",
+    );
   });
 
   test("the pending add is a last tile before the add tile", async () => {

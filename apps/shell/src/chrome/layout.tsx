@@ -1,9 +1,12 @@
+import { useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { RAIL } from "~/copy.ts";
 import { useAutoRetry } from "~/features/states/retry.ts";
 import { useWorkspaces } from "~/workspaces/provider.tsx";
+import { PhoneHeader, usePhoneHeader } from "./phone-header.tsx";
 import { focusFrame, Rail } from "./rail.tsx";
+import { SwitcherDrawer } from "./switcher-drawer.tsx";
 
 /** F6 moves between the rail and the frame area (design §2.1). */
 function useF6() {
@@ -27,14 +30,17 @@ function useF6() {
 }
 
 /**
- * The shell's one layout: from 768px the rail beside the frames area, below it the frames full screen (the phone
- * switcher and header arrive in the `phone` slot's place, below). `children` (the route outlet and the frames host)
+ * The shell's one layout: from 768px the rail beside the frames area; below it the frames full screen, under the 48px
+ * phone header where there is no server sidebar to host the switcher (phone-header.tsx), and the one switcher drawer
+ * over everything. `children` (the route outlet and the frames host)
  * are always the same tree at every width, so a frame never moves in the DOM when the window is resized: the rail is
  * hidden by CSS, not left out. With no stored workspace (first run) there is no rail.
  */
 export function Layout({ children }: { children: ReactNode }) {
   const { state } = useWorkspaces();
   const hasRail = state.workspaces.length > 0;
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const header = usePhoneHeader(pathname);
   useAutoRetry();
   useF6();
   return (
@@ -60,14 +66,17 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </>
       ) : null}
-      {/* Phone: the header and the switcher drawer go here, over the area, in the next change. */}
-      <div
-        id="workspace"
-        tabIndex={-1}
-        className="relative min-h-0 min-w-0 flex-1 overflow-y-auto outline-none"
-      >
-        {children}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {header ? <PhoneHeader host={header.host} /> : null}
+        <div
+          id="workspace"
+          tabIndex={-1}
+          className="relative min-h-0 min-w-0 flex-1 overflow-y-auto outline-none"
+        >
+          {children}
+        </div>
       </div>
+      <SwitcherDrawer />
       <Toaster />
     </div>
   );

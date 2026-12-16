@@ -44,6 +44,7 @@ import { negotiate } from "~/lib/contract.ts";
 import { discover as discoverServer } from "~/lib/discovery.ts";
 import { FrameUrlError, parseShellPath, shellPath } from "~/lib/frame-url.ts";
 import { touchLru } from "~/lib/lru.ts";
+import { isPhoneNow } from "~/lib/phone.ts";
 import type { Store, Workspace } from "~/lib/store.ts";
 import type { createShellRouter } from "~/router.tsx";
 
@@ -77,6 +78,8 @@ export type WorkspacesState = {
   serverVersion: Record<string, string>;
   /** Counts the reloads of each live frame: it is the frame's key, so a lifted failure remounts it. */
   reloads: Record<string, number>;
+  /** The phone's workspace switcher drawer is open (opened by its header or by the current frame's `open-switcher`). */
+  switcherOpen: boolean;
 };
 
 export type WorkspacesActions = {
@@ -104,6 +107,7 @@ export type WorkspacesActions = {
   retryPopup(host: string): void;
   /** Closes this workspace's sign-in popup and stops waiting for it (the trust bar's Cancel). */
   cancelPopup(host: string): void;
+  setSwitcherOpen(open: boolean): void;
 };
 
 export type WorkspacesMeta = { shellOrigin: string; store: Store };
@@ -324,6 +328,7 @@ export function WorkspacesProvider({
   }
 
   const [unread, setUnread] = useState<Record<string, number>>({});
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [serverVersion, setServerVersion] = useState<Record<string, string>>({});
 
@@ -525,6 +530,11 @@ export function WorkspacesProvider({
       if (hostInUrl() === host) router.history.replace(safe.href);
     },
     openPopup: (path) => openPopup(host, path),
+    // Only the workspace on screen may open the shell's UI (a hidden frame is not the user's), and only on a phone:
+    // from 768px the rail is the switcher.
+    openSwitcher: () => {
+      if (hostInUrl() === host && isPhoneNow()) setSwitcherOpen(true);
+    },
   });
 
   const handle = (host: string, m: FrameToShell) => {
@@ -762,6 +772,7 @@ export function WorkspacesProvider({
         }
         setPopupFlag(host, null);
       },
+      setSwitcherOpen,
     };
   }, [
     discardPending,
@@ -804,6 +815,7 @@ export function WorkspacesProvider({
         titles,
         serverVersion,
         reloads: frames.reloads,
+        switcherOpen,
         ...popupState,
       },
       actions,
@@ -817,6 +829,7 @@ export function WorkspacesProvider({
       unread,
       titles,
       serverVersion,
+      switcherOpen,
       popupState,
       actions,
       shellOrigin,

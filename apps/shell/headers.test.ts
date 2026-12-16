@@ -7,8 +7,6 @@ describe("the shell's production CSP", () => {
   test("production script-src never allows inline or eval", () => {
     // The A21 style exception ('unsafe-inline' styles) must never spread to scripts.
     expect(csp.get("script-src")).toEqual(["'self'"]);
-    expect(csp.get("script-src")).not.toContain("'unsafe-inline'");
-    expect(csp.get("script-src")).not.toContain("'unsafe-eval'");
     expect(csp.get("default-src")).toEqual(["'self'"]);
   });
 

@@ -524,3 +524,12 @@ Use a test helper `renderEmbedded(ui, shellState)` (in `apps/web/src/test/`) tha
     - `token` handling in the frame (PR2)
     - popups (PR3 shell side)
     - push (PR4)
+
+## Deferred from PR1a (for PR1b and later)
+
+- Contract nits (additive-safe, tighten before v1 ships): `contractRangeSchema` doesn't require `min <= version`; `envelopeOf` returns bare `object` (a typed return helps PR1b/PR3).
+- `push/sender.ts` `PushPayload`/`DismissPayload` are not tied to the contract's push schemas (the contract test uses a hand-copied literal); PR4a owns the payload, so make the server types alias the contract types there.
+- better-auth's HTML error page (`GET /api/auth/error`) has no `frame-ancestors` (pre-existing, harmless); add it with PR2's header work if wanted.
+- The Chief of Staff parity test (`org-tools.parity.db.test.ts`) has no `name` case.
+- Icon `PUT` with an oversized or malformed body answers the global 413/400/415, not `invalid_icon`; a no-op icon reset or identical re-upload still emits `settings_changed`.
+- PR3: discovery has no preflight grant, so the shell's `/api/shell` fetch must stay a simple GET (no custom headers or content type); `/api/shell/claim` must be added to `PUBLIC_ROUTES` (it is already in the CORS list).

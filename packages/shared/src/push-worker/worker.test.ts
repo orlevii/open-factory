@@ -671,6 +671,34 @@ describe("service worker", () => {
         },
       );
 
+      test.each([
+        ["/../b.example/settings"],
+        ["/%2e%2e/b.example/x"],
+        ["/%2E%2e/b.example/x"],
+        ["/x/.."],
+        ["/./b"],
+        ["/x/%2e/y"],
+        ["/x%2f..%2fb.example"],
+        ["/x%5c..%5cb.example"],
+        ["/x\\..\\b.example"],
+      ])(
+        "a click URL with a dot segment or an encoded slash (%s) opens the base's root",
+        async (url) => {
+          const worker = loadWorker({ network: ok, windows: [], env: { base } });
+          await worker.click({ ...data, url });
+          expect(worker.openWindow).toHaveBeenCalledWith("/w/a.example/");
+        },
+      );
+
+      test.each([["/files/a..b"], ["/s?q=../x"], ["/s#../x"], ["/s?p=%2F"]])(
+        "a path with dots inside a segment, or after its query, is kept (%s)",
+        async (url) => {
+          const worker = loadWorker({ network: ok, windows: [], env: { base } });
+          await worker.click({ ...data, url });
+          expect(worker.openWindow).toHaveBeenCalledWith(`/w/a.example${url}`);
+        },
+      );
+
       test("a refused click URL goes to the environment's fallback, as given", async () => {
         const worker = loadWorker({
           network: ok,

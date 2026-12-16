@@ -15,14 +15,30 @@ export const FALLBACK_OPTIONS: NotificationOptions = {
   data: { url: "/", key: "", newestId: "", itemIds: [] } satisfies NotificationData,
 };
 
-// A same-origin path only: "//host", "/\\host" and "/<tab>/host" are read by browsers as another origin.
+/**
+ * Whether the path part (before `?` or `#`) has a dot segment (`.` or `..`, raw or percent-encoded), an encoded slash
+ * or backslash, or a backslash (which a browser reads as a slash). Under a base (`/w/<host>`), a `..` would climb out
+ * of it into another workspace's pages once the URL is resolved.
+ */
+function climbs(path: string): boolean {
+  const pathname = path.split(/[?#]/, 1)[0] ?? "";
+  if (/\\|%2f|%5c/i.test(pathname)) return true;
+  return pathname.split("/").some((segment) => {
+    const plain = segment.replace(/%2e/gi, ".");
+    return plain === "." || plain === "..";
+  });
+}
+
+// A same-origin path only: "//host", "/\\host" and "/<tab>/host" are read by browsers as another origin. And one
+// that stays where it is put: no dot segment or encoded slash (see `climbs`).
 /** The value when it is a same-origin path, else null. */
 export const checkedPath = (value: unknown): string | null =>
   typeof value === "string" &&
   value.startsWith("/") &&
   !value.startsWith("//") &&
   !value.startsWith("/\\") &&
-  !/[\t\n\r]/.test(value)
+  !/[\t\n\r]/.test(value) &&
+  !climbs(value)
     ? value
     : null;
 

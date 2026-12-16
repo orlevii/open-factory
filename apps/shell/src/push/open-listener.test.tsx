@@ -23,6 +23,14 @@ describe("the worker's open URL, read as untrusted", () => {
     ["/\\evil.example", "a backslash"],
     ["/w/a.example/%2F%2Fevil.example", "a path the frame URL builder refuses"],
     ["/add", "a page that isn't a workspace's"],
+    ["/w/a.example/../b.example/settings", "a dot segment that crosses to another workspace"],
+    ["/w/a.example/%2e%2e/b.example/x", "an encoded dot segment"],
+    ["/w/a.example/%2E%2E/b.example/x", "an encoded dot segment, upper case"],
+    ["/w/a.example/x/..", "a trailing dot segment"],
+    ["/w/a.example/./x", "a single dot segment"],
+    ["/w/./b.example/x", "a dot segment before the host"],
+    ["/w/a.example%2f..%2fb.example/x", "an encoded slash"],
+
     [42, "not a string"],
     [undefined, "nothing"],
   ] as [unknown, string][])("%s opens nothing (%s)", (url) => {

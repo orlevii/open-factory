@@ -1,8 +1,10 @@
 /**
  * The page's side of a notification click (spec §9): the worker focuses an open window of the app and posts it
  * `{ type: "open", url }`, the shell URL to show (`/w/<host><path>`, or `/` for the app). The URL is untrusted data:
- * only a same-origin `/w/<stored host>/…` path that the frame URL builder accepts opens anything. `/` (the
- * workspace is gone) and anything else leave the focused window where it is, on its workspace.
+ * only a same-origin `/w/<stored host>/…` path that the frame URL builder accepts opens anything, and only as sent:
+ * a dot segment (`/w/a/../b/…`, raw or percent-encoded) or an encoded slash, which resolving would turn into another
+ * workspace's page, opens nothing. `/` (the workspace is gone) and anything else leave the focused window where it
+ * is, on its workspace.
  */
 import { FrameUrlError, parseShellPath, shellPath } from "~/lib/frame-url.ts";
 
@@ -24,6 +26,8 @@ export function openTarget(
   if (parsed.origin !== origin) return null;
   const named = parseShellPath(parsed.pathname);
   if (named === null || !stored(named.host)) return null;
+  // The URL as sent names that workspace, before anything is resolved, and has no segment that resolving changes.
+  if (!namesAsSent(url, named.host)) return null;
   try {
     const href = shellPath(named.host, named.path + parsed.search + parsed.hash);
     return { host: named.host, path: href.slice(`/w/${named.host}`.length) || "/" };
@@ -31,6 +35,18 @@ export function openTarget(
     if (error instanceof FrameUrlError) return null;
     throw error;
   }
+}
+
+/** Whether the raw path is `/w/<host>` then its end, `/`, `?` or `#`, with no dot segment or encoded slash in it. */
+function namesAsSent(url: string, host: string): boolean {
+  const prefix = `/w/${host}`;
+  if (!url.startsWith(prefix) || !/^(?:$|[/?#])/.test(url.slice(prefix.length))) return false;
+  const pathname = url.split(/[?#]/, 1)[0] ?? "";
+  if (/%2f|%5c/i.test(pathname)) return false;
+  return !pathname.split("/").some((segment) => {
+    const plain = segment.replace(/%2e/gi, ".");
+    return plain === "." || plain === "..";
+  });
 }
 
 /**

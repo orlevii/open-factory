@@ -117,7 +117,7 @@ export DB="postgres://postgres:postgres@127.0.0.1:<PGPORT>/postgres"
 - `SHELL_CONTRACT_VERSION = 1`, `SHELL_CONTRACT_MIN = 1`
 - `shellDiscoverySchema`: `{ contract: { version: int ≥1, min: int ≥1 }, server: { version: string }, origin: string, team: { name: string, iconUrl: string | null, maskableIconUrl: string | null }, push: { key: string }, allowed: boolean, apps: { origins: string[] } }`. It is **not strict** (unknown fields pass), and the same rule holds for every schema here.
 - `shellUnreadSchema = { count: int ≥ 0 }`
-- `shellClaimBodySchema = { code: string(1..200) }`, `shellClaimResponseSchema = { token: string }`. Defined now; the routes land in PR3.
+- `shellClaimBodySchema = { code: string(1..200) }`, `shellClaimResponseSchema = { token: string, user: { name: string, email: string } }` (spec §5.2). Defined now; the routes land in PR3.
 - `frameToShellSchema`: a discriminated union on `type`:
   - `ready {signedIn: boolean, contract: {version, min}}`
   - `signed-in {token: string(1..512)}`

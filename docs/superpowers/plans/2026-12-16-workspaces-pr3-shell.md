@@ -348,7 +348,7 @@
 **Files:**
 - Modify: `apps/server/src/auth/options.ts` (add `oneTimeToken({ storeToken: "hashed", expiresIn: 2, disableClientRequest: true, disableSetSessionCookie: true })` to `plugins`; in `hooks.before`, refuse `ctx.path === "/one-time-token/verify" && ctx.request` with 404 `not_found`)
 - Create: `apps/server/src/http/fixed-window.ts`
-- Modify: `apps/server/src/routes/shell.ts` (PR1's), `apps/server/src/auth/scope.ts` (`PUBLIC_ROUTES` gains `{ url: "/api/shell/claim", methods: ["POST"] }`), `packages/shared/src/shell-contract.ts` (`shellCodeResponseSchema`, `shellClaimBodySchema`, `shellClaimResponseSchema`, additive)
+- Modify: `apps/server/src/routes/shell.ts` (PR1's), `apps/server/src/auth/scope.ts` (`PUBLIC_ROUTES` gains `{ url: "/api/shell/claim", methods: ["POST"] }`), `packages/shared/src/shell-contract.ts` (`shellCodeResponseSchema`, additive; the claim schemas come from PR1a)
 - Test: `apps/server/src/routes/shell-codes.test.ts`, `apps/server/src/http/fixed-window.test.ts`
 
 **Interfaces:**

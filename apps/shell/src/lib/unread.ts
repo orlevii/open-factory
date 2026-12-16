@@ -11,6 +11,8 @@ import { fetchUnread } from "./api.ts";
 import type { Workspace } from "./store.ts";
 
 export const UNREAD_POLL_MS = 60_000;
+/** `focus` and `online` poll only when the last poll began at least this long ago (focus fires on every window switch). */
+export const UNREAD_MIN_GAP_MS = 15_000;
 
 export type UnreadResult = { count: number } | { signedOut: true };
 
@@ -79,7 +81,7 @@ export function useBadgeAndTitle() {
 
 /**
  * Polls the unread of the workspaces without a live frame (mounted once, in the layout): at once, then every
- * minute while the shell is visible, and on `focus` and `online`. One poll at a time; none while hidden.
+ * minute while the shell is visible, on `focus` and `online` (at most once per 15 s) and when it turns visible. One poll at a time; none while hidden.
  */
 export function useUnreadPolling() {
   const { state, actions, meta } = useWorkspaces();
@@ -90,11 +92,13 @@ export function useUnreadPolling() {
   useEffect(() => {
     let stopped = false;
     let running = false;
+    let lastStart = Number.NEGATIVE_INFINITY;
     let timer: ReturnType<typeof setInterval> | undefined;
     const visible = () => document.visibilityState === "visible";
     const poll = async () => {
       if (stopped || running || !visible()) return;
       running = true;
+      lastStart = Date.now();
       try {
         const { state, meta } = latest.current;
         const workspaces = state.workspaces;
@@ -130,7 +134,9 @@ export function useUnreadPolling() {
         timer = undefined;
       }
     };
-    const onEvent = () => void poll();
+    const onEvent = () => {
+      if (Date.now() - lastStart >= UNREAD_MIN_GAP_MS) void poll();
+    };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onEvent);
     window.addEventListener("online", onEvent);

@@ -1,7 +1,7 @@
 import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fromFrame, msg, post, resetDb, setupShell, workspace } from "~/test-shell.tsx";
-import { UNREAD_POLL_MS } from "./unread.ts";
+import { UNREAD_MIN_GAP_MS, UNREAD_POLL_MS } from "./unread.ts";
 
 const A = workspace("a.example", 0, { token: "ta" });
 const B = workspace("b.example", 1, { token: "tb" });
@@ -49,7 +49,7 @@ function unreadServer(counts: Record<string, number | { status: number }>) {
 const polled = (f: ReturnType<typeof unreadServer>) =>
   f.mock.calls.map((c) => new URL(String(c[0])).host).sort();
 
-const fakeTimers = () => vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+const fakeTimers = () => vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
 
 describe("unread polling", () => {
   test("polls the workspaces without a live frame at start and every 60 s while visible", async () => {
@@ -70,14 +70,44 @@ describe("unread polling", () => {
     const f = unreadServer({ "b.example": 1 });
     await setupShell("/w/a.example/", [A, B], undefined, f);
     await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    await act(() => vi.advanceTimersByTimeAsync(UNREAD_MIN_GAP_MS));
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
     await waitFor(() => expect(f).toHaveBeenCalledTimes(2));
+    await act(() => vi.advanceTimersByTimeAsync(UNREAD_MIN_GAP_MS));
     await act(async () => {
       window.dispatchEvent(new Event("online"));
     });
     await waitFor(() => expect(f).toHaveBeenCalledTimes(3));
+  });
+
+  test("focus and online poll at most once per 15 s; the timer and becoming visible still do", async () => {
+    fakeTimers();
+    const f = unreadServer({ "b.example": 1 });
+    await setupShell("/w/a.example/", [A, B], undefined, f);
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    for (const name of ["focus", "online", "focus"]) {
+      await act(async () => {
+        window.dispatchEvent(new Event(name));
+      });
+    }
+    await act(() => vi.advanceTimersByTimeAsync(UNREAD_MIN_GAP_MS - 1));
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(f).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(2));
+    // Becoming visible polls at once, even right after a poll.
+    act(() => setVisibility("hidden"));
+    act(() => setVisibility("visible"));
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(3));
+    await act(() => vi.advanceTimersByTimeAsync(UNREAD_POLL_MS));
+    expect(f.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
 
   test("a hidden shell stops polling, and polls again when visible", async () => {
@@ -106,6 +136,7 @@ describe("unread polling", () => {
     );
     await setupShell("/w/a.example/", [A, B], undefined, f);
     await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    await act(() => vi.advanceTimersByTimeAsync(UNREAD_MIN_GAP_MS));
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });

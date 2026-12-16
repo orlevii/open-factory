@@ -65,9 +65,15 @@ export const shellClaimResponseSchema = z.object({
 
 // ---- postMessage ----
 
-/** Messages a framed server posts to the shell. */
+/**
+ * Messages a framed server posts to the shell.
+ *
+ * Ordering: the frame posts `ready` first. The shell answers `ready` with `token` (if it holds one) and THEN
+ * `shell-state`; the shell's registry is the source of truth for the token. The frame cannot know its sign-in
+ * state before that handshake, so `ready` carries only the contract range.
+ */
 export const frameToShellSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("ready"), signedIn: z.boolean(), contract: contractRangeSchema }),
+  z.object({ type: z.literal("ready"), contract: contractRangeSchema }),
   z.object({ type: z.literal("signed-in"), token: z.string().min(1).max(512) }),
   z.object({ type: z.literal("signed-out") }),
   z.object({ type: z.literal("route"), path: pathSchema }),
@@ -82,7 +88,12 @@ export type FrameToShell = z.infer<typeof frameToShellSchema>;
 
 const insetSchema = z.number().min(0).max(200);
 
-/** Messages the shell posts to a frame. */
+/**
+ * Messages the shell posts to a frame.
+ *
+ * Ordering: answers the frame's `ready` with `token` (if it holds one) and THEN `shell-state`; the shell's registry
+ * is the source of truth for the token.
+ */
 export const shellToFrameSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("shell-state"),

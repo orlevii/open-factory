@@ -122,11 +122,18 @@ describe("frame to shell", () => {
     ).toBeNull();
   });
 
-  test("ready carries the frame's sign-in state and contract range", () => {
-    const msg = wrap({ type: "ready", signedIn: false, contract: { version: 1, min: 1 } });
+  test("ready carries the contract range only", () => {
+    const msg = wrap({ type: "ready", contract: { version: 1, min: 1 } });
     expect(parseEnvelope(msg, frameToShellSchema, 1)).toEqual({
       type: "ready",
-      signedIn: false,
+      contract: { version: 1, min: 1 },
+    });
+  });
+
+  test("a ready that still carries signedIn parses, and the field is dropped", () => {
+    const msg = wrap({ type: "ready", signedIn: true, contract: { version: 1, min: 1 } });
+    expect(parseEnvelope(msg, frameToShellSchema, 1)).toEqual({
+      type: "ready",
       contract: { version: 1, min: 1 },
     });
   });

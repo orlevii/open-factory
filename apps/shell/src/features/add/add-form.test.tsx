@@ -20,7 +20,16 @@ const info = (over: Record<string, unknown> = {}) => ({
 
 /** The form reads only the store from the workspaces context; the rest is inert. */
 const workspaces = (store: Store): WorkspacesContextValue => ({
-  state: { workspaces: [], current: null, live: [], status: {}, unread: {}, titles: {} },
+  state: {
+    workspaces: [],
+    current: null,
+    live: [],
+    status: {},
+    unread: {},
+    titles: {},
+    waitingForPopup: {},
+    popupBlocked: {},
+  },
   actions: {
     open: () => {},
     add: async () => {},
@@ -28,6 +37,9 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
     signOut: async () => {},
     move: async () => {},
     setMuted: async () => {},
+    recheck: async () => "loading",
+    retryPopup: () => {},
+    cancelPopup: () => {},
   },
   meta: { shellOrigin: "https://web.usebrownie.co", store },
 });

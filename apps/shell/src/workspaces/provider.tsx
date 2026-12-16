@@ -20,9 +20,20 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
-import { type FrameBus, routeMessage } from "~/frames/bus.ts";
+import { createFrameBus, type FrameBus, routeMessage } from "~/frames/bus.ts";
+import {
+  discoveryStatus,
+  onFrameMessage,
+  openSignInWindow,
+  popupUrl,
+  type SessionIO,
+  signOutRemote,
+} from "~/frames/session.ts";
+import { buildShellState, type ShellStateMessage, sameShellState } from "~/frames/shell-state.ts";
+import { useShellEnvironment } from "~/frames/use-shell-environment.ts";
 import type { AddResult } from "~/lib/add-checks.ts";
 import { negotiate } from "~/lib/contract.ts";
+import { discover as discoverServer } from "~/lib/discovery.ts";
 import { FrameUrlError, parseShellPath, shellPath } from "~/lib/frame-url.ts";
 import { touchLru } from "~/lib/lru.ts";
 import type { Store, Workspace } from "~/lib/store.ts";
@@ -48,6 +59,10 @@ export type WorkspacesState = {
   status: Record<string, WorkspaceStatus>;
   unread: Record<string, number>;
   titles: Record<string, string>;
+  /** A sign-in popup the shell opened for this workspace is open (the trust bar's "Waiting for the sign-in window…"). */
+  waitingForPopup: Record<string, boolean>;
+  /** The browser blocked the sign-in popup this workspace asked for (the trust bar's blocked line, with Try again). */
+  popupBlocked: Record<string, boolean>;
 };
 
 export type WorkspacesActions = {
@@ -59,6 +74,15 @@ export type WorkspacesActions = {
   signOut(host: string): Promise<void>;
   move(host: string, delta: -1 | 1): Promise<void>;
   setMuted(host: string, muted: boolean): Promise<void>;
+  /**
+   * Runs discovery again (Try again, Check again, the retry timer) and sets the status it implies: a failure state,
+   * or `loading` (it may load) in place of a failure state. Returns that status.
+   */
+  recheck(host: string): Promise<WorkspaceStatus>;
+  /** Opens again the sign-in popup this workspace last asked for (Try again after a blocked popup). */
+  retryPopup(host: string): void;
+  /** Closes this workspace's sign-in popup and stops waiting for it (the trust bar's Cancel). */
+  cancelPopup(host: string): void;
 };
 
 export type WorkspacesMeta = { shellOrigin: string; store: Store };
@@ -94,13 +118,6 @@ export function useFrameRegistry(): FrameRegistry {
 }
 
 type ShellRouter = Pick<ReturnType<typeof createShellRouter>, "navigate" | "history">;
-
-/** Task 9's seam: every accepted message other than `route`, `title` and `unread` goes here. */
-export type FrameMessageHandler = (
-  host: string,
-  message: FrameToShell,
-  io: { bus: FrameBus | undefined },
-) => void;
 
 /** The contract version this shell speaks with a workspace, or null when there is none (too old or too new). */
 export function frameVersion(ws: Pick<Workspace, "contract">): number | null {
@@ -178,14 +195,27 @@ function activate(
 
 const byOrder = (a: Workspace, b: Workspace) => a.order - b.order;
 
-const clampCount = (n: number) => Math.min(1_000_000, Math.max(0, Math.floor(n)));
+/** The states a recheck may lift: anything else is the frame's to change. */
+const FAILED: ReadonlySet<WorkspaceStatus> = new Set([
+  "unreachable",
+  "too-old",
+  "not-allowed",
+  "needs-newer-app",
+]);
+
+/** How often the shell looks whether its sign-in popup was closed (a cross-origin window has no close event). */
+const POPUP_POLL_MS = 500;
+
+/** The one sign-in popup the shell has open (the browser has one window named "brownie-signin"). */
+type Popup = { host: string; win: Window; bus: FrameBus; timer: ReturnType<typeof setInterval> };
 
 export function WorkspacesProvider({
   store,
   router,
   initial,
   shellOrigin = window.location.origin,
-  onFrameMessage,
+  fetch: fetchImpl,
+  discover = discoverServer,
   children,
 }: {
   store: Store;
@@ -193,7 +223,10 @@ export function WorkspacesProvider({
   /** The stored workspaces, read once before the first render. */
   initial: Workspace[];
   shellOrigin?: string;
-  onFrameMessage?: FrameMessageHandler;
+  /** For tests: the server sign-out call. */
+  fetch?: typeof fetch;
+  /** For tests: discovery, for `recheck`. */
+  discover?: typeof discoverServer;
   children: ReactNode;
 }) {
   // The list lives in state for rendering and in a ref for the actions and the message handler, which run outside
@@ -226,6 +259,11 @@ export function WorkspacesProvider({
   const [titles, setTitles] = useState<Record<string, string>>({});
 
   const buses = useRef(new Map<string, FrameBus>());
+  /** The last shell-state each frame got. A frame is in here once its `ready` was answered, and only then. */
+  const sent = useRef(new Map<string, ShellStateMessage>());
+  const popupRef = useRef<Popup | null>(null);
+  const [popupFlags, setPopupFlags] = useState<Record<string, "waiting" | "blocked">>({});
+  const env = useShellEnvironment();
 
   // Store writes go one at a time, so a later write of a record never lands before an earlier one.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -251,27 +289,122 @@ export function WorkspacesProvider({
     [router],
   );
 
-  const handle = (host: string, m: FrameToShell) => {
-    switch (m.type) {
-      case "route": {
-        const safe = safeShellPath(host, m.path);
-        if (safe === null) return; // refused by the URL builder: dropped
-        update(host, { lastPath: safe.path }).catch(() => {
-          // A lost lastPath only reopens an unloaded frame somewhere older; the next route writes it again.
-        });
-        if (hostInUrl() === host) router.history.replace(safe.href);
+  const setStatusOf = useCallback((host: string, status: WorkspaceStatus) => {
+    setFrames((prev) =>
+      prev.status[host] === status ? prev : { ...prev, status: { ...prev.status, [host]: status } },
+    );
+  }, []);
+
+  const setPopupFlag = useCallback((host: string, flag: "waiting" | "blocked" | null) => {
+    setPopupFlags((prev) => {
+      if ((prev[host] ?? null) === flag) return prev;
+      const { [host]: _, ...rest } = prev;
+      return flag === null ? rest : { ...rest, [host]: flag };
+    });
+  }, []);
+
+  /** Forgets the sign-in popup (the window itself is left alone) and stops waiting for it. */
+  const endPopup = useCallback(() => {
+    const popup = popupRef.current;
+    if (popup === null) return;
+    clearInterval(popup.timer);
+    popupRef.current = null;
+    setPopupFlags((prev) => {
+      if (prev[popup.host] !== "waiting") return prev;
+      const { [popup.host]: _, ...rest } = prev;
+      return rest;
+    });
+  }, []);
+
+  /** The path each workspace last asked a sign-in popup for, for Try again. */
+  const popupPaths = useRef(new Map<string, string>());
+
+  /**
+   * `open-popup` (spec §7.3), only for the workspace on screen: the shell opens the path on the workspace's own
+   * origin and listens to that one window, from that one origin, for one `signed-in`. Its token is stored and
+   * posted to that workspace's own frame, nowhere else.
+   */
+  const openPopup = useCallback(
+    (host: string, path: string) => {
+      const ws = listRef.current.find((w) => w.host === host);
+      const v = ws ? frameVersion(ws) : null;
+      if (!ws || v === null || hostInUrl() !== host) return;
+      let url: URL;
+      try {
+        url = popupUrl(ws.origin, path, { shellOrigin, v });
+      } catch (error) {
+        if (error instanceof FrameUrlError) return; // off the workspace's origin: dropped
+        throw error;
+      }
+      popupPaths.current.set(host, path);
+      endPopup();
+      const win = openSignInWindow(url);
+      if (win === null) {
+        setPopupFlag(host, "blocked");
         return;
       }
-      case "title":
-        setTitles((t) => ({ ...t, [host]: m.title.slice(0, 200) }));
-        return;
-      case "unread":
-        setUnread((u) => ({ ...u, [host]: clampCount(m.count) }));
-        return;
-      default:
-        // Task 9: ready (token then shell-state), signed-in, signed-out, open-popup, key and the rest.
-        onFrameMessage?.(host, m, { bus: buses.current.get(host) });
-    }
+      setPopupFlag(host, "waiting");
+      const popup: Popup = {
+        host,
+        win,
+        bus: createFrameBus({
+          origin: ws.origin,
+          v,
+          window: () => win,
+          onMessage: (m) => {
+            if (m.type !== "signed-in" || popupRef.current !== popup) return;
+            endPopup();
+            buses.current.get(host)?.post({ type: "token", token: m.token });
+            update(host, { token: m.token }).catch(() => {
+              // The frame has the token; it reports signed-in, which stores it again.
+            });
+          },
+        }),
+        timer: setInterval(() => {
+          if (win.closed && popupRef.current === popup) endPopup();
+        }, POPUP_POLL_MS),
+      };
+      popupRef.current = popup;
+    },
+    [endPopup, hostInUrl, setPopupFlag, shellOrigin, update],
+  );
+
+  useEffect(() => endPopup, [endPopup]);
+
+  const stateFor = (host: string) => buildShellState({ ...env, host, current, workspaces, unread });
+
+  const ioFor = (host: string, bus: FrameBus): SessionIO => ({
+    bus,
+    saveToken: (token) => update(host, { token }),
+    setStatus: (status) => {
+      setStatusOf(host, status);
+      if (status === "ready") setPopupFlag(host, null);
+    },
+    shellState: () => {
+      const state = stateFor(host);
+      sent.current.set(host, state);
+      return state;
+    },
+    setTitle: (title) => setTitles((t) => ({ ...t, [host]: title })),
+    setUnread: (count) => setUnread((u) => ({ ...u, [host]: count })),
+    mirrorRoute: (path) => {
+      const safe = safeShellPath(host, path);
+      if (safe === null) return; // refused by the URL builder: dropped
+      update(host, { lastPath: safe.path }).catch(() => {
+        // A lost lastPath only reopens an unloaded frame somewhere older; the next route writes it again.
+      });
+      if (hostInUrl() === host) router.history.replace(safe.href);
+    },
+    openPopup: (path) => openPopup(host, path),
+  });
+
+  const handle = (host: string, m: FrameToShell) => {
+    const ws = listRef.current.find((w) => w.host === host);
+    const bus = buses.current.get(host);
+    if (!ws || !bus) return;
+    onFrameMessage(ws, m, ioFor(host, bus)).catch(() => {
+      // A store write failed: the record in memory has the change, and the frame reports again on its next boot.
+    });
   };
   const handleRef = useRef(handle);
   useEffect(() => {
@@ -282,8 +415,11 @@ export function WorkspacesProvider({
     () => ({
       register(host, bus) {
         buses.current.set(host, bus);
+        sent.current.delete(host);
         return () => {
-          if (buses.current.get(host) === bus) buses.current.delete(host);
+          if (buses.current.get(host) !== bus) return;
+          buses.current.delete(host);
+          sent.current.delete(host);
         };
       },
       deliver: (host, m) => handleRef.current(host, m),
@@ -291,10 +427,27 @@ export function WorkspacesProvider({
     [],
   );
 
-  // The shell's one `message` listener: each live frame's bus checks origin, window and version, and the first
-  // whose frame sent the event takes it.
+  // A frame that has booted hears again whenever its shell-state changes: the theme, the insets, the shell's
+  // visibility, which workspace is on screen, the others' unread, the notification permission.
   useEffect(() => {
-    const listener = (e: MessageEvent) => routeMessage(e, buses.current.values());
+    for (const [host, bus] of buses.current) {
+      const last = sent.current.get(host);
+      if (last === undefined) continue;
+      const next = stateFor(host);
+      if (sameShellState(last, next)) continue;
+      sent.current.set(host, next);
+      bus.post(next);
+    }
+  });
+
+  // The shell's one `message` listener: each live frame's bus (and the sign-in popup's) checks origin, window and
+  // version, and the first whose window sent the event takes it.
+  useEffect(() => {
+    function* all() {
+      yield* buses.current.values();
+      if (popupRef.current !== null) yield popupRef.current.bus;
+    }
+    const listener = (e: MessageEvent) => routeMessage(e, all());
     window.addEventListener("message", listener);
     return () => window.removeEventListener("message", listener);
   }, []);
@@ -347,7 +500,13 @@ export function WorkspacesProvider({
         router.history.replace(shellPath(record.host, "/"));
       },
       async remove(host) {
+        const ws = find(host);
         await persist(() => store.remove(host));
+        // Removing signs this device's session out on the server (spec §4.5); the record is gone either way.
+        const signedOut = ws?.token ? signOutRemote(ws.origin, ws.token, fetchImpl) : undefined;
+        if (popupRef.current?.host === host) endPopup();
+        setPopupFlag(host, null);
+        popupPaths.current.delete(host);
         const wasCurrent = hostInUrl() === host;
         setList((list) => list.filter((w) => w.host !== host));
         setFrames((prev) => {
@@ -359,10 +518,20 @@ export function WorkspacesProvider({
         setTitles(({ [host]: _t, ...rest }) => rest);
         // `/` opens the first remaining workspace, or first run.
         if (wasCurrent) await router.navigate({ to: "/", replace: true });
+        await signedOut;
       },
       async signOut(host) {
-        // Task 9: post `sign-out` to a live frame and end the session on the server.
-        await update(host, { token: null });
+        const ws = find(host);
+        if (!ws) return;
+        // The frame signs itself out and reports signed-out; the shell ends the session on the server too, in case
+        // the frame isn't live or doesn't answer.
+        buses.current.get(host)?.post({ type: "sign-out" });
+        if (popupRef.current?.host === host) endPopup();
+        if (ws.token === null) return;
+        await Promise.all([
+          update(host, { token: null }),
+          signOutRemote(ws.origin, ws.token, fetchImpl),
+        ]);
       },
       async move(host, delta) {
         const list = listRef.current;
@@ -376,8 +545,63 @@ export function WorkspacesProvider({
       async setMuted(host, muted) {
         await update(host, { muted });
       },
+      async recheck(host) {
+        const ws = find(host);
+        if (!ws) return "unreachable";
+        const found = await discover(ws.origin);
+        const status = discoveryStatus(found);
+        if (found.kind === "ok") {
+          // The server's contract range may have moved (an upgrade): the record follows it.
+          const { version, min } = found.info.contract;
+          if (version !== ws.contract.version || min !== ws.contract.min)
+            await update(host, { contract: { version, min } });
+        }
+        if (!find(host)) return status;
+        setFrames((prev) => {
+          const was = prev.status[host];
+          if (was === status) return prev;
+          // `loading` only lifts a failure: a frame that is loading, ready or signed out keeps its own status.
+          if (status === "loading" && (was === undefined || !FAILED.has(was))) return prev;
+          return { ...prev, status: { ...prev.status, [host]: status } };
+        });
+        return status;
+      },
+      retryPopup(host) {
+        const path = popupPaths.current.get(host);
+        if (path !== undefined) openPopup(host, path);
+      },
+      cancelPopup(host) {
+        const popup = popupRef.current;
+        if (popup?.host === host) {
+          endPopup();
+          popup.win.close();
+        }
+        setPopupFlag(host, null);
+      },
     };
-  }, [hostInUrl, persist, router, setList, store, update]);
+  }, [
+    discover,
+    endPopup,
+    fetchImpl,
+    hostInUrl,
+    openPopup,
+    persist,
+    router,
+    setList,
+    setPopupFlag,
+    store,
+    update,
+  ]);
+
+  const popupState = useMemo(() => {
+    const waitingForPopup: Record<string, boolean> = {};
+    const popupBlocked: Record<string, boolean> = {};
+    for (const [host, flag] of Object.entries(popupFlags)) {
+      if (flag === "waiting") waitingForPopup[host] = true;
+      else popupBlocked[host] = true;
+    }
+    return { waitingForPopup, popupBlocked };
+  }, [popupFlags]);
 
   const value = useMemo<WorkspacesContextValue>(
     () => ({
@@ -388,11 +612,12 @@ export function WorkspacesProvider({
         status: frames.status,
         unread,
         titles,
+        ...popupState,
       },
       actions,
       meta: { shellOrigin, store },
     }),
-    [workspaces, current, frames, unread, titles, actions, shellOrigin, store],
+    [workspaces, current, frames, unread, titles, popupState, actions, shellOrigin, store],
   );
 
   return (

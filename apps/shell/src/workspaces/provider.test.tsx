@@ -207,6 +207,11 @@ describe("the other actions", () => {
   });
 
   test("setMuted and signOut are stored", async () => {
+    // signOut ends the session on the server too (frames/token-flow.test.tsx); the network is faked here.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => new Response(null)),
+    );
     const { store, value } = await setup("/w/a.example/", [
       workspace("a.example", 0, { token: "t" }),
     ]);

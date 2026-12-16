@@ -321,3 +321,29 @@ test("pendingLabel is required", () => {
   );
   expect(el).toBeTruthy();
 });
+
+test("tone default makes the action the primary button, Cancel still first", () => {
+  render(
+    <ConfirmDialog
+      open
+      onOpenChange={() => {}}
+      title="T"
+      body="B"
+      confirmLabel="Go"
+      pendingLabel="Going…"
+      tone="default"
+      onConfirm={() => {}}
+    />,
+  );
+  const go = screen.getByRole("button", { name: "Go" });
+  expect(go.className).toContain("bg-primary");
+  expect(go.className).not.toContain("bg-destructive");
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+});
+
+test("the action is destructive unless told otherwise", () => {
+  render(<Confirm onConfirm={vi.fn()} />);
+  expect(screen.getByRole("button", { name: `Delete ${SECRET}` }).className).toContain(
+    "bg-destructive",
+  );
+});

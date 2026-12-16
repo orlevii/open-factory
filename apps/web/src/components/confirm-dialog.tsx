@@ -44,6 +44,7 @@ export function ConfirmDialog({
   pendingLabel,
   onConfirm,
   onCloseAutoFocus,
+  tone = "destructive",
 }: {
   open: boolean;
   onOpenChange(o: boolean): void;
@@ -57,6 +58,8 @@ export function ConfirmDialog({
   onConfirm(): Promise<void> | void;
   /** Where focus goes on close, when there is no trigger to return to (opened from a menu). */
   onCloseAutoFocus?: (e: Event) => void;
+  /** "destructive" (the default) is the crimson button; "default" is the primary one, for an action that can be undone. */
+  tone?: "default" | "destructive";
 }) {
   const mobile = useLatchedMobile(open);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -85,7 +88,7 @@ export function ConfirmDialog({
   // The action uses aria-disabled (not disabled) so focus stays on it instead of falling to <body>.
   const action = (
     <Button
-      variant="destructive"
+      variant={tone}
       className={ACTION_CLASS}
       aria-busy={pending || undefined}
       aria-disabled={pending || undefined}

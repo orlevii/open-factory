@@ -39,19 +39,35 @@ const flatten = (data: { pages: { items: InboxItem[] }[] }): InboxItem[] => {
   return data.pages.flatMap((p) => p.items).filter((i) => !seen.has(i.id) && seen.add(i.id));
 };
 
-export const inboxQueryOptions = infiniteQueryOptions({
-  queryKey: inboxQueryKey,
-  initialPageParam: undefined as string | undefined,
-  queryFn: ({ pageParam }) =>
-    apiFetch(`/api/inbox?limit=50${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ""}`, {
-      schema: inboxPageSchema,
-    }),
-  getNextPageParam: (last) => last.nextCursor ?? undefined,
-  select: flatten,
-});
+/** The Inbox's two views: the live list, and "Show read" (`all=true`: read items come back flagged `hidden`). */
+export type InboxView = "live" | "all";
+const allInboxQueryKey = [...inboxQueryKey, "all"] as const;
+const VIEW_KEYS = [inboxQueryKey, allInboxQueryKey] as const;
 
-/** The Inbox as one infinite query keyed `["inbox"]`; `inbox_changed` invalidates it. */
-export const useInbox = () => useInfiniteQuery(inboxQueryOptions);
+export const inboxListOptions = (view: InboxView) =>
+  infiniteQueryOptions({
+    queryKey: view === "all" ? allInboxQueryKey : inboxQueryKey,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      apiFetch(
+        `/api/inbox?limit=50${view === "all" ? "&all=true" : ""}${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ""}`,
+        { schema: inboxPageSchema },
+      ),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    select: flatten,
+  });
+export const inboxQueryOptions = inboxListOptions("live");
+
+/** The Inbox as one infinite query keyed `["inbox"]` (`["inbox","all"]` for Show read); `inbox_changed`
+ *  invalidates both. */
+export const useInbox = (view: InboxView = "live") => useInfiniteQuery(inboxListOptions(view));
+
+/** Whether read items are hidden from the live list (the first page says so); drives "Show read". */
+export const useHasHidden = (): boolean =>
+  useInfiniteQuery({
+    ...inboxQueryOptions,
+    select: (d: { pages: { hasHidden?: boolean | undefined }[] }) => d.pages[0]?.hasHidden ?? false,
+  }).data ?? false;
 
 /** A chat row's id in the list, the selection and `?item=`: the item ids are uuids, so they never collide. */
 export const CHAT_ID_PREFIX = "chat:";
@@ -67,8 +83,8 @@ const NO_CHATS: ChatRow[] = [];
  *  nothing renders nothing. */
 const chatsOf = (d: { pages: { chats?: ChatRow[] | undefined }[] }): ChatRow[] =>
   d.pages[0]?.chats ?? NO_CHATS;
-export const useInboxChats = () =>
-  useInfiniteQuery({ ...inboxQueryOptions, select: chatsOf }).data ?? NO_CHATS;
+export const useInboxChats = (view: InboxView = "live") =>
+  useInfiniteQuery({ ...inboxListOptions(view), select: chatsOf }).data ?? NO_CHATS;
 
 /** One item, for a `?item=` outside the loaded pages (the list's pages don't change). */
 export const inboxItemOptions = (id: string) =>
@@ -157,10 +173,11 @@ export function useInboxCache() {
   return useMemo(() => {
     const flipRows = (match: (i: InboxItem) => boolean, read: boolean) => {
       const flip = (items: InboxItem[]) => items.map((i) => (match(i) ? { ...i, read } : i));
-      qc.setQueryData<InfiniteData<Page>>(
-        inboxQueryKey,
-        (d) => d && { ...d, pages: d.pages.map((p) => ({ ...p, items: flip(p.items) })) },
-      );
+      for (const key of VIEW_KEYS)
+        qc.setQueryData<InfiniteData<Page>>(
+          key,
+          (d) => d && { ...d, pages: d.pages.map((p) => ({ ...p, items: flip(p.items) })) },
+        );
     };
     return {
       setRead(ids: Set<string>, read: boolean, delta: number, items?: InboxItem[]) {
@@ -186,26 +203,27 @@ export function useInboxCache() {
       setChatsRead(counts: ReadonlyMap<string, number>, read: boolean) {
         let sum = 0;
         for (const n of counts.values()) sum += n;
-        qc.setQueryData<InfiniteData<Page>>(
-          inboxQueryKey,
-          (d) =>
-            d && {
-              ...d,
-              pages: d.pages.map((p) => ({
-                ...p,
-                ...(p.chats && {
-                  chats: p.chats.map((c) =>
-                    counts.has(c.agent.ref)
-                      ? {
-                          ...c,
-                          unread: read ? 0 : Math.max(c.unread, counts.get(c.agent.ref) ?? 0),
-                        }
-                      : c,
-                  ),
-                }),
-              })),
-            },
-        );
+        for (const key of VIEW_KEYS)
+          qc.setQueryData<InfiniteData<Page>>(
+            key,
+            (d) =>
+              d && {
+                ...d,
+                pages: d.pages.map((p) => ({
+                  ...p,
+                  ...(p.chats && {
+                    chats: p.chats.map((c) =>
+                      counts.has(c.agent.ref)
+                        ? {
+                            ...c,
+                            unread: read ? 0 : Math.max(c.unread, counts.get(c.agent.ref) ?? 0),
+                          }
+                        : c,
+                    ),
+                  }),
+                })),
+              },
+          );
         qc.setQueryData<Unread>(unreadQueryKey, (c) => {
           if (!c) return c;
           const byAgent = { ...c.byAgent };
@@ -218,21 +236,22 @@ export function useInboxCache() {
       readFrom(ref: string) {
         flipRows((i) => fromAgent(i) === ref, true);
         // The chat's row stays in the cache with no count; the list drops it when it can (a held list waits).
-        qc.setQueryData<InfiniteData<Page>>(
-          inboxQueryKey,
-          (d) =>
-            d && {
-              ...d,
-              pages: d.pages.map((p) =>
-                p.chats?.some((c) => c.agent.ref === ref)
-                  ? {
-                      ...p,
-                      chats: p.chats.map((c) => (c.agent.ref === ref ? { ...c, unread: 0 } : c)),
-                    }
-                  : p,
-              ),
-            },
-        );
+        for (const key of VIEW_KEYS)
+          qc.setQueryData<InfiniteData<Page>>(
+            key,
+            (d) =>
+              d && {
+                ...d,
+                pages: d.pages.map((p) =>
+                  p.chats?.some((c) => c.agent.ref === ref)
+                    ? {
+                        ...p,
+                        chats: p.chats.map((c) => (c.agent.ref === ref ? { ...c, unread: 0 } : c)),
+                      }
+                    : p,
+                ),
+              },
+          );
         qc.setQueryData<Unread>(
           unreadQueryKey,
           (c) =>
@@ -261,8 +280,11 @@ export function useOpenItem() {
     (item: InboxItem) => {
       if (item.read) return;
       const ids = new Set([item.id]);
-      cache.setRead(ids, true, -1, [item]);
-      postRead(item.id).catch(() => cache.setRead(ids, false, +1, [item]));
+      // A `hidden` row (Show read) was never in the badge.
+      const delta = item.hidden ? 0 : 1;
+      const counted = item.hidden ? undefined : [item];
+      cache.setRead(ids, true, -delta, counted);
+      postRead(item.id).catch(() => cache.setRead(ids, false, delta, counted));
     },
     [cache],
   );
@@ -306,9 +328,12 @@ export const isFullWidthNotice = (item: InboxItem): boolean =>
   item.notice !== undefined && FULL_WIDTH_NOTICES.includes(item.notice);
 
 /** The selected row from the loaded pages; re-renders only when that row changes. */
-export function useLoadedItem(id: string | undefined): InboxItem | undefined {
+export function useLoadedItem(
+  id: string | undefined,
+  view: InboxView = "live",
+): InboxItem | undefined {
   return useInfiniteQuery({
-    ...inboxQueryOptions,
+    ...inboxListOptions(view),
     select: useCallback(
       (d: { pages: { items: InboxItem[] }[] }) =>
         id === undefined ? undefined : d.pages.flatMap((p) => p.items).find((i) => i.id === id),

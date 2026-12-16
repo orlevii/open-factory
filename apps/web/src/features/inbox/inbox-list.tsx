@@ -27,8 +27,10 @@ import {
   chatRefOf,
   chatRowId,
   type InboxItem,
+  type InboxView,
   prefetchChat,
   prefetchPane,
+  useHasHidden,
   useInbox,
   useInboxChats,
   useOpenItem,
@@ -45,6 +47,13 @@ type Row =
   | { kind: "chat"; id: string; at: string; chat: ChatRow }
   | { kind: "item"; id: string; at: string; item: InboxItem };
 
+/** The nearest ancestor that scrolls itself (the two-pane list column), or null when the page scrolls. */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement; p; p = p.parentElement)
+    if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+  return null;
+}
+
 const rowKey = (r: Row) => r.id;
 /** A row the live list dropped, still on screen while held: read, with no count. */
 const asRead = (r: Row): Row =>
@@ -52,13 +61,50 @@ const asRead = (r: Row): Row =>
     ? { ...r, chat: { ...r.chat, unread: 0 } }
     : { ...r, item: { ...r.item, read: true } };
 const NO_ITEMS: InboxItem[] = [];
+const UNDERLINE =
+  "underline decoration-current/40 underline-offset-4 transition-colors duration-150 hover:decoration-signal";
+
+/** The live list is empty but read items are hidden: say so, and offer them (focus lands on the toggle). */
+function CaughtUp() {
+  return (
+    <EmptyState
+      inRows
+      text={
+        <span className="leading-[1.125rem]">
+          <span className="block">You're all caught up.</span>
+          <span className="block">
+            Read items are hidden.{" "}
+            <Link
+              to="/inbox"
+              search={(s: { item?: string | undefined; read?: boolean | undefined }) => ({
+                ...s,
+                read: true,
+              })}
+              state={{ inboxFocusShowRead: true }}
+              className={UNDERLINE}
+            >
+              Show read
+            </Link>
+          </span>
+        </span>
+      }
+    />
+  );
+}
 
 /**
  * The chats and the items by time, newest first. While more pages exist, a chat older than the oldest
  * loaded item waits until a page reaches its time (I1 §6.7).
  */
-function interleave(chats: readonly ChatRow[], items: readonly InboxItem[], more: boolean): Row[] {
-  const oldest = more ? items.at(-1)?.createdAt : undefined;
+function interleave(
+  chats: readonly ChatRow[],
+  loaded: readonly InboxItem[],
+  more: boolean,
+  extra?: InboxItem,
+): Row[] {
+  // The cutoff is the oldest LOADED item; the selected item's fallback sorts into its own slot below.
+  const oldest = more ? loaded.at(-1)?.createdAt : undefined;
+  const items = extra ? [...loaded, extra] : loaded;
   const rows: Row[] = [];
   for (const chat of chats)
     if (oldest === undefined || chat.latest.createdAt >= oldest)
@@ -74,23 +120,30 @@ function interleave(chats: readonly ChatRow[], items: readonly InboxItem[], more
  *  Enter or `r` on a chat row also moves focus to the pane's composer. While the pointer or focus is in
  *  the list, rows are not removed, re-sorted or inserted (`useHeldList`). */
 export function InboxList({
+  view = "live",
   selectedId,
   selectedChat,
+  selectedItem,
   onSelect,
 }: {
+  /** "live" hides read items; "all" is Show read. */
+  view?: InboxView;
   selectedId?: string;
   /** The selected chat when it has nothing unread (a reload, Back): a read row that keeps its place. */
   selectedChat?: ChatRow | undefined;
+  /** The selected item when the list doesn't have it (a deep link, or a refetch dropped it): a read row. */
+  selectedItem?: InboxItem | undefined;
   onSelect?: (id: string, replace: boolean) => void;
 }) {
-  const q = useInbox();
+  const q = useInbox(view);
   const qc = useQueryClient();
   const open = useOpenItem();
   const viewer = useQuery(sessionQueryOptions).data?.user.handle;
   const chief = useChiefOfStaff();
+  const hasHidden = useHasHidden();
   const items = q.data ?? NO_ITEMS;
   const loaded = q.data !== undefined;
-  const chats = useInboxChats();
+  const chats = useInboxChats(view);
   const list = useRef<HTMLUListElement>(null);
   // The rows' times are relative to the minute: a number, so a selection doesn't re-render every row.
   const now = Math.floor(Date.now() / 60_000) * 60_000;
@@ -104,13 +157,36 @@ export function InboxList({
   if (inList) lastSelected.current = inList;
   else if (lastSelected.current?.agent.ref !== selectedRef) lastSelected.current = undefined;
 
+  // The same for the selected item (designer B2): the last row seen, else the one the route has, shown read in its
+  // own time slot, so reading it (which drops it from the live list) never takes it away while it is open.
+  const itemInList =
+    selectedId && !selectedRef ? items.find((i) => i.id === selectedId) : undefined;
+  const lastSelectedItem = useRef<InboxItem>(undefined);
+  if (itemInList) lastSelectedItem.current = itemInList;
+  else if (lastSelectedItem.current?.id !== selectedId) lastSelectedItem.current = undefined;
+
   const live = useMemo(() => {
     const shown = [...chats];
     const fallback = lastSelected.current ?? selectedChat;
     if (selectedRef && !inList && fallback?.agent.ref === selectedRef)
       shown.push({ ...fallback, unread: 0 });
-    return interleave(shown, items, q.hasNextPage);
-  }, [chats, items, q.hasNextPage, selectedRef, inList, selectedChat]);
+    const itemFallback = lastSelectedItem.current ?? selectedItem;
+    const extra =
+      selectedId && !selectedRef && !itemInList && itemFallback?.id === selectedId
+        ? { ...itemFallback, read: true }
+        : undefined;
+    return interleave(shown, items, q.hasNextPage, extra);
+  }, [
+    chats,
+    items,
+    q.hasNextPage,
+    selectedRef,
+    inList,
+    selectedChat,
+    selectedId,
+    itemInList,
+    selectedItem,
+  ]);
   const held = useHeldList(live, rowKey, asRead, selectedId);
   const rows = held.rows;
 
@@ -152,6 +228,27 @@ export function InboxList({
     const links = list.current?.querySelectorAll<HTMLElement>("a[data-inbox-id]") ?? [];
     [...links].find((a) => a.dataset.inboxId === selectedId)?.scrollIntoView?.({ block });
   }, [selectedId, index]);
+  // A view change swaps the list instantly: the selected row stays in view if the new list has it, else the list
+  // goes to the top. Armed on the change, done once the new list's rows are there.
+  const shownView = useRef(view);
+  const armed = useRef<InboxView>(undefined);
+  if (shownView.current !== view) {
+    shownView.current = view;
+    armed.current = view;
+  }
+  useEffect(() => {
+    if (armed.current !== view || !loaded) return;
+    armed.current = undefined;
+    const links = [...(list.current?.querySelectorAll<HTMLElement>("a[data-inbox-id]") ?? [])];
+    const selected = selectedId ? links.find((a) => a.dataset.inboxId === selectedId) : undefined;
+    if (selected) {
+      selected.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+    const scroller = scrollParent(list.current);
+    if (scroller) scroller.scrollTop = 0;
+    else window.scrollTo?.({ top: 0 });
+  }, [view, loaded, selectedId]);
   const prevId = index > 0 ? rows[index - 1]?.id : undefined;
   const nextId = index >= 0 ? rows[index + 1]?.id : undefined;
   useEffect(() => {
@@ -254,15 +351,13 @@ export function InboxList({
           <EmptyState
             inRows
             text={
-              <Link
-                to="/onboarding"
-                search={{ step: 2 }}
-                className="underline decoration-current/40 underline-offset-4 transition-colors duration-150 hover:decoration-signal"
-              >
+              <Link to="/onboarding" search={{ step: 2 }} className={UNDERLINE}>
                 {MEET_CHIEF}
               </Link>
             }
           />
+        ) : view === "live" && hasHidden ? (
+          <CaughtUp />
         ) : (
           <EmptyState inRows text="Nothing in your inbox." />
         )}

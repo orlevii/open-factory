@@ -693,6 +693,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     policy,
     scheduling: schedules,
     forms,
+    inbox,
     // B3 §8.1: called only from an archive, after these services exist (they are built below).
     ending: {
       terminate: async (id) => {
@@ -933,6 +934,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
     publishPrincipal: publishPrincipalFrame,
     forms,
+    inbox,
   });
   app.decorate("terminator", terminator);
   const tasks = new TaskService({

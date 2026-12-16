@@ -40,7 +40,7 @@ const resume = (id: string, headers: Record<string, string> = { cookie }) =>
   h.app.inject({ method: "POST", url: `/api/loop-holds/${id}/resume`, headers });
 async function entry() {
   const page = (
-    await h.app.inject({ method: "GET", url: "/api/inbox", headers: { cookie } })
+    await h.app.inject({ method: "GET", url: "/api/inbox?all=true", headers: { cookie } })
   ).json();
   return page.items.find((i: { notice?: string }) => i.notice === "loop_held");
 }

@@ -136,13 +136,18 @@ function parseClientOrigin(entry: string, isProduction: boolean): string | { pro
   } catch {
     return { problem: "is not a URL" };
   }
-  const localDev = !isProduction && u.protocol === "http:" && u.hostname === "localhost";
+  const localDev =
+    !isProduction && u.protocol === "http:" && u.hostname === "localhost" && u.port !== "";
   if (u.protocol !== "https:" && !localDev) {
     return {
       problem: isProduction
         ? "must be an https: origin"
         : "must be an https: origin (or http://localhost:<port> outside production)",
     };
+  }
+  // Strict hostname: better-auth matches `*` in trustedOrigins as a wildcard, so none may get through.
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(u.hostname)) {
+    return { problem: "must have a plain hostname (no wildcards)" };
   }
   if (u.username || u.password) return { problem: "must not contain a username or password" };
   if (u.pathname !== "/" || u.search || u.hash || /[?#]/.test(entry)) {

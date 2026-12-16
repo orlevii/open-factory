@@ -203,6 +203,8 @@ describe("BROWNIE_CLIENT_ORIGINS", () => {
     "https://a.example/?q=1",
     "https://a.example/#x",
     "https://u:p@a.example",
+    "https://*.example",
+    "https://*",
     "not a url",
     "https://a.example, none",
     " , ",
@@ -225,7 +227,13 @@ describe("BROWNIE_CLIENT_ORIGINS", () => {
         NODE_ENV: "production",
         BROWNIE_CLIENT_ORIGINS: "http://localhost:5174",
       }).join("\n"),
-    ).toMatch(/BROWNIE_CLIENT_ORIGINS/);
+    ).toMatch(/BROWNIE_CLIENT_ORIGINS.*must be an https: origin/);
+  });
+
+  test("outside production http://localhost needs an explicit port", () => {
+    expect(issuesOf({ ...ok, BROWNIE_CLIENT_ORIGINS: "http://localhost" }).join("\n")).toMatch(
+      /BROWNIE_CLIENT_ORIGINS.*http:\/\/localhost:<port>/,
+    );
   });
 
   test("outside production only localhost may use http", () => {

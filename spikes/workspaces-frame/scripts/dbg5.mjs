@@ -1,0 +1,13 @@
+import { A, launch, out, sleep } from "./lib.mjs";
+const ctx = await launch("webkit", "dbg5");
+const page = await ctx.newPage();
+await page.goto(`${A}/sign-in`);
+await page.fill('input[name="email"]', "oauth@example.com");
+await page.fill('input[name="password"]', "password-123");
+await page.click('button[type="submit"]');
+await sleep(5000);
+out("url", page.url());
+const r = await Promise.race([page.evaluate(() => document.title), sleep(15000).then(() => "HUNG >15s")]);
+out("responsive", r);
+await ctx.close().catch(() => {});
+process.exit(0);

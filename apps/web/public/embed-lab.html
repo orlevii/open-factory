@@ -1,0 +1,64 @@
+<!doctype html><meta charset="utf-8"><title>embed lab</title>
+<body>
+<p id="status">lab</p>
+<a id="dl" download="lab.txt">download (signed, a[download])</a>
+<a id="dl-blank" target="_blank" rel="noopener">download (target=_blank)</a>
+<input type="file" id="file">
+<button id="copy">copy</button><button id="paste">paste</button>
+<button id="fs">fullscreen</button><button id="notif">notif</button>
+<button id="popup">popup</button><button id="top">top-nav</button><button id="sw">sw</button>
+<button id="storage">storage</button><button id="ws">ws</button>
+<img id="img" width="8" height="8"><pre id="out"></pre>
+<script>
+const q = new URLSearchParams(location.search);
+const cookieOnly = (sessionStorage.getItem("brownie.auth") === "cookie") || q.get("auth") === "cookie";
+const token = localStorage.getItem("brownie.token");
+const R = (window.__lab = {});
+const hdr = () => (token && !cookieOnly ? { authorization: `Bearer ${token}` } : {});
+async function signed(path) {
+  if (cookieOnly) return path;
+  const r = await fetch("/api/links", { method: "POST", headers: { ...hdr(), "content-type": "application/json" }, body: JSON.stringify({ url: path }) });
+  return (await r.json()).url;
+}
+const $ = (id) => document.getElementById(id);
+(async () => {
+  const p = await signed("/api/shell/lab/file");
+  $("dl").href = p; $("dl-blank").href = p;
+  const im = $("img"); im.onload = () => (R.img = "loaded"); im.onerror = () => (R.img = "error"); im.src = await signed("/api/shell/lab/img.svg");
+})();
+$("file").addEventListener("change", async (e) => { const f = e.target.files[0]; R.file = f ? { name: f.name, text: await f.text() } : null; });
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText("brownie-copy"); R.copy = "ok"; } catch (e) { R.copy = String(e); } };
+$("paste").onclick = async () => { try { R.paste = await navigator.clipboard.readText(); } catch (e) { R.paste = String(e); } };
+$("fs").onclick = async () => { try { await document.documentElement.requestFullscreen(); R.fs = "ok"; } catch (e) { R.fs = String(e); } };
+$("notif").onclick = async () => { try { R.notif = await Notification.requestPermission(); } catch (e) { R.notif = String(e); } };
+$("popup").onclick = () => { const w = window.open("/embed-lab.html?popup=1", "lab-popup", "popup,width=400,height=300"); R.popup = w ? "opened" : "blocked"; };
+$("top").onclick = () => {
+  const r = {};
+  try { window.top.location.href = "https://evil.localhost:3223/"; r.assign = "no exception"; } catch (e) { r.assign = String(e).slice(0, 120); }
+  try { const w = window.open("https://evil.localhost:3223/", "_top"); r.openTop = w ? "window" : "null"; } catch (e) { r.openTop = String(e).slice(0, 120); }
+  try { r.topLocation = String(window.top.location.href); } catch (e) { r.topLocation = "SecurityError (cross-origin read blocked)"; }
+  R.top = r;
+};
+$("sw").onclick = async () => { try { const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" }); await navigator.serviceWorker.ready; R.sw = { scope: reg.scope, active: !!reg.active }; } catch (e) { R.sw = String(e); } };
+$("storage").onclick = async () => {
+  const r = {};
+  try { localStorage.setItem("lab", "1"); r.localStorage = localStorage.getItem("lab"); } catch (e) { r.localStorage = String(e); }
+  try { sessionStorage.setItem("lab", "1"); r.sessionStorage = "ok"; } catch (e) { r.sessionStorage = String(e); }
+  try { await new Promise((res, rej) => { const o = indexedDB.open("lab", 1); o.onupgradeneeded = () => o.result.createObjectStore("s"); o.onsuccess = () => { const t = o.result.transaction("s", "readwrite"); t.objectStore("s").put("v", "k"); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }; o.onerror = () => rej(o.error); }); r.indexedDB = "ok"; } catch (e) { r.indexedDB = String(e); }
+  try { await caches.open("lab"); r.cacheStorage = "ok"; } catch (e) { r.cacheStorage = String(e); }
+  try { document.cookie = "labc=1; Secure; SameSite=None; Partitioned; Path=/"; r.documentCookie = document.cookie; } catch (e) { r.documentCookie = String(e); }
+  r.hasStorageAccessApi = typeof document.hasStorageAccess === "function";
+  try { r.hasStorageAccess = await document.hasStorageAccess(); } catch (e) { r.hasStorageAccess = String(e); }
+  R.storage = r;
+};
+$("ws").onclick = async () => {
+  try {
+    const p = await signed("/api/ws");
+    const ws = new WebSocket(`wss://${location.host}${p}`);
+    R.ws = "connecting";
+    ws.onopen = () => (R.ws = "open");
+    ws.onclose = (e) => (R.ws = R.ws === "open" ? "closed-after-open" : `closed-before-open ${e.code}`);
+  } catch (e) { R.ws = String(e); }
+};
+if (q.get("popup")) document.title = "popup";
+</script>

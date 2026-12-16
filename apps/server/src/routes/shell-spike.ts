@@ -13,6 +13,7 @@ import type { FastifyInstance } from "fastify";
 export async function shellSpikeRoutes(app: FastifyInstance) {
   const origins = app.config.clientOrigins;
   const provider = process.env.SPIKE_OIDC ?? "";
+  const internal = process.env.SPIKE_OIDC_INTERNAL ?? provider;
 
   app.get("/api/shell", async () => ({ contract: 1, allowedOrigins: origins, name: "Spike" }));
 
@@ -34,14 +35,14 @@ export async function shellSpikeRoutes(app: FastifyInstance) {
       if (!req.query.code || !cookieState || cookieState !== req.query.state)
         return reply.code(400).send("bad state");
       const tok = (await (
-        await fetch(`${provider}/token`, {
+        await fetch(`${internal}/token`, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ code: req.query.code }),
         })
       ).json()) as { access_token: string };
       const info = (await (
-        await fetch(`${provider}/userinfo`, {
+        await fetch(`${internal}/userinfo`, {
           headers: { authorization: `Bearer ${tok.access_token}` },
         })
       ).json()) as { email: string };
@@ -55,6 +56,12 @@ if(window.opener){window.opener.postMessage({brownie:"oauth-token",token:t},loca
 else document.body.textContent="No opener: "+(window.name||"");</script>`;
       return reply.type("text/html").send(html);
     },
+  );
+
+  app.get("/api/shell/lab/img.svg", async (_req, reply) =>
+    reply
+      .header("content-type", "image/svg+xml")
+      .send('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#a52"/></svg>'),
   );
 
   app.get("/api/shell/lab/file", async (_req, reply) =>

@@ -16,6 +16,10 @@ export function registerCors(app: FastifyInstance): void {
         `frame-ancestors ${["'self'", ...app.config.clientOrigins].join(" ")}`,
       );
   });
+  app.addHook("onRequest", async (request) => {
+    if (process.env.SPIKE_TRACE && request.url.startsWith("/api/shell/lab"))
+      console.error("TRACE", request.method, request.url.split("?")[0], "cookie:", request.headers.cookie ? "yes" : "no", "site:", request.headers["sec-fetch-site"], "dest:", request.headers["sec-fetch-dest"], "mode:", request.headers["sec-fetch-mode"], "ref:", request.headers.referer ?? "-");
+  });
   app.addHook("onRequest", async (request, reply) => {
     const origin = request.headers.origin;
     if (origin === undefined || !allowed.has(origin) || origin === app.config.publicOrigin) return;

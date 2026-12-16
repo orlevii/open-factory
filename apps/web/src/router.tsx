@@ -25,6 +25,11 @@ export function createAppRouter(
     defaultNotFoundComponent: NotFound,
   });
   router.subscribe("onResolved", ({ toLocation }) => reportRoute(toLocation.pathname + toLocation.searchStr));
+  // the shell handed a token after the app had already booted signed out: re-check the session, then go home
+  window.addEventListener("brownie:token", () => {
+    queryClient.removeQueries({ queryKey: ["session"] });
+    void router.navigate({ to: "/" });
+  });
   window.addEventListener("brownie:navigate", (e) => void router.navigate({ to: (e as CustomEvent<string>).detail }));
   router.update({ context: { queryClient, router } });
   return router;

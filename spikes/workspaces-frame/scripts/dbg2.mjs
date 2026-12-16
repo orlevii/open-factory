@@ -1,0 +1,11 @@
+import { SHELL, frameOf, launch, out, sleep } from "./lib.mjs";
+const ctx = await launch("chromium-block3p", "dbg2");
+const page = await ctx.newPage();
+page.on("console", (m) => out("console", m.text().slice(0, 200)));
+page.on("pageerror", (e) => out("pageerror", String(e).slice(0, 200)));
+await page.goto(`${SHELL}/w/a/`);
+await sleep(5000);
+const f = frameOf(page);
+out("frame url", f.url());
+out("storage probes", await f.evaluate(() => { const r = {}; for (const k of ["localStorage", "sessionStorage", "indexedDB", "caches"]) { try { r[k] = typeof window[k]; if (k === "localStorage") localStorage.setItem("x", "1"); } catch (e) { r[k] = String(e).slice(0, 80); } } return r; }));
+await ctx.close();

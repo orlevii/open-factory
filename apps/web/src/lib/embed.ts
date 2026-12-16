@@ -106,7 +106,10 @@ if (embedded) {
         parentOrigin = e.origin;
         for (const q of outbox.splice(0)) window.parent.postMessage(q, parentOrigin);
       }
-      if (m.type === "token" && m.token && !getToken()) setToken(m.token);
+      if (m.type === "token" && m.token && !getToken()) {
+        setToken(m.token);
+        window.dispatchEvent(new CustomEvent("brownie:token"));
+      }
       if (m.type === "navigate" && m.path) window.dispatchEvent(new CustomEvent("brownie:navigate", { detail: m.path }));
     });
   }

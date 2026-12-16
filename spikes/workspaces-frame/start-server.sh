@@ -8,5 +8,5 @@ echo $$ > $T/pids/server-$x.pid
 exec env -i PATH="$PATH" HOME=/tmp/dev-ws-check/home-$x NODE_EXTRA_CA_CERTS=$T/certs/c.pem $chips \
   DATABASE_URL="postgres://postgres:spike@127.0.0.1:$DB/brownie" BROWNIE_SECRET_KEY="$(cat $T/secret-$x)" \
   BROWNIE_HOME=$T/home-$x PORT=$BP BROWNIE_AGENT_PORT=$AP PUBLIC_URL=https://$x.localhost:$PORT \
-  BROWNIE_CLIENT_ORIGINS="$ORIG" LOG_LEVEL=warn SPIKE_OIDC=https://oidc.localhost:3224 SPIKE_WEB_ROOT=$T/web-dist \
+  BROWNIE_CLIENT_ORIGINS="$ORIG" LOG_LEVEL=warn SPIKE_TRACE=1 SPIKE_OIDC=https://oidc.localhost:3224 SPIKE_OIDC_INTERNAL=http://127.0.0.1:13224 SPIKE_WEB_ROOT=$T/web-dist \
   node --import tsx src/index.ts

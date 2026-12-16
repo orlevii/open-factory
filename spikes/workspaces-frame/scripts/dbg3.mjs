@@ -1,0 +1,12 @@
+import { A, SHELL, frameOf, launch, out, signInUI, sleep } from "./lib.mjs";
+const ctx = await launch("chromium-3pcd", "dbg3");
+const page = await ctx.newPage();
+await signInUI(page, "a");
+await page.goto(`${SHELL}/w/a/inbox`); await sleep(3000);
+await frameOf(page).evaluate(() => localStorage.removeItem("brownie.token"));
+page.on("response", (r) => { if (r.url().includes("/api/me")) out("api/me", r.status() + " auth=" + (r.request().headers()["authorization"] ? "yes" : "no")); });
+page.on("console", (m) => out("console", m.text().slice(0, 150)));
+await page.reload(); await sleep(5000);
+out("shell log", await page.evaluate(() => window.__log));
+out("frame", frameOf(page).url());
+await ctx.close();

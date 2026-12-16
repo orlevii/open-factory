@@ -11,7 +11,12 @@ const CHROMIUM = "/home/ubuntu/.cache/ms-playwright/chromium-1255/chrome-linux-a
 /** kind: chromium | chromium-3pcd | webkit. Returns a headed persistent context (Xvfb). */
 export async function launch(kind, name) {
   const dir = `/tmp/dev-ws-check/profile-${name}`;
-  fs.rmSync(dir, { recursive: true, force: true });
+  if (!process.env.KEEP_PROFILE) fs.rmSync(dir, { recursive: true, force: true });
+  if (kind === "chromium-block3p" && !fs.existsSync(`${dir}/Default/Preferences`)) {
+    // the classic "Block third-party cookies" setting
+    fs.mkdirSync(`${dir}/Default`, { recursive: true });
+    fs.writeFileSync(`${dir}/Default/Preferences`, JSON.stringify({ profile: { cookie_controls_mode: 1, block_third_party_cookies: true } }));
+  }
   if (kind === "webkit") {
     return pw.webkit.launchPersistentContext(dir, { headless: false, ignoreHTTPSErrors: true, executablePath: "/tmp/dev-ws-check/webkit/pw_run.sh" });
   }
@@ -38,3 +43,16 @@ export async function until(fn, ms = 15000, what = "cond") {
 }
 export const frameOf = (page) => page.frames().find((f) => f !== page.mainFrame());
 export const shellLog = (page) => page.evaluate(() => window.__log);
+
+export async function signInUI(page, ws = "a", auth = "") {
+  await page.goto(`${SHELL}/w/${ws}/${auth ? `?auth=${auth}` : ""}`);
+  const fr = await until(() => { const f = frameOf(page); return f && f.url().includes("/sign-in") && f; }, 20000, "sign-in page");
+  await fr.fill('input[name="email"]', "oauth@example.com");
+  await fr.fill('input[name="password"]', "password-123");
+  await fr.click('button[type="submit"]');
+  await until(() => { const f = frameOf(page); return f && !f.url().includes("/sign-in") && f; }, 20000, "signed in");
+  await sleep(1000);
+}
+export const labClick = async (fr, id) => { await fr.click(`#${id}`); await sleep(700); };
+export const lab = (fr) => fr.evaluate(() => window.__lab);
+export async function go(page, url) { for (let i = 0; i < 3; i++) { try { return await page.goto(url); } catch (e) { if (i === 2) throw e; await sleep(1500); } } }

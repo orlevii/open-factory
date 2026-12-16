@@ -83,16 +83,19 @@ function SenderLine({ item }: { item: InboxItem }) {
         {item.fact && <StatusLabel status={item.fact} />}
       </>
     );
+  // A request still waiting keeps its state word in ink; the server's `waiting` flag says which.
+  const stateTone = item.waiting ? "text-foreground" : "text-muted-foreground";
+  const waiting = item.waiting ? "true" : undefined;
   return (
     <>
       <Sender item={item} />
       {item.loopHold && (
-        <span className="shrink-0 font-normal text-muted-foreground">
+        <span data-waiting={waiting} className={`shrink-0 font-normal ${stateTone}`}>
           {item.loopHold.resumedAt ? "Resumed" : "Held"}
         </span>
       )}
       {item.handoff && (
-        <span className="shrink-0 font-normal text-muted-foreground">
+        <span data-waiting={waiting} className={`shrink-0 font-normal ${stateTone}`}>
           · {HANDOFF_STATE_WORD[item.handoff.state]}
         </span>
       )}
@@ -190,7 +193,9 @@ function labelOf(item: InboxItem, time: string, now: number): string {
       : whoOf(item.from);
   const hold = item.loopHold ? `, ${item.loopHold.resumedAt ? "resumed" : "held"}` : "";
   const handoff = item.handoff ? `, ${HANDOFF_STATE_WORD[item.handoff.state].toLowerCase()}` : "";
-  return `${unread}From ${who} to ${item.to}${item.urgent ? ", urgent" : ""}${hold}${handoff}, ${time}`;
+  // The state word comes right after the sender: `From @dev, held, to @or, 10:22`.
+  const state = `${hold}${handoff}`;
+  return `${unread}From ${who}${state}${state ? "," : ""} to ${item.to}${item.urgent ? ", urgent" : ""}, ${time}`;
 }
 
 // A grid row's single track would stretch to the 4.5rem minimum, and the lines' auto tracks with it

@@ -69,6 +69,57 @@ test("a hold row says Held, then Resumed once inbox_changed brings resumedAt", a
   expect(screen.getByRole("link", { name: /resumed/ })).not.toHaveTextContent("Held");
 });
 
+const handoffItem = (waiting: boolean) => ({
+  id: "i1",
+  messageId: "m1",
+  kind: "notice",
+  read: true,
+  from: { kind: "system" },
+  about: "a",
+  to: "@alice",
+  preview: "@a asked for a hand-off.",
+  urgent: false,
+  createdAt: new Date().toISOString(),
+  notice: "handoff_requested",
+  handoff: {
+    id: "ho1",
+    reason: "needs you",
+    state: waiting ? "open" : "handed_back",
+    at: new Date().toISOString(),
+  },
+  ...(waiting ? { waiting: true } : {}),
+  link: { kind: "session", agentRef: refFor("a") },
+});
+async function readRow(it: object) {
+  fakeMatchMedia.installWidth(1280);
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items: [it], nextCursor: null }),
+    "GET /api/inbox/unread-count": () => json({ count: 0, byAgent: {} }),
+  });
+  renderApp("/inbox", alice);
+  return screen.findByRole("link", { name: /From Brownie about @a/ });
+}
+
+test("a request row with waiting: true renders its state word in the waiting variant", async () => {
+  const r = await readRow(handoffItem(true));
+  expect(within(r).getByText(/Open/)).toHaveAttribute("data-waiting", "true");
+});
+
+test("a request row without waiting renders its state word in the resolved variant", async () => {
+  const r = await readRow(handoffItem(false));
+  expect(within(r).getByText(/Handed back/)).not.toHaveAttribute("data-waiting");
+});
+
+test("a waiting loop hold row's Held word is in the waiting variant", async () => {
+  const r = await readRow({ ...item(null), waiting: true });
+  expect(within(r).getByText("Held")).toHaveAttribute("data-waiting", "true");
+});
+
+test("a read, held loop row's accessible name says held right after its sender", async () => {
+  const r = await readRow(item(null));
+  expect(r).toHaveAccessibleName(/^From Brownie about @a, held, to @alice/);
+});
+
 type FormInfo = {
   id: string;
   kind: "form" | "access";

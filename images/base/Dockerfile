@@ -5,7 +5,7 @@
 ARG UV_VERSION=0.13.7
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 
-FROM ubuntu:24.04 AS base
+FROM public.ecr.aws/docker/library/ubuntu:24.04 AS base
 
 ARG DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]

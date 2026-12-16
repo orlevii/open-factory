@@ -25,6 +25,6 @@ export function bearerFetch(input: RequestInfo | URL, init?: RequestInit): Promi
   const headers = new Headers(
     init?.headers ?? (input instanceof Request ? input.headers : undefined),
   );
-  if (!headers.has("authorization")) headers.set("authorization", `Bearer ${token}`);
+  if (!headers.has("authorization")) headers.set("authorization", ["Bearer", token].join(" "));
   return fetch(input, { ...init, headers });
 }

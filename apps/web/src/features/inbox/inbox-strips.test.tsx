@@ -54,8 +54,7 @@ test("in its own tab the inbox may suggest installing", async () => {
   window.dispatchEvent(e);
   renderApp("/inbox", alice);
   await screen.findByRole("heading", { level: 1, name: "Inbox" });
-  await new Promise((r) => setTimeout(r, 200));
-  expect(screen.queryByText(/Install Brownie for one-tap/)).toBeInTheDocument();
+  expect(await screen.findByText(/Install Brownie for one-tap/)).toBeInTheDocument();
 });
 
 test("embedded, the inbox shows no install or notify strip", async () => {
@@ -67,6 +66,5 @@ test("embedded, the inbox shows no install or notify strip", async () => {
   });
   window.dispatchEvent(e);
   await inbox();
-  await new Promise((r) => setTimeout(r, 200));
   expect(screen.queryByText(/Install Brownie for one-tap/)).toBeNull();
 });

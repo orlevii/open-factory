@@ -36,21 +36,17 @@ export function teamIdentity(app: FastifyInstance): {
 export const shellRoutes: FastifyPluginAsyncZod = async (app) => {
   const { publicKey } = vapidKeys(app.config.secretKey);
 
-  app.get(
-    "/api/shell",
-    { schema: { response: { 200: shellDiscoverySchema } } },
-    async (req) => {
-      return {
-        contract: { version: SHELL_CONTRACT_VERSION, min: SHELL_CONTRACT_MIN },
-        server: { version: BROWNIE_VERSION },
-        origin: app.config.publicOrigin,
-        team: teamIdentity(app),
-        push: { key: publicKey },
-        allowed: isClientOrigin(app.config, req.headers.origin),
-        apps: { origins: clientOrigins(app.config) },
-      };
-    },
-  );
+  app.get("/api/shell", { schema: { response: { 200: shellDiscoverySchema } } }, async (req) => {
+    return {
+      contract: { version: SHELL_CONTRACT_VERSION, min: SHELL_CONTRACT_MIN },
+      server: { version: BROWNIE_VERSION },
+      origin: app.config.publicOrigin,
+      team: teamIdentity(app),
+      push: { key: publicKey },
+      allowed: isClientOrigin(app.config, req.headers.origin),
+      apps: { origins: clientOrigins(app.config) },
+    };
+  });
 
   app.get(
     "/api/shell/unread",

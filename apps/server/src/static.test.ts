@@ -12,7 +12,6 @@ beforeAll(async () => {
   writeFileSync(path.join(dir, "app.js"), "console.log(1)");
   writeFileSync(path.join(dir, "sw.js"), "self.skipWaiting()");
   writeFileSync(path.join(dir, "offline.html"), "<!doctype html><p>offline</p>");
-  writeFileSync(path.join(dir, "manifest.webmanifest"), "{}");
   t = await makeTestApp({ webRoot: dir });
 });
 afterAll(async () => {
@@ -54,11 +53,6 @@ test("the service worker and the offline page are served with no-cache, so a dep
   expect(sw.headers["content-type"]).toMatch(/^text\/javascript/);
   const offline = await t.app.inject({ url: "/offline.html" });
   expect(offline.headers["cache-control"]).toBe("no-cache");
-});
-
-test("the manifest is served as application/manifest+json", async () => {
-  const res = await t.app.inject({ url: "/manifest.webmanifest" });
-  expect(res.headers["content-type"]).toMatch(/^application\/manifest\+json/);
 });
 
 const APPS_ON = "frame-ancestors 'self' https://web.usebrownie.co";

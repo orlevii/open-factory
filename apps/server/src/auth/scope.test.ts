@@ -31,10 +31,21 @@ test("the route table has the app's routes, the static files and the sockets", (
 });
 
 /**
- * The app's routes outside `/api` that are not web build files, each with the auth it takes. None today: a new one
+ * The app's routes outside `/api` that are not web build files, each with the auth it takes. Only the public manifest today: a new one
  * fails this test until it is classified here, with a test that it refuses a request without its credential.
  */
-const NON_API_ROUTES: readonly { method: string; url: string; auth: string }[] = [];
+const NON_API_ROUTES: readonly { method: string; url: string; auth: string }[] = [
+  {
+    method: "GET",
+    url: "/manifest.webmanifest",
+    auth: "public: the installed app's name and icons",
+  },
+  {
+    method: "HEAD",
+    url: "/manifest.webmanifest",
+    auth: "public: the installed app's name and icons",
+  },
+];
 
 test("outside /api, only the web build's files are open; any other route is listed with its auth", () => {
   const outside = t.app.routeTable.filter((r) => !r.url.startsWith("/api"));

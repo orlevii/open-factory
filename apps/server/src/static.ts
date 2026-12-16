@@ -44,7 +44,6 @@ export async function registerStatic(
       if (name === "sw.js" || HTML_PAGES.has(name)) res.header("cache-control", "no-cache");
       if (HTML_PAGES.has(name)) res.header("content-security-policy", htmlCsp);
       if (name === "sw.js") res.header("content-type", "text/javascript; charset=utf-8");
-      if (name.endsWith(".webmanifest")) res.header("content-type", "application/manifest+json");
     },
   });
   app.setNotFoundHandler((request, reply) => {

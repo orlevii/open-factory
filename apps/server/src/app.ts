@@ -106,6 +106,7 @@ import { inboxRoutes } from "./routes/inbox.ts";
 import { kitsRoutes } from "./routes/kits.ts";
 import { libraryRoutes } from "./routes/library.ts";
 import { loopHoldsRoutes } from "./routes/loop-holds.ts";
+import { manifestRoutes } from "./routes/manifest.ts";
 import { meRoutes } from "./routes/me.ts";
 import { messagesRoutes } from "./routes/messages.ts";
 import { onboardingRoutes } from "./routes/onboarding.ts";
@@ -1093,6 +1094,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(inboxRoutes);
   await app.register(shellRoutes);
   await app.register(teamIconRoutes);
+  await app.register(manifestRoutes);
   await app.register(pushRoutes);
   await app.register(loopHoldsRoutes, {
     resume: new LoopResume({ store, guard: loopGuard, router, inbox }),

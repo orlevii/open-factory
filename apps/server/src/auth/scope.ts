@@ -19,6 +19,8 @@ export const PUBLIC_ROUTES: readonly { url: string; methods: readonly string[] }
   { url: "/api/team/icon.png", methods: ["GET"] },
   { url: "/api/team/icon/:file", methods: ["GET"] },
   { url: "/api/team/maskable/:file", methods: ["GET"] },
+  /** The installed app's manifest (spec §4.5): named for the team, fetched without credentials. */
+  { url: "/manifest.webmanifest", methods: ["GET"] },
 ];
 
 /**

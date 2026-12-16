@@ -61,6 +61,11 @@ export async function setupShell(
   url: string,
   list: Workspace[],
   discover: (origin: string) => Promise<DiscoveryResult> = async () => ({ kind: "unreachable" }),
+  // The shell's calls with a bearer (unread polling, sign-out). Offline unless a test serves them: a test never
+  // reaches the network.
+  fetchImpl: typeof fetch = vi.fn<typeof fetch>(async () => {
+    throw new TypeError("Failed to fetch");
+  }),
 ) {
   const store = await openStore();
   for (const w of list) await store.put(w);
@@ -75,6 +80,7 @@ export async function setupShell(
       initial={list}
       shellOrigin={SHELL_ORIGIN}
       discover={discoverSpy}
+      fetch={fetchImpl}
     >
       <Capture into={ctx} />
       <RouterProvider router={router} />
@@ -85,7 +91,7 @@ export async function setupShell(
     if (!ctx.current) throw new Error("no context");
     return ctx.current;
   };
-  return { store, history, value, discover: discoverSpy };
+  return { store, history, value, discover: discoverSpy, fetch: fetchImpl };
 }
 
 export const frameOf = (w: Workspace) => screen.getByTitle(w.name) as HTMLIFrameElement;
@@ -105,3 +111,14 @@ export function post(data: unknown, from: { origin: string; source: Window | nul
   });
 }
 export const fromFrame = (w: Workspace) => ({ origin: w.origin, source: frameOf(w).contentWindow });
+
+/** The viewport is a phone (below 48rem) for the rest of this test; the setup puts the desktop back after it. */
+export function setPhone(on: boolean) {
+  (window as unknown as { __phone?: boolean }).__phone = on;
+}
+
+/** The shell runs as the installed app (`display-mode: standalone`) for the rest of this test. Set it before
+ *  `setupShell`: the shell reads it at start and on a display-mode change. */
+export function setInstalled(on: boolean) {
+  (window as unknown as { __installed?: boolean }).__installed = on;
+}

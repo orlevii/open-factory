@@ -52,6 +52,8 @@ function setup(patch: Partial<Workspace> = {}) {
     setUnread: vi.fn(),
     mirrorRoute: vi.fn(),
     openPopup: vi.fn(),
+    openSwitcher: vi.fn(),
+    switchKey: vi.fn(),
   } satisfies SessionIO;
   const send = (m: FrameToShell) => onFrameMessage(ws, m, io);
   return { io, posts, send, ws: () => ws };
@@ -151,14 +153,40 @@ describe("what goes to the provider", () => {
     expect(io.setUnread.mock.calls).toEqual([[2], [0], [1_000_000]]);
   });
 
-  test("the phone switcher, notifications and keys are not this module's", async () => {
-    const { send, io, posts } = setup();
+  test("open-switcher asks the provider to open the switcher (it decides whether the workspace may)", async () => {
+    const { send, io } = setup();
     await send({ type: "open-switcher" });
-    await send({ type: "open-notifications" });
-    await send({ type: "key", key: "2" });
+    expect(io.openSwitcher).toHaveBeenCalledOnce();
+  });
+
+  test("open-notifications does nothing until PR4's sheet, and doesn't throw", async () => {
+    const { send, io, posts } = setup();
+    await expect(send({ type: "open-notifications" })).resolves.toBeUndefined();
     for (const fn of Object.values(io))
       if (typeof fn === "function") expect(fn).not.toHaveBeenCalled();
     expect(posts).toEqual([]);
+  });
+
+  test("key passes only its digit to the provider (it decides whether the workspace may switch)", async () => {
+    const { send, io, posts } = setup();
+    // Anything else a frame puts in the message is not read: it can't name a host, a path or modifiers.
+    await send({
+      type: "key",
+      key: "2",
+      host: "c.example",
+      path: "/x",
+      metaKey: false,
+      ctrlKey: true,
+    } as FrameToShell);
+    expect(io.switchKey.mock.calls).toEqual([["2"]]);
+    expect(posts).toEqual([]);
+  });
+
+  test("a key that isn't a digit 1 to 9 never reaches the provider", async () => {
+    const { send, io } = setup();
+    for (const key of ["0", "10", "²", "２", "", "__proto__"])
+      await send({ type: "key", key } as unknown as FrameToShell);
+    expect(io.switchKey).not.toHaveBeenCalled();
   });
 });
 

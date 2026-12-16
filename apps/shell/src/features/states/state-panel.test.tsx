@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   discovery,
@@ -212,5 +213,40 @@ describe("state panels", () => {
     post(msg("signed-in", { token: "t" }), fromFrame(A));
     await waitFor(() => expect(value().state.status["a.example"]).toBe("ready"));
     expect(screen.queryByRole("heading")).toBeNull();
+  });
+
+  test("Unreachable has a ⋯ with the workspace menu, and Remove asks first", async () => {
+    const { value, store } = await setupShell("/w/a.example/", [A, workspace("b.example", 1)]);
+    await act(async () => {
+      await value().actions.recheck("a.example");
+    });
+    const panel = screen.getByRole("alert");
+    const user = userEvent.setup();
+    await user.click(within(panel).getByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Remove Team a.example…" }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    expect((await store.list()).map((w) => w.host)).toContain("a.example");
+    await user.click(screen.getByRole("button", { name: "Remove Team a.example" }));
+    await waitFor(async () =>
+      expect((await store.list()).map((w) => w.host)).not.toContain("a.example"),
+    );
+  });
+
+  test("a pending add's unreachable panel has no ⋯", async () => {
+    const { value } = await setupShell("/w/b.example/", [workspace("b.example", 1)]);
+    await act(() =>
+      value().actions.add({
+        ok: true,
+        host: "a.example",
+        origin: "https://a.example",
+        info: discovery("a.example"),
+        v: 1,
+      }),
+    );
+    await act(async () => {
+      await value().actions.recheck("a.example");
+    });
+    expect(screen.getByRole("heading", { name: "Can't reach Team a.example." })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
   });
 });

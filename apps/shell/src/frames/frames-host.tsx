@@ -20,7 +20,7 @@ export function FramesHost() {
   const hosts = [...state.live].sort();
   const covered = coversFrame(state.current === null ? undefined : state.status[state.current]);
   return (
-    <div className="fixed inset-0 flex flex-col" hidden={state.current === null}>
+    <div className="absolute inset-0 flex flex-col" hidden={state.current === null}>
       <TrustBar />
       <div className="relative min-h-0 flex-1">
         {hosts.map((host) => {

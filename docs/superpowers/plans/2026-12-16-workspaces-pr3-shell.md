@@ -464,9 +464,29 @@ Each PR follows `.github/pull_request_template.md`, links the spec and this plan
 - **Router (D11):** TanStack Router stays, but workspace URLs are written through its history layer (`router.history.push/replace`), not `router.navigate`, which re-encodes the query (`%20` to `+`) and drops trailing slashes. The frame doesn't remount.
 - **PR3c:** the unreachable panel's "Remove…" action and the workspace icon in the trust bar come with the rail and its menu. The `open-switcher`, `open-notifications` and `key` messages are accepted and ignored until then.
 - **Frame reload race (residual):** the iframe `load` event ends a frame's boot, so after it nothing but the answer to the new document's `ready` (token, then shell-state) reaches that document. A cross-origin frame's navigation start can't be seen, though: a shell-state input that changes between an in-frame navigation's start and the new document's `load` can still post `shell-state` to it before its `ready`. And a `ready` with no document id is matched to a document by order (a `ready` after the loaded document's first counts as the next one's early `ready`), so a document that sends `ready` twice makes the next document's `load` keep its boot and skip the ready timeout.
-- **Auto-retry** runs only for the workspace on screen (the state panel's timer) until the rail (PR3c) shows the others' states.
+- **Auto-retry** (done in PR3c): one timer per unreachable workspace, on screen or not.
 - **Unrenderable hosts in the LRU:** a too-old or needs-newer-app workspace takes a live (LRU) slot while it renders no frame, only its state panel.
 - **Persisting a signed-in add:** if the store refuses the write when a pending add signs in, the workspace stays usable in memory and nothing is shown.
 - **Dev addresses:** in a dev build, `localhost:3233` is refused as a local address and only `http://localhost:3233` is accepted.
-- **Browser e2e:** it isn't part of CI (no browser there); its onboarding, "stopped server" and workspace switch are stand-ins until the rail (PR3c) and a real stopped server exist.
-- **Trusted Types** can't be checked in the e2e (the dev headers don't require them and a production build won't add an http localhost server).
+- **Browser e2e:** it isn't part of CI (no browser there). PR3c replaced its stand-ins with the real rail, a really stopped server and the Add flow.
+- **Trusted Types** (done in PR3c): the e2e runs against the production build over https, with the built `_headers`.
+
+## Deferred from PR3c (shell chrome)
+
+- **`open-notifications`:** accepted and ignored: the Notifications sheet and the app menu's Notifications item are PR4's.
+- **Non-live workspaces have no status:** a stored workspace without a live frame shows no state on the rail (only live frames have a status). Auto-retry and the unread poll (a 401 marks it signed out) cover them; a discovery check of every stored workspace on load is not done.
+- **Installed-app keys in the e2e:** ⌘/Ctrl+1–9 in an installed window is checked in Chromium only (a real `PWA.install`); Firefox and WebKit can neither install nor emulate `display-mode`, and are skipped, not faked.
+- **Not in the e2e:** the frame's own `open-switcher` from the server's team row on a phone (the drawer is opened from the shell's header there), and focus landing in the frame after a drawer switch (jsdom can't finish Vaul's exit animation).
+- **Android long-press** fires `contextmenu` too, so the right-click path may open the same menu at the same moment; check on a real device. The shell's `@/` allow-list gained exactly `@/hooks/use-long-press-menu` (tech lead, on #435).
+- **apps/web key forwarding (touches #439's code):** `global-shortcuts.tsx` now forwards ⌘/Ctrl+1–9 only with the platform's own modifier (Ctrl+2 on a Mac isn't a switch). The shell assumes the platform modifier and reads no modifier from the frame.
+- **Copy not in design §11** (added for the chrome): "More actions" (the unreachable panel's ⋯), "Removing…", "Close" (the drawer's ✕), the unread aria label, and the refused-write toast "Couldn't save this server on this device. It works until you close the app." The About line shows the repository version (0.0.1), not the design's sample "1.0".
+- **Drawer footer:** the Theme, About and Install rows have no leading icons (the §3.3 sketch shows them).
+- **Phone header rule:** shown on shell pages and states, over a state panel and over a signed-out sign-in page, not over a live ready or loading frame, a pending add, or first run.
+- **WebKit** reports the failed sign-out request of a removed, unreachable workspace as a `pageerror` (the shell catches it); it is noise.
+- **The e2e needs fresh databases** for each run (the first sign-up bootstraps the owner); `apps/shell/e2e/serve.ts` generates its certificate at run time (nothing committed).
+- **F6 from inside a frame:** F6 moves rail to frame (and the frame area back to the rail) only while the shell window has focus; once focus is inside a cross-origin frame the shell never sees the key, and the contract forwards only the digit keys. Closing the gap needs a contract addition.
+- **Theme across windows:** a theme change in one shell window doesn't reach another open one until it reloads (no `storage` listener).
+- **Store writes:** only the first signed-in write of a pending add surfaces a refused store write (a toast); a refused token refresh or `markSignedOut` write is still swallowed (the record in memory has the change).
+- **Mac detection** differs by one case between the shell (`/^(mac|iphone|ipad|ipod|ios)/`) and apps/web's `isMac` (`/mac|iphone|ipad|ios/`): only iPod. One shared definition would remove it.
+- **Rail menu:** a right-click opens the tile's menu beside the rail (the tile stays visible), a long-press at the press point. Pending add tile: it is the current workspace, so it draws at full opacity with the selection ring, not at 60%.
+- **Drawer focus:** resetting `toFrame` on close is in code but untested (jsdom never unmounts Vaul's drawer).

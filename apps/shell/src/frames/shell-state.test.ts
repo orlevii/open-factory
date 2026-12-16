@@ -2,6 +2,7 @@ import { shellToFrameSchema } from "@brownie/shared";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   buildShellState,
+  readEnvironment,
   readInsets,
   readNotifications,
   type ShellEnvironment,
@@ -22,6 +23,7 @@ const workspaces = [
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("buildShellState", () => {
@@ -101,5 +103,37 @@ describe("readInsets", () => {
     document.body.append(probe);
     expect(readInsets(probe)).toEqual({ top: 47, right: 0, bottom: 34, left: 0 });
     probe.remove();
+  });
+});
+
+describe("installed", () => {
+  const mode = (m: string) =>
+    vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation(
+        (q: string) =>
+          ({ matches: q === `(display-mode: ${m})`, media: q }) as unknown as MediaQueryList,
+      );
+
+  test("a window-controls-overlay app is installed and owns the shortcuts, like a standalone one", () => {
+    for (const m of ["standalone", "window-controls-overlay"]) {
+      mode(m);
+      const read = readEnvironment(null);
+      expect(read.installed).toBe(true);
+      expect(
+        buildShellState({
+          ...read,
+          host: "a.example",
+          current: "a.example",
+          workspaces,
+          unread: {},
+        }),
+      ).toMatchObject({ installed: true, shortcuts: true });
+    }
+  });
+
+  test("a browser tab is not", () => {
+    mode("browser");
+    expect(readEnvironment(null).installed).toBe(false);
   });
 });

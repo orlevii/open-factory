@@ -1,11 +1,19 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { pwaIcons } from "../web/vite/pwa-icons.ts";
 import { shellHeaders } from "./vite/headers-plugin.ts";
 
+// The Brownie release this app is built from: the repository's version, the one the server reports too.
+const { version } = JSON.parse(
+  readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+) as { version: string };
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), shellHeaders()],
+  define: { __BROWNIE_VERSION__: JSON.stringify(version) },
+  plugins: [react(), tailwindcss(), shellHeaders(), pwaIcons()],
   resolve: {
     alias: {
       // apps/web's source, so its files keep resolving their own `@/…` imports. What the shell may

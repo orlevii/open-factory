@@ -26,6 +26,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import { notify } from "@/components/ui/toaster";
+import { STORE_REFUSED } from "~/copy.ts";
 import { type FrameBus, routeMessage } from "~/frames/bus.ts";
 import {
   discoveryStatus,
@@ -41,7 +43,10 @@ import type { AddResult } from "~/lib/add-checks.ts";
 import { negotiate } from "~/lib/contract.ts";
 import { discover as discoverServer } from "~/lib/discovery.ts";
 import { FrameUrlError, parseShellPath, shellPath } from "~/lib/frame-url.ts";
+import { isInstalled } from "~/lib/installed.ts";
+import { digitOfCode, isMacPlatform, workspaceForKey } from "~/lib/keys.ts";
 import { touchLru } from "~/lib/lru.ts";
+import { isPhoneNow } from "~/lib/phone.ts";
 import type { Store, Workspace } from "~/lib/store.ts";
 import type { createShellRouter } from "~/router.tsx";
 
@@ -75,6 +80,8 @@ export type WorkspacesState = {
   serverVersion: Record<string, string>;
   /** Counts the reloads of each live frame: it is the frame's key, so a lifted failure remounts it. */
   reloads: Record<string, number>;
+  /** The phone's workspace switcher drawer is open (opened by its header or by the current frame's `open-switcher`). */
+  switcherOpen: boolean;
 };
 
 export type WorkspacesActions = {
@@ -96,13 +103,32 @@ export type WorkspacesActions = {
    * or `loading` (it may load) in place of a failure state. Returns that status.
    */
   recheck(host: string): Promise<WorkspaceStatus>;
+  /** Loads this workspace's frame again (the menu's Reload). A frame that isn't live has nothing to reload. */
+  reload(host: string): void;
   /** Opens again the sign-in popup this workspace last asked for (Try again after a blocked popup). */
   retryPopup(host: string): void;
   /** Closes this workspace's sign-in popup and stops waiting for it (the trust bar's Cancel). */
   cancelPopup(host: string): void;
+  setSwitcherOpen(open: boolean): void;
+  /**
+   * A polled unread count (lib/unread.ts) for a stored workspace without a live frame. Dropped for a live frame,
+   * which reports its own.
+   */
+  setPolledUnread(host: string, count: number): void;
+  /**
+   * The server refused `token` (a poll's 401): a stored workspace without a live frame is signed out, its token
+   * dropped and its count forgotten. Nothing happens when the record holds another token by now, or the frame is
+   * live (it reports its own session).
+   */
+  markSignedOut(host: string, token: string): Promise<void>;
 };
 
-export type WorkspacesMeta = { shellOrigin: string; store: Store };
+export type WorkspacesMeta = {
+  shellOrigin: string;
+  store: Store;
+  /** The fetch for the shell's calls with a bearer (the unread poll). */
+  fetch: typeof fetch;
+};
 
 export type WorkspacesContextValue = {
   state: WorkspacesState;
@@ -262,7 +288,7 @@ export function WorkspacesProvider({
   /** The stored workspaces, read once before the first render. */
   initial: Workspace[];
   shellOrigin?: string;
-  /** For tests: the server sign-out call. */
+  /** For tests: the shell's calls with a bearer (sign-out, the unread poll). */
   fetch?: typeof fetch;
   /** For tests: discovery, for `recheck`. */
   discover?: typeof discoverServer;
@@ -320,6 +346,16 @@ export function WorkspacesProvider({
   }
 
   const [unread, setUnread] = useState<Record<string, number>>({});
+  /** The live set as last rendered, for the polled counts, which arrive outside render. */
+  const liveRef = useRef(frames.live);
+  useEffect(() => {
+    liveRef.current = frames.live;
+  });
+  const bearerFetch = useMemo<typeof fetch>(
+    () => fetchImpl ?? ((...args) => fetch(...args)),
+    [fetchImpl],
+  );
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [serverVersion, setServerVersion] = useState<Record<string, string>>({});
 
@@ -471,7 +507,10 @@ export function WorkspacesProvider({
       setPending(null);
       setList((list) => [...list.filter((w) => w.host !== host), record].sort(byOrder));
       setStatusOf(host, "ready");
-      return persist(() => store.put(record));
+      // It stays in memory and works until the app closes; a refused write is said once, not left silent.
+      return persist(() => store.put(record)).catch(() => {
+        notify({ id: "store-refused", text: STORE_REFUSED });
+      });
     },
     [persist, setList, setPending, setStatusOf, store],
   );
@@ -518,6 +557,26 @@ export function WorkspacesProvider({
       if (hostInUrl() === host) router.history.replace(safe.href);
     },
     openPopup: (path) => openPopup(host, path),
+    // Only the workspace on screen may open the shell's UI (a hidden frame is not the user's), and only on a phone:
+    // from 768px the rail is the switcher.
+    openSwitcher: () => {
+      if (hostInUrl() === host && isPhoneNow()) setSwitcherOpen(true);
+    },
+    // Only the workspace on screen speaks for the keyboard (a hidden frame is not the user's), only while the shell
+    // owns the shortcuts (the `shortcuts` this frame is told: the installed app), and only as "switch to workspace
+    // n" through the same mapping as the shell's own keydown. The message carries no modifier, so it reads as the
+    // platform's own (the frame forwards only a ⌘/Ctrl press).
+    switchKey: (digit) => {
+      if (hostInUrl() !== host) return;
+      const mac = isMacPlatform();
+      const to = workspaceForKey(
+        { key: digit, metaKey: mac, ctrlKey: !mac },
+        stateFor(host).shortcuts,
+        mac,
+        listRef.current.map((w) => w.host),
+      );
+      if (to !== null) actions.open(to);
+    },
   });
 
   const handle = (host: string, m: FrameToShell) => {
@@ -725,6 +784,24 @@ export function WorkspacesProvider({
         });
         return status;
       },
+      reload(host) {
+        setFrames((prev) => {
+          if (!prev.live.includes(host)) return prev;
+          // Too old / needs-newer-app come from the stored contract, which a reload doesn't change.
+          const was = prev.status[host];
+          const status =
+            was === "too-old" || was === "needs-newer-app"
+              ? was
+              : isPending(host)
+                ? "pending-add"
+                : "loading";
+          return {
+            ...prev,
+            status: { ...prev.status, [host]: status },
+            reloads: { ...prev.reloads, [host]: (prev.reloads[host] ?? 0) + 1 },
+          };
+        });
+      },
       retryPopup(host) {
         const path = popupPaths.current.get(host);
         if (path !== undefined) openPopup(host, path);
@@ -736,6 +813,21 @@ export function WorkspacesProvider({
           popup.win.close();
         }
         setPopupFlag(host, null);
+      },
+      setSwitcherOpen,
+      setPolledUnread(host, count) {
+        // A live frame (or one mounting) speaks for itself, and only a stored workspace is counted.
+        if (liveRef.current.includes(host) || buses.current.has(host) || !find(host)) return;
+        setUnread((u) => (u[host] === count ? u : { ...u, [host]: count }));
+      },
+      async markSignedOut(host, token) {
+        if (liveRef.current.includes(host) || buses.current.has(host)) return;
+        if (find(host)?.token !== token) return;
+        setStatusOf(host, "signed-out");
+        setUnread(({ [host]: _u, ...rest }) => rest);
+        await update(host, { token: null }).catch(() => {
+          // Signed out in memory all the same; the stored token is one the server refuses.
+        });
       },
     };
   }, [
@@ -753,9 +845,38 @@ export function WorkspacesProvider({
     setList,
     setPending,
     setPopupFlag,
+    setStatusOf,
     store,
     update,
   ]);
+
+  // ⌘1–9 (Ctrl elsewhere) on the shell's own page: the rail, the Add page, a state panel (design §2.4). A focused
+  // frame's keys never reach this window; the frame forwards them as `key` (above). The browser's default (its own
+  // tab switch) is stopped only for a press that names a workspace.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing) return;
+      const digit = digitOfCode(e.code);
+      if (digit === null) return;
+      const to = workspaceForKey(
+        {
+          key: digit,
+          metaKey: e.metaKey,
+          ctrlKey: e.ctrlKey,
+          altKey: e.altKey,
+          shiftKey: e.shiftKey,
+        },
+        isInstalled(),
+        isMacPlatform(),
+        listRef.current.map((w) => w.host),
+      );
+      if (to === null) return;
+      e.preventDefault();
+      actions.open(to);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [actions]);
 
   const popupState = useMemo(() => {
     const waitingForPopup: Record<string, boolean> = {};
@@ -779,10 +900,11 @@ export function WorkspacesProvider({
         titles,
         serverVersion,
         reloads: frames.reloads,
+        switcherOpen,
         ...popupState,
       },
       actions,
-      meta: { shellOrigin, store },
+      meta: { shellOrigin, store, fetch: bearerFetch },
     }),
     [
       workspaces,
@@ -792,10 +914,12 @@ export function WorkspacesProvider({
       unread,
       titles,
       serverVersion,
+      switcherOpen,
       popupState,
       actions,
       shellOrigin,
       store,
+      bearerFetch,
     ],
   );
 

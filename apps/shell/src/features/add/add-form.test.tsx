@@ -32,6 +32,7 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
     popupBlocked: {},
     serverVersion: {},
     reloads: {},
+    switcherOpen: false,
   },
   actions: {
     open: () => {},
@@ -41,11 +42,21 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
     signOut: async () => {},
     move: async () => {},
     setMuted: async () => {},
+    reload: () => {},
     recheck: async () => "loading",
     retryPopup: () => {},
     cancelPopup: () => {},
+    setSwitcherOpen: () => {},
+    setPolledUnread: () => {},
+    markSignedOut: async () => {},
   },
-  meta: { shellOrigin: "https://web.usebrownie.co", store },
+  meta: {
+    shellOrigin: "https://web.usebrownie.co",
+    store,
+    fetch: async () => {
+      throw new TypeError("Failed to fetch");
+    },
+  },
 });
 
 /** The network is the one boundary faked: the real checks, discovery and store run. */

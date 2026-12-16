@@ -1,28 +1,56 @@
 /// <reference lib="dom" />
-// A browser e2e of the shell's frame flow (plan Task 9 step 5; Review Focus 1, 2 and 5). Not part of CI: there is
-// no browser there. It drives the shell's dev server and two real Brownie servers, each with a fresh database (the
-// first sign-up bootstraps the owner, so a server that already has a user fails the sign-up step):
+// A browser e2e of the shell against its PRODUCTION build (plan Tasks 9 and 11 step 5; Review Focus 1, 2 and 5): the
+// `vite build` output, served with the built dist/_headers, so the real CSP, `require-trusted-types-for 'script'` and
+// `frame-ancestors 'none'` apply. Not part of CI: there is no browser there.
 //
-//   node --import tsx apps/shell/e2e/frame.e2e.ts --browser chromium \
-//     --shell http://localhost:5174 --a http://localhost:3233 --b http://localhost:3235
+// The production shell takes only public https servers (no http, no localhost, no IP), so every origin of the run is
+// an https name under e2e.example that the browser maps to 127.0.0.1, behind fronts this script starts itself
+// (e2e/serve.ts): the shell's dist on --shell, and a TLS proxy for each Brownie server. One self-signed certificate
+// for all the names is made with openssl in --certs at run time (never committed); Chromium trusts exactly its key
+// (--ignore-certificate-errors-spki-list), Firefox and WebKit through the context's ignoreHTTPSErrors.
 //
-// Each server runs with BROWNIE_CLIENT_ORIGINS=<shell origin>; the shell must be a dev build (only a dev build adds
-// an http://localhost server). The flags can also come from E2E_BROWSER, E2E_SHELL, E2E_A and E2E_B; --gone is a
-// localhost origin nothing listens on (default http://localhost:3239), --shots a folder for screenshots. The browser
-// is playwright-core's, at the revision the repo pins. Only erasable TypeScript, so a plain `node` that strips types
-// (24+) runs it too. WebKit needs system libraries a host may lack; then copy this file and playwright-core into a
-// scratch folder (<dir>/e2e/frame.e2e.ts, <dir>/node_modules/playwright-core) and run it in the image of the pinned
-// version, mounting only that folder:
+// 1. Build: `pnpm --filter @brownie/shell build` (vite build plus check-build). The servers are production builds
+//    too: the server bundle with apps/web's build as its public/ folder and the migrations beside it (what
+//    `pnpm build` makes in apps/server/dist; `node apps/server/dist/index.js`). Under tsx a server has no web UI.
+// 2. Three servers, each with a fresh database (A's first sign-up bootstraps its owner in the frame; B and C are
+//    bootstrapped by this script through their API, so a rerun needs fresh databases) and its own BROWNIE_HOME,
+//    started with only these (not a checkout's .env):
+//      NODE_ENV=production DATABASE_URL=… PORT=<p> BROWNIE_AGENT_PORT=0 BROWNIE_HOME=… BROWNIE_SECRET_KEY=…
+//      PUBLIC_URL=https://a.e2e.example:<front> BROWNIE_CLIENT_ORIGINS=https://shell.e2e.example:<shell port>
+// 3. Run (Chromium and Firefox from the host's playwright-core browsers; Chromium is the full browser in its own
+//    throwaway profile, `channel: "chromium"`, not the headless shell, so it can install the app):
 //
-//   docker run --rm --network host --user "$(id -u):$(id -g)" -v <dir>:<dir> \
-//     mcr.microsoft.com/playwright:v<version>-noble node <dir>/e2e/frame.e2e.ts --browser webkit --shell …
+//      node --import tsx apps/shell/e2e/frame.e2e.ts --browser chromium --certs /tmp/e2e-certs --shots /tmp/shots \
+//        --dist apps/shell/dist --shell https://shell.e2e.example:3237 \
+//        --a https://a.e2e.example:3240 --a-up http://127.0.0.1:3236 \
+//        --b https://b.e2e.example:3241 --b-up http://127.0.0.1:3238 \
+//        --c https://c.e2e.example:3242 --c-up http://127.0.0.1:3239
 //
-// Two steps are fixtures, not the flow: onboarding is skipped through the API with the frame's own token, and the
-// stopped server is a stored record for --gone. A switch is the rail's pushState (the rail comes in PR3c). Every
-// step prints PASS or FAIL; the exit code is the number of failures. Nothing outside the browser context it opens
-// is changed, and that context is closed.
+//    (A fourth server, --d https://d.e2e.example:3243 --d-up http://127.0.0.1:<port>, fresh and never signed in, is for
+//    a pending add beside a rail; WebKit's container needs its name in its hosts file too.)
+//
+//    WebKit needs system libraries a host may lack: copy e2e/frame.e2e.ts and e2e/serve.ts, playwright-core and the
+//    shell's dist into one scratch folder (<dir>/e2e/…, <dir>/node_modules/playwright-core, <dir>/dist), make the
+//    certificate there first (a host run, or `ensureCert`), and run in the image of the pinned version, mounting only
+//    that folder, with the names in the container's hosts file:
+//
+//      docker run --rm --network host --user "$(id -u):$(id -g)" -v <dir>:<dir> \
+//        --add-host shell.e2e.example:127.0.0.1 --add-host a.e2e.example:127.0.0.1 \
+//        --add-host b.e2e.example:127.0.0.1 --add-host c.e2e.example:127.0.0.1 \
+//        mcr.microsoft.com/playwright:v<version>-noble node <dir>/e2e/frame.e2e.ts --browser webkit \
+//        --dist <dir>/dist --certs <dir>/certs …
+//
+// Fixtures, not the flow: onboarding is skipped through the API with the frame's own token; B and C's owners, team
+// names and the unread items (a second user's task comment that mentions the owner) are made through the servers'
+// API by this script. "A server that stopped" is C's front closed mid-run. The installed app (⌘/Ctrl+1–9) is a real
+// install in Chromium (CDP's PWA.install, then PWA.launch opens its standalone window; CDP's setEmulatedMedia ignores
+// display-mode); Firefox and WebKit can neither install it nor emulate display-mode, so those steps SKIP there.
+// Every step prints PASS, FAIL or SKIP; the exit code is the number of failures. No token, password or invite is
+// ever printed or screenshotted.
 import { randomBytes } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import https from "node:https";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import {
@@ -31,17 +59,26 @@ import {
   chromium,
   type Frame,
   firefox,
+  type Locator,
   type Page,
   webkit,
 } from "playwright-core";
+import { ensureCert, startProxy, startStatic, stop } from "./serve.ts";
 
 const { values: args } = parseArgs({
   options: {
     browser: { type: "string" },
     shell: { type: "string" },
+    dist: { type: "string" },
+    certs: { type: "string" },
     a: { type: "string" },
     b: { type: "string" },
-    gone: { type: "string" },
+    c: { type: "string" },
+    d: { type: "string" },
+    "a-up": { type: "string" },
+    "d-up": { type: "string" },
+    "b-up": { type: "string" },
+    "c-up": { type: "string" },
     shots: { type: "string" },
     headed: { type: "boolean", default: false },
   },
@@ -51,32 +88,55 @@ const BROWSERS = { chromium, firefox, webkit } as const;
 const browserName = args.browser ?? process.env.E2E_BROWSER ?? "chromium";
 if (!(browserName in BROWSERS))
   throw new Error(`--browser must be one of ${Object.keys(BROWSERS)}`);
-const SHELL = new URL(args.shell ?? process.env.E2E_SHELL ?? "http://localhost:5174").origin;
-const A = new URL(args.a ?? process.env.E2E_A ?? "http://localhost:3233").origin;
-const B = new URL(args.b ?? process.env.E2E_B ?? "http://localhost:3235").origin;
-const GONE = new URL(args.gone ?? process.env.E2E_GONE ?? "http://localhost:3239").origin;
+const need = (name: string, value: string | undefined) => {
+  if (!value) throw new Error(`--${name} is required`);
+  return value;
+};
+const SHELL = new URL(args.shell ?? "https://shell.e2e.example:3237").origin;
+const A = new URL(args.a ?? "https://a.e2e.example:3240").origin;
+const B = new URL(args.b ?? "https://b.e2e.example:3241").origin;
+const C = new URL(args.c ?? "https://c.e2e.example:3242").origin;
+/** A fourth server (only ever added pending, for the rail-plus-pending-add shot; it needs no owner). */
+const D = new URL(args.d ?? "https://d.e2e.example:3243").origin;
+const UP = {
+  [A]: need("a-up", args["a-up"]),
+  [B]: need("b-up", args["b-up"]),
+  [C]: need("c-up", args["c-up"]),
+  [D]: need("d-up", args["d-up"]),
+};
+const DIST = need("dist", args.dist);
+const CERTS = need("certs", args.certs);
 const SHOTS = args.shots ?? process.env.E2E_SHOTS;
 const hostOf = (origin: string) => new URL(origin).host;
+const portOf = (origin: string) => Number(new URL(origin).port || 443);
+const hostA = hostOf(A);
+const hostB = hostOf(B);
+const hostC = hostOf(C);
+/** The team names: A keeps a fresh server's default; B and C are named by the fixture. */
+const NAME = { [A]: "Brownie", [B]: "Bravo", [C]: "Charlie" };
 
-/** Long enough for a cold dev server's first module graph; the load watchdog alone is 20 s. */
+/** Long enough for a cold server's first page; the load watchdog alone is 20 s. */
 const STEP_MS = 30_000;
-const UNREACHABLE_MS = 45_000;
+const UNREACHABLE_MS = 60_000;
 
-type Result = { step: string; ok: boolean; detail: string };
+type Result = { step: string; ok: boolean | "skip"; detail: string };
 const results: Result[] = [];
 const consoleLines: string[] = [];
 
-function record(step: string, ok: boolean, detail = "") {
+function record(step: string, ok: boolean | "skip", detail = "") {
   results.push({ step, ok, detail });
-  console.log(`${ok ? "PASS" : "FAIL"} ${step}${detail ? ` (${detail})` : ""}`);
+  const word = ok === "skip" ? "SKIP" : ok ? "PASS" : "FAIL";
+  console.log(`${word} ${step}${detail ? ` (${detail})` : ""}`);
 }
 
 /** Runs one step; a throw is that step's failure, and the flow goes on where it can. */
 async function step(name: string, fn: () => Promise<string | undefined>) {
   try {
     record(name, true, (await fn()) ?? "");
+    return true;
   } catch (error) {
     record(name, false, error instanceof Error ? error.message.split("\n")[0] : String(error));
+    return false;
   }
 }
 
@@ -100,6 +160,126 @@ async function until<T>(
     `timed out waiting for ${what}${last instanceof Error ? `: ${last.message.split("\n")[0]}` : ""}`,
   );
 }
+
+// ---- The servers' API, from this process (fixtures). Tokens and passwords stay in memory, never printed. ----
+
+let TLS: ReturnType<typeof ensureCert>;
+
+type ApiAnswer = {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  json: unknown;
+};
+
+/** A request to a workspace through its https front, as its own origin (better-auth checks Origin). */
+function api(
+  origin: string,
+  pathname: string,
+  o: { method?: string; body?: unknown; bearer?: string } = {},
+): Promise<ApiAnswer> {
+  const url = new URL(pathname, origin);
+  const body = o.body === undefined ? undefined : JSON.stringify(o.body);
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        host: "127.0.0.1",
+        port: portOf(origin),
+        servername: url.hostname,
+        ca: TLS.cert,
+        method: o.method ?? "GET",
+        path: `${url.pathname}${url.search}`,
+        headers: {
+          host: url.host,
+          origin,
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+          ...(o.bearer === undefined ? {} : { authorization: `Bearer ${o.bearer}` }),
+        },
+      },
+      (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (d) => {
+          text += d;
+        });
+        res.on("end", () => {
+          let json: unknown = null;
+          try {
+            json = text ? JSON.parse(text) : null;
+          } catch {
+            json = null;
+          }
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, json });
+        });
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+type Account = { email: string; password: string; token: string };
+
+async function signUpApi(origin: string, handle: string, invite?: string): Promise<Account> {
+  const email = `${handle}-${randomBytes(4).toString("hex")}@example.test`;
+  const password = `e2e-${randomBytes(12).toString("hex")}`;
+  const res = await api(origin, "/api/auth/sign-up/email", {
+    method: "POST",
+    body: { name: `E2E ${handle}`, handle, email, password, ...(invite ? { invite } : {}) },
+  });
+  const token = String(res.headers["set-auth-token"] ?? "");
+  if (res.status !== 200 || !token)
+    throw new Error(`sign-up of ${handle} on ${hostOf(origin)} answered ${res.status}`);
+  return { email, password, token };
+}
+
+/** B's and C's owner, their team name, onboarding skipped: a server someone already runs. */
+async function bootstrap(origin: string): Promise<Account> {
+  const owner = await signUpApi(origin, "owner");
+  const named = await api(origin, "/api/settings/team", {
+    method: "PATCH",
+    body: { name: NAME[origin] },
+    bearer: owner.token,
+  });
+  if (named.status !== 200) throw new Error(`naming ${hostOf(origin)} answered ${named.status}`);
+  const skipped = await api(origin, "/api/onboarding/skip", {
+    method: "POST",
+    bearer: owner.token,
+  });
+  if (skipped.status !== 204) throw new Error(`skipping onboarding answered ${skipped.status}`);
+  return owner;
+}
+
+/** One more unread Inbox item for the owner: a second user (by invite) comments on a task, mentioning them. */
+async function mentionOwner(origin: string, owner: Account, other: { account?: Account }) {
+  if (!other.account) {
+    const invite = await api(origin, "/api/invites", { method: "POST", bearer: owner.token });
+    const link = (invite.json as { link?: string } | null)?.link;
+    const code = link ? new URL(link).searchParams.get("invite") : null;
+    if (invite.status !== 201 || !code) throw new Error(`the invite answered ${invite.status}`);
+    other.account = await signUpApi(origin, "sam", code);
+  }
+  const me = (await api(origin, "/api/me", { bearer: owner.token })).json as { ref: string };
+  const task = await api(origin, "/api/tasks", {
+    method: "POST",
+    body: { title: "E2E unread" },
+    bearer: other.account.token,
+  });
+  const key = (task.json as { task?: { key?: string } } | null)?.task?.key;
+  if (task.status !== 201 || !key) throw new Error(`creating a task answered ${task.status}`);
+  const comment = await api(origin, `/api/tasks/${key}/comments`, {
+    method: "POST",
+    body: { body: `<@${me.ref}> have a look` },
+    bearer: other.account.token,
+  });
+  if (comment.status !== 201) throw new Error(`the comment answered ${comment.status}`);
+}
+
+async function unreadOf(origin: string, owner: Account) {
+  const res = await api(origin, "/api/inbox/unread-count", { bearer: owner.token });
+  return (res.json as { count: number }).count;
+}
+
+// ---- The page ----
 
 /** The shell's path, search and hash. */
 const shellHref = (page: Page) => {
@@ -125,12 +305,15 @@ function frameOf(page: Page, origin: string): Frame | undefined {
 }
 
 const frameLocator = (page: Page, origin: string) => page.frameLocator(`iframe[src^="${origin}/"]`);
+const iframe = (page: Page, origin: string) => page.locator(`iframe[src^="${origin}/"]`);
 
 /** The workspace records in the shell's IndexedDB, without their tokens (never printed). */
 async function storedWorkspaces(page: Page) {
   return page.evaluate(
     () =>
-      new Promise<{ host: string; lastPath: string; hasToken: boolean }[]>((resolve, reject) => {
+      new Promise<
+        { host: string; lastPath: string; order: number; muted: boolean; hasToken: boolean }[]
+      >((resolve, reject) => {
         const req = indexedDB.open("brownie-shell", 1);
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
@@ -140,9 +323,19 @@ async function storedWorkspaces(page: Page) {
           all.onsuccess = () => {
             db.close();
             resolve(
-              (all.result as { host: string; lastPath: string; token: unknown }[]).map((w) => ({
+              (
+                all.result as {
+                  host: string;
+                  lastPath: string;
+                  order: number;
+                  muted: boolean;
+                  token: unknown;
+                }[]
+              ).map((w) => ({
                 host: w.host,
                 lastPath: w.lastPath,
+                order: w.order,
+                muted: w.muted,
                 hasToken: typeof w.token === "string" && w.token.length > 0,
               })),
             );
@@ -150,15 +343,6 @@ async function storedWorkspaces(page: Page) {
         };
       }),
   );
-}
-
-/** A switch as the rail makes it (PR3c): one `pushState` of `/w/<host><path>`, which the router's history hears. */
-async function railSwitch(page: Page, href: string) {
-  await page.evaluate((to) => {
-    const index = (window.history.state?.__TSR_index ?? 0) + 1;
-    const key = Math.random().toString(36).slice(2, 10);
-    window.history.pushState({ __TSR_index: index, key, __TSR_key: key }, "", to);
-  }, href);
 }
 
 const historyLength = (page: Page) => page.evaluate(() => window.history.length);
@@ -175,11 +359,51 @@ const sameDocument = (page: Page) =>
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
+  // Menus, tooltips and dialogs fade in: shoot the UI at rest, not mid-animation.
+  await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(SHOTS, `${browserName}-${name}.png`) });
 }
 
+const rail = (page: Page) => page.getByRole("toolbar", { name: "Workspaces" });
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A workspace's rail tile: its button's name starts with the workspace's name. */
+const tile = (page: Page, origin: string) =>
+  rail(page).getByRole("button", { name: new RegExp(`^${escapeRe(NAME[origin] ?? "")}(,|$)`) });
+const tileNames = async (page: Page) =>
+  rail(page)
+    .getByRole("button")
+    .evaluateAll((els) =>
+      els
+        .filter(
+          (e) =>
+            e.closest("[data-rail-item]") === e && e.getAttribute("aria-label") !== "App settings",
+        )
+        .map((e) => e.getAttribute("aria-label") ?? ""),
+    );
+
+/** The trust bar over a workspace: a region named by its address, which for https is the host (design §4.3). */
+/** The workspace icon in `where` (the first one) is `px` square: the default tile's mark included. */
+async function iconIs(where: Locator, px: number) {
+  const icon = where
+    .locator('span[aria-hidden="true"]:has(> svg), img[aria-hidden="true"]')
+    .first();
+  const box = await icon.boundingBox({ timeout: STEP_MS });
+  const mark = await icon
+    .locator("svg")
+    .boundingBox()
+    .catch(() => null);
+  if (!box || Math.round(box.width) !== px || Math.round(box.height) !== px)
+    throw new Error(`the icon is ${box?.width}×${box?.height}, not ${px}px`);
+  if (mark && (mark.width < px / 2 || mark.height < px / 2))
+    throw new Error(`the icon's mark is ${mark.width}×${mark.height} in a ${px}px tile`);
+}
+
+async function trustBar(page: Page, origin: string) {
+  return page.getByRole("region", { name: hostOf(origin), exact: true });
+}
+
 /** Signs up the server's first user in its frame (a real form submission) and returns once the frame has left /sign-up. */
-async function signUp(page: Page, origin: string, label: string) {
+async function signUpInFrame(page: Page, origin: string, label: string) {
   const frame = frameLocator(page, origin);
   await step(`${label}: the frame shows its sign-in page`, async () => {
     await frame.getByRole("link", { name: "Sign up" }).click({ timeout: STEP_MS });
@@ -207,6 +431,14 @@ async function signUp(page: Page, origin: string, label: string) {
   });
 }
 
+/** Signs in to the frame's sign-in page with an existing account. */
+async function signInInFrame(page: Page, origin: string, account: Account) {
+  const frame = frameLocator(page, origin);
+  await frame.getByLabel("Email").fill(account.email, { timeout: STEP_MS });
+  await frame.getByLabel("Password").fill(account.password);
+  await frame.getByRole("button", { name: "Sign in" }).click();
+}
+
 /** A test fixture, not the flow: skips onboarding through the API with the frame's own token. */
 async function skipOnboarding(page: Page, origin: string) {
   const frame = await until("the frame", async () => frameOf(page, origin));
@@ -223,19 +455,45 @@ async function skipOnboarding(page: Page, origin: string) {
   if (status !== 204) throw new Error(`skipping onboarding answered ${status}`);
 }
 
-async function trustBar(page: Page, origin: string) {
-  return page.getByRole("region", { name: origin });
+const inboxHeading = (page: Page, origin: string) =>
+  frameLocator(page, origin).getByRole("heading", { name: "Inbox", level: 1 });
+
+/** The open menu (Radix dropdown or the adaptive menu's dropdown). */
+const openMenu = (page: Page) => page.getByRole("menu");
+
+async function closeMenu(page: Page) {
+  await page.keyboard.press("Escape");
+  await openMenu(page).waitFor({ state: "detached", timeout: STEP_MS });
 }
 
-async function run(browser: Browser) {
-  const context: BrowserContext = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
-  });
-  // Every frame reports its CSP violations to the console, which the run collects.
+/** Opens a workspace's menu from its rail tile, by right click (design §2.1). */
+async function tileMenu(page: Page, origin: string): Promise<Locator> {
+  await tile(page, origin).click({ button: "right" });
+  const menu = openMenu(page);
+  await menu.waitFor({ timeout: STEP_MS });
+  return menu;
+}
+
+async function choose(page: Page, item: string | RegExp) {
+  await openMenu(page).getByRole("menuitem", { name: item }).click();
+}
+
+async function setTheme(page: Page, theme: "Light" | "Dark") {
+  await rail(page).getByRole("button", { name: "App settings" }).click();
+  await openMenu(page).getByRole("menuitemradio", { name: theme }).click();
+  await until(
+    "the shell's theme",
+    async () =>
+      (await page.evaluate(() => document.documentElement.dataset.theme)) === theme.toLowerCase(),
+  );
+}
+
+async function run(context: BrowserContext) {
+  // Every frame reports its CSP and Trusted Types violations to the console, which the run collects.
   await context.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) => {
       console.error(
-        `[securitypolicyviolation] ${e.violatedDirective} blocked ${e.blockedURI} in ${location.origin}`,
+        `[securitypolicyviolation] ${e.violatedDirective} blocked ${e.blockedURI} in ${location.origin} (${e.sample})`,
       );
     });
   });
@@ -245,30 +503,76 @@ async function run(browser: Browser) {
       consoleLines.push(`${m.type()}: ${m.text().slice(0, 300)}`);
   });
   page.on("pageerror", (e) => consoleLines.push(`pageerror: ${e.message.slice(0, 300)}`));
-  const hostA = hostOf(A);
-  const hostB = hostOf(B);
+
+  const owners: Record<string, Account> = {};
+  const others: Record<string, { account?: Account }> = { [B]: {}, [C]: {} };
+  await step("fixture: B and C have an owner and a team name (API)", async () => {
+    owners[B] = await bootstrap(B);
+    owners[C] = await bootstrap(C);
+    return `${NAME[B]}, ${NAME[C]}`;
+  });
 
   try {
+    // ---- The production build's headers, manifest and icons ----
+    const doc = await page.goto(`${SHELL}/`);
+    await step("the shell document carries the production CSP", async () => {
+      const csp = (await doc?.allHeaders())?.["content-security-policy"] ?? "";
+      const dirs = new Map(
+        csp.split(";").map((d) => {
+          const [k, ...v] = d.trim().split(/\s+/);
+          return [k, v.join(" ")] as const;
+        }),
+      );
+      const want: [string, string][] = [
+        ["script-src", "'self'"],
+        ["require-trusted-types-for", "'script'"],
+        ["frame-ancestors", "'none'"],
+        ["frame-src", "https:"],
+      ];
+      for (const [k, v] of want)
+        if (dirs.get(k) !== v) throw new Error(`${k} is "${dirs.get(k) ?? "missing"}"`);
+      return want.map(([k, v]) => `${k} ${v}`).join("; ");
+    });
+    await step("the manifest and every icon it lists answer 200 image/png", async () => {
+      const out = await page.evaluate(async () => {
+        const res = await fetch("/manifest.webmanifest");
+        const m = (await res.json()) as { icons: { src: string }[] };
+        const icons = await Promise.all(
+          m.icons.map(async (i) => {
+            const r = await fetch(i.src);
+            return { src: i.src, status: r.status, type: r.headers.get("content-type") };
+          }),
+        );
+        return { status: res.status, icons };
+      });
+      if (out.status !== 200) throw new Error(`the manifest answered ${out.status}`);
+      const bad = out.icons.filter((i) => i.status !== 200 || i.type !== "image/png");
+      if (out.icons.length === 0 || bad.length > 0)
+        throw new Error(`bad icons: ${JSON.stringify(bad)}`);
+      return out.icons.map((i) => i.src).join(", ");
+    });
+
     // ---- Workspace A: add, sign up, persist ----
-    await page.goto(`${SHELL}/`);
     await step("first run: adding A opens it as a pending add under the trust bar", async () => {
       await page.getByLabel("Server address").fill(A, { timeout: STEP_MS });
       await page.getByRole("button", { name: "Continue" }).click();
       await urlIs(page, new RegExp(`^/w/${hostA}/`));
       const bar = await trustBar(page, A);
       await bar.getByText("Signing in to").waitFor({ timeout: STEP_MS });
-      await bar.getByText(A, { exact: true }).waitFor();
+      // The address may be cut in the middle on screen; its title is the whole of it.
+      await bar.locator(`[title="${hostA}"]`).waitFor();
       await bar.getByRole("button", { name: "Cancel" }).waitFor();
+      await iconIs(bar, 20);
       return `at ${shellHref(page)}`;
     });
-    await shot(page, "1-pending-trust-bar");
+    await shot(page, "desktop-light-pending-trust-bar");
     await step("nothing is stored while the add is pending", async () => {
       const stored = await storedWorkspaces(page);
       if (stored.length !== 0) throw new Error(`stored: ${stored.map((w) => w.host)}`);
       return undefined;
     });
 
-    await signUp(page, A, "A");
+    await signUpInFrame(page, A, "A");
     await step("A: signed in, the trust bar goes and the add is stored with a token", async () => {
       await urlIs(page, new RegExp(`^/w/${hostA}/onboarding`));
       await until(
@@ -297,13 +601,10 @@ async function run(browser: Browser) {
 
     await step("a deep link opens the workspace at its path: the Inbox", async () => {
       await page.goto(`${SHELL}/w/${hostA}/inbox`);
-      await frameLocator(page, A)
-        .getByRole("heading", { name: "Inbox", level: 1 })
-        .waitFor({ timeout: STEP_MS });
+      await inboxHeading(page, A).waitFor({ timeout: STEP_MS });
       await urlIs(page, `/w/${hostA}/inbox`);
       return undefined;
     });
-    await shot(page, "2-inbox");
 
     await markDocument(page);
     await step("navigating in the frame mirrors the address bar", async () => {
@@ -314,9 +615,7 @@ async function run(browser: Browser) {
     await step("Back steps inside the frame (same shell document)", async () => {
       await page.evaluate(() => window.history.back());
       await urlIs(page, `/w/${hostA}/inbox`);
-      await frameLocator(page, A)
-        .getByRole("heading", { name: "Inbox", level: 1 })
-        .waitFor({ timeout: STEP_MS });
+      await inboxHeading(page, A).waitFor({ timeout: STEP_MS });
       if (!(await sameDocument(page))) throw new Error("the shell reloaded");
       return undefined;
     });
@@ -329,27 +628,76 @@ async function run(browser: Browser) {
     await page.evaluate(() => window.history.back());
     await urlIs(page, `/w/${hostA}/inbox`);
 
-    // ---- Workspace B ----
-    await page.goto(`${SHELL}/add`);
-    await step("adding B from /add opens it pending under its own trust bar", async () => {
-      await page.getByLabel("Server address").fill(B, { timeout: STEP_MS });
-      await page.getByRole("button", { name: "Continue" }).click();
-      await urlIs(page, new RegExp(`^/w/${hostB}/`));
-      await (await trustBar(page, B)).getByText("Signing in to").waitFor({ timeout: STEP_MS });
+    // ---- Workspaces B and C: added through the real Add flow, signed in in the frame ----
+    await step("the rail's + opens the add page", async () => {
+      await rail(page).getByRole("link", { name: "Add a server" }).click();
+      await urlIs(page, "/add");
       return undefined;
     });
-    await signUp(page, B, "B");
-    await step("B: signed in and stored", async () => {
-      await until("B stored", async () =>
-        (await storedWorkspaces(page)).find((w) => w.host === hostB && w.hasToken),
-      );
-      return undefined;
+    await shot(page, "desktop-light-add");
+    for (const origin of [B, C]) {
+      const label = hostOf(origin)[0]?.toUpperCase() ?? "";
+      if (origin === C) await page.goto(`${SHELL}/add`);
+      await step(`adding ${label} opens it pending under its own trust bar`, async () => {
+        await page.getByLabel("Server address").fill(origin, { timeout: STEP_MS });
+        await page.getByRole("button", { name: "Continue" }).click();
+        await urlIs(page, new RegExp(`^/w/${hostOf(origin)}/`));
+        await (await trustBar(page, origin))
+          .getByText("Signing in to")
+          .waitFor({ timeout: STEP_MS });
+        return undefined;
+      });
+      await step(`${label}: signing in in the frame stores it with a token`, async () => {
+        await signInInFrame(page, origin, owners[origin] as Account);
+        await until(`${label} stored`, async () =>
+          (await storedWorkspaces(page)).find((w) => w.host === hostOf(origin) && w.hasToken),
+        );
+        await until(
+          "the trust bar to go",
+          async () => (await (await trustBar(page, origin)).count()) === 0,
+        );
+        return undefined;
+      });
+    }
+
+    await step("the rail shows the three workspaces in order, the current one marked", async () => {
+      await page.goto(`${SHELL}/w/${hostB}/inbox`);
+      await inboxHeading(page, B).waitFor({ timeout: STEP_MS });
+      const names = await until("three tiles", async () => {
+        const n = await tileNames(page);
+        return n.length === 3 ? n : null;
+      });
+      const want = [NAME[A], NAME[B], NAME[C]];
+      if (names.some((n, i) => !n.startsWith(want[i] ?? "")))
+        throw new Error(`tiles: ${names.join(" | ")}`);
+      if ((await tile(page, B).getAttribute("aria-current")) !== "page")
+        throw new Error("B's tile isn't aria-current");
+      for (const o of [A, C])
+        if ((await tile(page, o).getAttribute("aria-current")) !== null)
+          throw new Error(`${NAME[o]}'s tile is aria-current`);
+      return names.join(" | ");
     });
-    await skipOnboarding(page, B);
-    await page.goto(`${SHELL}/w/${hostB}/inbox`);
-    await frameLocator(page, B)
-      .getByRole("heading", { name: "Inbox", level: 1 })
-      .waitFor({ timeout: STEP_MS });
+
+    await step(
+      "a pending add beside a rail: the pending tile ends the rail, then Cancel",
+      async () => {
+        await page.goto(`${SHELL}/add`);
+        await page.getByLabel("Server address").fill(D, { timeout: STEP_MS });
+        await page.getByRole("button", { name: "Continue" }).click();
+        await urlIs(page, new RegExp(`^/w/${hostOf(D)}/`));
+        const bar = await trustBar(page, D);
+        await bar.getByText("Signing in to").waitFor({ timeout: STEP_MS });
+        await shot(page, "desktop-light-pending-with-rail");
+        await bar.getByRole("button", { name: "Cancel" }).click();
+        await until(
+          "the pending add to go",
+          async () => (await (await trustBar(page, D)).count()) === 0,
+        );
+        const stored = await storedWorkspaces(page);
+        if (stored.length !== 3) throw new Error(`stored: ${stored.map((w) => w.host)}`);
+        return undefined;
+      },
+    );
 
     // ---- Switching (Review Focus 5) ----
     await page.goto(`${SHELL}/add`);
@@ -362,15 +710,13 @@ async function run(browser: Browser) {
         const before = await historyLength(page);
         await page.getByRole("button", { name: "Open it" }).click({ timeout: STEP_MS });
         await urlIs(page, `/w/${hostA}/inbox`);
-        await frameLocator(page, A)
-          .getByRole("heading", { name: "Inbox", level: 1 })
-          .waitFor({ timeout: STEP_MS });
+        await inboxHeading(page, A).waitFor({ timeout: STEP_MS });
         const added = (await historyLength(page)) - before;
         if (added !== 1) throw new Error(`${added} history entries added`);
         return undefined;
       },
     );
-    // The A frame's window is marked: if the frame reloads, the mark is gone.
+    // A frame's window is marked: if the frame reloads, the mark is gone.
     const markFrame = async (origin: string) =>
       (await until("the frame", async () => frameOf(page, origin))).evaluate(() => {
         (window as unknown as { __e2e: boolean }).__e2e = true;
@@ -381,18 +727,18 @@ async function run(browser: Browser) {
       );
     await markFrame(A);
     await step(
-      "a switch A → B (the rail's push) adds one entry; route mirroring adds none",
+      "clicking B's rail tile switches A → B with one entry; mirroring adds none",
       async () => {
         const before = await historyLength(page);
-        await railSwitch(page, `/w/${hostB}/inbox`);
+        await tile(page, B).click();
         await urlIs(page, `/w/${hostB}/inbox`);
-        await frameLocator(page, B)
-          .getByRole("heading", { name: "Inbox", level: 1 })
-          .waitFor({ timeout: STEP_MS });
+        await inboxHeading(page, B).waitFor({ timeout: STEP_MS });
         // B's frame booted and reported its route: still the one entry.
         await page.waitForTimeout(1500);
         const added = (await historyLength(page)) - before;
         if (added !== 1) throw new Error(`${added} history entries added`);
+        if ((await tile(page, B).getAttribute("aria-current")) !== "page")
+          throw new Error("B's tile isn't aria-current");
         return undefined;
       },
     );
@@ -400,10 +746,12 @@ async function run(browser: Browser) {
     await step("Back returns to workspace A at its path, its frame kept live", async () => {
       await page.evaluate(() => window.history.back());
       await urlIs(page, `/w/${hostA}/inbox`);
-      if (!(await page.locator(`iframe[src^="${A}/"]`).isVisible())) throw new Error("A is hidden");
-      if (await page.locator(`iframe[src^="${B}/"]`).isVisible()) throw new Error("B still shows");
+      if (!(await iframe(page, A).isVisible())) throw new Error("A is hidden");
+      if (await iframe(page, B).isVisible()) throw new Error("B still shows");
       if (!(await frameKept(A))) throw new Error("A's frame reloaded");
       if (!(await sameDocument(page))) throw new Error("the shell reloaded");
+      if ((await tile(page, A).getAttribute("aria-current")) !== "page")
+        throw new Error("A's tile isn't aria-current");
       return undefined;
     });
     await step("Forward returns to B, its frame kept live", async () => {
@@ -412,7 +760,6 @@ async function run(browser: Browser) {
       if (!(await frameKept(B))) throw new Error("B's frame reloaded");
       return undefined;
     });
-    await shot(page, "3-switched-to-b");
 
     // ---- Review Focus 1: the hidden workspace's message is its own ----
     await step(
@@ -437,9 +784,7 @@ async function run(browser: Browser) {
     await step("reload restores the current workspace at its last path", async () => {
       await page.reload();
       await urlIs(page, `/w/${hostB}/inbox`);
-      await frameLocator(page, B)
-        .getByRole("heading", { name: "Inbox", level: 1 })
-        .waitFor({ timeout: STEP_MS });
+      await inboxHeading(page, B).waitFor({ timeout: STEP_MS });
       return undefined;
     });
     await step("/ opens the first workspace at its last path", async () => {
@@ -451,70 +796,471 @@ async function run(browser: Browser) {
       return undefined;
     });
 
-    // ---- Review Focus 2: a stored workspace whose server is gone ----
-    // Fixture: a stored record for an origin nothing listens on (a server that was added, then stopped).
-    await page.evaluate(
-      (gone) =>
-        new Promise<void>((resolve, reject) => {
-          const req = indexedDB.open("brownie-shell", 1);
-          req.onerror = () => reject(req.error);
-          req.onsuccess = () => {
-            const db = req.result;
-            const tx = db.transaction("workspaces", "readwrite");
-            tx.objectStore("workspaces").put({
-              host: new URL(gone).host,
-              origin: gone,
-              name: "Gone",
-              iconUrl: null,
-              order: 99,
-              muted: false,
-              token: null,
-              pushSubscriptionId: null,
-              contract: { version: 1, min: 1 },
-              lastPath: "/",
-              lastSeen: new Date().toISOString(),
-            });
-            tx.oncomplete = () => {
-              db.close();
-              resolve();
-            };
-            tx.onerror = () => reject(tx.error);
-          };
-        }),
-      GONE,
+    // ---- Unread (design §7.1) ----
+    await step(
+      "polling: a workspace without a live frame gets its unread from the API",
+      async () => {
+        if ((await iframe(page, C).count()) > 0) throw new Error("C has a live frame");
+        await mentionOwner(C, owners[C] as Account, others[C] as { account?: Account });
+        if ((await unreadOf(C, owners[C] as Account)) !== 1)
+          throw new Error("the server's count isn't 1");
+        // The shell polls at once on load (then every minute, and on focus and online).
+        await page.reload();
+        await until("C's tile to read 1 unread", async () =>
+          (await tile(page, C).getAttribute("aria-label"))?.startsWith(`${NAME[C]}, 1 unread`),
+        );
+        if ((await iframe(page, C).count()) > 0) throw new Error("C's frame was mounted");
+        return (await tile(page, C).getAttribute("aria-label")) ?? "";
+      },
     );
-    await step("a server that stopped shows Unreachable with Try again", async () => {
-      await page.goto(`${SHELL}/w/${hostOf(GONE)}/`);
-      await page.getByText("Can't reach Gone.").waitFor({ timeout: UNREACHABLE_MS });
-      await page.getByText(`${hostOf(GONE)} didn't answer.`, { exact: false }).waitFor();
-      const again = page.getByRole("button", { name: "Try again" });
-      await again.waitFor();
-      await page.getByRole("link", { name: "Open in its own tab" }).waitFor();
-      await shot(page, "4-unreachable");
-      await again.click();
-      await page.getByText("Can't reach Gone.").waitFor({ timeout: STEP_MS });
-      return "Try again re-checked and it stays Unreachable";
+    await step("live: the hidden B frame's unread updates B's pill only", async () => {
+      await tile(page, B).click();
+      await inboxHeading(page, B).waitFor({ timeout: STEP_MS });
+      await tile(page, A).click();
+      await urlIs(page, `/w/${hostA}/tasks`);
+      if (!(await iframe(page, B).isHidden())) throw new Error("B isn't hidden");
+      await mentionOwner(B, owners[B] as Account, others[B] as { account?: Account });
+      await until("B's tile to read 1 unread", async () =>
+        (await tile(page, B).getAttribute("aria-label"))?.startsWith(`${NAME[B]}, 1 unread`),
+      );
+      const a = (await tile(page, A).getAttribute("aria-label")) ?? "";
+      if (/unread/.test(a)) throw new Error(`A's tile reads ${a}`);
+      const title = await page.title();
+      if (!title.startsWith("(2) ")) throw new Error(`the title is "${title}"`);
+      return `title "${title}"`;
     });
 
-    await step("the console shows no CSP or Trusted Types violation", async () => {
+    // ---- The switch keys in the installed app (design §2.4) ----
+    const mod = "Control"; // Every engine here runs on Linux, where the platform's modifier is Ctrl.
+    await step("in a browser tab, Ctrl+2 doesn't switch", async () => {
+      await tile(page, A).focus();
+      await page.keyboard.press(`${mod}+2`);
+      await page.waitForTimeout(1000);
+      if (shellHref(page) !== `/w/${hostA}/tasks`)
+        throw new Error(`it moved to ${shellHref(page)}`);
+      return undefined;
+    });
+    if (browserName !== "chromium") {
+      const why = `${browserName} can't install the app or emulate display-mode: standalone`;
+      record("installed app: Ctrl+2 from the shell switches to the 2nd workspace", "skip", why);
+      record("installed app: Ctrl+1 forwarded from the frame switches to the 1st", "skip", why);
+    } else {
+      let app: Page | null = null;
+      await step("installed app: Ctrl+2 from the shell switches to the 2nd workspace", async () => {
+        app = await openInstalledApp(context, page, `/w/${hostA}/tasks`);
+        app.on("console", (m) => {
+          if (m.type() === "error" || m.type() === "warning")
+            consoleLines.push(`${m.type()}: ${m.text().slice(0, 300)}`);
+        });
+        if (!(await app.evaluate(() => matchMedia("(display-mode: standalone)").matches)))
+          throw new Error("the app window isn't standalone");
+        await frameLocator(app, A)
+          .getByRole("heading", { name: "Tasks", level: 1 })
+          .waitFor({ timeout: STEP_MS });
+        await tile(app, A).focus();
+        await app.keyboard.press(`${mod}+2`);
+        await urlIs(app, `/w/${hostB}/inbox`);
+        return "in the app window opened by CDP's PWA.launch";
+      });
+      await step("installed app: Ctrl+1 forwarded from the frame switches to the 1st", async () => {
+        if (!app) throw new Error("no app window");
+        const w: Page = app;
+        await inboxHeading(w, B).click({ timeout: STEP_MS });
+        await w.keyboard.press(`${mod}+1`);
+        await urlIs(w, `/w/${hostA}/tasks`);
+        return undefined;
+      });
+      await (app as Page | null)?.close();
+    }
+
+    // ---- The workspace menu: Move up / down, Mute ----
+    await step("the tile's menu: Move down puts A after B, Move up puts it back", async () => {
+      await tileMenu(page, A);
+      if ((await openMenu(page).getByRole("menuitem", { name: "Move up" }).count()) > 0)
+        throw new Error("the first tile offers Move up");
+      await shot(page, "desktop-light-workspace-menu");
+      await choose(page, "Move down");
+      await until("the order B, A, C", async () => {
+        const n = await tileNames(page);
+        return n[0]?.startsWith(NAME[B] ?? "") && n[1]?.startsWith(NAME[A] ?? "");
+      });
+      const stored = (await storedWorkspaces(page)).sort((x, y) => x.order - y.order);
+      if (stored[0]?.host !== hostB) throw new Error("the stored order didn't change");
+      await tileMenu(page, A);
+      await choose(page, "Move up");
+      await until("the order A, B, C", async () => {
+        const n = await tileNames(page);
+        return n[0]?.startsWith(NAME[A] ?? "") && n[1]?.startsWith(NAME[B] ?? "");
+      });
+      return undefined;
+    });
+    await step("the tile's menu: Mute notifications marks A muted", async () => {
+      await tileMenu(page, A);
+      await choose(page, "Mute notifications");
+      await until("A's tile to read Muted", async () =>
+        (await tile(page, A).getAttribute("aria-label"))?.endsWith("Muted"),
+      );
+      return (await tile(page, A).getAttribute("aria-label")) ?? "";
+    });
+
+    // ---- Sign out (the frame shows its sign-in under the trust bar) ----
+    await step("Sign out of Bravo: B's frame shows its sign-in under the trust bar", async () => {
+      await tile(page, B).click();
+      await inboxHeading(page, B).waitFor({ timeout: STEP_MS });
+      await tileMenu(page, B);
+      await shot(page, "desktop-light-workspace-menu-sign-out");
+      await choose(page, `Sign out of ${NAME[B]}`);
+      const bar = await trustBar(page, B);
+      await bar.getByText(`Signed out of ${NAME[B]}`).waitFor({ timeout: STEP_MS });
+      await frameLocator(page, B).getByLabel("Email").waitFor({ timeout: STEP_MS });
+      const stored = (await storedWorkspaces(page)).find((w) => w.host === hostB);
+      if (stored?.hasToken) throw new Error("B's token is still stored");
+      return undefined;
+    });
+    await shot(page, "desktop-light-signed-out");
+    await step("signing in again in the frame stores a token and the trust bar goes", async () => {
+      await signInInFrame(page, B, owners[B] as Account);
+      await until("B's token", async () =>
+        (await storedWorkspaces(page)).find((w) => w.host === hostB && w.hasToken),
+      );
+      await until(
+        "the trust bar to go",
+        async () => (await (await trustBar(page, B)).count()) === 0,
+      );
+      return undefined;
+    });
+    // Back to A, so B is a hidden live frame with its unread again.
+    await tile(page, A).click();
+    await urlIs(page, new RegExp(`^/w/${hostA}/`));
+
+    // ---- Review Focus 2: a server that stopped ----
+    const fronts = (globalThis as unknown as { __fronts: Map<string, import("node:https").Server> })
+      .__fronts;
+    await step("C's server stops: opening C shows Unreachable with Try again and ⋯", async () => {
+      const front = fronts.get(C);
+      if (front) await stop(front);
+      fronts.delete(C);
+      await tile(page, C).click();
+      await urlIs(page, new RegExp(`^/w/${hostC}/`));
+      await page.getByText(`Can't reach ${NAME[C]}.`).waitFor({ timeout: UNREACHABLE_MS });
+      await page.getByText(`${hostC} didn't answer.`, { exact: false }).waitFor();
+      await page.getByRole("button", { name: "Try again" }).waitFor();
+      await page.getByRole("link", { name: "Open in its own tab" }).waitFor();
+      await page.getByRole("button", { name: "More actions" }).waitFor();
+      await until("C's tile to read Can't reach it", async () =>
+        (await tile(page, C).getAttribute("aria-label"))?.endsWith("Can't reach it"),
+      );
+      return (await tile(page, C).getAttribute("aria-label")) ?? "";
+    });
+    await shot(page, "desktop-light-rail");
+    await step("Try again re-checks and it stays Unreachable", async () => {
+      await page.getByRole("button", { name: "Try again" }).click();
+      await page.getByText(`Can't reach ${NAME[C]}.`).waitFor({ timeout: STEP_MS });
+      return undefined;
+    });
+    await step("the unreachable panel's ⋯ opens the workspace menu with Remove…", async () => {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await openMenu(page)
+        .getByRole("menuitem", { name: `Remove ${NAME[C]}…` })
+        .waitFor({ timeout: STEP_MS });
+      await shot(page, "desktop-light-unreachable-menu");
+      await closeMenu(page);
+      return undefined;
+    });
+    await step("the app menu: Theme, About and the version", async () => {
+      await rail(page).getByRole("button", { name: "App settings" }).click();
+      const menu = openMenu(page);
+      for (const t of ["System", "Light", "Dark"])
+        await menu.getByRole("menuitemradio", { name: t }).waitFor({ timeout: STEP_MS });
+      await menu.getByText(/Brownie app .* · contract 1$/).waitFor();
+      await shot(page, "desktop-light-app-menu");
+      await closeMenu(page);
+      return undefined;
+    });
+
+    // ---- Theme: the shell's choice reaches the frames ----
+    await step("the app menu's Dark reaches the shell and the frames (data-theme)", async () => {
+      await tile(page, B).click();
+      await inboxHeading(page, B).waitFor({ timeout: STEP_MS });
+      await setTheme(page, "Dark");
+      for (const o of [A, B]) {
+        await until(
+          `${NAME[o]}'s frame to be dark`,
+          async () =>
+            (await frameOf(page, o)?.evaluate(() => document.documentElement.dataset.theme)) ===
+            "dark",
+        );
+      }
+      return undefined;
+    });
+    await shot(page, "desktop-dark-workspace");
+    await tile(page, C).click();
+    await page.getByText(`Can't reach ${NAME[C]}.`).waitFor({ timeout: UNREACHABLE_MS });
+    await shot(page, "desktop-dark-rail");
+    await page.getByRole("button", { name: "More actions" }).click();
+    await openMenu(page).waitFor();
+    await shot(page, "desktop-dark-unreachable-menu");
+    await closeMenu(page);
+    await tileMenu(page, B);
+    await shot(page, "desktop-dark-workspace-menu");
+    await closeMenu(page);
+    await rail(page).getByRole("button", { name: "App settings" }).click();
+    await openMenu(page).waitFor();
+    await shot(page, "desktop-dark-app-menu");
+    await closeMenu(page);
+    await page.goto(`${SHELL}/add`);
+    await page.getByLabel("Server address").waitFor();
+    await shot(page, "desktop-dark-add");
+
+    // ---- The phone (375px): no rail, the 48px header, the switcher drawer ----
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const theme of ["dark", "light"] as const) {
+      const t = theme === "dark" ? "Dark" : "Light";
+      await step(
+        `phone (${theme}): no rail; the add page has the 48px "Brownie" header`,
+        async () => {
+          await page.goto(`${SHELL}/add`);
+          await page.getByLabel("Server address").waitFor({ timeout: STEP_MS });
+          if (await rail(page).isVisible()) throw new Error("the rail shows");
+          const header = page.getByRole("banner");
+          const box = await header.boundingBox();
+          if (!box || Math.round(box.height) !== 48)
+            throw new Error(`the header is ${box?.height}px`);
+          await header.getByRole("button", { name: "Brownie, Workspaces" }).waitFor();
+          return undefined;
+        },
+      );
+      await shot(page, `phone-${theme}-add`);
+      await step(
+        `phone (${theme}): the unreachable workspace has the header with its name`,
+        async () => {
+          await page.goto(`${SHELL}/w/${hostC}/`);
+          await page.getByText(`Can't reach ${NAME[C]}.`).waitFor({ timeout: UNREACHABLE_MS });
+          await page
+            .getByRole("banner")
+            .getByRole("button", { name: `${NAME[C]}, Workspaces` })
+            .waitFor();
+          await iconIs(page.getByRole("banner"), 28);
+          return undefined;
+        },
+      );
+      await shot(page, `phone-${theme}-unreachable`);
+      await step(
+        `phone (${theme}): the header opens the switcher drawer with every workspace`,
+        async () => {
+          await page.getByRole("banner").getByRole("button").click();
+          const drawer = page.getByRole("dialog", { name: "Workspaces" });
+          await drawer.waitFor({ timeout: STEP_MS });
+          for (const o of [A, B, C])
+            await drawer
+              .getByRole("button", { name: new RegExp(`^${escapeRe(NAME[o] ?? "")}`) })
+              .first()
+              .waitFor();
+          const current = drawer.locator('button[aria-current="true"]');
+          if (!(await current.textContent())?.startsWith(NAME[C] ?? ""))
+            throw new Error("the current row isn't Charlie's");
+          await iconIs(current, 40);
+          await page.waitForTimeout(600); // the drawer's slide-in
+          return undefined;
+        },
+      );
+      await shot(page, `phone-${theme}-drawer`);
+      if (theme === "dark") {
+        await step("phone: the drawer's row ⋯ opens the workspace menu as a sheet", async () => {
+          await page
+            .getByRole("dialog", { name: "Workspaces" })
+            .getByRole("button", { name: `More actions, ${NAME[B]}` })
+            .click();
+          // On a phone the adaptive menu is a bottom sheet titled with the workspace's name, its items buttons.
+          const sheet = page.getByRole("dialog", { name: NAME[B] });
+          for (const item of [`Sign out of ${NAME[B]}`, `Remove ${NAME[B]}…`])
+            await sheet.getByRole("button", { name: item }).waitFor({ timeout: STEP_MS });
+          await page.waitForTimeout(600); // the sheet's slide-in
+          await shot(page, "phone-dark-workspace-menu");
+          await sheet.getByRole("button", { name: "Cancel" }).click();
+          await sheet.waitFor({ state: "detached", timeout: STEP_MS });
+          return undefined;
+        });
+      }
+      await step(`phone (${theme}): a drawer row switches and the drawer closes`, async () => {
+        const drawer = page.getByRole("dialog", { name: "Workspaces" });
+        if (!(await drawer.isVisible())) await page.getByRole("banner").getByRole("button").click();
+        await drawer
+          .getByRole("button", { name: new RegExp(`^${NAME[B]}`) })
+          .first()
+          .click();
+        await urlIs(page, `/w/${hostB}/inbox`);
+        await drawer.waitFor({ state: "hidden", timeout: STEP_MS });
+        await inboxHeading(page, B).waitFor({ timeout: STEP_MS });
+        if ((await page.getByRole("banner").count()) > 0)
+          throw new Error("a header over a live frame");
+        return undefined;
+      });
+      await shot(page, `phone-${theme}-workspace`);
+      await step(
+        `phone (${theme}): the drawer's Theme row switches to ${theme === "dark" ? "Light" : "Dark"}`,
+        async () => {
+          await page.goto(`${SHELL}/add`);
+          await page.getByRole("banner").getByRole("button").click();
+          const drawer = page.getByRole("dialog", { name: "Workspaces" });
+          await drawer.waitFor({ timeout: STEP_MS });
+          const next = theme === "dark" ? "Light" : "Dark";
+          await drawer.locator("label").filter({ hasText: next }).click();
+          await until(
+            "the shell's theme",
+            async () =>
+              (await page.evaluate(() => document.documentElement.dataset.theme)) ===
+              next.toLowerCase(),
+          );
+          await page.keyboard.press("Escape");
+          await drawer.waitFor({ state: "hidden", timeout: STEP_MS });
+          return `${t} → ${next}`;
+        },
+      );
+    }
+    await setThemeOnPhone(page, "Light");
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // ---- Remove… with the confirm ----
+    await step("Remove… the current workspace (C) asks first, then opens the next", async () => {
+      await page.goto(`${SHELL}/w/${hostC}/`);
+      await page.getByText(`Can't reach ${NAME[C]}.`).waitFor({ timeout: UNREACHABLE_MS });
+      await page.getByRole("button", { name: "More actions" }).click();
+      await choose(page, `Remove ${NAME[C]}…`);
+      const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+      await dialog.getByText(`Remove ${NAME[C]} from this app?`).waitFor({ timeout: STEP_MS });
+      await shot(page, "desktop-light-remove-confirm");
+      await dialog.getByRole("button", { name: `Remove ${NAME[C]}` }).click();
+      await urlIs(page, new RegExp(`^/w/(${hostA}|${hostB})/`));
+      const stored = await storedWorkspaces(page);
+      if (stored.some((w) => w.host === hostC)) throw new Error("C is still stored");
+      await until("the rail to have two tiles", async () => (await tileNames(page)).length === 2);
+      return `opened ${shellHref(page)}`;
+    });
+    await step("removing the rest from the tile menu ends at first run", async () => {
+      for (const o of [B, A]) {
+        await tileMenu(page, o);
+        await choose(page, `Remove ${NAME[o]}…`);
+        const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+        await dialog.getByRole("button", { name: `Remove ${NAME[o]}` }).click({ timeout: STEP_MS });
+        await until(
+          `${NAME[o]} removed`,
+          async () => !(await storedWorkspaces(page)).some((w) => w.host === hostOf(o)),
+        );
+      }
+      await page
+        .getByRole("heading", { name: "Add your Brownie server" })
+        .waitFor({ timeout: STEP_MS });
+      if (await rail(page).isVisible()) throw new Error("the rail shows at first run");
+      await urlIs(page, "/");
+      return undefined;
+    });
+    await shot(page, "desktop-light-first-run");
+
+    await step("no CSP or Trusted Types violation in the whole run", async () => {
       const bad = consoleLines.filter((l) =>
-        /content.security.policy|securitypolicyviolation|trusted.?type|TrustedHTML|TrustedScript|Refused to (load|execute|frame|connect|apply)/i.test(
+        /content.security.policy|securitypolicyviolation|trusted.?type|TrustedHTML|TrustedScript|Refused to (load|execute|frame|connect|apply|create)/i.test(
           l,
         ),
       );
       if (bad.length > 0) throw new Error(bad.slice(0, 5).join(" | "));
       return `${consoleLines.length} other console errors/warnings`;
     });
+    // The control: the check above can only pass honestly if a violation would have been heard.
+    await step("control: a deliberate Trusted Types violation is enforced and heard", async () => {
+      const before = consoleLines.length;
+      const threw = await page.evaluate(() => {
+        try {
+          document.createElement("div").innerHTML = "<b>x</b>";
+          return false;
+        } catch {
+          return true;
+        }
+      });
+      if (!threw)
+        throw new Error("a plain string reached innerHTML: Trusted Types aren't enforced");
+      await until("the violation in the console", async () =>
+        consoleLines.slice(before).some((l) => /securitypolicyviolation|trusted.?type/i.test(l)),
+      );
+      return "innerHTML with a string threw and was reported";
+    });
   } finally {
     await context.close();
   }
 }
 
-const launcher = BROWSERS[browserName as keyof typeof BROWSERS];
-const browser = await launcher.launch({ headless: !args.headed });
-console.log(`${browserName} ${browser.version()}: shell ${SHELL}, A ${A}, B ${B}, gone ${GONE}`);
+/**
+ * Installs the shell as an app and opens it at `path` in its own window (Chromium only: CDP's PWA domain, in the full
+ * browser's headless mode). Its document matches `display-mode: standalone`, as the installed app's does.
+ */
+async function openInstalledApp(context: BrowserContext, page: Page, path: string): Promise<Page> {
+  const cdp = await context.newCDPSession(page);
+  const manifestId = `${SHELL}/`;
+  await cdp.send("PWA.install", { manifestId, installUrlOrBundleUrl: manifestId });
+  await cdp.send("PWA.changeAppUserSettings", { manifestId, displayMode: "standalone" });
+  const opened = context.waitForEvent("page", { timeout: STEP_MS });
+  await cdp.send("PWA.launch", { manifestId, url: `${SHELL}${path}` });
+  const app = await opened;
+  await app.waitForLoadState();
+  await cdp.detach();
+  return app;
+}
+
+/** The theme back from the phone's drawer row (the steps above left it on the other one). */
+async function setThemeOnPhone(page: Page, theme: "Light" | "Dark") {
+  if ((await page.evaluate(() => document.documentElement.dataset.theme)) === theme.toLowerCase())
+    return;
+  await page.goto(`${SHELL}/add`);
+  await page.getByRole("banner").getByRole("button").click();
+  const drawer = page.getByRole("dialog", { name: "Workspaces" });
+  await drawer.locator("label").filter({ hasText: theme }).click();
+  await page.keyboard.press("Escape");
+}
+
+// ---- The fronts, then the browser ----
+const names = [SHELL, A, B, C, D].map((o) => new URL(o).hostname);
+TLS = ensureCert(CERTS, names);
+const fronts = new Map<string, import("node:https").Server>();
+(globalThis as unknown as { __fronts: typeof fronts }).__fronts = fronts;
+fronts.set(SHELL, await startStatic({ dist: DIST, port: portOf(SHELL), tls: TLS }));
+for (const o of [A, B, C, D])
+  fronts.set(o, await startProxy({ port: portOf(o), upstream: UP[o] as string, tls: TLS }));
+
+const contextOptions = {
+  viewport: { width: 1280, height: 800 },
+  colorScheme: "light" as const,
+  // Chromium trusts the run's certificate by its key (launch flags); the other engines need this.
+  ignoreHTTPSErrors: browserName !== "chromium",
+};
+let context: BrowserContext;
+let browser: Browser | null = null;
+let profile: string | null = null;
+if (browserName === "chromium") {
+  // The full Chromium (not the headless shell) in a throwaway profile: installing the app needs both.
+  profile = mkdtempSync(path.join(tmpdir(), "shell-e2e-"));
+  context = await chromium.launchPersistentContext(profile, {
+    ...contextOptions,
+    channel: "chromium",
+    headless: !args.headed,
+    args: [
+      `--host-resolver-rules=${names.map((n) => `MAP ${n} 127.0.0.1`).join(", ")}`,
+      `--ignore-certificate-errors-spki-list=${TLS.spki}`,
+    ],
+  });
+} else {
+  browser = await BROWSERS[browserName as "firefox" | "webkit"].launch({
+    headless: !args.headed,
+    ...(browserName === "firefox"
+      ? { firefoxUserPrefs: { "network.dns.localDomains": names.join(",") } }
+      : {}),
+  });
+  context = await browser.newContext(contextOptions);
+}
+console.log(
+  `${browserName} ${context.browser()?.version() ?? ""}: shell ${SHELL}, A ${A}, B ${B}, C ${C}`,
+);
 try {
-  await run(browser);
+  await run(context);
 } catch (error) {
   record(
     "the run finished",
@@ -522,10 +1268,15 @@ try {
     error instanceof Error ? error.message.split("\n")[0] : String(error),
   );
 } finally {
-  await browser.close();
+  await browser?.close();
+  if (profile) rmSync(profile, { recursive: true, force: true });
+  for (const f of fronts.values()) await stop(f);
 }
-const failed = results.filter((r) => !r.ok);
+const failed = results.filter((r) => r.ok === false);
+const skipped = results.filter((r) => r.ok === "skip");
 // Console errors and warnings, deduplicated: frames' own messages included (never logs, which may hold tokens).
 for (const line of [...new Set(consoleLines)]) console.log(`console ${line}`);
-console.log(`${browserName}: ${results.length - failed.length} passed, ${failed.length} failed`);
+console.log(
+  `${browserName}: ${results.length - failed.length - skipped.length} passed, ${failed.length} failed, ${skipped.length} skipped`,
+);
 process.exitCode = failed.length;

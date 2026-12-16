@@ -50,6 +50,59 @@ export const TRUST_BAR = {
   tryAgain: "Try again",
 } as const;
 
+/** The app's own name: the phone header on the shell's pages. */
+export const APP_NAME = "Brownie";
+
+/** The phone switcher drawer (design §3.3): its title is RAIL.label; the close button's name is the platform's word. */
+export const SWITCHER = { close: "Close" } as const;
+
+/** The rail, its tooltips and the workspace menu (design §2.1, §11). */
+export const RAIL = {
+  label: "Workspaces",
+  skip: "Skip to workspace",
+  add: "Add a server",
+  appSettings: "App settings",
+  moreActions: "More actions",
+  mute: "Mute notifications",
+  unmute: "Unmute notifications",
+  reload: "Reload",
+  moveUp: "Move up",
+  moveDown: "Move down",
+  signOut: (name: string) => `Sign out of ${name}`,
+  remove: (name: string) => `Remove ${name}…`,
+  unread: (count: string) => `${count} unread`,
+  state: {
+    unreachable: "Can't reach it",
+    signedOut: "Signed out",
+    needsUpdate: "Needs an update",
+    notAllowed: "Doesn't allow this app",
+    muted: "Muted",
+  },
+} as const;
+
+/** The app menu (design §2.5, §11): the rail's App settings and the phone switcher's footer. */
+export const APP_MENU = {
+  theme: "Theme",
+  system: "System",
+  light: "Light",
+  dark: "Dark",
+  install: "Install app",
+  about: "About",
+  version: (app: string, contract: number) => `Brownie app ${app} · contract ${contract}`,
+} as const;
+
+/** The confirm before a workspace is removed (design §10, §11). `pending` is the button while it works. */
+export const REMOVE = {
+  title: (name: string) => `Remove ${name} from this app?`,
+  body: "You'll be signed out here and stop getting its notifications. Nothing changes on the server, and you can add it again.",
+  confirm: (name: string) => `Remove ${name}`,
+  pending: "Removing…",
+} as const;
+
+/** The server signed in but this device refused to keep it (the store write failed). */
+export const STORE_REFUSED =
+  "Couldn't save this server on this device. It works until you close the app.";
+
 /** The states drawn over a workspace's frame area (design §6, §11). Each is a line, a second line and actions. */
 export const STATES = {
   loading: "Loading…",

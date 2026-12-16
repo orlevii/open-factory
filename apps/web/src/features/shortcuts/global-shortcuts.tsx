@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { isMac } from "@/components/ui/kbd";
 import { chiefOfStaffOf, goToChief } from "@/features/chief-of-staff/chief";
 import { newTask } from "@/features/tasks/actions";
 import { useEmbedded, useEmbeddedSend } from "@/lib/embedded";
@@ -25,7 +26,9 @@ function useWorkspaceKeys() {
   useEffect(() => {
     if (!owns || !send) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || e.isComposing || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey)) return;
+      if (e.repeat || e.isComposing || e.altKey || e.shiftKey) return;
+      // The platform's own modifier only: Cmd on Apple platforms, Ctrl elsewhere (Ctrl+2 on a Mac is not a switch).
+      if (isMac() ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return;
       const digit = WORKSPACE_KEY.exec(e.code)?.[1];
       if (!digit) return;
       e.preventDefault();

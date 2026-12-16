@@ -20,6 +20,10 @@ beforeEach(() => {
     "GET /api/agents?ended=only": () => json({ agents: [], more: false, running: { count: 0 } }),
   });
 });
+// Every test starts on a non-Apple platform; a test that needs a Mac says so.
+const platform = vi.spyOn(navigator, "platform", "get");
+const setPlatform = (name: string) => platform.mockReturnValue(name);
+beforeEach(() => setPlatform("Linux x86_64"));
 afterEach(() => act(() => closeSheet()));
 
 async function shell() {
@@ -31,6 +35,7 @@ const press = (key: string, init: KeyboardEventInit = {}) =>
 const keys = (shell: ReturnType<typeof embedShell>) => shell.sent().filter((m) => m.type === "key");
 
 test("Cmd+2 is forwarded, and not acted on by the page, when the app owns the shortcuts", async () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   const frame = embedShell({ shortcuts: true });
   await shell();
   const e = new KeyboardEvent("keydown", {
@@ -59,6 +64,21 @@ test('the physical digit key is forwarded whatever the layout types (AZERTY Ctrl
   await shell();
   press("&", { code: "Digit1", ctrlKey: true });
   expect(keys(frame)).toEqual([expect.objectContaining({ type: "key", key: "1" })]);
+});
+
+test("Ctrl+2 on a Mac isn't forwarded; Cmd+2 is. Cmd+2 on Windows isn't forwarded", async () => {
+  const frame = embedShell({ shortcuts: true });
+  await shell();
+  setPlatform("MacIntel");
+  press("2", { code: "Digit2", ctrlKey: true });
+  expect(keys(frame)).toEqual([]);
+  press("2", { code: "Digit2", metaKey: true });
+  expect(keys(frame)).toHaveLength(1);
+  setPlatform("Win32");
+  press("2", { code: "Digit2", metaKey: true });
+  expect(keys(frame)).toHaveLength(1);
+  press("2", { code: "Digit2", ctrlKey: true });
+  expect(keys(frame)).toHaveLength(2);
 });
 
 test("nothing is forwarded when the app does not own the shortcuts", async () => {

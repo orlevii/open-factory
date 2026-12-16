@@ -4,10 +4,14 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { StorageFailed } from "./features/storage-failed.tsx";
+import { captureInstallPrompt } from "./lib/install-prompt.ts";
 import { openStore } from "./lib/store.ts";
 import { createShellRouter } from "./router.tsx";
 import { WorkspacesProvider } from "./workspaces/provider.tsx";
 import "./styles.css";
+
+// Before anything awaits: the browser may offer to install while the store opens (the app menu's Install app).
+captureInstallPrompt();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element missing");

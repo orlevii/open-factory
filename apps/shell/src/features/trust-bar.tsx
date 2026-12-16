@@ -1,6 +1,5 @@
-import { useState } from "react";
-import { SMALL_REVERSED, SMALL_VIEWBOX } from "@/components/brand-paths";
 import { Button } from "@/components/ui/button";
+import { WorkspaceIcon } from "~/chrome/workspace-icon.tsx";
 import { TRUST_BAR } from "~/copy.ts";
 import { findWorkspace, useWorkspaces } from "~/workspaces/provider.tsx";
 
@@ -10,48 +9,6 @@ const ADDRESS_TAIL = 14;
 /** The address a person checks: the host for https (the scheme says nothing), the scheme kept when it isn't https. */
 export function displayAddress(origin: string): string {
   return origin.replace(/^https:\/\//, "");
-}
-
-/**
- * The default team icon at 20px: the same Brownie mark on a Fudge tile as apps/web's DefaultIcon, drawn here from the
- * shared brand paths because the shell may not import that component (biome's allow-list).
- */
-function DefaultTile() {
-  return (
-    <span
-      aria-hidden="true"
-      className="block size-5 shrink-0 rounded-[21%] bg-(--brand-fudge) p-[3px]"
-    >
-      <svg viewBox={SMALL_VIEWBOX} aria-hidden="true" className="block size-full">
-        <path fill="var(--brand-caramel)" d={SMALL_REVERSED.d} />
-        {SMALL_REVERSED.eyes.map((eye) => (
-          <circle
-            key={`${eye.cx}-${eye.cy}`}
-            fill="var(--brand-paper)"
-            cx={eye.cx}
-            cy={eye.cy}
-            r={eye.r}
-          />
-        ))}
-      </svg>
-    </span>
-  );
-}
-
-/** The team icon at 20px, or the default tile when there is none or it doesn't load. */
-function BarIcon({ url }: { url: string | null }) {
-  const [broken, setBroken] = useState(false);
-  if (url === null || broken) return <DefaultTile />;
-  return (
-    <img
-      src={url}
-      alt=""
-      aria-hidden="true"
-      referrerPolicy="no-referrer"
-      onError={() => setBroken(true)}
-      className="size-5 shrink-0 rounded-[21%] object-cover"
-    />
-  );
 }
 
 /** The address, cut in the middle if it can't fit: the end (which names the registrable domain) always shows. */
@@ -129,7 +86,7 @@ export function TrustBar() {
       <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-2">
         {waiting || blocked ? null : (
           <>
-            <BarIcon url={ws.iconUrl} />
+            <WorkspaceIcon iconUrl={ws.iconUrl} className="size-5" />
             <span className="min-w-16 shrink-[100] truncate font-medium">
               {status === "pending-add"
                 ? TRUST_BAR.signingIn(ws.name)

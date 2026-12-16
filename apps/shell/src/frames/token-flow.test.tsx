@@ -278,12 +278,16 @@ describe("shell-state", () => {
 });
 
 describe("signing out on the server", () => {
+  /** The sign-out calls only: the layout also polls the unread of the workspaces without a live frame. */
+  const signOuts = (f: ReturnType<typeof vi.fn<typeof fetch>>) =>
+    f.mock.calls.filter(([url]) => String(url).endsWith("/api/auth/sign-out"));
+
   test("removing a workspace signs its session out on the server", async () => {
     const { store, fetchImpl, value } = await setup("/w/a.example/");
     await act(() => value().actions.remove("a.example"));
     expect(await store.get("a.example")).toBeUndefined();
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0] ?? [];
+    expect(signOuts(fetchImpl)).toHaveLength(1);
+    const [url, init] = signOuts(fetchImpl)[0] ?? [];
     expect(url).toBe("https://a.example/api/auth/sign-out");
     expect(init?.method).toBe("POST");
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer ta");
@@ -313,7 +317,7 @@ describe("signing out on the server", () => {
       "https://a.example",
     );
     expect((await store.get("a.example"))?.token).toBeNull();
-    const [url, init] = fetchImpl.mock.calls[0] ?? [];
+    const [url, init] = signOuts(fetchImpl)[0] ?? [];
     expect(url).toBe("https://a.example/api/auth/sign-out");
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer ta");
   });

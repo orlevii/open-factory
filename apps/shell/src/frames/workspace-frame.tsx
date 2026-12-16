@@ -138,6 +138,7 @@ export function WorkspaceFrame({
         ref={ref}
         src={src}
         title={name}
+        data-host={host}
         sandbox={SANDBOX}
         allow={ALLOW}
         referrerPolicy="no-referrer"

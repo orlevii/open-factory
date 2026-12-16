@@ -6,6 +6,7 @@ import type { EventStore, PendingRow } from "../agents/event-store.ts";
 import type { AgentRuntimes } from "../agents/runtimes.ts";
 import { ApiError } from "../errors.ts";
 import type { FormService } from "../forms/form-service.ts";
+import type { InboxStore } from "../inbox/inbox-store.ts";
 import type { TerminatePort } from "../mcp/tools/terminate-agent.ts";
 import type { Router } from "../messaging/router.ts";
 import type { PublishPrincipal } from "../principals/principal-events.ts";
@@ -31,6 +32,8 @@ export class TerminateService implements TerminatePort {
       publishPrincipal: PublishPrincipal;
       /** Chief of Staff spec §9.7: terminating withdraws the agent's open form requests in its transaction. */
       forms?: Pick<FormService, "withdrawFor">;
+      /** A held loop's notice leaves the Inbox when its agent ends: clients refetch. */
+      inbox?: Pick<InboxStore, "changedForHoldsOf">;
     },
   ) {}
 
@@ -119,6 +122,7 @@ export class TerminateService implements TerminatePort {
         rejectedFor = await this.d.store.terminateRows(tx, agentId, by?.id ?? null);
         // Spec §9.7 (U3): its open form requests are withdrawn, after the agent row locks (agents before requests).
         await this.d.forms?.withdrawFor(tx, agentId, by?.id ?? null);
+        await this.d.inbox?.changedForHoldsOf(tx, agentId);
         // The spawner gets no row about its own act (§9.1): it has the tool result.
         peerRows = await this.d.router.persistPeerEvents(
           tx,

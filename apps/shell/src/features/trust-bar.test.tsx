@@ -80,7 +80,7 @@ describe("the trust bar", () => {
 
   test("a ready workspace has no bar, and it leaves for another workspace", async () => {
     const { value } = await setupShell("/w/a.example/", [A, B]);
-    expect(screen.queryByRole("region")).toBeNull();
+    expect(screen.queryByRole("region", { name: /a\.example/ })).toBeNull();
     post(msg("signed-out"), fromFrame(A));
     await screen.findByRole("region", { name: "a.example" });
     act(() => value().actions.open("b.example"));

@@ -4,7 +4,12 @@ import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { PageBody, PageHeader } from "@/components/page-header";
-import { chatRefOf, inboxQueryOptions, useLoadedItem } from "@/features/inbox/api";
+import {
+  chatRefOf,
+  inboxItemOptions,
+  inboxQueryOptions,
+  useLoadedItem,
+} from "@/features/inbox/api";
 import { InboxList } from "@/features/inbox/inbox-list";
 import { InboxPane } from "@/features/inbox/inbox-pane";
 import {
@@ -81,6 +86,14 @@ function InboxPage() {
   const chatRef = wide ? chatRefOf(itemId) : undefined;
   const item = useLoadedItem(chatRef === undefined ? itemId : undefined);
   const selectedChat = useSelectedChat(chatRef);
+  // The list keeps the selected item as a row once a refetch drops it: the loaded row, else what the pane fetched
+  // (read from the cache, never fetched here, so the pane's request is the only one).
+  const cachedItem = useQuery({
+    ...inboxItemOptions(itemId ?? ""),
+    enabled: false,
+  }).data;
+  const selectedItem =
+    chatRef === undefined && itemId !== undefined ? (item ?? cachedItem) : undefined;
 
   // A j/k sweep replace-selects; only a deliberate open (a click, Enter, Space, a deep link, the palette) lets the pane
   // take focus. How the entry was reached lives in its own history state, so Back, Forward and a jump from elsewhere
@@ -128,6 +141,7 @@ function InboxPage() {
                 view={view}
                 selectedId={itemId}
                 selectedChat={selectedChat}
+                selectedItem={selectedItem}
                 onSelect={onSelect}
               />
             </div>

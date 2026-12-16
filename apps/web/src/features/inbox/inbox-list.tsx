@@ -85,6 +85,7 @@ export function InboxList({
   view = "live",
   selectedId,
   selectedChat,
+  selectedItem,
   onSelect,
 }: {
   /** "live" hides read items; "all" is Show read. */
@@ -92,6 +93,8 @@ export function InboxList({
   selectedId?: string;
   /** The selected chat when it has nothing unread (a reload, Back): a read row that keeps its place. */
   selectedChat?: ChatRow | undefined;
+  /** The selected item when the list doesn't have it (a deep link, or a refetch dropped it): a read row. */
+  selectedItem?: InboxItem | undefined;
   onSelect?: (id: string, replace: boolean) => void;
 }) {
   const q = useInbox(view);
@@ -115,13 +118,36 @@ export function InboxList({
   if (inList) lastSelected.current = inList;
   else if (lastSelected.current?.agent.ref !== selectedRef) lastSelected.current = undefined;
 
+  // The same for the selected item (designer B2): the last row seen, else the one the route has, shown read in its
+  // own time slot, so reading it (which drops it from the live list) never takes it away while it is open.
+  const itemInList =
+    selectedId && !selectedRef ? items.find((i) => i.id === selectedId) : undefined;
+  const lastSelectedItem = useRef<InboxItem>(undefined);
+  if (itemInList) lastSelectedItem.current = itemInList;
+  else if (lastSelectedItem.current?.id !== selectedId) lastSelectedItem.current = undefined;
+
   const live = useMemo(() => {
     const shown = [...chats];
     const fallback = lastSelected.current ?? selectedChat;
     if (selectedRef && !inList && fallback?.agent.ref === selectedRef)
       shown.push({ ...fallback, unread: 0 });
-    return interleave(shown, items, q.hasNextPage);
-  }, [chats, items, q.hasNextPage, selectedRef, inList, selectedChat]);
+    const itemFallback = lastSelectedItem.current ?? selectedItem;
+    const withItem =
+      selectedId && !selectedRef && !itemInList && itemFallback?.id === selectedId
+        ? [...items, { ...itemFallback, read: true }]
+        : items;
+    return interleave(shown, withItem, q.hasNextPage);
+  }, [
+    chats,
+    items,
+    q.hasNextPage,
+    selectedRef,
+    inList,
+    selectedChat,
+    selectedId,
+    itemInList,
+    selectedItem,
+  ]);
   const held = useHeldList(live, rowKey, asRead, selectedId);
   const rows = held.rows;
 

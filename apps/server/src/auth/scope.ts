@@ -15,6 +15,8 @@ export const PUBLIC_ROUTES: readonly { url: string; methods: readonly string[] }
   { url: "/api/auth/sign-up-state", methods: ["GET"] },
   /** Shell discovery (spec §5.2): public, any origin; everything in it is public anyway. */
   { url: "/api/shell", methods: ["GET"] },
+  /** Claiming an add code (spec §5.3): the code is the credential; CORS only for the allowed apps (`http/cors.ts`). */
+  { url: "/api/shell/claim", methods: ["POST"] },
   /** The team icon (spec §4.4): the favicon and the hash URLs, public like the name beside them. */
   { url: "/api/team/icon.png", methods: ["GET"] },
   { url: "/api/team/icon/:file", methods: ["GET"] },

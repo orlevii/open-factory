@@ -70,6 +70,7 @@ export const shellClaimResponseSchema = z.object({
   token: z.string(),
   user: z.object({ name: z.string(), email: z.string() }),
 });
+export type ShellClaimResponse = z.infer<typeof shellClaimResponseSchema>;
 
 // ---- postMessage ----
 

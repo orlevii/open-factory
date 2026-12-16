@@ -39,6 +39,7 @@ test("an allowed app's preflight to a contract route is answered", async () => {
 test("a preflight to a contract route with an id or a query is answered", async () => {
   t = await makeTestApp();
   for (const url of [
+    "/api/shell/claim",
     "/api/push/subscriptions/abc",
     "/api/inbox/123/read",
     "/api/auth/sign-out",
@@ -65,6 +66,7 @@ test("a non-contract route gives an allowed app no CORS grant", async () => {
   for (const url of [
     "/api/agents",
     "/api/shell",
+    "/api/shell/codes",
     "/api/auth/sign-in/email",
     "/api/inbox/a/b/read",
     "/api/push/subscriptions/",

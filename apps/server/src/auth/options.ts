@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { EMAIL_MAX, MSG, USER_NAME_MAX } from "@brownie/shared";
 import { APIError, type BetterAuthOptions } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
-import { bearer } from "better-auth/plugins";
+import { bearer, oneTimeToken } from "better-auth/plugins";
 
 export interface AuthOptionParams {
   secret: string;
@@ -44,6 +44,13 @@ export function inputLengthError(
   return null;
 }
 
+/**
+ * The one-time token plugin's own endpoints. Only our routes call them, server-side (`/api/shell/codes` and
+ * `/api/shell/claim`, spec §5.3): `verify` answers with the generating session (the browser tab's), which must never
+ * leave the server, so a client request to either is refused as if it didn't exist.
+ */
+const SERVER_ONLY_PATHS = new Set(["/one-time-token/generate", "/one-time-token/verify"]);
+
 function ownsIdentity(body: unknown): boolean {
   return Boolean(body && typeof body === "object" && ("name" in body || "handle" in body));
 }
@@ -74,7 +81,18 @@ export function authOptions(p: AuthOptionParams) {
         disabledAt: { type: "date", required: false, input: false },
       },
     },
-    plugins: [bearer()],
+    plugins: [
+      bearer(),
+      // The add code (spec §5.3, T8): 32 random bytes, hashed at rest, 2 minutes, single use. No cookie: the claim
+      // makes the device its own session.
+      oneTimeToken({
+        storeToken: "hashed",
+        expiresIn: 2,
+        generateToken: async () => randomBytes(32).toString("base64url"),
+        disableClientRequest: true,
+        disableSetSessionCookie: true,
+      }),
+    ],
     databaseHooks: {
       user: {
         create: {
@@ -106,6 +124,8 @@ export function authOptions(p: AuthOptionParams) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.request && SERVER_ONLY_PATHS.has(ctx.path))
+          throw new APIError("NOT_FOUND", { code: "not_found", message: "Not found." });
         // The name and handle belong to principals and are written only by PATCH /api/me, which tells the browsers.
         if (ctx.path === "/update-user" && ownsIdentity(ctx.body))
           throw new APIError("BAD_REQUEST", {

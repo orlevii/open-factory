@@ -1,16 +1,26 @@
 import { createRootRouteWithContext, Link, Outlet } from "@tanstack/react-router";
+import { FramesHost } from "~/frames/frames-host.tsx";
 import type { Store } from "~/lib/store.ts";
 
 export type RouterContext = { store: Store };
 
-// Routes are code-based, not file-based: three routes don't need the router plugin's generator
-// (a dependency and a generated file). PR3b adds `/w/$host/$` the same way.
+// Routes are code-based, not file-based: four routes don't need the router plugin's generator (a dependency and a
+// generated file). The frames live here, beside the outlet, so no route change ever remounts one.
 export const rootRoute = createRootRouteWithContext<RouterContext>()({
-  component: Outlet,
+  component: Root,
   notFoundComponent: NotFound,
 });
 
-function NotFound() {
+function Root() {
+  return (
+    <>
+      <Outlet />
+      <FramesHost />
+    </>
+  );
+}
+
+export function NotFound() {
   return (
     <main className="grid min-h-svh place-items-center px-4">
       <div className="max-w-[22rem] text-center">

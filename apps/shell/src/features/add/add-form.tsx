@@ -5,7 +5,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { ADD, failureView } from "~/copy.ts";
 import { type AddResult, runAddChecks } from "~/lib/add-checks.ts";
 import { discover } from "~/lib/discovery.ts";
-import { useStoreContext } from "~/workspaces/store-context.tsx";
+import { useWorkspaces } from "~/workspaces/provider.tsx";
 
 type Passed = Extract<AddResult, { ok: true }>;
 type Failed = Extract<AddResult, { ok: false }>;
@@ -15,7 +15,8 @@ const canHover = () =>
 
 /**
  * The address field and its ordered checks (design §4). Validates on submit only. A passed check calls
- * `onAdded`; storing the workspace and framing its sign-in is the caller's (PR3b).
+ * `onAdded`, which opens the workspace (stored once it signs in); the form stays busy until it settles, and a store
+ * that refuses it is the storage failure.
  */
 export function AddForm({
   initialServer,
@@ -23,29 +24,32 @@ export function AddForm({
   onCancel,
   onOpenExisting,
 }: {
-  /** `/add?server=<host>`: fills the field and runs the checks on load. */
+  /** `/add?server=<host>`: fills the field and stops at Continue; nothing runs before the click. */
   initialServer?: string | undefined;
-  onAdded: (result: Passed) => void;
+  onAdded: (result: Passed) => void | Promise<void>;
   /** Absent on first run. */
   onCancel?: () => void;
   /** "Open it": the workspace that is already added. */
   onOpenExisting: (host: string) => void;
 }) {
-  const { meta } = useStoreContext();
+  const { meta } = useWorkspaces();
   const [value, setValue] = useState(initialServer ?? "");
   const [checking, setChecking] = useState(false);
   const [failed, setFailed] = useState<Failed | null>(null);
   // Counts failures: keys the alert, so the same sentence twice is a new alert and is announced again.
   const [attempt, setAttempt] = useState(0);
   const [focusOnMount] = useState(canHover);
-  const started = useRef(false);
   // A ref, not state: two submits in one tick both see it.
   const inFlight = useRef(false);
-  // Whether a failure takes focus: yes after a click or Enter; on load only where the field autofocuses
-  // (a touch keyboard shouldn't pop up unasked).
+  // Whether a failure takes focus: yes, after a click or Enter (the checks only ever start from one).
   const focusOnFailure = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   const blockAction = useRef<HTMLElement>(null);
+
+  function fail(result: Failed) {
+    setFailed(result);
+    setAttempt((n) => n + 1);
+  }
 
   async function check(input: string, takeFocus: boolean) {
     if (inFlight.current) return;
@@ -59,11 +63,13 @@ export function AddForm({
         store: meta.store,
         dev: import.meta.env.DEV,
       });
-      if (result.ok) onAdded(result);
-      else {
-        setFailed(result);
-        setAttempt((n) => n + 1);
-      }
+      if (result.ok) {
+        try {
+          await onAdded(result);
+        } catch {
+          fail({ ok: false, failure: "storage", host: result.host, origin: result.origin });
+        }
+      } else fail(result);
     } finally {
       inFlight.current = false;
       setChecking(false);
@@ -75,14 +81,6 @@ export function AddForm({
     if (attempt === 0 || !focusOnFailure.current) return;
     (blockAction.current ?? field.current)?.focus();
   }, [attempt]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the checks run once, on load
-  useEffect(() => {
-    // Strict mode runs effects twice; the checks run once.
-    if (started.current || !initialServer) return;
-    started.current = true;
-    void check(initialServer, focusOnMount);
-  }, []);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -114,7 +112,7 @@ export function AddForm({
           placeholder={ADD.placeholder}
           value={value}
           readOnly={checking}
-          autoFocus={focusOnMount}
+          autoFocus={focusOnMount && !initialServer}
           onChange={(e) => setValue(e.target.value)}
         />
         {/* The note line shows the error; this announces it, once per failure. */}
@@ -212,6 +210,8 @@ export function AddForm({
         {/* aria-disabled, not disabled: a disabled button drops focus to the page. check() refuses the repeat. */}
         <Button
           type="submit"
+          // A link arrival waits here (fine pointer): one keypress or tap to go on.
+          autoFocus={focusOnMount && !!initialServer}
           aria-disabled={checking || undefined}
           aria-busy={checking || undefined}
         >

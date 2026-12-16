@@ -181,7 +181,7 @@
 - Produces:
   - `type AddFailure = "empty" | "invalid" | "not-https" | "local" | "offline" | "unreachable" | "not-brownie" | "not-allowed" | "too-old" | "needs-newer-app" | "exists"`.
   - `runAddChecks(input: string, deps: { discover: typeof discover; store: Pick<Store, "get">; dev: boolean }): Promise<{ ok: true; host: string; origin: string; info: Discovery; v: number } | { ok: false; failure: AddFailure; host?: string; suggestion?: string; serverVersion?: string }>`. The order is the design's §4.2 (1, 2, 3, 3b, 4, 5, 6, 7, 7b, 8) and it stops at the first failure.
-  - `<AddForm onAdded(result) />`: the design's field, note line, Continue/Checking… and the error blocks for checks 6, 7 and 7b with their actions. It validates on submit only. `/add?server=<host>` pre-fills and runs the checks on load.
+  - `<AddForm onAdded(result) />`: the design's field, note line, Continue/Checking… and the error blocks for checks 6, 7 and 7b with their actions. It validates on submit only. `/add?server=<host>` pre-fills the field and stops at Continue; nothing runs before the click.
   - Routes: `/` shows `<FirstRun>` when the store is empty, else redirects to `/w/<host of the lowest order>`. `/add`. The `/w/$host/$` route comes in PR3b.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -416,7 +416,7 @@
 **Files:** Modify `apps/shell/src/routes/add.tsx`, `apps/shell/src/workspaces/provider.tsx`. Test `apps/shell/src/features/add/claim.test.tsx`.
 
 **Interfaces:**
-- On `/add` load with `#code=<code>`: read the code, then immediately `history.replaceState(null, "", location.pathname + location.search)`. Run the checks for `?server=`. On success, `claimCode(origin, code)`. On 200, `add(result, token)`, open the workspace (the frame's `ready` gets `token`), and show the toast "Added <team name> · signed in as <user.name> (<user.email>)." (CPO, the T13 guard; the shell's sonner toaster). On `code_invalid`, add without a token (the frame shows its sign-in under the trust bar).
+- On `/add` load with `#code=<code>`: read the code, then immediately `history.replaceState(null, "", location.pathname + location.search)`, and keep it in memory. Nothing runs until Continue; then run the checks for `?server=`. On success, `claimCode(origin, code)`. On 200, `add(result, token)`, open the workspace (the frame's `ready` gets `token`), and show the toast "Added <team name> · signed in as <user.name> (<user.email>)." (CPO, the T13 guard; the shell's sonner toaster). On `code_invalid`, add without a token (the frame shows its sign-in under the trust bar).
 
 - [ ] **Step 1: Write the failing tests:**
   - "the code leaves the address bar before it is claimed": in the fake fetch for claim, assert `location.hash === ""`.
@@ -455,4 +455,18 @@ Each PR follows `.github/pull_request_template.md`, links the spec and this plan
 - **Browser check:** the shell under the production CSP with Trusted Types was loaded once in Chromium (no violations) against the built app; the full frame flow is PR3b's e2e.
 - **Alias workaround:** the `@/` alias into apps/web is a workaround until the `packages/ui` move (#438). The Biome allow-list is `ui/*`, `confirm-dialog`, `lib/utils`, `tokens.css`, `wordmark`, `brand-paths`, `form-field`, `field-note` (not `AuthCard`: it reads this server's team identity), and relative imports into apps/web are refused too.
 - **CI:** `scripts/build.mjs` now builds the shell, so CI's `pnpm build` runs `check-build`. The Cloudflare Pages project (deploy, DNS) is not part of this PR (tech lead, via Or).
-- **Manifest:** no icons yet (no binaries committed); the installed-app icon comes with the later PRs.
+- **Manifest:** no icons yet (no binaries committed); the installed-app icon comes with the later PRs (manifest icons → PR3c, R14).
+
+## Deferred from PR3b (shell frames)
+
+- **Popup token relay (R15):** a sign-in popup the shell opens (`open-popup`) has no opener (`about:blank`, `opener = null`, then the validated same-origin URL), so it can't navigate or post to the shell, and the shell does not relay a token from it. The frame-opened popup (opener = the frame) is the path that works. A relay through the shell lands with the first popup provider, with its own threat review.
+- **PR3d:** `#code=` arrival: strip the fragment at load, keep the code in memory, claim on Continue; an expired code falls back to the frame's sign-in.
+- **Router (D11):** TanStack Router stays, but workspace URLs are written through its history layer (`router.history.push/replace`), not `router.navigate`, which re-encodes the query (`%20` to `+`) and drops trailing slashes. The frame doesn't remount.
+- **PR3c:** the unreachable panel's "Remove…" action and the workspace icon in the trust bar come with the rail and its menu. The `open-switcher`, `open-notifications` and `key` messages are accepted and ignored until then.
+- **Frame reload race (residual):** the iframe `load` event ends a frame's boot, so after it nothing but the answer to the new document's `ready` (token, then shell-state) reaches that document. A cross-origin frame's navigation start can't be seen, though: a shell-state input that changes between an in-frame navigation's start and the new document's `load` can still post `shell-state` to it before its `ready`. And a `ready` with no document id is matched to a document by order (a `ready` after the loaded document's first counts as the next one's early `ready`), so a document that sends `ready` twice makes the next document's `load` keep its boot and skip the ready timeout.
+- **Auto-retry** runs only for the workspace on screen (the state panel's timer) until the rail (PR3c) shows the others' states.
+- **Unrenderable hosts in the LRU:** a too-old or needs-newer-app workspace takes a live (LRU) slot while it renders no frame, only its state panel.
+- **Persisting a signed-in add:** if the store refuses the write when a pending add signs in, the workspace stays usable in memory and nothing is shown.
+- **Dev addresses:** in a dev build, `localhost:3233` is refused as a local address and only `http://localhost:3233` is accepted.
+- **Browser e2e:** it isn't part of CI (no browser there); its onboarding, "stopped server" and workspace switch are stand-ins until the rail (PR3c) and a real stopped server exist.
+- **Trusted Types** can't be checked in the e2e (the dev headers don't require them and a production build won't add an http localhost server).

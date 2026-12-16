@@ -15,7 +15,6 @@ export const ADD = {
   useHttps: "Use https://host",
   openIt: "Open it",
   reloadToUpdate: "Reload to update",
-  passed: "Checks passed",
 } as const;
 
 export const FIRST_RUN = {
@@ -35,6 +34,44 @@ export const RELOAD = "Reload";
 export const SETUP_DOCS_URL = "https://usebrownie.co/docs";
 
 const openIn = (host: string) => `Open ${host}`;
+
+export const OPEN_OWN_TAB = "Open in its own tab";
+export const NOT_ALLOWED_HINT =
+  "An admin can allow web.usebrownie.co in the server's configuration.";
+const TOO_OLD_TITLE = "Update this server to use it in the app";
+
+/** The trust bar over a frame (design §4.3, §11). */
+export const TRUST_BAR = {
+  signingIn: (name: string) => `Signing in to ${name}`,
+  signedOut: (name: string) => `Signed out of ${name}`,
+  cancel: "Cancel",
+  waiting: "Waiting for the sign-in window…",
+  blocked: "Your browser blocked the sign-in window. Allow pop-ups for this app, then try again.",
+  tryAgain: "Try again",
+} as const;
+
+/** The states drawn over a workspace's frame area (design §6, §11). Each is a line, a second line and actions. */
+export const STATES = {
+  loading: "Loading…",
+  trying: "Trying…",
+  checkAgain: "Check again",
+  reload: "Reload",
+  unreachable: {
+    line: (name: string) => `Can't reach ${name}.`,
+    second: (host: string) => `${host} didn't answer. Your other workspaces aren't affected.`,
+  },
+  offline: { line: (name: string) => `Can't reach ${name}.`, second: "You're offline." },
+  tooOld: {
+    line: TOO_OLD_TITLE,
+    second: (name: string, version: string | undefined) =>
+      `${name} runs ${version === undefined ? "a version of Brownie older than this app supports" : `Brownie ${version}, which is older than this app supports`}. An admin can update it. Until then it works in its own tab.`,
+  },
+  notAllowed: {
+    line: (name: string) => `${name} doesn't allow this app`,
+    second: NOT_ALLOWED_HINT,
+  },
+  needsNewerApp: { line: "This server needs a newer app", second: "Reload to update the app." },
+} as const;
 
 /**
  * A failure is either a sentence for the note line, or a block (checks 6, 7, 7b) with an action. A browser can't
@@ -84,14 +121,14 @@ export function failureView(f: {
     case "not-allowed":
       return {
         kind: "block",
-        text: `${host} doesn't allow this app. An admin can allow web.usebrownie.co in the server's configuration.`,
+        text: `${host} doesn't allow this app. ${NOT_ALLOWED_HINT}`,
         action: { kind: "link", label: openIn(host) },
       };
     case "too-old":
       return {
         kind: "block",
-        text: `Update this server to use it in the app. ${host} runs Brownie ${f.serverVersion}, older than this app supports.`,
-        action: { kind: "link", label: "Open in its own tab" },
+        text: `${TOO_OLD_TITLE}. ${host} runs Brownie ${f.serverVersion}, older than this app supports.`,
+        action: { kind: "link", label: OPEN_OWN_TAB },
       };
     case "needs-newer-app":
       return {

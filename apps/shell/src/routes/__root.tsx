@@ -1,4 +1,5 @@
 import { createRootRouteWithContext, Link, Outlet } from "@tanstack/react-router";
+import { Layout } from "~/chrome/layout.tsx";
 import { FramesHost } from "~/frames/frames-host.tsx";
 import type { Store } from "~/lib/store.ts";
 
@@ -13,10 +14,10 @@ export const rootRoute = createRootRouteWithContext<RouterContext>()({
 
 function Root() {
   return (
-    <>
+    <Layout>
       <Outlet />
       <FramesHost />
-    </>
+    </Layout>
   );
 }
 

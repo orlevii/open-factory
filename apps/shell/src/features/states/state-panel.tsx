@@ -1,9 +1,11 @@
+import { MoreHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { AdaptiveMenuTrigger } from "@/components/ui/adaptive-menu";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { ADD, OPEN_OWN_TAB, STATES } from "~/copy.ts";
+import { WorkspaceMenu } from "~/chrome/workspace-menu.tsx";
+import { ADD, OPEN_OWN_TAB, RAIL, STATES } from "~/copy.ts";
 import { findWorkspace, useWorkspaces } from "~/workspaces/provider.tsx";
-import { useAutoRetry } from "./retry.ts";
 
 const subscribeOnline = (onChange: () => void) => {
   window.addEventListener("online", onChange);
@@ -49,7 +51,6 @@ export function StatePanel() {
   const status = host === null ? undefined : state.status[host];
   const online = useSyncExternalStore(subscribeOnline, isOnline, () => true);
   const [trying, setTrying] = useState(false);
-  useAutoRetry(host);
 
   // A stored contract range says "too old" without the server's version: ask once, for the panel to name it.
   const needsVersion =
@@ -120,6 +121,14 @@ export function StatePanel() {
             )}
           </Button>
           {ownTab(false)}
+          {/* The same menu as the rail's; a pending add has none (nothing is stored to remove). */}
+          <WorkspaceMenu host={host}>
+            <AdaptiveMenuTrigger asChild>
+              <Button type="button" variant="outline" size="icon" aria-label={RAIL.moreActions}>
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
+            </AdaptiveMenuTrigger>
+          </WorkspaceMenu>
         </Panel>
       );
     case "too-old":

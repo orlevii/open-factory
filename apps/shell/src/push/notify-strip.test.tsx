@@ -86,7 +86,7 @@ describe("the notify strip", () => {
     expect(browser.log[0]).toBe("subscribe a.example");
     await waitFor(() => expect(screen.queryByText(ask())).toBeNull());
     expect((await store.app()).notifyDevice).toBe(true);
-    expect(value().state.device).toBe("on");
+    await waitFor(() => expect(value().state.device).toBe("on"));
   });
 
   test("a refused prompt ends the strip, and the frame is told blocked", async () => {
@@ -95,7 +95,7 @@ describe("the notify strip", () => {
     signIn();
     await userEvent.setup().click(await screen.findByRole("button", { name: "Turn on" }));
     await waitFor(() => expect(screen.queryByText(ask())).toBeNull());
-    expect(value().state.device).toBe("blocked");
+    await waitFor(() => expect(value().state.device).toBe("blocked"));
   });
 
   test("Not now hides it 14 days, and the second time for good", async () => {

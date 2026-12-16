@@ -67,12 +67,12 @@ const UNDERLINE =
 /** The live list is empty but read items are hidden: say so, and offer them (focus lands on the toggle). */
 function CaughtUp() {
   return (
-    <>
-      <EmptyState inRows text="You're all caught up." />
-      <EmptyState
-        inRows
-        text={
-          <>
+    <EmptyState
+      inRows
+      text={
+        <span className="leading-[1.125rem]">
+          <span className="block">You're all caught up.</span>
+          <span className="block">
             Read items are hidden.{" "}
             <Link
               to="/inbox"
@@ -85,10 +85,10 @@ function CaughtUp() {
             >
               Show read
             </Link>
-          </>
-        }
-      />
-    </>
+          </span>
+        </span>
+      }
+    />
   );
 }
 

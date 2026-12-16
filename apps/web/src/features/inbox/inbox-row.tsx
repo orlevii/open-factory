@@ -42,13 +42,23 @@ function Sender({ item }: { item: InboxItem }) {
         <SystemMark className="size-4" />
         <span className="shrink-0">Brownie</span>
         {about && (
-          <span className="min-w-0 truncate text-muted-foreground">
-            about{" "}
-            {item.deleted && typeof item.about === "string" ? (
-              <DeletedName name={item.about} />
-            ) : (
-              <span className="font-mono">{about}</span>
-            )}
+          // Gives way before the state word and the time: the handle truncates (down to `@b…`), then the whole
+          // "about @x" wraps onto a clipped second line and vanishes. The zero-width spacer forces that wrap.
+          <span
+            aria-hidden="true"
+            className="flex h-[1.125rem] min-w-0 flex-wrap overflow-hidden text-muted-foreground"
+          >
+            <span className="h-[1.125rem] w-0" />
+            <span className="flex min-w-0 max-w-max flex-[1_1_4.5rem] gap-1">
+              <span className="shrink-0">about</span>{" "}
+              {item.deleted && typeof item.about === "string" ? (
+                <span className="min-w-0 truncate">
+                  <DeletedName name={item.about} />
+                </span>
+              ) : (
+                <span className="min-w-0 truncate font-mono">{about}</span>
+              )}
+            </span>
           </span>
         )}
       </>
@@ -91,7 +101,7 @@ function SenderLine({ item }: { item: InboxItem }) {
       <Sender item={item} />
       {item.loopHold && (
         <span data-waiting={waiting} className={`shrink-0 font-normal ${stateTone}`}>
-          {item.loopHold.resumedAt ? "Resumed" : "Held"}
+          · {item.loopHold.resumedAt ? "Resumed" : "Held"}
         </span>
       )}
       {item.handoff && (
@@ -130,7 +140,7 @@ function ContextLine({
   if (item.form)
     return (
       <span
-        className={`min-w-0 truncate ${item.form.state === "open" ? "text-foreground" : "text-muted-foreground"}`}
+        className={`min-w-0 truncate text-[0.8125rem] leading-[1.125rem] ${item.form.state === "open" ? "text-foreground" : "text-muted-foreground"}`}
       >
         {formLine(item.form, new Date(now))}
       </span>

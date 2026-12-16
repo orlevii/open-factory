@@ -112,7 +112,7 @@ test("a request row without waiting renders its state word in the resolved varia
 
 test("a waiting loop hold row's Held word is in the waiting variant", async () => {
   const r = await readRow({ ...item(null), waiting: true });
-  expect(within(r).getByText("Held")).toHaveAttribute("data-waiting", "true");
+  expect(within(r).getByText("· Held")).toHaveAttribute("data-waiting", "true");
 });
 
 test("a read, held loop row's accessible name says held right after its sender", async () => {

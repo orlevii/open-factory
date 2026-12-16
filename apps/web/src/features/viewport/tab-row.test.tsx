@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { endAnimation } from "@/test/end-animation";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { Viewport } from "./index";
-import { lastWs, stubViewportGlobals } from "./testing/fake-ws";
+import { lastWs, minted, stubViewportGlobals } from "./testing/fake-ws";
 
 const agent = { ref: "agent-1", name: "Dev" };
 const me = { ref: "me", name: "Or Levi" };
@@ -19,7 +19,7 @@ const tab = (id: string, o: Partial<Tab> = {}): Tab => ({
   ...o,
 });
 
-function setup() {
+async function setup() {
   const view = render(
     <TooltipProvider>
       <Viewport.Provider agent={agent} available browserView>
@@ -31,6 +31,7 @@ function setup() {
       </Viewport.Provider>
     </TooltipProvider>,
   );
+  await minted();
   act(() => lastWs().open());
   serve({ type: "browser", state: "awake" });
   return view;
@@ -58,8 +59,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("viewers see the tabs as a list with the active one current, and no buttons", () => {
-  setup();
+test("viewers see the tabs as a list with the active one current, and no buttons", async () => {
+  await setup();
   showTabs([tab("a"), tab("b"), tab("c")], "b");
   const items = within(tabList()).getAllByRole("listitem");
   expect(items.map((li) => li.textContent)).toEqual(["Tab a", "Tab b", "Tab c"]);
@@ -68,7 +69,7 @@ test("viewers see the tabs as a list with the active one current, and no buttons
 });
 
 test("the driver's tabs are one Tab stop: arrows move, Enter activates, Delete closes", async () => {
-  setup();
+  await setup();
   drive();
   showTabs([tab("a"), tab("b"), tab("c")], "b");
   // A granted takeover focuses the frame, where Tab goes to the page: start from the document.
@@ -94,7 +95,7 @@ test("the driver's tabs are one Tab stop: arrows move, Enter activates, Delete c
 });
 
 test("a tab's close button closes it; the only tab has none", async () => {
-  setup();
+  await setup();
   drive();
   showTabs([tab("a"), tab("b")]);
   const close = within(tabList()).getByRole("button", { name: "Close tab: Tab b" });
@@ -109,8 +110,8 @@ test("a tab's close button closes it; the only tab has none", async () => {
   expect(sent()).toEqual([{ type: "tab_close", id: "b" }]);
 });
 
-test("while the pointer is over the row a new tab never moves the others; the order applies when it leaves", () => {
-  setup();
+test("while the pointer is over the row a new tab never moves the others; the order applies when it leaves", async () => {
+  await setup();
   drive();
   showTabs([tab("a"), tab("b"), tab("c")]);
   fireEvent.pointerEnter(tabList());
@@ -123,8 +124,8 @@ test("while the pointer is over the row a new tab never moves the others; the or
   expect(tabNames()).toEqual(["Tab a", "Tab x", "Tab c"]);
 });
 
-test("while the row is frozen the tabs keep their widths, so a new tab never shrinks them", () => {
-  setup();
+test("while the row is frozen the tabs keep their widths, so a new tab never shrinks them", async () => {
+  await setup();
   drive();
   showTabs([tab("a"), tab("b")]);
   // jsdom has no layout: each slot measures 150px wide.
@@ -146,8 +147,8 @@ test("while the row is frozen the tabs keep their widths, so a new tab never shr
   expect(flex()).toEqual(["", ""]);
 });
 
-test("the focused tab closes: focus moves to its neighbour", () => {
-  setup();
+test("the focused tab closes: focus moves to its neighbour", async () => {
+  await setup();
   drive();
   showTabs([tab("a"), tab("b"), tab("c")], "a");
   act(() => within(tabList()).getByRole("button", { name: "Tab b" }).focus());
@@ -155,8 +156,8 @@ test("the focused tab closes: focus moves to its neighbour", () => {
   expect(within(tabList()).getByRole("button", { name: "Tab c" })).toHaveFocus();
 });
 
-test("the focus freeze can't stick: every tab gone while one had focus, the next tabs show as they are", () => {
-  setup();
+test("the focus freeze can't stick: every tab gone while one had focus, the next tabs show as they are", async () => {
+  await setup();
   drive();
   showTabs([tab("a"), tab("b")], "a");
   act(() => within(tabList()).getByRole("button", { name: "Tab a" }).focus());
@@ -167,8 +168,8 @@ test("the focus freeze can't stick: every tab gone while one had focus, the next
   expect(tabList().querySelectorAll("li")).toHaveLength(2);
 });
 
-test("the active marker moves at once while the row is frozen", () => {
-  setup();
+test("the active marker moves at once while the row is frozen", async () => {
+  await setup();
   showTabs([tab("a"), tab("b")], "a");
   fireEvent.pointerEnter(tabList());
   showTabs([tab("a"), tab("b")], "b");
@@ -183,14 +184,14 @@ test.each([
     t: tab("a", { url: "about:blank", title: "" }),
     text: "New tab",
   },
-])("$name", ({ t, text }) => {
-  setup();
+])("$name", async ({ t, text }) => {
+  await setup();
   showTabs([t]);
   expect(within(tabList()).getByRole("listitem")).toHaveTextContent(text);
 });
 
-test("more than 50 tabs end with '+N more' as text, not a button", () => {
-  setup();
+test("more than 50 tabs end with '+N more' as text, not a button", async () => {
+  await setup();
   drive();
   const fifty = Array.from({ length: 50 }, (_, i) => tab(`t${i}`));
   showTabs(fifty, "t0", 7);
@@ -200,8 +201,8 @@ test("more than 50 tabs end with '+N more' as text, not a button", () => {
   expect(within(tabList()).queryByRole("button", { name: /more/ })).toBeNull();
 });
 
-test("a title with RLO renders inside a bidi isolate and the host is shown as xn--", () => {
-  setup();
+test("a title with RLO renders inside a bidi isolate and the host is shown as xn--", async () => {
+  await setup();
   showTabs([tab("a", { url: "https://shop.bücher.de/a", title: "Sign in‮gnp.exe" })]);
   const title = within(tabList()).getByText("Sign in⟨U+202E⟩gnp.exe");
   expect(title.closest("bdi")).not.toBeNull();
@@ -211,7 +212,7 @@ test("a title with RLO renders inside a bidi isolate and the host is shown as xn
 });
 
 test("the tab's tooltip is the title, then the host on its own line, with no dot", async () => {
-  setup();
+  await setup();
   drive();
   showTabs([tab("a", { title: "A very long page title" }), tab("b")], "b");
   act(() => (document.activeElement as HTMLElement).blur());
@@ -227,7 +228,7 @@ test("the tab's tooltip is the title, then the host on its own line, with no dot
 });
 
 test("keyboard focus adds a third tooltip line: Del closes the tab", async () => {
-  setup();
+  await setup();
   drive();
   showTabs([tab("a", { title: "First" }), tab("b")], "a");
   act(() => (document.activeElement as HTMLElement).blur());
@@ -236,8 +237,8 @@ test("keyboard focus adds a third tooltip line: Del closes the tab", async () =>
   expect(tip).toHaveTextContent("Firstexample.comDelcloses the tab");
 });
 
-test("every driver tab button announces the Delete shortcut; the × stays out of the tab order", () => {
-  setup();
+test("every driver tab button announces the Delete shortcut; the × stays out of the tab order", async () => {
+  await setup();
   drive();
   showTabs([tab("a"), tab("b")], "a");
   for (const b of within(tabList()).getAllByRole("button", { name: /^Tab / }))
@@ -250,7 +251,7 @@ test("every driver tab button announces the Delete shortcut; the × stays out of
 
 test("on a phone the driver's '3 tabs' opens the Tabs drawer: a row activates and closes it, × keeps it open", async () => {
   fakeMatchMedia.install(true);
-  setup();
+  await setup();
   drive();
   showTabs([tab("a"), tab("b"), tab("c")], "a");
   expect(screen.queryByRole("list", { name: "Dev's tabs" })).toBeNull();
@@ -273,7 +274,7 @@ test("on a phone the driver's '3 tabs' opens the Tabs drawer: a row activates an
 
 test("on a phone the drawer's only tab has no ×", async () => {
   fakeMatchMedia.install(true);
-  setup();
+  await setup();
   drive();
   showTabs([tab("a"), tab("b")], "a");
   await userEvent.click(screen.getByRole("button", { name: "2 tabs" }));
@@ -282,9 +283,9 @@ test("on a phone the drawer's only tab has no ×", async () => {
   expect(within(drawer).queryByRole("button", { name: /^Close tab/ })).toBeNull();
 });
 
-test("on a phone a viewer's tab count is text, and one tab shows no count", () => {
+test("on a phone a viewer's tab count is text, and one tab shows no count", async () => {
   fakeMatchMedia.install(true);
-  setup();
+  await setup();
   showTabs([tab("a"), tab("b"), tab("c")]);
   expect(screen.getByText("3 tabs")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "3 tabs" })).toBeNull();
@@ -294,7 +295,7 @@ test("on a phone a viewer's tab count is text, and one tab shows no count", () =
 
 test("on a phone the drawer ends with '+N more', and the count includes them", async () => {
   fakeMatchMedia.install(true);
-  setup();
+  await setup();
   drive();
   showTabs([tab("a"), tab("b")], "a", 7);
   await userEvent.click(screen.getByRole("button", { name: "9 tabs" }));
@@ -304,7 +305,7 @@ test("on a phone the drawer ends with '+N more', and the count includes them", a
 
 test("on a phone the drawer's list is frozen while the pointer is over it", async () => {
   fakeMatchMedia.install(true);
-  setup();
+  await setup();
   drive();
   showTabs([tab("a"), tab("b")], "a");
   await userEvent.click(screen.getByRole("button", { name: "2 tabs" }));

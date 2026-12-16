@@ -83,7 +83,8 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
   /**
    * U2 §15.3: the profile's `avatar.svg`, served from the handle the symlink checks ran on (`readAvatar`). The path
    * comes from the index entry, never the URL; anything absent, rejected or over 256 KB is 404. The SVG is locked down:
-   * no sniffing, and a CSP that forbids scripts and fetches and sandboxes it even when opened directly.
+   * no sniffing, and a CSP that forbids scripts and fetches and sandboxes it even when opened directly. It's loaded by
+   * signed link (spec §4.6), whose URL changes at every mint: a short private cache, never `immutable`.
    */
   app.get("/api/profiles/:name/avatar.svg", { schema: { params } }, async (req, reply) => {
     const row = await app.profiles.scanOne(req.params.name);
@@ -96,7 +97,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         "Content-Security-Policy",
         "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'",
       )
-      .header("Cache-Control", "private, max-age=31536000, immutable")
+      .header("Cache-Control", "private, max-age=60")
       .header("ETag", `"${avatar.version}"`)
       .send(avatar.body);
   });

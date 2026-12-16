@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { closeSheet } from "@/features/sheets/sheet-store";
 import { Viewport } from "@/features/viewport";
-import { lastWs, stubViewportGlobals } from "@/features/viewport/testing/fake-ws";
+import { lastWs, minted, stubViewportGlobals } from "@/features/viewport/testing/fake-ws";
 import { useShortcut } from "@/lib/shortcuts";
 import type { WsOptions } from "@/lib/ws";
 import { credential } from "@/test/agent-screens-fixtures";
@@ -242,7 +242,7 @@ test("? does not toggle the sheet behind another modal", async () => {
 });
 
 /** A Browser view frame beside the shell: watched, or driven by this window. */
-function remoteFrame(you: "viewer" | "driver") {
+async function remoteFrame(you: "viewer" | "driver") {
   stubViewportGlobals();
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -251,6 +251,7 @@ function remoteFrame(you: "viewer" | "driver") {
       </Viewport.Provider>
     </QueryClientProvider>,
   );
+  await minted();
   act(() => lastWs().open());
   const driver = { ref: "me", name: "Alice", since: new Date().toISOString() };
   act(() =>
@@ -274,7 +275,7 @@ test.each(["viewer", "driver"] as const)(
   async (you) => {
     const { router } = await shell();
     try {
-      const frame = remoteFrame(you);
+      const frame = await remoteFrame(you);
       fireEvent.keyDown(frame, { key: "?", shiftKey: true });
       fireEvent.keyDown(frame, { key: "g" });
       fireEvent.keyDown(frame, { key: "t" });
@@ -292,7 +293,7 @@ test.each(["viewer", "driver"] as const)(
 test("⌘K from the driven frame still opens the palette", async () => {
   await shell();
   try {
-    const frame = remoteFrame("driver");
+    const frame = await remoteFrame("driver");
     fireEvent.keyDown(frame, { key: "k", ctrlKey: true });
     expect(await screen.findByRole("dialog", { name: "Search" })).toBeInTheDocument();
     expect(lastWs().sent.filter((m) => m.type === "key")).toEqual([]);

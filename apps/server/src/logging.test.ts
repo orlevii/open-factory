@@ -1,7 +1,10 @@
+import { schema } from "@brownie/db";
+import { eq } from "drizzle-orm";
 import Fastify from "fastify";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { ev, FakeDriver } from "./agents/testing/fake-driver.ts";
 import { loggerOptions } from "./app.ts";
+import { signLink } from "./auth/signed-link.ts";
 import { makeTestApp, TEST_ORIGIN } from "./test/helpers.ts";
 
 // Spec 11.1: credential values and secret values never reach the log output.
@@ -37,6 +40,38 @@ afterAll(async () => {
 test("the capture is live: an unredacted field does show up", () => {
   t.app.log.info({ marker: "visible-marker" }, "probe");
   expect(out()).toContain("visible-marker");
+});
+
+test("a signed link's sig never reaches the log", async () => {
+  // Spec §4.6 (T7): a link is a bearer credential for its life; the request line keeps its path, not its sig.
+  const me = (await t.app.inject({ method: "GET", url: "/api/me", headers: { cookie } })).json();
+  const [row] = await t.db
+    .select({ id: schema.sessions.id })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.userId, me.id));
+  if (!row) throw new Error("no session row");
+  const link = (path: string, sessionId = row.id) =>
+    signLink(t.config.secretKey, {
+      userId: me.id,
+      sessionId,
+      path,
+      upgrade: false,
+      now: Date.now(),
+    });
+  const sigOf = (url: string) => new URL(url, "http://x").searchParams.get("sig") ?? "";
+  const cases = [
+    { url: link("/api/me?probe=served"), status: 200 },
+    { url: link("/api/me?probe=refused", "no-such-session"), status: 401 },
+    { url: link("/api/no-such-route?probe=missing"), status: 404 },
+  ];
+  for (const c of cases) {
+    const res = await t.app.inject({ method: "GET", url: c.url });
+    expect(res.statusCode).toBe(c.status);
+  }
+  const text = out();
+  for (const probe of ["served", "refused", "missing"]) expect(text).toContain(`probe=${probe}`);
+  expect(text).toContain("sig=[redacted]");
+  for (const c of cases) expect(text).not.toContain(sigOf(c.url));
 });
 
 test("a failing answer request's log line doesn't contain the secret value", async () => {

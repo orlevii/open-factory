@@ -1,4 +1,5 @@
 import { type ClientMessage, type ServerMessage, serverMessageSchema } from "@brownie/shared";
+import { signedSocketUrl } from "./signed-url";
 
 export type WsStatus = "connecting" | "open" | "closed";
 
@@ -10,7 +11,9 @@ export interface WsOptions {
   onOpen?(): void;
   /** Called on every status transition (and once with the initial "connecting"). */
   onStatus?(s: WsStatus): void;
-  url?: string;
+  /** The socket's URL, or how to get one for each connect attempt. By default a fresh signed `/api/ws` link per
+   *  attempt (spec §4.6: the cookie is third-party inside the shell's frame). */
+  url?: string | (() => Promise<string>);
   WebSocketImpl?: typeof WebSocket;
 }
 
@@ -27,8 +30,7 @@ const MAX_DELAY_MS = 30_000;
  *  in browsers (close 1006), so every close re-checks the session. */
 export function connectWs(opts: WsOptions): WsConnection {
   const Impl = opts.WebSocketImpl ?? WebSocket;
-  const url =
-    opts.url ?? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ws`;
+  const url = opts.url ?? (() => signedSocketUrl("/api/ws"));
   let attempt = 0;
   let stopped = false;
   let state: WsStatus | undefined;
@@ -42,9 +44,33 @@ export function connectWs(opts: WsOptions): WsConnection {
     opts.onStatus?.(next);
   };
 
-  const open = () => {
+  /** After a close or a failed mint: stop if signed out, else try again after the backoff. */
+  const retry = async () => {
+    const authed = await opts.hasSession().catch(() => true); // network error: keep retrying
+    if (stopped) return;
+    if (!authed) {
+      stopped = true;
+      opts.onUnauthenticated();
+      return;
+    }
+    const delay = Math.min(MAX_DELAY_MS, 500 * 2 ** attempt++) * (0.5 + Math.random() / 2);
+    timer = setTimeout(open, delay);
+  };
+
+  const open = async () => {
     setState("connecting");
-    const socket = new Impl(url);
+    let target: string;
+    try {
+      target = typeof url === "string" ? url : await url();
+    } catch {
+      // No link (a 401 from the mint, or the network): the same as a refused socket.
+      if (stopped) return;
+      setState("closed");
+      await retry();
+      return;
+    }
+    if (stopped) return; // closed while the link was minted
+    const socket = new Impl(target);
     ws = socket;
     socket.onopen = () => {
       attempt = 0;
@@ -66,18 +92,10 @@ export function connectWs(opts: WsOptions): WsConnection {
       isOpen = false;
       if (stopped) return;
       setState("closed");
-      const authed = await opts.hasSession().catch(() => true); // network error: keep retrying
-      if (stopped) return;
-      if (!authed) {
-        stopped = true;
-        opts.onUnauthenticated();
-        return;
-      }
-      const delay = Math.min(MAX_DELAY_MS, 500 * 2 ** attempt++) * (0.5 + Math.random() / 2);
-      timer = setTimeout(open, delay);
+      await retry();
     };
   };
-  open();
+  void open();
   return {
     close() {
       stopped = true;

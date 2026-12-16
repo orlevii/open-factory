@@ -24,7 +24,7 @@ export function skillRoot(group: string, name: string, pinned: boolean): FileRoo
     label: name,
     list: (path) => apiFetch(`${base}/list?path=${apiPath(path)}`, { schema: folderListingSchema }),
     open: (path) => apiFetch(`${base}/file?path=${apiPath(path)}`, { schema: openFileSchema }),
-    rawUrl: (path, download = false) =>
+    rawPath: (path, download = false) =>
       `${base}/raw?path=${apiPath(path)}${download ? "&download=1" : ""}`,
     href: (path) => skillHref(group, name, path),
     pinned,

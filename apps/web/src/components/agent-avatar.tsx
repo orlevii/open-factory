@@ -2,6 +2,7 @@ import type { AgentStatus } from "@brownie/shared";
 import { CircleAlert } from "lucide-react";
 import { type CSSProperties, memo, useState } from "react";
 import { useAvatarSeed } from "@/features/agents/use-agent-index";
+import { useSignedUrl } from "@/lib/signed-url";
 import { type BotParts, botParts } from "../lib/brownie-bot";
 import { WorkingEyes } from "./working-eyes";
 
@@ -234,9 +235,11 @@ export const AgentAvatar = memo(function AgentAvatar({
   // A session's face is its parent's: every site that draws one (header, chips, mentions, rows) gets it from here. The
   // image keeps the session's own URL: the server serves the parent's file there, after checking the session.
   const seed = useAvatarSeed(agentRef, parentRef);
-  const src = avatarVersion
+  const path = avatarVersion
     ? `/api/agents/${encodeURIComponent(agentRef)}/avatar.svg?v=${encodeURIComponent(avatarVersion)}`
     : null;
+  // The image is loaded by the browser itself, so it carries a signed link (the face shows until it is minted).
+  const src = useSignedUrl(path);
   const badge = status && MARKED.has(status) ? badgeFor(status, size) : null;
   return (
     <span
@@ -254,7 +257,7 @@ export const AgentAvatar = memo(function AgentAvatar({
         }
       >
         <BotSvg agentRef={seed} color={color} size={size} />
-        {src ? <OverrideImg key={src} src={src} /> : null}
+        {path && src ? <OverrideImg key={path} src={src} /> : null}
       </span>
       {status && badge ? (
         <span
@@ -268,7 +271,7 @@ export const AgentAvatar = memo(function AgentAvatar({
   );
 });
 
-/** Keyed on `src` by the parent, so a new version starts with `failed` reset. */
+/** Keyed on the unsigned path by the parent, so a new version starts with `failed` reset. */
 function OverrideImg({ src }: { src: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;

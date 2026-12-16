@@ -6,7 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { type Session, sessionQueryOptions } from "@/lib/session";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { Viewport } from "./index";
-import { lastWs, stubViewportGlobals } from "./testing/fake-ws";
+import { lastWs, minted, stubViewportGlobals } from "./testing/fake-ws";
 import { ANDROID_UA, fakeVirtualKeyboard, fakeVisualViewport, userAgent } from "./testing/phone";
 
 const agent = { ref: "agent-1", name: "Dev" };
@@ -14,7 +14,7 @@ const me = { ref: "me", name: "Or Levi" };
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 /** The strip and the frame on a touch screen; `dropFrame` unmounts the frame (the provider stays). */
-function setup() {
+async function setup() {
   fakeMatchMedia.install(false, { coarse: true });
   const qc = new QueryClient();
   const session: Session = {
@@ -40,6 +40,7 @@ function setup() {
     </QueryClientProvider>
   );
   const view = render(tree(true));
+  await minted();
   act(() => lastWs().open());
   return { dropFrame: () => view.rerender(tree(false)) };
 }
@@ -112,8 +113,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("the Keyboard toggle focuses the hidden field inside the tap, and says it is pressed", () => {
-  setup();
+test("the Keyboard toggle focuses the hidden field inside the tap, and says it is pressed", async () => {
+  await setup();
   drive();
   expect(toggle()).toHaveAttribute("aria-pressed", "false");
   // iOS raises its keyboard only for a focus inside the user's own gesture: during the click itself,
@@ -147,8 +148,8 @@ test("the Keyboard toggle focuses the hidden field inside the tap, and says it i
   expect(toggle()).toHaveAttribute("aria-pressed", "false");
 });
 
-test("on a phone the frame's ring follows focus-within: it stays while the hidden field inside the box has focus", () => {
-  setup();
+test("on a phone the frame's ring follows focus-within: it stays while the hidden field inside the box has focus", async () => {
+  await setup();
   drive();
   const box = screen.getByRole("application", { name: "Dev's browser" });
   expect(box).toContainElement(field());
@@ -159,16 +160,16 @@ test("on a phone the frame's ring follows focus-within: it stays while the hidde
   expect(box.matches(":focus-within")).toBe(true);
 });
 
-test("the hidden field doesn't change what is typed", () => {
-  setup();
+test("the hidden field doesn't change what is typed", async () => {
+  await setup();
   drive();
   expect(field()).toHaveAttribute("autocapitalize", "off");
   expect(field()).toHaveAttribute("autocorrect", "off");
   expect(field()).toHaveAttribute("spellcheck", "false");
 });
 
-test("the hidden field is a password field with autocomplete off and no name", () => {
-  setup();
+test("the hidden field is a password field with autocomplete off and no name", async () => {
+  await setup();
   drive();
   // Keyboards commit a password field per character (no word sitting composed in it), iOS uses secure
   // entry, and there is nothing to offer to save.
@@ -178,8 +179,8 @@ test("the hidden field is a password field with autocomplete off and no name", (
   expect(field()).not.toHaveAttribute("id");
 });
 
-test("text an autofill writes straight into the field is sent, then wiped", () => {
-  setup();
+test("text an autofill writes straight into the field is sent, then wiped", async () => {
+  await setup();
   drive();
   act(() => field().focus());
   // No beforeinput: the value is just there when `input` fires.
@@ -194,8 +195,8 @@ test("text an autofill writes straight into the field is sent, then wiped", () =
   expect(input()).toEqual([...pairs("hunter2😀"), ...pairs("a"), ...pairs("b")]);
 });
 
-test("a replaced emoji is one Backspace", () => {
-  setup();
+test("a replaced emoji is one Backspace", async () => {
+  await setup();
   drive();
   act(() => field().focus());
   // An uncancellable insert left "a😀" in the field, all of it selected (3 UTF-16 units, 2 characters).
@@ -205,8 +206,8 @@ test("a replaced emoji is one Backspace", () => {
   expect(input()).toEqual([...backspace, ...backspace, ...pairs("b")]);
 });
 
-test("insertFromPaste of a password sends one pair per character and leaves the input empty", () => {
-  setup();
+test("insertFromPaste of a password sends one pair per character and leaves the input empty", async () => {
+  await setup();
   drive();
   act(() => field().focus());
   const password = "P@ss w0rd!#é😀";
@@ -218,8 +219,8 @@ test("insertFromPaste of a password sends one pair per character and leaves the 
   for (const m of input()) expect(viewportClientMessageSchema.safeParse(m).success).toBe(true);
 });
 
-test("text that lands anyway (an uncancellable beforeinput) is sent once and cleared", () => {
-  setup();
+test("text that lands anyway (an uncancellable beforeinput) is sent once and cleared", async () => {
+  await setup();
   drive();
   act(() => field().focus());
   beforeInput("insertText", { data: "a", cancelable: false });
@@ -232,8 +233,8 @@ test.each([
   ["insertText", { data: "x" }, pairs("x")],
   ["deleteContentBackward", {}, backspace],
   ["insertLineBreak", {}, pair("Enter", "\r")],
-])("%s goes to the browser as keys", (inputType, o, expected) => {
-  setup();
+])("%s goes to the browser as keys", async (inputType, o, expected) => {
+  await setup();
   drive();
   act(() => field().focus());
   expect(beforeInput(inputType, o)).toBe(false);
@@ -241,8 +242,8 @@ test.each([
   expect(field().value).toBe("");
 });
 
-test("Backspace and Enter on the empty field still go (no beforeinput fires there)", () => {
-  setup();
+test("Backspace and Enter on the empty field still go (no beforeinput fires there)", async () => {
+  await setup();
   drive();
   act(() => field().focus());
   expect(fireEvent.keyDown(field(), { key: "Backspace", code: "Backspace", keyCode: 8 })).toBe(
@@ -254,8 +255,8 @@ test("Backspace and Enter on the empty field still go (no beforeinput fires ther
   expect(input()).toEqual([...backspace, ...pair("Enter", "\r")]);
 });
 
-test("composition text waits for compositionend", () => {
-  setup();
+test("composition text waits for compositionend", async () => {
+  await setup();
   drive();
   act(() => field().focus());
   fireEvent.compositionStart(field(), { data: "" });
@@ -269,8 +270,8 @@ test("composition text waits for compositionend", () => {
   expect(field().value).toBe("");
 });
 
-test("insertReplacementText deletes then inserts", () => {
-  setup();
+test("insertReplacementText deletes then inserts", async () => {
+  await setup();
   drive();
   act(() => field().focus());
   expect(beforeInput("insertReplacementText", { replaced: 3, paste: "cat" })).toBe(false);
@@ -278,12 +279,12 @@ test("insertReplacementText deletes then inserts", () => {
   expect(field().value).toBe("");
 });
 
-test("typed text never reaches the console, storage or the page", () => {
+test("typed text never reaches the console, storage or the page", async () => {
   const logs = (["log", "info", "warn", "error", "debug"] as const).map((k) =>
     vi.spyOn(console, k).mockImplementation(() => {}),
   );
   const stored = vi.spyOn(Storage.prototype, "setItem");
-  setup();
+  await setup();
   drive();
   act(() => field().focus());
   const secret = "hunter2-Sécret";
@@ -300,9 +301,9 @@ test("typed text never reaches the console, storage or the page", () => {
 const letters = (n: number) =>
   Array.from({ length: n }, (_, i) => String.fromCharCode(97 + (i % 26))).join("");
 
-test("a huge paste is cut at 2,000 characters and the strip says so", () => {
+test("a huge paste is cut at 2,000 characters and the strip says so", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup();
+  await setup();
   drive();
   act(() => field().focus());
   const text = letters(5000);
@@ -321,9 +322,9 @@ test("a huge paste is cut at 2,000 characters and the strip says so", () => {
   ).toBe(text.slice(0, 2000));
 });
 
-test("the field losing focus stops the rest of a paste", () => {
+test("the field losing focus stops the rest of a paste", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup();
+  await setup();
   drive();
   act(() => field().focus());
   beforeInput("insertFromPaste", { data: letters(1000) });
@@ -333,9 +334,9 @@ test("the field losing focus stops the rest of a paste", () => {
   expect(input()).toHaveLength(400);
 });
 
-test("when the drive ends the keyboard and its field go, and nothing more is sent", () => {
+test("when the drive ends the keyboard and its field go, and nothing more is sent", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  setup();
+  await setup();
   drive();
   act(() => field().focus());
   const el = field();
@@ -349,9 +350,9 @@ test("when the drive ends the keyboard and its field go, and nothing more is sen
   expect(input()).toHaveLength(400);
 });
 
-test("leaving the Browser view stops the rest of a paste", () => {
+test("leaving the Browser view stops the rest of a paste", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const { dropFrame } = setup();
+  const { dropFrame } = await setup();
   drive();
   act(() => field().focus());
   beforeInput("insertFromPaste", { data: letters(1000) });
@@ -361,10 +362,10 @@ test("leaving the Browser view stops the rest of a paste", () => {
   expect(input()).toHaveLength(400);
 });
 
-test("aria-pressed follows visualViewport height below innerHeight by more than 120px", () => {
+test("aria-pressed follows visualViewport height below innerHeight by more than 120px", async () => {
   const vv = fakeVisualViewport(window.innerHeight);
   try {
-    setup();
+    await setup();
     drive();
     expect(toggle()).toHaveAttribute("aria-pressed", "false");
     // The field's focus alone isn't the keyboard (Android keeps it focused for the whole drive).
@@ -384,11 +385,11 @@ test("aria-pressed follows visualViewport height below innerHeight by more than 
   }
 });
 
-test("a toggle-opened keyboard survives focus{editable:false}; Hand back closes it", () => {
+test("a toggle-opened keyboard survives focus{editable:false}; Hand back closes it", async () => {
   userAgent(ANDROID_UA);
   const { vk, geometry, remove } = fakeVirtualKeyboard();
   try {
-    setup();
+    await setup();
     drive();
     expect(vk.overlaysContent).toBe(true);
     expect(field()).toHaveAttribute("inputmode", "none");
@@ -413,11 +414,11 @@ test("a toggle-opened keyboard survives focus{editable:false}; Hand back closes 
   }
 });
 
-test("the toggle closes a keyboard it opened, and a later focus{editable:false} then closes one the page opened", () => {
+test("the toggle closes a keyboard it opened, and a later focus{editable:false} then closes one the page opened", async () => {
   userAgent(ANDROID_UA);
   const { vk, geometry, remove } = fakeVirtualKeyboard();
   try {
-    setup();
+    await setup();
     drive();
     fireEvent.click(toggle());
     geometry(300);
@@ -436,13 +437,13 @@ test("the toggle closes a keyboard it opened, and a later focus{editable:false} 
   }
 });
 
-test("Android: a page's focus{editable:true} leaves the keyboard alone while another field of ours has focus", () => {
+test("Android: a page's focus{editable:true} leaves the keyboard alone while another field of ours has focus", async () => {
   userAgent(ANDROID_UA);
   const { vk, remove } = fakeVirtualKeyboard();
   const other = document.createElement("input");
   document.body.append(other);
   try {
-    setup();
+    await setup();
     drive();
     act(() => other.focus());
     serve({ type: "focus", editable: true, rect: { x: 0, y: 0, width: 10, height: 10 } });

@@ -102,9 +102,12 @@ test("a human message keeps its urgent badge, attachments and Also-to", async ()
   expect(within(r).getByText("Urgent")).toBeInTheDocument();
   expect(await within(r).findByRole("group", { name: "Also to @qa" })).toBeInTheDocument();
   const files = within(r).getByRole("list", { name: "Attached files" });
-  expect(within(files).getByRole("link", { name: /notes\.txt/ })).toHaveAttribute(
-    "href",
-    `/api/agents/${refFor("dev")}/uploads/0a1b2c3d-0000-4000-8000-000000000001`,
+  expect(
+    (await within(files).findByRole("link", { name: /notes\.txt/ })).getAttribute("href"),
+  ).toMatch(
+    new RegExp(
+      `^/api/agents/${refFor("dev")}/uploads/0a1b2c3d-0000-4000-8000-000000000001\\?uid=u1&sid=s1&exp=\\d+&sig=sig\\d+$`,
+    ),
   );
   expect(within(r).queryByText(/\[attached:/)).toBeNull();
 });

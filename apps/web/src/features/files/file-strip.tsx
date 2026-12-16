@@ -1,7 +1,7 @@
-import { Download, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button } from "@/components/ui/button";
 import { visibleControls } from "@/components/untrusted-text";
+import { DownloadButton } from "@/features/files/download-button";
 import { formatModified, formatSize } from "@/features/files/format";
 
 /** The open file's name, facts and (for files with a preview) its Download. */
@@ -18,6 +18,7 @@ export function FileStrip({
   name: string;
   size: number;
   modifiedAt: string;
+  /** The root's `rawPath(path, true)`: Download mints its link at the click. */
   download?: string;
   dims?: string;
   /** The file is executable: it runs code when used. */
@@ -51,17 +52,12 @@ export function FileStrip({
       <div className="flex basis-full items-center justify-between gap-2 empty:hidden @min-[40rem]:contents">
         {actions}
         {download !== undefined && (
-          <Button
-            asChild
-            variant="outline"
-            size="sm"
+          <DownloadButton
+            path={download}
             className="ml-auto @max-[40rem]:w-8 @max-[40rem]:px-0 pointer-coarse:@max-[40rem]:w-10"
           >
-            <a href={download} download>
-              <Download aria-hidden="true" />
-              <span className="@max-[40rem]:sr-only">Download {visibleControls(name)}</span>
-            </a>
-          </Button>
+            <span className="@max-[40rem]:sr-only">Download {visibleControls(name)}</span>
+          </DownloadButton>
         )}
       </div>
     </div>

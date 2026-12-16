@@ -40,7 +40,7 @@ export function ReadOnlyTextFile({
       nameId={nameId}
       size={file.size}
       modifiedAt={file.modifiedAt}
-      download={root.rawUrl(path, true)}
+      download={root.rawPath(path, true)}
       runsCode={file.executable === true}
       actions={actions}
     />

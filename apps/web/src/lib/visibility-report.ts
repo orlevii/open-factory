@@ -47,7 +47,7 @@ export const defaultVisible = () => document.visibilityState === "visible";
 /**
  * Tells the server whether this window is visible and what it shows: now, on every visibility change or navigation,
  * and every 30 s while visible. `isVisible` decides visibility (a frame also asks its shell, spec §7.2), and
- * `subscribeVisible` hears changes to it beyond the document's own.
+ * `subscribeVisible` hears possible changes to it beyond the document's own (reported only when it did change).
  */
 export function reportVisibility(
   conn: Pick<WsConnection, "send">,
@@ -56,8 +56,10 @@ export function reportVisibility(
   subscribeVisible?: (onChange: () => void) => () => void,
 ): () => void {
   let timer: ReturnType<typeof setInterval> | undefined;
+  let lastVisible: boolean | undefined;
   const report = () => {
     const visible = isVisible();
+    lastVisible = visible;
     conn.send({ type: "visibility", visible, view: view.current() });
     clearInterval(timer);
     timer = visible ? setInterval(report, VISIBLE_REFRESH_MS) : undefined;
@@ -65,7 +67,10 @@ export function reportVisibility(
   report();
   document.addEventListener("visibilitychange", report);
   const unsubscribe = view.subscribe(report);
-  const unsubscribeVisible = subscribeVisible?.(report);
+  // The shell's every `shell-state` lands here: only a change of visibility is news.
+  const unsubscribeVisible = subscribeVisible?.(() => {
+    if (isVisible() !== lastVisible) report();
+  });
   return () => {
     document.removeEventListener("visibilitychange", report);
     unsubscribe();

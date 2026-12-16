@@ -23,7 +23,7 @@ export function OpenFile({
     modifiedAt: file.modifiedAt,
     runsCode: file.executable === true,
   };
-  const download = root.rawUrl(path, true);
+  const download = root.rawPath(path, true);
   switch (view.kind) {
     case "image":
       return (
@@ -44,7 +44,7 @@ export function OpenFile({
       return (
         <>
           <FileStrip {...facts} />
-          <DownloadCard name={name} tooLarge={view.tooLarge} href={download} />
+          <DownloadCard name={name} tooLarge={view.tooLarge} path={download} />
         </>
       );
   }

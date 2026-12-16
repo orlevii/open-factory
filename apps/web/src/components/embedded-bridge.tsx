@@ -11,7 +11,7 @@ const selectHref = (s: { location: { href: string } }) => s.location.href;
 
 /**
  * What the frame tells its shell and does for it on every page (spec §5.4): `route` on every navigation, and the
- * shell's `navigate` and `sign-out`. Renders nothing, and does nothing outside embedded mode.
+ * shell's `navigate`, `token` and `sign-out`. Renders nothing, and does nothing outside embedded mode.
  */
 export function EmbeddedBridge() {
   const router = useRouter();
@@ -23,6 +23,8 @@ export function EmbeddedBridge() {
     if (path !== null) send?.({ type: "route", path });
   }, [send, href]);
   useShellMessage("navigate", (m) => void router.navigate({ href: sameOriginPath(m.path) }));
+  // The shell handed a (new) token: lib/embedded.ts holds it, and the session is checked again with it.
+  useShellMessage("token", () => void qc.invalidateQueries({ queryKey: ["session"] }));
   // signOut tells the shell `signed-out` only when the server ended the session.
   useShellMessage("sign-out", async () => {
     await signOut(qc);

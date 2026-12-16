@@ -1,6 +1,7 @@
 import type { AgentSummary, ChatEntry, ChatPage, VisiblePrincipalItem } from "@brownie/shared";
 import { vi } from "vitest";
 import { refFor } from "@/test/refs";
+import { mintLinks } from "./fake-links";
 import { agentSummary, conversation, detail } from "./session-fixtures";
 
 const at = (i: number) => new Date(Date.UTC(2026, 10, 23, 9, 0, i)).toISOString();
@@ -67,6 +68,7 @@ type Stub = {
 /** Stubs fetch for the dev agent's chat route; returns every chat url requested. */
 export function stubChatApi(stub: Stub) {
   const requests: string[] = [];
+  const mint = mintLinks();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -75,6 +77,8 @@ export function stubChatApi(stub: Stub) {
         const r = await stub.chat(url);
         return r instanceof Response ? r : json(r);
       }
+      if (url === "/api/links" && init?.method === "POST")
+        return mint(JSON.parse(String(init.body)), url);
       if (url.startsWith("/api/principals"))
         return json({
           principals: [

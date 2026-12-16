@@ -1,8 +1,11 @@
 import { expect, test, vi } from "vitest";
 import { signOut } from "@/features/session/sign-out";
 import { authClient } from "@/lib/auth-client";
+import { frameToken, setFrameToken } from "@/lib/auth-transport";
 import { createQueryClient } from "@/lib/query-client";
 import { refreshSession } from "@/lib/session";
+import { signedUrl } from "@/lib/signed-url";
+import { mintLinks, mintRequests } from "@/test/fake-links";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice } from "@/test/render-app";
@@ -45,10 +48,10 @@ const signedOutSent = (shell: ReturnType<typeof embedShell>) =>
 test("embedded, a sign-out the server ended tells the shell signed-out", async () => {
   mockApi({ "GET /api/me": () => json({ error: { code: "unauthorized", message: "no" } }, 401) });
   const shell = embedShell();
-  shell.controller.setToken("shell-tok");
+  setFrameToken("shell-tok");
   await expect(signOut(createQueryClient({ queries: { retry: false } }))).resolves.toBe(true);
   expect(signedOutSent(shell)).toBe(true);
-  expect(shell.controller.token()).toBeNull();
+  expect(frameToken()).toBeNull();
 });
 
 test.each([
@@ -63,8 +66,26 @@ test.each([
   vi.mocked(authClient.signOut).mockImplementationOnce(fail as typeof authClient.signOut);
   mockApi({ "GET /api/me": () => json(alice.user) });
   const shell = embedShell();
-  shell.controller.setToken("shell-tok");
+  setFrameToken("shell-tok");
   await expect(signOut(createQueryClient({ queries: { retry: false } }))).resolves.toBe(false);
   expect(signedOutSent(shell)).toBe(false);
-  expect(shell.controller.token()).toBe("shell-tok");
+  expect(frameToken()).toBe("shell-tok");
+});
+
+test("a link minted before sign-out isn't reused for the next person: a new mint request goes out", async () => {
+  const qc = createQueryClient({ queries: { retry: false } });
+  const api = mockApi({
+    "POST /api/links": mintLinks(),
+    "GET /api/me": () => json({ error: { code: "unauthorized", message: "no" } }, 401),
+  });
+  const path = "/api/agents/a/avatar.svg?v=1";
+  const alices = await signedUrl(path);
+  expect(await signedUrl(path)).toBe(alices);
+  expect(mintRequests(api.calls)).toHaveLength(1);
+
+  await signOut(qc);
+
+  const bobs = await signedUrl(path);
+  expect(bobs).not.toBe(alices);
+  expect(mintRequests(api.calls)).toEqual([[path], [path]]);
 });

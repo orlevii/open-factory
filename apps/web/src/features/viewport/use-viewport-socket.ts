@@ -5,6 +5,7 @@ import {
 } from "@brownie/shared";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { isMobileNow } from "@/hooks/use-mobile";
+import { signedSocketUrl } from "@/lib/signed-url";
 import { viewportDevice } from "./device";
 import {
   canTakeOver,
@@ -50,10 +51,10 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-const url = (ref: string) =>
-  `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/agents/${encodeURIComponent(ref)}/viewport?maxFps=${
-    isMobileNow() ? MOBILE_FPS : DESKTOP_FPS
-  }`;
+/** The viewport socket's path, `maxFps` included: it is signed with the rest of the query, so the link can't be
+ *  replayed with another frame rate. */
+const viewportPath = (ref: string) =>
+  `/api/agents/${encodeURIComponent(ref)}/viewport?maxFps=${isMobileNow() ? MOBILE_FPS : DESKTOP_FPS}`;
 
 /** How long the strip's notice stays: "Handed back · 14:32" and "Moved to another window" about 4 s (spec
  *  §8.2); a refusal, a race or an automatic hand-back's reason long enough to read. */
@@ -351,8 +352,41 @@ export function useViewportSocket(o: {
       setState((s) => apply(s, m));
     };
 
-    const connect = () => {
-      const socket = new WebSocket(url(ref));
+    /** After a socket that closed (or a link that couldn't be minted): retry with backoff, or give up after
+     *  MAX_FAILED_ATTEMPTS that never opened. */
+    const retry = (opened: boolean) => {
+      if (!opened && ++failed >= MAX_FAILED_ATTEMPTS) {
+        setState((s) =>
+          s.gaveUp
+            ? s
+            : {
+                ...s,
+                gaveUp: true,
+                tabs: undefined,
+                focus: undefined,
+                hit: undefined,
+                hitsPending: undefined,
+              },
+        );
+        return;
+      }
+      // Each socket hears the state and the tabs from the server as it opens: never ones left from an older one.
+      connection("reconnecting");
+      const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt++);
+      timer = setTimeout(connect, delay);
+    };
+
+    const connect = async () => {
+      // A new signed link for every attempt (spec §4.6: the cookie is third-party inside the shell's frame).
+      let target: string;
+      try {
+        target = await signedSocketUrl(viewportPath(ref));
+      } catch {
+        if (!closed) retry(false);
+        return;
+      }
+      if (closed) return; // torn down while the link was minted
+      const socket = new WebSocket(target);
       ws = socket;
       wsRef.current = socket;
       let opened = false;
@@ -379,30 +413,12 @@ export function useViewportSocket(o: {
           (e.code === 1000 && (e.reason === "agent ended" || e.reason === "browser off"))
         )
           return;
-        if (!opened && ++failed >= MAX_FAILED_ATTEMPTS) {
-          setState((s) =>
-            s.gaveUp
-              ? s
-              : {
-                  ...s,
-                  gaveUp: true,
-                  tabs: undefined,
-                  focus: undefined,
-                  hit: undefined,
-                  hitsPending: undefined,
-                },
-          );
-          return;
-        }
-        // Each socket hears the state and the tabs from the server as it opens: never ones left from an older one.
-        connection("reconnecting");
-        const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt++);
-        timer = setTimeout(connect, delay);
+        retry(opened);
       };
     };
 
     connection("connecting");
-    connect();
+    void connect();
     return () => {
       closed = true;
       pending?.();

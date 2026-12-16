@@ -18,8 +18,10 @@ import { applyStatusFrames } from "@/features/agents/status-frames";
 import { closeSheet, getSheetState } from "@/features/sheets/sheet-store";
 import { createQueryClient } from "@/lib/query-client";
 import { endAnimation } from "@/test/end-animation";
+import { mintLinks } from "@/test/fake-links";
 import { fakeMatchMedia } from "@/test/fake-match-media";
 import { longPress } from "@/test/long-press";
+import { mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { agentSummary } from "@/test/session-fixtures";
 
@@ -707,10 +709,14 @@ test("a session row wears its parent's face; its own summary carries the colour 
 });
 
 test("a session row's image is its own URL (the server serves the parent's file there)", async () => {
+  mockApi({ "POST /api/links": mintLinks() });
   setup({ list: [...agents(), sessionOf("a", "pricing", { color: 5, avatarVersion: "v7" })] });
   await screen.findByRole("tree");
-  expect(rowEl("a-pricing")?.querySelector("[data-agent-avatar] img")?.getAttribute("src")).toBe(
-    `/api/agents/${encodeURIComponent(refFor("a-pricing"))}/avatar.svg?v=v7`,
+  const own = `/api/agents/${encodeURIComponent(refFor("a-pricing"))}/avatar.svg?v=v7`;
+  await vi.waitFor(() =>
+    expect(
+      rowEl("a-pricing")?.querySelector("[data-agent-avatar] img")?.getAttribute("src"),
+    ).toMatch(new RegExp(`^${own.replace(/[.?]/g, "\\$&")}&uid=u1&sid=s1&exp=\\d+&sig=sig\\d+$`)),
   );
 });
 

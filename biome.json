@@ -21,5 +21,55 @@
   "linter": { "enabled": true, "rules": { "preset": "recommended" } },
   "javascript": { "formatter": { "quoteStyle": "double" } },
   "css": { "parser": { "tailwindDirectives": true } },
-  "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } }
+  "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } },
+  "overrides": [
+    {
+      "includes": [
+        "apps/web/**",
+        "!apps/web/**/*.test.ts",
+        "!apps/web/**/*.test.tsx",
+        "!apps/web/src/test/**",
+        "!apps/web/src/test-setup.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "A request to this server goes through @/lib/api-fetch or the auth client, so lib/auth-transport.ts authenticates it for the mode (bearer in a frame, spec 4.6).",
+                  "XMLHttpRequest": "A request to this server goes through @/lib/api-fetch or the auth client, so lib/auth-transport.ts authenticates it for the mode (bearer in a frame, spec 4.6).",
+                  "EventSource": "An EventSource can only send the cookie, which is third-party in a frame: a request to this server goes through @/lib/api-fetch or the auth client (lib/auth-transport.ts, spec 4.6)."
+                }
+              }
+            },
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@brownie/shared": {
+                    "importNames": ["apiFetch"],
+                    "message": "Use apiFetch from @/lib/api-fetch: it goes through lib/auth-transport.ts (the frame's bearer)."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/web/src/lib/auth-transport.ts",
+        "apps/web/src/lib/api-fetch.ts",
+        "apps/web/src/features/session/uploads.ts",
+        "apps/web/public/sw.js",
+        "apps/web/public/offline.html"
+      ],
+      "linter": {
+        "rules": { "style": { "noRestrictedGlobals": "off", "noRestrictedImports": "off" } }
+      }
+    }
+  ]
 }

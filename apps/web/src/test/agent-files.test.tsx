@@ -2,9 +2,12 @@ import { EditorView } from "@codemirror/view";
 import { focusManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { toast } from "sonner";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { resetToasts } from "@/components/ui/toaster";
 import { openFileQuery } from "@/features/files/api";
 import { workspaceRoot } from "@/features/files/workspace-root";
+import { mintLinks, mintRequests } from "@/test/fake-links";
 import { entry, filesApi, imageFile, listing, opaqueFile, textFile } from "@/test/files-fixtures";
 import { type Handler, json, mockApi } from "@/test/mock-api";
 import { stubPageWidth } from "@/test/page-width";
@@ -22,6 +25,7 @@ const root = listing("", [entry("notes", "folder"), entry("a.txt", "file")]);
 const tree = { "": root, notes: listing("notes", []) };
 
 const agentRoutes = (over = {}) => ({
+  "POST /api/links": mintLinks(),
   [`GET /api/agents/${ref}`]: () => json(detail({ handle: "lead", displayName: "Lead", ...over })),
 });
 
@@ -366,11 +370,36 @@ test("an image previews with its name as alt text and one Download", async () =>
   });
   renderApp(`/agents/${ref}/files/pic.png`, alice);
   const img = await screen.findByRole("img", { name: "pic.png" });
-  expect(img.getAttribute("src")).toMatch(/raw\?path=pic\.png$/);
-  const downloads = screen.getAllByRole("link", { name: "Download pic.png" });
-  expect(downloads).toHaveLength(1);
-  expect(downloads[0]?.getAttribute("href")).toContain("download=1");
+  // The browser loads the image itself, so a workspace image's src is a signed link.
+  expect(img.getAttribute("src")).toMatch(/raw\?path=pic\.png&uid=u1&sid=s1&exp=\d+&sig=sig\d+$/);
+  expect(screen.getAllByRole("button", { name: "Download pic.png" })).toHaveLength(1);
   expect(screen.getByText("64 × 48")).toBeInTheDocument();
+});
+
+test("a download click starts the download of a freshly signed link", async () => {
+  const api = mockApi({
+    ...agentRoutes(),
+    ...filesApi({ "": listing("", []) }, { "pic.png": imageFile("pic.png") }),
+  });
+  const started: { href: string; download: string }[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    started.push({
+      href: this.getAttribute("href") ?? "",
+      download: this.getAttribute("download") ?? "",
+    });
+  });
+  renderApp(`/agents/${ref}/files/pic.png`, alice);
+  await userEvent.click(await screen.findByRole("button", { name: "Download pic.png" }));
+  await waitFor(() => expect(started).toHaveLength(1));
+  expect(started[0]?.href).toMatch(
+    /raw\?path=pic\.png&download=1&uid=u1&sid=s1&exp=\d+&sig=sig\d+$/,
+  );
+  expect(started[0]?.download).toBe("");
+  expect(mintRequests(api.calls).flat()).toContain(
+    `/api/agents/${ref}/files/raw?path=pic.png&download=1`,
+  );
 });
 
 test.each([
@@ -383,7 +412,7 @@ test.each([
   });
   renderApp(`/agents/${ref}/files/blob.bin`, alice);
   expect(await screen.findByText(reason)).toBeInTheDocument();
-  expect(screen.getAllByRole("link", { name: "Download blob.bin" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Download blob.bin" })).toHaveLength(1);
 });
 
 test("a missing path whose parent is missing too settles on the root link", async () => {
@@ -402,7 +431,7 @@ test("a broken link says its target is missing", async () => {
   renderApp(`/agents/${ref}/files/dead`, alice);
   expect(await screen.findByText("Link target missing: /gone/away")).toBeInTheDocument();
   expect(screen.queryByText("Nothing at this path")).toBeNull();
-  expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Download/ })).toBeNull();
 });
 
 test("a refused open names the file that failed", async () => {
@@ -1744,4 +1773,100 @@ test("a .txt file has no View control", async () => {
   renderApp(`/agents/${ref}/files/notes/b.txt`, alice);
   await editorOf("b.txt");
   expect(screen.queryByRole("radio", { name: "Source" })).toBeNull();
+});
+
+describe("the Download button of a signed link", () => {
+  afterEach(() => {
+    resetToasts();
+    toast.dismiss();
+  });
+  const downloadMint = (urls: unknown) =>
+    (urls as { urls: string[] }).urls.some((u) => u.includes("download=1"));
+  /** A mint of the download's link that answers only when `release` is called; other links mint at once. */
+  function slowMint() {
+    const mint = mintLinks();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const handler: Handler = async (body, url) => {
+      if (downloadMint(body)) await gate;
+      return mint(body, url);
+    };
+    return { handler, release: () => release() };
+  }
+  const failingMint = (status: number): Handler => {
+    const mint = mintLinks();
+    return (body, url) =>
+      downloadMint(body)
+        ? json({ error: { code: "refused", message: "no" } }, status)
+        : mint(body, url);
+  };
+  const open = async () => {
+    renderApp(`/agents/${ref}/files/pic.png`, alice);
+    return screen.findByRole("button", { name: "Download pic.png" });
+  };
+  const files = () => filesApi({ "": listing("", []) }, { "pic.png": imageFile("pic.png") });
+
+  test("a second click while the link is being minted starts no second download", async () => {
+    const { handler, release } = slowMint();
+    const api = mockApi({ ...agentRoutes(), ...files(), "POST /api/links": handler });
+    const started = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const button = await open();
+    await userEvent.click(button);
+    await userEvent.click(button);
+    release();
+    await waitFor(() => expect(started).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button).not.toHaveAttribute("aria-busy"));
+    expect(
+      mintRequests(api.calls)
+        .flat()
+        .filter((u) => u.includes("download=1")),
+    ).toHaveLength(1);
+    expect(started).toHaveBeenCalledTimes(1);
+  });
+
+  test("the button is busy while minting and shows its spinner only after 200 ms", async () => {
+    const { handler, release } = slowMint();
+    mockApi({ ...agentRoutes(), ...files(), "POST /api/links": handler });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const button = await open();
+    const spinner = () => button.querySelector("svg.lucide-loader-circle");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      expect(button).not.toHaveAttribute("aria-busy");
+      await act(async () => button.click());
+      expect(button).toHaveAttribute("aria-busy", "true");
+      expect(button).toBeEnabled();
+      await act(async () => vi.advanceTimersByTime(150));
+      expect(spinner()).toBeNull();
+      await act(async () => vi.advanceTimersByTime(100));
+      expect(spinner()).not.toBeNull();
+      release();
+      await act(async () => vi.advanceTimersByTime(10));
+      expect(button).not.toHaveAttribute("aria-busy");
+      expect(spinner()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a download that fails with 401 shows no toast and takes the signed-out path", async () => {
+    mockApi({
+      ...agentRoutes(),
+      ...files(),
+      "POST /api/links": failingMint(401),
+      "GET /api/me": () => json({ error: { code: "unauthorized", message: "no" } }, 401),
+    });
+    const { router } = renderApp(`/agents/${ref}/files/pic.png`, alice);
+    await userEvent.click(await screen.findByRole("button", { name: "Download pic.png" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
+    expect(screen.queryByText(/start the download/)).not.toBeInTheDocument();
+  });
+
+  test.each([403, 500])("a download that fails with %i shows the retry toast", async (status) => {
+    mockApi({ ...agentRoutes(), ...files(), "POST /api/links": failingMint(status) });
+    await userEvent.click(await open());
+    expect(await screen.findByText("Couldn't start the download. Try again.")).toBeInTheDocument();
+  });
 });

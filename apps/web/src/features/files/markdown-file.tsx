@@ -15,7 +15,7 @@ const MARKDOWN_PATH = /\.(?:md|markdown|mdx)$/i;
 export const isMarkdownPath = (path: string): boolean => MARKDOWN_PATH.test(path);
 
 /** Links and images of a document at `from`, resolved inside the root: a link opens in the browser, an image
- *  loads from the root's raw url. Anything that escapes the root or isn't a path is null (inert). */
+ *  loads from the root's raw path (signed where it renders). Anything that escapes the root or isn't a path is null (inert). */
 function rootLinks(root: FileRoot, from: string): MarkdownLinks {
   return {
     link(href) {
@@ -24,7 +24,7 @@ function rootLinks(root: FileRoot, from: string): MarkdownLinks {
     },
     image(src) {
       const r = resolveRelative(from, src);
-      return r ? root.rawUrl(r.path) : null;
+      return r ? root.rawPath(r.path) : null;
     },
   };
 }

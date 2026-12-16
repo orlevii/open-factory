@@ -5,6 +5,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { inAppPath } from "@/lib/in-app-path";
+import { useSignedUrl } from "@/lib/signed-url";
 import { InAppLink } from "../in-app-link";
 import { onCopyMentions } from "../mention/copy-mentions";
 import { InsideLinkContext, MarkdownMention } from "../mention/mention";
@@ -41,7 +42,8 @@ const HTTP = /^https?:\/\//i;
 export type MarkdownLinks = {
   /** A relative link: the in-app target, or null to render it as inert text. */
   link(href: string): LinkOptions | null;
-  /** A relative image: the same-origin URL to load, or null to keep it a link/text. */
+  /** A relative image: the same-origin `/api/…` path to load (the browser gets it as a signed link), or null to keep
+   *  it a link/text. */
   image(src: string): string | null;
 };
 
@@ -96,6 +98,11 @@ function imagesAsLinks(links?: MarkdownLinks) {
     }
   };
   return (tree: HastNode) => walk(tree, false);
+}
+
+function SignedImage({ path, alt }: { path: string | null; alt: string }) {
+  const src = useSignedUrl(path);
+  return src ? <img src={src} alt={alt} loading="lazy" /> : null;
 }
 
 /** `bwn-mention` is the element the remark plugin emits; it is not an HTML element, so `Components` lacks it. */
@@ -157,6 +164,10 @@ function makeComponents(
         </a>
       );
     },
+    // The one image that renders is a `links.image` path: it loads by a signed link (nothing shows until it is minted).
+    img: ({ src, alt }) => (
+      <SignedImage path={typeof src === "string" ? src : null} alt={alt ?? ""} />
+    ),
     "bwn-mention": ({ principalRef }: { principalRef?: string }) => (
       <MarkdownMention principalRef={principalRef} />
     ),

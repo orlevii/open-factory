@@ -7,7 +7,7 @@ import { type Db, schema } from "@brownie/db";
 import type { HarnessId, SysboxSupport } from "@brownie/shared";
 import websocket from "@fastify/websocket";
 import { eq } from "drizzle-orm";
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import {
   serializerCompiler,
   validatorCompiler,
@@ -92,6 +92,7 @@ import { Presence } from "./push/presence.ts";
 import { PushService } from "./push/push-service.ts";
 import { type PushSender, vapidSubject, webPushSender } from "./push/sender.ts";
 import { vapidKeys } from "./push/vapid.ts";
+import { redactLinkSig } from "./redact.ts";
 import { agentsRoutes } from "./routes/agents.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { chiefOfStaffRoutes } from "./routes/chief-of-staff.ts";
@@ -105,6 +106,7 @@ import { hostRoutes } from "./routes/host.ts";
 import { inboxRoutes } from "./routes/inbox.ts";
 import { kitsRoutes } from "./routes/kits.ts";
 import { libraryRoutes } from "./routes/library.ts";
+import { linksRoutes } from "./routes/links.ts";
 import { loopHoldsRoutes } from "./routes/loop-holds.ts";
 import { manifestRoutes } from "./routes/manifest.ts";
 import { meRoutes } from "./routes/me.ts";
@@ -274,6 +276,18 @@ export interface AppDeps {
 export function loggerOptions(config: Config) {
   return {
     level: config.logLevel,
+    serializers: {
+      // Fastify's own request fields, with a signed link's `sig` taken out of the URL (spec §4.6, T7). A log call may
+      // pass any object as `req`, not only a request.
+      req: (req: FastifyRequest) => ({
+        method: req.method,
+        url: typeof req.url === "string" ? redactLinkSig(req.url) : undefined,
+        version: req.headers?.["accept-version"],
+        host: req.host,
+        remoteAddress: req.ip,
+        remotePort: req.socket?.remotePort,
+      }),
+    },
     redact: {
       paths: [
         "req.headers.authorization",
@@ -1070,6 +1084,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     frameAncestors: frameAncestors(clientOrigins(config)),
   });
   await app.register(meRoutes);
+  await app.register(linksRoutes);
   await app.register(chiefOfStaffRoutes);
   await app.register(onboardingRoutes);
   await app.register(principalsRoutes);

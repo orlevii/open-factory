@@ -12,6 +12,7 @@ import {
 } from "@/components/composer/attachments";
 import { NETWORK_ERROR } from "@/components/composer/composer";
 import { apiFetch } from "@/lib/api-fetch";
+import { authHeaders } from "@/lib/auth-transport";
 import { refOfWho } from "./who";
 
 /** A 413 that isn't the server's JSON: a reverse proxy's own limit (U3 §13.5). */
@@ -181,7 +182,10 @@ export function createUploadStore(agentRef: string): UploadStore {
     const xhr = new XMLHttpRequest();
     e.xhr = xhr;
     xhr.open("POST", `/api/agents/${encodeURIComponent(agentRef)}/uploads`);
-    xhr.withCredentials = true;
+    // Same-origin, so the session cookie still goes in its own tab; inside the shell's frame that cookie is
+    // third-party and the frame's bearer authenticates instead (spec §4.6, `lib/auth-transport.ts`).
+    xhr.withCredentials = false;
+    for (const [name, value] of Object.entries(authHeaders())) xhr.setRequestHeader(name, value);
     xhr.setRequestHeader("content-type", "application/octet-stream");
     xhr.setRequestHeader("x-upload-name", encodeURIComponent(e.file.name));
     flight(1);

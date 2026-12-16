@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { capOutput, redactOutput } from "./redact.ts";
+import { capOutput, redactLinkSig, redactOutput } from "./redact.ts";
 
 test("redaction hides URL userinfo and a Claude token", () => {
   expect(redactOutput("clone https://user:pw@host/x sk-ant-oat01-abc")).toBe(
@@ -54,4 +54,14 @@ test("redaction hides an OpenAI key, project-scoped or not, and a masked one", (
   );
   expect(out).not.toMatch(/AbC123|abcdefghijklmnop|abcd$/);
   expect(redactOutput("a sk-short word")).toBe("a sk-short word");
+});
+
+test.each([
+  ["/api/x?path=a&sig=SECRET&exp=9", "/api/x?path=a&sig=[redacted]&exp=9"],
+  ["/api/x?%73ig=SECRET", "/api/x?%73ig=[redacted]"],
+  ["/api/x?SIG=SECRET&sig=SECRET", "/api/x?SIG=[redacted]&sig=[redacted]"],
+  ["/api/x?sig", "/api/x?sig=[redacted]"],
+  ["/api/x?design=SECRET", "/api/x?design=SECRET"],
+])("a link's sig is redacted from %s, under any spelling, and the rest is kept", (url, logged) => {
+  expect(redactLinkSig(url)).toBe(logged);
 });

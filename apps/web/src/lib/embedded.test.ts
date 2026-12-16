@@ -1,9 +1,11 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { mintLinks, mintRequests } from "@/test/fake-links";
 import { discovery, env, fakeFrame, SHELL, shellState } from "@/test/fake-shell";
+import { mockApi } from "@/test/mock-api";
+import { frameToken } from "./auth-transport";
 import {
   EMBED_STORAGE_KEY,
-  embeddedToken,
   postTokenToOpener,
   readEmbedCandidate,
   routePathOf,
@@ -15,6 +17,7 @@ import {
   useEmbeddedSend,
   waitForShellState,
 } from "./embedded";
+import { signedUrl } from "./signed-url";
 
 function memoryStorage(entries: Record<string, string> = {}): Storage {
   const m = new Map(Object.entries(entries));
@@ -141,7 +144,7 @@ test("storage that throws doesn't break embedded mode", () => {
   receive(env({ type: "token", token: "shell-tok" }));
   receive(env({ type: "shell-state", ...shellState }));
   expect(controller?.state()).toEqual(shellState);
-  expect(embeddedToken()).toBe("shell-tok");
+  expect(frameToken()).toBe("shell-tok");
 });
 
 test("a window whose sessionStorage can't be read still reads the URL's embed", () => {
@@ -203,7 +206,7 @@ test("a shell-state from the right origin but another window is dropped", () => 
   receive(env({ type: "shell-state", ...shellState }), SHELL, popup);
   receive(env({ type: "token", token: "popup-tok" }), SHELL, popup);
   expect(controller?.state()).toBeNull();
-  expect(controller?.token()).toBeNull();
+  expect(frameToken()).toBeNull();
 });
 
 test("a shell-state from another origin is dropped", () => {
@@ -212,7 +215,7 @@ test("a shell-state from another origin is dropped", () => {
   receive(env({ type: "shell-state", ...shellState }), "https://evil.example");
   receive(env({ type: "token", token: "evil-tok" }), "https://evil.example");
   expect(controller?.state()).toBeNull();
-  expect(controller?.token()).toBeNull();
+  expect(frameToken()).toBeNull();
 });
 
 test("a navigate from the shell reaches its handler, and nothing after unsubscribing", () => {
@@ -233,11 +236,11 @@ test("a message type this frame doesn't know, from the shell, is ignored", () =>
   const controller = startEmbedded({ shellOrigin: SHELL, v: 1 }, discovery, win);
   receive(env({ type: "shell-state", ...shellState }));
   receive(env({ type: "future", token: "future-tok", theme: "light" }));
-  expect(controller?.token()).toBeNull();
+  expect(frameToken()).toBeNull();
   expect(controller?.state()).toEqual(shellState);
   expect(types()).toEqual(["ready"]);
   receive(env({ type: "token", token: "shell-tok" }));
-  expect(controller?.token()).toBe("shell-tok");
+  expect(frameToken()).toBe("shell-tok");
 });
 
 test("after a reload the stored candidate is used", () => {
@@ -288,4 +291,17 @@ test.each([
   ["a pathname over the cap: nothing", `/${long(2048)}?q=1`, null],
 ])("routePathOf: %s", (_, href, expected) => {
   expect(routePathOf(href)).toBe(expected);
+});
+
+test("a token for another session drops the links minted for the last; the same token keeps them", async () => {
+  const api = mockApi({ "POST /api/links": mintLinks() });
+  const { win, receive } = fakeFrame();
+  startEmbedded({ shellOrigin: SHELL, v: 1 }, discovery, win);
+  receive(env({ type: "token", token: "alice-tok" }));
+  const first = await signedUrl("/api/agents/a/avatar.svg?v=1");
+  receive(env({ type: "token", token: "alice-tok" }));
+  expect(await signedUrl("/api/agents/a/avatar.svg?v=1")).toBe(first);
+  receive(env({ type: "token", token: "bob-tok" }));
+  expect(await signedUrl("/api/agents/a/avatar.svg?v=1")).not.toBe(first);
+  expect(mintRequests(api.calls)).toHaveLength(2);
 });

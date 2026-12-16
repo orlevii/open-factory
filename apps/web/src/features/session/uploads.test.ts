@@ -1,6 +1,8 @@
 import type { MessageAttachment, SessionEvent } from "@brownie/shared";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { NETWORK_ERROR } from "@/components/composer/composer";
+import { setEmbeddedController, startEmbedded } from "@/lib/embedded";
+import { discovery, env, fakeFrame, SHELL, shellState } from "@/test/fake-shell";
 import { FakeXhr, file, holdFrames, installFakeXhr, lastXhr } from "@/test/fake-xhr";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
@@ -23,6 +25,7 @@ beforeEach(() => {
 afterEach(() => {
   // Uploads a test left in flight end here, so the page-wide beforeunload count starts at zero.
   for (const x of FakeXhr.all) x.abort();
+  setEmbeddedController(null);
   vi.unstubAllGlobals();
 });
 
@@ -33,7 +36,7 @@ const only = (s: ReturnType<typeof createUploadStore>) => {
   return k;
 };
 
-test("a file is POSTed raw, its name percent-encoded, with the session's cookie", () => {
+test("a file is POSTed raw, its name percent-encoded, with the session's same-origin cookie and no bearer", () => {
   const s = createUploadStore(refFor("dev"));
   const f = file("résumé ].txt");
   expect(s.add([f])).toBe(1);
@@ -42,10 +45,25 @@ test("a file is POSTed raw, its name percent-encoded, with the session's cookie"
   expect(x.url).toBe(`/api/agents/${refFor("dev")}/uploads`);
   expect(x.headers["content-type"]).toBe("application/octet-stream");
   expect(x.headers["x-upload-name"]).toBe(encodeURIComponent("résumé ].txt"));
-  expect(x.withCredentials).toBe(true);
+  // withCredentials only governs cross-origin requests: same-origin, the cookie goes regardless.
+  expect(x.withCredentials).toBe(false);
+  expect(x.headers.authorization).toBeUndefined();
   expect(x.body).toBe(f);
   expect(s.get(only(s))).toMatchObject({ status: "uploading", progress: 0, name: "résumé ].txt" });
   expect(s.summary()).toEqual({ count: 1, pending: 1, failed: 0 });
+});
+
+test("an upload in the frame sends the bearer and no credentials", () => {
+  const frame = fakeFrame(`?embed=${encodeURIComponent(SHELL)}&v=1`);
+  const controller = startEmbedded({ shellOrigin: SHELL, v: 1 }, discovery, frame.win);
+  if (!controller) throw new Error("not embedded");
+  frame.receive(env({ type: "token", token: "shell-tok" }));
+  frame.receive(env({ type: "shell-state", ...shellState }));
+  setEmbeddedController(controller);
+  createUploadStore(refFor("dev")).add([file("a.txt")]);
+  const x = lastXhr();
+  expect(x.headers.authorization).toBe("Bearer shell-tok");
+  expect(x.withCredentials).toBe(false);
 });
 
 test("progress reaches only that upload's listeners, once per animation frame", () => {

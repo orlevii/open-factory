@@ -63,7 +63,7 @@ test.each([
   await skillRoot(group, name, false).list(path);
   const root = skillRoot(group, name, false);
   expect(api.calls[0]?.url).toBe(`${base}/list?path=${encodeURIComponent(path)}`);
-  expect(root.rawUrl(path, true)).toBe(`${base}/raw?path=${encodeURIComponent(path)}&download=1`);
+  expect(root.rawPath(path, true)).toBe(`${base}/raw?path=${encodeURIComponent(path)}&download=1`);
 });
 
 const readySource = (id: string) => source(id, { state: "ready" });

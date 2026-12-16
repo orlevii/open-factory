@@ -67,6 +67,28 @@ describe("frame to shell", () => {
     },
   );
 
+  test.each([
+    "/\t/evil.example",
+    "/\n/evil.example",
+    "/\r/evil.example",
+    "/inbox\u0000",
+    "/inbox\u001f",
+    "/inbox\u007f",
+  ])("a route path with a control character is refused: %j", (path) => {
+    expect(parseEnvelope(wrap({ type: "route", path }), frameToShellSchema, 1)).toBeNull();
+    expect(parseEnvelope(wrap({ type: "open-popup", path }), frameToShellSchema, 1)).toBeNull();
+    expect(parseEnvelope(wrap({ type: "navigate", path }), shellToFrameSchema, 1)).toBeNull();
+  });
+
+  test("a route path of exactly 2048 characters is accepted", () => {
+    const path = `/${"a".repeat(2047)}`;
+    expect(path).toHaveLength(2048);
+    expect(parseEnvelope(wrap({ type: "route", path }), frameToShellSchema, 1)).toEqual({
+      type: "route",
+      path,
+    });
+  });
+
   test.each(["0", "k", "10"])("key accepts only 1–9: %s is refused", (key) => {
     expect(parseEnvelope(wrap({ type: "key", key }), frameToShellSchema, 1)).toBeNull();
   });

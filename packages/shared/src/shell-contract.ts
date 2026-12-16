@@ -17,12 +17,20 @@ export const SHELL_CONTRACT_MIN = 1;
 
 const contractRangeSchema = z.object({ version: z.int().min(1), min: z.int().min(1) });
 
-/** A server-relative path (path + search + hash): never `//host` or `/\host`, which a URL parser reads as another origin. */
+/**
+ * A server-relative path (path + search + hash): never `//host` or `/\host`, which a URL parser reads as another
+ * origin, and no control characters: a URL parser strips tab, CR and LF, so `/<tab>/host` would resolve to `//host`.
+ */
 const pathSchema = z
   .string()
   .max(2048)
   .refine(
-    (p) => p.startsWith("/") && !p.startsWith("//") && !p.startsWith("/\\"),
+    (p) =>
+      p.startsWith("/") &&
+      !p.startsWith("//") &&
+      !p.startsWith("/\\") &&
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point.
+      !/[\u0000-\u001f\u007f]/.test(p),
     "Not a server path",
   );
 

@@ -66,6 +66,18 @@ test("the step offers the app and the browser, in the design's words", async () 
   ).toBeInTheDocument();
 });
 
+test("a server with the default name says this server, not Brownie in the Brownie app", async () => {
+  api = mockApi({
+    "GET /api/shell": () => json({ ...discovery, team: { ...discovery.team, name: "Brownie" } }),
+  });
+  await renderStep();
+  expect(
+    await screen.findByText(
+      "Open this server in the Brownie app to have all your servers in one place, with notifications on your phone.",
+    ),
+  ).toBeInTheDocument();
+});
+
 test("Open in the Brownie app opens a tab in the click and sends it to the minted link", async () => {
   await renderStep();
   await userEvent.click(screen.getByRole("button", { name: "Open in the Brownie app" }));

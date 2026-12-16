@@ -34,8 +34,8 @@ export function AppStepPage() {
         You're in.
       </h1>
       <p className="mb-6 text-[0.8125rem] leading-[1.125rem]">
-        Open {team.name} in the Brownie app to have all your servers in one place, with
-        notifications on your phone.
+        Open {team.name === "Brownie" ? "this server" : team.name} in the Brownie app to have all
+        your servers in one place, with notifications on your phone.
       </p>
       <div className="flex flex-col gap-2">
         <Button type="button" className="h-9 w-full" disabled={opening} onClick={open}>

@@ -3,7 +3,8 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { InlineOutcome } from "@/components/inline-outcome";
 import { Button } from "@/components/ui/button";
 import {
-  inboxQueryOptions,
+  type InboxView,
+  inboxListOptions,
   postReadAll,
   postUndoReadAll,
   unreadCountQueryOptions,
@@ -12,7 +13,7 @@ import {
 } from "./api";
 
 /** What a Mark all read covered: the chats (by unread count) and the loaded items it turned read. */
-type Covered = { counts: ReadonlyMap<string, number>; ids: Set<string> };
+type Covered = { counts: ReadonlyMap<string, number>; ids: Set<string>; visible: number };
 
 type Outcome =
   | { tone: "success"; chats: number; items: number; readAt: string; covered: Covered; key: number }
@@ -24,11 +25,14 @@ type Outcome =
  * the request carries `upTo` (the newest of the loaded items and the chats' newest messages), so messages arriving
  * meanwhile stay unread. `outcome` feeds `InlineOutcome` in the page body.
  */
-export function useMarkAllRead(buttonRef: RefObject<HTMLButtonElement | null>) {
+export function useMarkAllRead(
+  buttonRef: RefObject<HTMLButtonElement | null>,
+  view: InboxView = "live",
+) {
   const cache = useInboxCache();
-  const { data: items } = useInfiniteQuery(inboxQueryOptions);
+  const { data: items } = useInfiniteQuery(inboxListOptions(view));
   const { data: unread = 0 } = useQuery(unreadCountQueryOptions);
-  const chats = useInboxChats();
+  const chats = useInboxChats(view);
   const [outcome, setOutcome] = useState<Outcome>();
   const [pending, setPending] = useState(false);
   const key = useRef(0);
@@ -51,7 +55,9 @@ export function useMarkAllRead(buttonRef: RefObject<HTMLButtonElement | null>) {
     const ids = new Set(loaded.filter((i) => !i.read).map((i) => i.id));
     const counts = new Map(unreadChats.map((c) => [c.agent.ref, c.unread]));
     const messages = unreadChats.reduce((n, c) => n + c.unread, 0);
-    cache.setRead(ids, true, -ids.size);
+    // A `hidden` row (Show read) was never in the badge.
+    const visible = [...ids].filter((id) => !loaded.find((i) => i.id === id)?.hidden).length;
+    cache.setRead(ids, true, -visible);
     cache.setChatsRead(counts, true);
     setOutcome(undefined);
     setPending(true);
@@ -63,12 +69,12 @@ export function useMarkAllRead(buttonRef: RefObject<HTMLButtonElement | null>) {
         // The server counts every row, a chat's messages too; the rest are items.
         items: Math.max(0, r.count - messages),
         readAt: r.readAt,
-        covered: { counts, ids },
+        covered: { counts, ids, visible },
         key: ++key.current,
       });
       cache.refetch();
     } catch {
-      cache.setRead(ids, false, +ids.size);
+      cache.setRead(ids, false, +visible);
       cache.setChatsRead(counts, false);
       setOutcome({ tone: "error", kind: "mark", key: ++key.current });
     } finally {
@@ -81,7 +87,7 @@ export function useMarkAllRead(buttonRef: RefObject<HTMLButtonElement | null>) {
       await postUndoReadAll(readAt);
       // The rows come back at once; the refetch is the truth.
       if (covered) {
-        cache.setRead(covered.ids, false, +covered.ids.size);
+        cache.setRead(covered.ids, false, +covered.visible);
         cache.setChatsRead(covered.counts, false);
       }
       setOutcome(undefined);

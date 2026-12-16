@@ -143,7 +143,7 @@ describe("the trust bar", () => {
     const row = bar.firstElementChild as HTMLElement;
     expect(row).toHaveClass("flex-nowrap");
     const name = within(bar).getByText("Signed out of mindmount");
-    expect(name).toHaveClass("min-w-0", "truncate", "shrink-[100]");
+    expect(name).toHaveClass("min-w-16", "truncate", "shrink-[100]");
   });
 
   test("the address drops https:// and keeps the scheme for http", () => {

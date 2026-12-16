@@ -111,3 +111,10 @@ The content, in this order:
 - [ ] **Step 3: Verify the run path locally** against your own port. Temporarily point the script's tag at your branch's commit via `SHELL_COMPAT_REF=<sha>` (an override the script reads before step 1, for testing only, documented in its header). Use your own `<PGPORT>` in `DATABASE_URL` and override the ports with `SHELL_COMPAT_PORT=<PORT>`. The contract tests pass. Stop the server by its pid file.
 - [ ] **Step 4: Push.** In CI the job shows the skip notice (no release yet). Paste the job URL in the PR.
 - [ ] **Step 5: Commit** `ci: check the shell contract against the latest release`.
+
+## Deferred from PR5
+
+- **No real release has run the `shell` job or `release` wiring** (only the pull request dry run, by rule): the first real release is its first real test.
+- **The `shell-compat` run path has only run locally against a branch commit** (`SHELL_COMPAT_REF`); until a release containing the shell contract exists, CI shows the skip notice.
+- **`release.yml`'s pull_request paths don't include `apps/shell/**`**: a shell-only PR doesn't run the tarball dry run. Add it if shell breakage in packing shows up.
+- **The Safari pass is manual** (releases.md): it stays until Playwright's WebKit can run with a service worker.

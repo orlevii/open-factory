@@ -24,4 +24,14 @@ describe("WorkspaceIcon", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("svg")).not.toBeNull();
   });
+
+  test("the default tile insets its mark by its own size, never by the parent's width", () => {
+    // Percentage padding resolves against the containing block's width: in the 375px phone header it was 56px a side
+    // on a 28px tile, which grew into a blank block (the e2e's screenshots, every engine).
+    const { container } = render(<WorkspaceIcon iconUrl={null} className="size-7" />);
+    const tile = container.firstElementChild as HTMLElement;
+    expect(tile.className).not.toMatch(/(^|\s)p-\[/);
+    expect(tile).toHaveClass("size-7", "grid", "place-items-center");
+    expect(container.querySelector("svg")).toHaveClass("size-[70%]");
+  });
 });

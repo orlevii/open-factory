@@ -10,9 +10,11 @@ function DefaultTile({ className }: { className?: string | undefined }) {
   return (
     <span
       aria-hidden="true"
-      className={cn("block shrink-0 rounded-[21%] bg-(--brand-fudge) p-[15%]", className)}
+      // The mark is inset by a size relative to the tile itself: percentage padding would resolve against the parent's
+      // width (56px a side in a 375px phone header).
+      className={cn("grid shrink-0 place-items-center rounded-[21%] bg-(--brand-fudge)", className)}
     >
-      <svg viewBox={SMALL_VIEWBOX} aria-hidden="true" className="block size-full">
+      <svg viewBox={SMALL_VIEWBOX} aria-hidden="true" className="block size-[70%]">
         <path fill="var(--brand-caramel)" d={SMALL_REVERSED.d} />
         {SMALL_REVERSED.eyes.map((eye) => (
           <circle

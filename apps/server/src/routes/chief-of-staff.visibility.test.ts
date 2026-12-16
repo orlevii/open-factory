@@ -474,8 +474,8 @@ describe("rows 20, 22, 24b: holds, org toasts, the Inbox, and notices about the 
 
   const get = (who: keyof typeof ck, url: string) =>
     w.app.inject({ method: "GET", url, headers: { cookie: ck[who] } });
-  const inbox = async (who: keyof typeof ck) =>
-    (await get(who, "/api/inbox")).json().items as {
+  const inbox = async (who: keyof typeof ck, all = false) =>
+    (await get(who, all ? "/api/inbox?all=true" : "/api/inbox")).json().items as {
       notice?: string;
       about?: unknown;
       from?: unknown;
@@ -602,7 +602,7 @@ describe("rows 20, 22, 24b: holds, org toasts, the Inbox, and notices about the 
       body: `<@${chiefRef}> asked you to take over its browser.`,
       urgent: false,
     });
-    const item = (await inbox("other human")).find((i) => i.notice === "handoff_requested") as
+    const item = (await inbox("other human", true)).find((i) => i.notice === "handoff_requested") as
       | { handoff?: { resolvedBy?: unknown } }
       | undefined;
     expect(item?.handoff).toMatchObject({ state: "replaced" });

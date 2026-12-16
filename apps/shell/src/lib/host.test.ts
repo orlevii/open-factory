@@ -77,6 +77,22 @@ describe("canonicalHost", () => {
     "https:\\\\x.example",
     "evil.example\\@x.example",
     "x.example\u0000",
+    // A malformed scheme is a typo of a URL, not a single-label host called `https`.
+    "https:/brownie.example.com",
+    "https:brownie.example.com",
+    "http:/brownie.example.com",
+    "https//brownie.example.com",
+    "https:",
+    // Only letters, digits, dots and hyphens make a host (after punycode).
+    "x*.example",
+    "*.example.com",
+    "x;y.example",
+    "x,y.example",
+    "x%2ey.example",
+    "x%40y.example",
+    "x_y.example",
+    "x!.example",
+    "x$y.example",
   ])("%j is invalid", (input) => {
     expect(canonicalHost(input)).toEqual({ ok: false, reason: "invalid" });
   });
@@ -102,6 +118,10 @@ describe("canonicalHost", () => {
     "app.localhost",
     "nas.local",
     "nas.home.arpa",
+    "home.arpa",
+    "local",
+    "internal",
+    "lan",
     "db.internal",
     "box.lan",
     "NAS.LOCAL.",

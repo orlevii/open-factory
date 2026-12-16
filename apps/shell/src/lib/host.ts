@@ -14,6 +14,12 @@ const SCHEME = /^([a-z][a-z0-9+.-]*):\/\//i;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching controls is the point
 const UNSAFE = /[\u0000- \u007f\\]/;
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+// A scheme typed wrong (`https:/x`, `https:x`, `https//x`): the parser would read `https` as the host. A
+// `name:` followed by digits only is a host and port, not a scheme.
+const MALFORMED_SCHEME = /^(?:[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))|https?\/\/)/i;
+// What a host may contain once the parser has lowercased it and turned an IDN into punycode. The parser
+// lets `*`, `;`, `,`, `_` and the like through, and decodes `%2e` into a dot; none belongs in a key.
+const HOST_CHARS = /^[a-z0-9.-]+$/;
 
 /**
  * Names that only resolve on a private network (check 3b: the add field wants a public name): `localhost`,
@@ -25,7 +31,8 @@ const PRIVATE_SUFFIXES = [".localhost", ".local", ".home.arpa", ".internal", ".l
 function isLocal(hostname: string): boolean {
   return (
     hostname === "localhost" ||
-    PRIVATE_SUFFIXES.some((suffix) => hostname.endsWith(suffix)) ||
+    // The suffix itself (`home.arpa`) is as private as any name under it.
+    PRIVATE_SUFFIXES.some((suffix) => hostname.endsWith(suffix) || hostname === suffix.slice(1)) ||
     // A single label (`intranet`, `nas`) only resolves on a private network.
     !hostname.includes(".") ||
     // The URL parser turns every IPv4 form (`2130706433`, `0x7f.1`, `127.1`)
@@ -42,6 +49,8 @@ export function canonicalHost(input: string, opts: { dev?: boolean } = {}): Host
   if (UNSAFE.test(trimmed)) return { ok: false, reason: "invalid" };
 
   const scheme = SCHEME.exec(trimmed)?.[1]?.toLowerCase();
+  if (scheme === undefined && MALFORMED_SCHEME.test(trimmed))
+    return { ok: false, reason: "invalid" };
   if (scheme !== undefined && scheme !== "https" && scheme !== "http")
     return { ok: false, reason: "invalid" };
   // `https:///x` parses as `https://x/`; a typed URL with an empty authority is a mistake.
@@ -61,6 +70,14 @@ export function canonicalHost(input: string, opts: { dev?: boolean } = {}): Host
   // One trailing dot is the fully qualified form of the same name.
   const hostname = url.hostname.endsWith(".") ? url.hostname.slice(0, -1) : url.hostname;
   if (hostname === "" || hostname.endsWith(".") || hostname.startsWith("."))
+    return { ok: false, reason: "invalid" };
+  // `%` in the typed authority: the parser decoded it, so the key isn't what the person typed.
+  const authority = trimmed
+    .slice(scheme === undefined ? 0 : scheme.length + 3)
+    .split(/[/?#]/, 1)[0];
+  if (authority?.includes("%")) return { ok: false, reason: "invalid" };
+  // IPv6 literals are bracketed; isLocal refuses them below.
+  if (!hostname.startsWith("[") && !HOST_CHARS.test(hostname))
     return { ok: false, reason: "invalid" };
 
   if (url.protocol === "http:") {

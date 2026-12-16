@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { installWorker } from "./index.ts";
+import { installWorker, TITLE_TIMEOUT_MS } from "./index.ts";
 import type { WorkerEnv } from "./types.ts";
 
 type Listener = (event: unknown) => void;
@@ -372,6 +372,22 @@ describe("service worker", () => {
       expect(worker.showNotification.mock.calls[0]?.[0]).toBe("CTO");
     });
 
+    test("an environment title that never settles still shows the payload's title, after a short wait", async () => {
+      vi.useFakeTimers();
+      try {
+        const worker = loadWorker({ env: { title: () => new Promise<string>(() => {}) } });
+        const pushed = worker.push(JSON.stringify(payload));
+        await vi.advanceTimersByTimeAsync(TITLE_TIMEOUT_MS - 1);
+        expect(worker.showNotification).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        await pushed;
+        expect(worker.showNotification).toHaveBeenCalledTimes(1);
+        expect(worker.showNotification.mock.calls[0]?.[0]).toBe("CTO");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     test.each([
       [2.7, 2],
       [0, 0],
@@ -573,6 +589,58 @@ describe("service worker", () => {
       const worker = loadWorker({ network: async () => new Response(null, { status: 401 }) });
       await worker.click(data);
       expect(worker.openWindow).toHaveBeenCalledWith(data.url);
+    });
+
+    describe("when the workspace is gone (removed while offline)", () => {
+      const base = "/w/a.example";
+      const gone = async () => false;
+
+      test("a push still shows a notification", async () => {
+        const worker = loadWorker({ env: { base, exists: gone } });
+        await worker.push(JSON.stringify({ title: "CTO", url: "/tasks/T-1" }));
+        expect(worker.showNotification).toHaveBeenCalledTimes(1);
+      });
+
+      test("a click opens the app's root and marks nothing read", async () => {
+        const worker = loadWorker({ network: ok, windows: [], env: { base, exists: gone } });
+        await worker.click({ ...data, url: "/tasks/T-1" });
+        expect(worker.openWindow).toHaveBeenCalledWith("/");
+        expect(worker.api).not.toHaveBeenCalled();
+      });
+
+      test("an open window is routed to the environment's fallback", async () => {
+        const win = fakeClient(`${ORIGIN}/w/b.example/inbox`);
+        const worker = loadWorker({
+          network: ok,
+          windows: [win],
+          env: { base, exists: gone, fallbackUrl: async () => "/w/b.example/" },
+        });
+        await worker.click({ ...data, url: "/tasks/T-1" });
+        expect(win.postMessage).toHaveBeenCalledWith({ type: "open", url: "/w/b.example/" });
+        expect(worker.api).not.toHaveBeenCalled();
+      });
+
+      test("a check that fails counts as gone", async () => {
+        const worker = loadWorker({
+          network: ok,
+          windows: [],
+          env: { base, exists: () => Promise.reject(new Error("store closed")) },
+        });
+        await worker.click({ ...data, url: "/tasks/T-1" });
+        expect(worker.openWindow).toHaveBeenCalledWith("/");
+        expect(worker.api).not.toHaveBeenCalled();
+      });
+
+      test("a workspace that is still there opens its page and marks read", async () => {
+        const worker = loadWorker({
+          network: ok,
+          windows: [],
+          env: { base, exists: async () => true },
+        });
+        await worker.click({ ...data, url: "/tasks/T-1" });
+        expect(worker.openWindow).toHaveBeenCalledWith("/w/a.example/tasks/T-1");
+        expect(worker.api).toHaveBeenCalledTimes(2);
+      });
     });
 
     describe("under a base path", () => {

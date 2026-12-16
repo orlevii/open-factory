@@ -10,10 +10,26 @@ export async function clickTarget(env: WorkerEnv, url: unknown): Promise<string>
   const path = checkedPath(url);
   if (path !== null) return env.base + path;
   if (!env.fallbackUrl) return `${env.base}/`;
+  return fallback(env);
+}
+
+/** The fallback as given (checked to be a same-origin path), else the app's root. */
+async function fallback(env: WorkerEnv): Promise<string> {
+  if (!env.fallbackUrl) return "/";
   try {
     return sameOriginPath(await env.fallbackUrl());
   } catch {
     return "/";
+  }
+}
+
+/** Whether the environment's workspace is still there; a failing check counts as gone. */
+async function stillThere(env: WorkerEnv): Promise<boolean> {
+  if (!env.exists) return true;
+  try {
+    return (await env.exists()) === true;
+  } catch {
+    return false;
   }
 }
 
@@ -52,6 +68,15 @@ export function onNotificationClick(
     ? itemIds.filter((id): id is string => typeof id === "string")
     : [];
   event.waitUntil(
-    Promise.all([markRead(env, ids), clickTarget(env, url).then((to) => focusOrOpen(scope, to))]),
+    stillThere(env).then((there) =>
+      // A workspace removed (say, while offline) has no page to open and no token to mark anything read with: the
+      // click opens the app instead.
+      there
+        ? Promise.all([
+            markRead(env, ids),
+            clickTarget(env, url).then((to) => focusOrOpen(scope, to)),
+          ])
+        : fallback(env).then((to) => focusOrOpen(scope, to)),
+    ),
   );
 }

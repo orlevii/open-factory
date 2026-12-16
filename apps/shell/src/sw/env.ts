@@ -9,6 +9,7 @@ import { onOrigin } from "../lib/origin.ts";
 import { openStore, type Store, type Workspace } from "../lib/store.ts";
 import { type BadgeApi, setBadgeFromStore } from "../push/badge.ts";
 import { scopeHost } from "../push/scope.ts";
+import { notificationTitle } from "../push/title.ts";
 
 /** A worker's call to its server gives up after this long. */
 const API_TIMEOUT_MS = 10_000;
@@ -91,10 +92,21 @@ export function shellWorkerEnv(deps: ShellWorkerDeps): WorkerEnv {
       });
     },
     offline,
-    title: async (p) => p.title,
+    // The CPO's prefix rules over the stored workspaces. A workspace no longer stored shows the server's title.
+    // (The shared worker shows the payload's title if this fails or is slow.)
+    title: (p) =>
+      withStore(async (store) => {
+        const all = await store.list();
+        const ws = all.find((w) => w.host === host);
+        return ws ? notificationTitle(p, ws, all) : p.title;
+      }),
+    // A workspace removed (say, while this device was offline) keeps its worker until the page unregisters it: a
+    // click then opens the app ("/": its last or first workspace) and marks nothing read.
+    exists: () => withStore(async (store) => (await store.get(host)) !== undefined),
     unread: (count) =>
       withStore(async (store) => {
-        await store.setUnread(host, count);
+        // A removed workspace's count is never stored again (its worker may outlive it).
+        if (await store.get(host)) await store.setUnread(host, count);
         await setBadgeFromStore(store, badge);
       }),
     push: true,

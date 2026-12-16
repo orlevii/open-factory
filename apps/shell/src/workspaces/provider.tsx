@@ -48,6 +48,7 @@ import { digitOfCode, isMacPlatform, workspaceForKey } from "~/lib/keys.ts";
 import { touchLru } from "~/lib/lru.ts";
 import { isPhoneNow } from "~/lib/phone.ts";
 import type { Store, Workspace } from "~/lib/store.ts";
+import { listenForWorkerOpen, openTarget } from "~/push/open-listener.ts";
 import type { createShellRouter } from "~/router.tsx";
 
 export type WorkspaceStatus =
@@ -849,6 +850,17 @@ export function WorkspacesProvider({
     store,
     update,
   ]);
+
+  // A notification click in a window that is open already: the worker focuses it and says which page to show. A live
+  // frame is told to navigate (no reload); any other workspace opens at the page. One push, as any switch.
+  useEffect(
+    () =>
+      listenForWorkerOpen(navigator.serviceWorker, (url) => {
+        const target = openTarget(url, (host) => listRef.current.some((w) => w.host === host));
+        if (target !== null) actions.open(target.host, target.path);
+      }),
+    [actions],
+  );
 
   // ⌘1–9 (Ctrl elsewhere) on the shell's own page: the rail, the Add page, a state panel (design §2.4). A focused
   // frame's keys never reach this window; the frame forwards them as `key` (above). The browser's default (its own

@@ -166,4 +166,16 @@ describe("the shell's worker environment", () => {
     after.close();
     expect(worker.scope.registration.showNotification).toHaveBeenCalledTimes(1);
   });
+
+  test("a push for a workspace no longer stored keeps no count for it", async () => {
+    await stored(workspace("b.example"));
+    const badge = { setAppBadge: vi.fn(async (_n?: number) => {}), clearAppBadge: vi.fn() };
+    const worker = fakeScope();
+    installWorker(worker.self, envFor(`${SHELL}/w/a.example/`, { badge }));
+    await worker.push({ title: "CTO", body: "hi", url: "/inbox", unread: 3 });
+    const after = await openStore();
+    expect(await after.unreadAll()).toEqual({});
+    after.close();
+    expect(worker.scope.registration.showNotification).toHaveBeenCalledTimes(1);
+  });
 });

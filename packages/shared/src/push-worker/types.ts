@@ -16,8 +16,16 @@ export type WorkerEnv = {
   title(payload: { title: string; team: string }): Promise<string>;
   /** Called with the payload's unread count, on every push. */
   unread?(count: number): Promise<void>;
-  /** Where a click goes when its target is refused (an unset or foreign URL), as given: no base prefix. */
+  /**
+   * Where a click goes when its target is refused (an unset or foreign URL) or its workspace is gone, as given: no
+   * base prefix. "/" when unset for a gone workspace; the base's root for a refused URL.
+   */
   fallbackUrl?(): Promise<string>;
+  /**
+   * Whether the workspace this worker serves is still there, asked at click time (the shell: its host is still
+   * stored). When it isn't, or the check fails, a click goes to the fallback and marks nothing read. Unset: always.
+   */
+  exists?(): Promise<boolean>;
   /** Whether this registration handles push (false for the shell's "/" registration). */
   push: boolean;
 };

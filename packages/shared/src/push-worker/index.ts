@@ -17,6 +17,9 @@ import type { Payload, WorkerEnv } from "./types.ts";
 
 export type { NotificationData, OfflineConfig, WorkerEnv } from "./types.ts";
 
+/** How long a push waits for the environment's title before it shows the payload's own. */
+export const TITLE_TIMEOUT_MS = 1500;
+
 export function installWorker(scope: ServiceWorkerGlobalScope, env: WorkerEnv): void {
   scope.addEventListener("install", (event) => {
     event.waitUntil(precache(scope, env.offline).then(() => scope.skipWaiting()));
@@ -90,7 +93,8 @@ async function updateUnread(env: WorkerEnv, payload: Payload): Promise<void> {
 
 // A notification push must always end in a visible notification: iOS revokes subscriptions that don't show one.
 // So every failure falls back rather than skipping it: bad JSON shows the fallback text, a failing environment
-// title shows the payload's own, and a rejected showNotification is retried with the fallback.
+// title (or one that doesn't settle within TITLE_TIMEOUT_MS) shows the payload's own, and a rejected
+// showNotification is retried with the fallback.
 async function showPush(
   registration: ServiceWorkerRegistration,
   env: WorkerEnv,
@@ -106,7 +110,7 @@ async function showPush(
   const { title, team, options } = described;
   let shownTitle = title;
   try {
-    const fromEnv = await env.title({ title, team });
+    const fromEnv = await withTimeout(() => env.title({ title, team }), TITLE_TIMEOUT_MS);
     if (typeof fromEnv === "string" && fromEnv) shownTitle = fromEnv;
   } catch {}
   try {
@@ -115,4 +119,17 @@ async function showPush(
     return fallback();
   }
   await closeOlder(registration, options).catch(() => {});
+}
+
+/** The promise `run` returns, or undefined once `ms` pass first. A synchronous throw rejects. */
+async function withTimeout<T>(run: () => Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+  });
+  try {
+    return await Promise.race([Promise.resolve().then(run), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

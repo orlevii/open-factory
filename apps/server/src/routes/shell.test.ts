@@ -94,8 +94,8 @@ test("unread is the same number as the inbox's", async () => {
     ref: testRef(sam.user.id),
     handle: "sam",
   };
-  await t.app.tasks.create(orActor, { title: "t" });
-  await t.app.tasks.comment(samActor, "T-1", `<@${orActor.ref}> have a look`);
+  const { task } = await t.app.tasks.create(orActor, { title: "t" });
+  await t.app.tasks.comment(samActor, task.key, `<@${orActor.ref}> have a look`);
   const auth = { authorization: `Bearer ${or.token}` };
   const inbox = await t.app.inject({ url: "/api/inbox/unread-count", headers: auth });
   expect(inbox.json().count).toBe(1);

@@ -71,6 +71,10 @@ export type WorkspacesState = {
   waitingForPopup: Record<string, boolean>;
   /** The browser blocked the sign-in popup this workspace asked for (the trust bar's blocked line, with Try again). */
   popupBlocked: Record<string, boolean>;
+  /** The Brownie version each server last reported in discovery (this session; the too-old panel names it). */
+  serverVersion: Record<string, string>;
+  /** Counts the reloads of each live frame: it is the frame's key, so a lifted failure remounts it. */
+  reloads: Record<string, number>;
 };
 
 export type WorkspacesActions = {
@@ -187,6 +191,7 @@ type Frames = {
   /** Where each live frame was loaded; its `src` is computed once from this. */
   paths: Record<string, string>;
   status: Record<string, WorkspaceStatus>;
+  reloads: Record<string, number>;
 };
 
 function activate(
@@ -203,6 +208,7 @@ function activate(
   const { live, evicted } = touchLru(prev.live, host);
   const paths = { ...prev.paths, [host]: path };
   const status = { ...prev.status };
+  const reloads = { ...prev.reloads };
   const ws = workspaces.find((w) => w.host === host);
   const n = ws ? negotiate(ws.contract) : null;
   status[host] =
@@ -216,8 +222,9 @@ function activate(
   for (const gone of evicted) {
     delete paths[gone];
     delete status[gone];
+    delete reloads[gone];
   }
-  return { seen: host, live, paths, status };
+  return { seen: host, live, paths, status, reloads };
 }
 
 const byOrder = (a: Workspace, b: Workspace) => a.order - b.order;
@@ -294,7 +301,7 @@ export function WorkspacesProvider({
 
   const [frames, setFrames] = useState<Frames>(() =>
     activate(
-      { seen: null, live: [], paths: {}, status: {} },
+      { seen: null, live: [], paths: {}, status: {}, reloads: {} },
       current,
       here?.path ?? "/",
       sorted,
@@ -309,6 +316,7 @@ export function WorkspacesProvider({
 
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [titles, setTitles] = useState<Record<string, string>>({});
+  const [serverVersion, setServerVersion] = useState<Record<string, string>>({});
 
   const buses = useRef(new Map<string, FrameBus>());
   /** The last shell-state each frame got. A frame is in here once its `ready` was answered, and only then. */
@@ -422,7 +430,8 @@ export function WorkspacesProvider({
       setFrames((prev) => {
         const { [host]: _p, ...paths } = prev.paths;
         const { [host]: _s, ...status } = prev.status;
-        return { ...prev, live: prev.live.filter((h) => h !== host), paths, status };
+        const { [host]: _r, ...reloads } = prev.reloads;
+        return { ...prev, live: prev.live.filter((h) => h !== host), paths, status, reloads };
       });
       setUnread(({ [host]: _u, ...rest }) => rest);
       setTitles(({ [host]: _t, ...rest }) => rest);
@@ -592,6 +601,7 @@ export function WorkspacesProvider({
           lastSeen: new Date().toISOString(),
         };
         discardPending();
+        setServerVersion((v) => ({ ...v, [record.host]: result.info.server.version }));
         if (token !== undefined) {
           // A claimed invite is signed in already: stored at once.
           await persist(() => store.put(record));
@@ -656,6 +666,8 @@ export function WorkspacesProvider({
         const found = await discover(ws.origin);
         const status = discoveryStatus(found);
         if (found.kind === "ok") {
+          const reported = found.info.server.version;
+          setServerVersion((v) => (v[host] === reported ? v : { ...v, [host]: reported }));
           // The server's contract range may have moved (an upgrade): the record follows it.
           const { version, min } = found.info.contract;
           if (version !== ws.contract.version || min !== ws.contract.min)
@@ -667,7 +679,14 @@ export function WorkspacesProvider({
           if (was === status) return prev;
           // `loading` only lifts a failure: a frame that is loading, ready or signed out keeps its own status.
           if (status === "loading" && (was === undefined || !FAILED.has(was))) return prev;
-          return { ...prev, status: { ...prev.status, [host]: status } };
+          // A lifted failure reloads the frame: it never loaded (or was never mounted), so it starts afresh.
+          const reloads =
+            status === "loading" && prev.live.includes(host)
+              ? { ...prev.reloads, [host]: (prev.reloads[host] ?? 0) + 1 }
+              : prev.reloads;
+          // The pending add's lifted failure goes back to its sign-in, not to a bare `loading`.
+          const next = status === "loading" && isPending(host) ? "pending-add" : status;
+          return { ...prev, status: { ...prev.status, [host]: next }, reloads };
         });
         return status;
       },
@@ -723,12 +742,26 @@ export function WorkspacesProvider({
         status: frames.status,
         unread,
         titles,
+        serverVersion,
+        reloads: frames.reloads,
         ...popupState,
       },
       actions,
       meta: { shellOrigin, store },
     }),
-    [workspaces, pending, current, frames, unread, titles, popupState, actions, shellOrigin, store],
+    [
+      workspaces,
+      pending,
+      current,
+      frames,
+      unread,
+      titles,
+      serverVersion,
+      popupState,
+      actions,
+      shellOrigin,
+      store,
+    ],
   );
 
   return (

@@ -30,6 +30,8 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
     titles: {},
     waitingForPopup: {},
     popupBlocked: {},
+    serverVersion: {},
+    reloads: {},
   },
   actions: {
     open: () => {},

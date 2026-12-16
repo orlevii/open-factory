@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Spinner } from "@/components/ui/spinner";
+import { STATES } from "~/copy.ts";
 import { FrameUrlError, frameUrl } from "~/lib/frame-url.ts";
 import { useFrameRegistry, useWorkspaces } from "~/workspaces/provider.tsx";
 import { createFrameBus } from "./bus.ts";
@@ -10,6 +12,11 @@ import { createFrameBus } from "./bus.ts";
 const SANDBOX =
   "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals";
 const ALLOW = "clipboard-read; clipboard-write; fullscreen";
+
+/** No `ready` this long after the frame's `load` event: the shell asks discovery whether the server is there. */
+export const READY_TIMEOUT_MS = 20_000;
+/** The loading mark shows after this (nothing if the frame is faster). */
+const MARK_DELAY_MS = 300;
 
 /**
  * One workspace's frame. Its `src` is computed once, at mount, from `initialPath`: after that the frame owns its
@@ -23,6 +30,8 @@ export function WorkspaceFrame({
   v,
   initialPath,
   hidden,
+  loading,
+  covered,
 }: {
   host: string;
   origin: string;
@@ -32,8 +41,16 @@ export function WorkspaceFrame({
   v: number;
   initialPath: string;
   hidden: boolean;
+  /** The workspace's status is `loading`: the mark shows until the frame has loaded. */
+  loading: boolean;
+  /** A state panel is drawn over this frame: it is out of the tab order and the accessibility tree. */
+  covered: boolean;
 }) {
-  const { meta } = useWorkspaces();
+  const { meta, actions } = useWorkspaces();
+  const { recheck } = actions;
+  const [loaded, setLoaded] = useState(false);
+  const [markDue, setMarkDue] = useState(false);
+  const watchdog = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const registry = useFrameRegistry();
   const ref = useRef<HTMLIFrameElement>(null);
   const [src] = useState(() => {
@@ -57,23 +74,68 @@ export function WorkspaceFrame({
           origin,
           v,
           window: () => ref.current?.contentWindow ?? null,
-          onMessage: (m) => registry.deliver(host, m),
+          onMessage: (m) => {
+            // The frame spoke, so it is there: the watchdog's job is done.
+            if (m.type === "ready") clearTimeout(watchdog.current);
+            registry.deliver(host, m);
+          },
         }),
       ),
     [registry, host, origin, v],
   );
 
+  // The load watchdog: no `ready` within 20 s of `load` (or an `error`) asks discovery. A server that answers is
+  // left alone (its page, a 5xx included, is the state); one that doesn't is Unreachable.
+  const stuck = () => {
+    clearTimeout(watchdog.current);
+    void recheck(host);
+  };
+  useEffect(() => () => clearTimeout(watchdog.current), []);
+  // React doesn't attach `error` to an iframe, so the element is listened to directly.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `stuck` only reads a ref and `recheck`
+  useEffect(() => {
+    const el = ref.current;
+    el?.addEventListener("error", stuck);
+    return () => el?.removeEventListener("error", stuck);
+  }, [recheck, host]);
+
+  const showMark = loading && !loaded && !hidden;
+  useEffect(() => {
+    if (!showMark) {
+      setMarkDue(false);
+      return;
+    }
+    const t = setTimeout(() => setMarkDue(true), MARK_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [showMark]);
+
   if (src === null) return null;
   return (
-    <iframe
-      ref={ref}
-      src={src}
-      title={name}
-      sandbox={SANDBOX}
-      allow={ALLOW}
-      referrerPolicy="no-referrer"
-      hidden={hidden}
-      className="size-full border-0"
-    />
+    <>
+      <iframe
+        ref={ref}
+        src={src}
+        title={name}
+        sandbox={SANDBOX}
+        allow={ALLOW}
+        referrerPolicy="no-referrer"
+        hidden={hidden}
+        inert={covered}
+        className="size-full border-0"
+        onLoad={() => {
+          setLoaded(true);
+          clearTimeout(watchdog.current);
+          watchdog.current = setTimeout(stuck, READY_TIMEOUT_MS);
+        }}
+      />
+      {showMark && markDue ? (
+        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+          <Spinner className="size-6 text-muted-foreground" />
+          <span className="sr-only" role="status">
+            {STATES.loading}
+          </span>
+        </div>
+      ) : null}
+    </>
   );
 }

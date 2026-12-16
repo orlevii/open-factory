@@ -16,6 +16,6 @@ export const workspaceRoute = createRoute({
 
 function Workspace() {
   const { state } = useWorkspaces();
-  // Task 9 draws the trust bar and the state panels here.
+  // The trust bar and the state panels are drawn with the frames (frames-host.tsx).
   return state.current === null ? <NotFound /> : null;
 }

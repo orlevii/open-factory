@@ -30,6 +30,7 @@ import {
   type InboxView,
   prefetchChat,
   prefetchPane,
+  useHasHidden,
   useInbox,
   useInboxChats,
   useOpenItem,
@@ -60,6 +61,36 @@ const asRead = (r: Row): Row =>
     ? { ...r, chat: { ...r.chat, unread: 0 } }
     : { ...r, item: { ...r.item, read: true } };
 const NO_ITEMS: InboxItem[] = [];
+const UNDERLINE =
+  "underline decoration-current/40 underline-offset-4 transition-colors duration-150 hover:decoration-signal";
+
+/** The live list is empty but read items are hidden: say so, and offer them (focus lands on the toggle). */
+function CaughtUp() {
+  return (
+    <>
+      <EmptyState inRows text="You're all caught up." />
+      <EmptyState
+        inRows
+        text={
+          <>
+            Read items are hidden.{" "}
+            <Link
+              to="/inbox"
+              search={(s: { item?: string | undefined; read?: boolean | undefined }) => ({
+                ...s,
+                read: true,
+              })}
+              state={{ inboxFocusShowRead: true }}
+              className={UNDERLINE}
+            >
+              Show read
+            </Link>
+          </>
+        }
+      />
+    </>
+  );
+}
 
 /**
  * The chats and the items by time, newest first. While more pages exist, a chat older than the oldest
@@ -109,6 +140,7 @@ export function InboxList({
   const open = useOpenItem();
   const viewer = useQuery(sessionQueryOptions).data?.user.handle;
   const chief = useChiefOfStaff();
+  const hasHidden = useHasHidden();
   const items = q.data ?? NO_ITEMS;
   const loaded = q.data !== undefined;
   const chats = useInboxChats(view);
@@ -319,15 +351,13 @@ export function InboxList({
           <EmptyState
             inRows
             text={
-              <Link
-                to="/onboarding"
-                search={{ step: 2 }}
-                className="underline decoration-current/40 underline-offset-4 transition-colors duration-150 hover:decoration-signal"
-              >
+              <Link to="/onboarding" search={{ step: 2 }} className={UNDERLINE}>
                 {MEET_CHIEF}
               </Link>
             }
           />
+        ) : view === "live" && hasHidden ? (
+          <CaughtUp />
         ) : (
           <EmptyState inRows text="Nothing in your inbox." />
         )}

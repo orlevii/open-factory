@@ -805,3 +805,41 @@ test("the selected item's fallback row does not move the paging cutoff: a chat b
   expect(rowOf("bo")).not.toBeNull();
   expect(itemLinks()).toEqual(["i3", "i2", `chat:${refFor("bo")}`, "i1"]);
 });
+
+test("an inbox with only read items says it's all caught up and links to Show read", async () => {
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null, hasHidden: true }),
+  });
+  renderApp("/inbox", aliceWithChief);
+  expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
+  expect(screen.getByText(/Read items are hidden\./)).toBeInTheDocument();
+  expect(screen.queryByText("Nothing in your inbox.")).toBeNull();
+  const link = await screen.findByRole("link", { name: "Show read" });
+  expect(link).toHaveAttribute("href", "/inbox?read=true");
+});
+
+test("following the link turns the toggle on and moves focus to it", async () => {
+  mockApi({
+    "GET /api/inbox?": (_b, url) =>
+      json({
+        chats: [],
+        items: url.includes("all=true") ? [item(1)] : [],
+        nextCursor: null,
+        hasHidden: true,
+      }),
+  });
+  renderApp("/inbox", aliceWithChief);
+  await userEvent.click(await screen.findByRole("link", { name: "Show read" }));
+  const toggle = await screen.findByRole("button", { name: "Show read" });
+  await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "true"));
+  expect(toggle).toHaveFocus();
+});
+
+test("an inbox that never had anything keeps 'Nothing in your inbox.'", async () => {
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null, hasHidden: false }),
+  });
+  renderApp("/inbox", aliceWithChief);
+  expect(await screen.findByText("Nothing in your inbox.")).toBeInTheDocument();
+  expect(screen.queryByText("You're all caught up.")).toBeNull();
+});

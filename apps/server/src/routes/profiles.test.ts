@@ -259,7 +259,7 @@ test("avatar route: headers, 404 when absent, 400 invalid name, 404 unknown", as
   expect(r.headers["content-security-policy"]).toBe(
     "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'",
   );
-  expect(r.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+  expect(r.headers["cache-control"]).toBe("private, max-age=60");
   const version = (await get("/api/profiles/test")).json().profile.avatar.version;
   expect(version).toMatch(/^\d+-\d+$/);
   expect(r.headers.etag).toBe(`"${version}"`);

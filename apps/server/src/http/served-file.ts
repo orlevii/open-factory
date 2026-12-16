@@ -18,7 +18,8 @@ export function contentDisposition(
 export const asciiFileName = (name: string): string => name.replace(/[^\x20-\x7e]|["\\]/g, "_");
 
 /**
- * The headers every served user file carries: its type, no sniffing, a sandboxing CSP (or the caller's), no caching.
+ * The headers every served user file carries: its type, no sniffing, a sandboxing CSP (or the caller's), no caching,
+ * and no Referer (spec §4.6: its URL carries a signed link, which a link in the file must never pass on).
  * Whichever CSP, no page may frame the file (spec §4.3): it is never part of a UI a Brownie app frames.
  */
 export function servedFileHeaders(
@@ -39,5 +40,6 @@ export function servedFileHeaders(
       `${o.csp ?? "default-src 'none'; sandbox"}; frame-ancestors 'none'`,
     )
     .header("cache-control", "private, no-store")
+    .header("referrer-policy", "no-referrer")
     .header("content-disposition", contentDisposition(o.type, o.asciiName, o.originalName));
 }

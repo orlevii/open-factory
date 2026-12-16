@@ -269,7 +269,7 @@ describe("GET /api/agents/:ref/avatar.svg", () => {
       expect(r.headers["content-security-policy"]).toBe(
         "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'",
       );
-      expect(r.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+      expect(r.headers["cache-control"]).toBe("private, max-age=60");
       const version = (await call("GET", `/api/agents/${await t.refOf("dev")}`)).json().agent
         .avatarVersion;
       expect(r.headers.etag).toBe(`"${version}"`);

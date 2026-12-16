@@ -26,3 +26,27 @@ export function redactOutput(s: string): string {
       "$1=[redacted]",
     );
 }
+
+/**
+ * A request URL fit for the log (spec §4.6, T7): a signed link's `sig` is a credential for its life, so its value is
+ * replaced, under any spelling of its name; the path and the other parameters stay.
+ */
+export function redactLinkSig(url: string): string {
+  const q = url.indexOf("?");
+  if (q < 0) return url;
+  const query = url
+    .slice(q + 1)
+    .split("&")
+    .map((pair) => {
+      const eq = pair.indexOf("=");
+      const raw = eq < 0 ? pair : pair.slice(0, eq);
+      let key: string;
+      try {
+        key = decodeURIComponent(raw.replaceAll("+", " "));
+      } catch {
+        key = raw;
+      }
+      return key.trim().toLowerCase() === "sig" ? `${raw}=[redacted]` : pair;
+    });
+  return `${url.slice(0, q)}?${query.join("&")}`;
+}

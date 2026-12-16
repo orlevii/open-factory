@@ -17,6 +17,10 @@ import { deriveKey } from "../crypto/keys.ts";
 export const DEFAULT_TTL_S = 60;
 export const MAX_TTL_S = 300;
 
+/** A link's life in seconds: `ttlS` (60 by default) clamped to 1..300. */
+export const linkTtlS = (ttlS?: number): number =>
+  Math.min(MAX_TTL_S, Math.max(1, Math.floor(ttlS ?? DEFAULT_TTL_S)));
+
 const RESERVED = new Set(["uid", "sid", "exp", "sig"]);
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const EXP = /^[1-9][0-9]{0,11}$/;
@@ -75,8 +79,7 @@ export function signLink(secretKey: string, input: SignLinkInput): string {
     throw new Error("signLink: reserved or repeated query parameter");
   const query = u.searchParams.toString();
   const pairs = query ? query.split("&") : [];
-  const ttl = Math.min(MAX_TTL_S, Math.max(1, Math.floor(input.ttlS ?? DEFAULT_TTL_S)));
-  const exp = String(Math.floor(input.now / 1000) + ttl);
+  const exp = String(Math.floor(input.now / 1000) + linkTtlS(input.ttlS));
   const sig = mac(secretKey, {
     uid: input.userId,
     sid: input.sessionId,

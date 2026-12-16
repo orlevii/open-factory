@@ -235,7 +235,8 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
   /**
    * U2 §15.3: the agent's `config/avatar.svg` (copied from its profile at creation, spec §5.1), served from the handle
    * the link checks ran on. Anything absent, rejected or over 256 KB is 404. The SVG is locked down as the profile
-   * avatar route's is.
+   * avatar route's is. It's loaded by signed link (spec §4.6), whose URL changes at every mint: a short private cache,
+   * never `immutable`.
    */
   app.get("/api/agents/:ref/avatar.svg", { schema: { params: refParams } }, async (req, reply) => {
     const avatar = await app.agents.avatar(req.params.ref, req.viewer);
@@ -247,7 +248,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
         "Content-Security-Policy",
         "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'",
       )
-      .header("Cache-Control", "private, max-age=31536000, immutable")
+      .header("Cache-Control", "private, max-age=60")
       .header("ETag", `"${avatar.version}"`)
       .send(avatar.body);
   });

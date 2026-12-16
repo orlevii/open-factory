@@ -229,6 +229,7 @@ describe("GET /files/raw", () => {
       "default-src 'none'; sandbox; frame-ancestors 'none'",
     );
     expect(res.headers["cache-control"]).toBe("private, no-store");
+    expect(res.headers["referrer-policy"]).toBe("no-referrer");
     expect(String(res.headers["content-disposition"])).toMatch(/^inline/);
     expect(res.headers["content-length"]).toBe(String(onDisk("pic.png").length));
     expect(res.rawPayload.equals(onDisk("pic.png"))).toBe(true);

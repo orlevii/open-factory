@@ -178,6 +178,24 @@ export class InboxStore {
   ) {}
 
   /**
+   * A held loop's notice and request leave the list once either agent ends: if an open hold names `agentId`, everyone's
+   * Inbox is told (as `loop-resume.ts` does), once `exec`'s transaction commits.
+   */
+  async changedForHoldsOf(exec: Exec, agentId: string): Promise<void> {
+    const [open] = await exec
+      .select({ id: loopHolds.id })
+      .from(loopHolds)
+      .where(
+        and(
+          isNull(loopHolds.resumedAt),
+          or(eq(loopHolds.agentA, agentId), eq(loopHolds.agentB, agentId)),
+        ),
+      )
+      .limit(1);
+    if (open) this.changed(exec, "all");
+  }
+
+  /**
    * C1: tells the people (or everyone) that their Inbox changed, once `exec`'s transaction has committed (at once
    * outside one), once per person per transaction, and never when it rolls back. Every write here calls it; a change to
    * what an item shows that is written elsewhere (a loop hold resumed, a credential re-armed or deleted) calls it in

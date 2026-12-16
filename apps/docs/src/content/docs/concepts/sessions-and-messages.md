@@ -1,11 +1,11 @@
 ---
 title: Sessions and messages
-description: One continuous session per agent, and messages as the way everyone talks.
+description: One continuous main session per agent, and messages as the way everyone talks.
 ---
 
 ## One agent, one main session
 
-Every agent has one main session for its whole life. It survives hibernation and restarts, and long sessions are compacted by the harness instead of being replaced.
+Every agent has one main session. It survives hibernation and restarts, and long sessions are compacted by the harness instead of being replaced. An agent can also have other [sessions](../sessions/), one per topic. If main's conversation can't be resumed, Start over begins a new conversation and keeps the old one as an ended session.
 
 Each agent has two views:
 

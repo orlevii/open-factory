@@ -7,7 +7,7 @@ description: How Brownie and Paperclip differ, and when each one fits better.
 
 Paperclip runs a company of agents. In its own words: "Manage business goals, not pull requests." Work moves through tickets, agents wake in short bursts, and governance (budgets, approvals, audit) is at the center.
 
-Brownie runs a team you work alongside. Agents message each other and you directly, each one is a single live session you can watch, and tasks are optional.
+Brownie runs a team you work alongside. Agents message each other and you directly, each one works in live sessions you can watch, and tasks are optional.
 
 *Checked on 2026-12-03 against Paperclip's [README](https://github.com/paperclipai/paperclip#readme) and [docs](https://docs.paperclip.ing/).*
 

@@ -16,7 +16,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FileBrowser } from "@/features/files/file-browser";
 import { type FileRoot, FileRootProvider } from "@/features/files/root";
 import { createQueryClient } from "@/lib/query-client";
+import { mintLinks } from "@/test/fake-links";
 import { entry, folderFile, listing, svgFile, textFile } from "@/test/files-fixtures";
+import { mockApi } from "@/test/mock-api";
 import { stubPageWidth } from "@/test/page-width";
 
 type Fake = {
@@ -41,7 +43,7 @@ function fakeRoot(f: Fake): FileRoot {
       if (!file) throw new ApiError(404, "path_not_found", "no");
       return file;
     },
-    rawUrl: (path, download) => `/raw/${path}${download ? "?download=1" : ""}`,
+    rawPath: (path, download) => `/api/raw/${path}${download ? "?download=1" : ""}`,
     href: (path) => ({ to: "/s/$", params: { _splat: path } }) as unknown as LinkOptions, // a test route, outside the app's typed tree
     pinned: true,
     textCap: 1000,
@@ -88,9 +90,13 @@ Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 
 beforeEach(() => {
   stubPageWidth(1440);
+  mockApi({ "POST /api/links": mintLinks() });
   Element.prototype.scrollIntoView = vi.fn();
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const tree = { "": listing("", [entry("a.txt", "file"), entry("b.txt", "file")]) };
 
@@ -235,9 +241,9 @@ test("an SVG shows as an image of its raw URL", async () => {
     files: { "logo.svg": svgFile("logo.svg") },
   };
   renderBrowser(fakeRoot(f), "/s/logo.svg", {});
-  expect(await screen.findByRole("img", { name: "logo.svg" })).toHaveAttribute(
-    "src",
-    "/raw/logo.svg",
+  const img = await screen.findByRole("img", { name: "logo.svg" });
+  expect(img.getAttribute("src")).toMatch(
+    /^\/api\/raw\/logo\.svg\?uid=u1&sid=s1&exp=\d+&sig=sig\d+$/,
   );
 });
 

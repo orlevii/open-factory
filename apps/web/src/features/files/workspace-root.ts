@@ -20,7 +20,7 @@ export function workspaceRoot(agentRef: string): EditableRoot {
     label: "Files",
     list: (path) => apiFetch(`${base}/list?path=${apiPath(path)}`, { schema: folderListingSchema }),
     open: (path) => apiFetch(`${base}/file?path=${apiPath(path)}`, { schema: openFileSchema }),
-    rawUrl: (path, download = false) =>
+    rawPath: (path, download = false) =>
       `${base}/raw?path=${apiPath(path)}${download ? "&download=1" : ""}`,
     href: (path) => ({ to: "/agents/$ref/files/$", params: { ref: agentRef, _splat: path } }),
     pinned: false,

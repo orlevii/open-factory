@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openFileQuery } from "@/features/files/api";
 import { workspaceRoot } from "@/features/files/workspace-root";
+import { mintLinks, mintRequests } from "@/test/fake-links";
 import { entry, filesApi, imageFile, listing, opaqueFile, textFile } from "@/test/files-fixtures";
 import { type Handler, json, mockApi } from "@/test/mock-api";
 import { stubPageWidth } from "@/test/page-width";
@@ -22,6 +23,7 @@ const root = listing("", [entry("notes", "folder"), entry("a.txt", "file")]);
 const tree = { "": root, notes: listing("notes", []) };
 
 const agentRoutes = (over = {}) => ({
+  "POST /api/links": mintLinks(),
   [`GET /api/agents/${ref}`]: () => json(detail({ handle: "lead", displayName: "Lead", ...over })),
 });
 
@@ -366,11 +368,36 @@ test("an image previews with its name as alt text and one Download", async () =>
   });
   renderApp(`/agents/${ref}/files/pic.png`, alice);
   const img = await screen.findByRole("img", { name: "pic.png" });
-  expect(img.getAttribute("src")).toMatch(/raw\?path=pic\.png$/);
-  const downloads = screen.getAllByRole("link", { name: "Download pic.png" });
-  expect(downloads).toHaveLength(1);
-  expect(downloads[0]?.getAttribute("href")).toContain("download=1");
+  // The browser loads the image itself, so a workspace image's src is a signed link.
+  expect(img.getAttribute("src")).toMatch(/raw\?path=pic\.png&uid=u1&sid=s1&exp=\d+&sig=sig\d+$/);
+  expect(screen.getAllByRole("button", { name: "Download pic.png" })).toHaveLength(1);
   expect(screen.getByText("64 × 48")).toBeInTheDocument();
+});
+
+test("a download click starts the download of a freshly signed link", async () => {
+  const api = mockApi({
+    ...agentRoutes(),
+    ...filesApi({ "": listing("", []) }, { "pic.png": imageFile("pic.png") }),
+  });
+  const started: { href: string; download: string }[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    started.push({
+      href: this.getAttribute("href") ?? "",
+      download: this.getAttribute("download") ?? "",
+    });
+  });
+  renderApp(`/agents/${ref}/files/pic.png`, alice);
+  await userEvent.click(await screen.findByRole("button", { name: "Download pic.png" }));
+  await waitFor(() => expect(started).toHaveLength(1));
+  expect(started[0]?.href).toMatch(
+    /raw\?path=pic\.png&download=1&uid=u1&sid=s1&exp=\d+&sig=sig\d+$/,
+  );
+  expect(started[0]?.download).toBe("");
+  expect(mintRequests(api.calls).flat()).toContain(
+    `/api/agents/${ref}/files/raw?path=pic.png&download=1`,
+  );
 });
 
 test.each([
@@ -383,7 +410,7 @@ test.each([
   });
   renderApp(`/agents/${ref}/files/blob.bin`, alice);
   expect(await screen.findByText(reason)).toBeInTheDocument();
-  expect(screen.getAllByRole("link", { name: "Download blob.bin" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Download blob.bin" })).toHaveLength(1);
 });
 
 test("a missing path whose parent is missing too settles on the root link", async () => {
@@ -402,7 +429,7 @@ test("a broken link says its target is missing", async () => {
   renderApp(`/agents/${ref}/files/dead`, alice);
   expect(await screen.findByText("Link target missing: /gone/away")).toBeInTheDocument();
   expect(screen.queryByText("Nothing at this path")).toBeNull();
-  expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Download/ })).toBeNull();
 });
 
 test("a refused open names the file that failed", async () => {

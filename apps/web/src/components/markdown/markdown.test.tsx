@@ -2,6 +2,8 @@ import type { LinkOptions } from "@tanstack/react-router";
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import { resolveRelative } from "@/features/files/paths";
+import { mintLinks } from "@/test/fake-links";
+import { mockApi } from "@/test/mock-api";
 import { renderInRouter } from "@/test/render-in-router";
 import { total } from "./hidden";
 import { Markdown, type MarkdownLinks } from "./markdown";
@@ -448,11 +450,14 @@ describe("root-relative links and images (skill files)", () => {
     expect(container.querySelector("a")).toBeNull();
   });
 
-  test("a relative image loads from the resolved same-origin URL, alt shown with controls visible", async () => {
+  test("a relative image loads from the resolved path by a signed link, alt shown with controls visible", async () => {
+    mockApi({ "POST /api/links": mintLinks() });
     const { container } = view("![d\u202Ee](./d.png)");
     await waitFor(() => expect(container.querySelector("img")).not.toBeNull());
     const img = container.querySelector("img") as HTMLImageElement;
-    expect(img).toHaveAttribute("src", "/api/raw?path=references%2Fd.png");
+    expect(img.getAttribute("src")).toMatch(
+      /^\/api\/raw\?path=references%2Fd\.png&uid=u1&sid=s1&exp=\d+&sig=sig\d+$/,
+    );
     expect(img).toHaveAttribute("alt", "d\u27E8U+202E\u27E9e");
     expect(img).toHaveAttribute("loading", "lazy");
   });

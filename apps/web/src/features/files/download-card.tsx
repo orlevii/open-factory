@@ -1,17 +1,18 @@
-import { Download, File as FileIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { File as FileIcon } from "lucide-react";
 import { visibleControls } from "@/components/untrusted-text";
+import { DownloadButton } from "@/features/files/download-button";
 import { formatSize } from "@/features/files/format";
 import { useFileRoot } from "@/features/files/root";
 
 export function DownloadCard({
   name,
   tooLarge,
-  href,
+  path,
 }: {
   name: string;
   tooLarge: boolean;
-  href: string;
+  /** The root's `rawPath(path, true)`. */
+  path: string;
 }) {
   const { textCap } = useFileRoot();
   return (
@@ -20,12 +21,7 @@ export function DownloadCard({
       <p className="text-sm text-muted-foreground">
         {tooLarge ? `Larger than ${formatSize(textCap)}` : "This type isn't previewed"}
       </p>
-      <Button asChild variant="outline" size="sm">
-        <a href={href} download>
-          <Download aria-hidden="true" />
-          Download {visibleControls(name)}
-        </a>
-      </Button>
+      <DownloadButton path={path}>Download {visibleControls(name)}</DownloadButton>
     </div>
   );
 }

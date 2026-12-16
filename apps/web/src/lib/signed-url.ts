@@ -231,3 +231,17 @@ export function clearSignedUrls(): void {
   for (const t of refreshTimers.values()) clearTimeout(t);
   refreshTimers.clear();
 }
+
+/**
+ * Starts a download of `path` with a link minted (or reused) at the click: an anchor click on the signed link, so the
+ * page stays where it is (the server answers `download=1` paths as attachments). Rejects when no link can be minted.
+ */
+export async function downloadSigned(path: string): Promise<void> {
+  const a = document.createElement("a");
+  a.href = await signedUrl(path);
+  a.download = "";
+  a.rel = "noopener";
+  document.body.append(a);
+  a.click();
+  a.remove();
+}

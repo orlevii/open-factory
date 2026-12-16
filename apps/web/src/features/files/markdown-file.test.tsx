@@ -18,7 +18,9 @@ import { MarkdownFile } from "@/features/files/markdown-file";
 import { type FileRoot, FileRootProvider } from "@/features/files/root";
 import { useMarkdownView } from "@/features/files/use-markdown-view";
 import { createQueryClient } from "@/lib/query-client";
+import { mintLinks } from "@/test/fake-links";
 import { entry, listing, textFile } from "@/test/files-fixtures";
+import { mockApi } from "@/test/mock-api";
 import { stubPageWidth } from "@/test/page-width";
 
 function fakeRoot(files: Record<string, OpenFile>): FileRoot {
@@ -38,7 +40,7 @@ function fakeRoot(files: Record<string, OpenFile>): FileRoot {
       if (!file) throw new ApiError(404, "path_not_found", "no");
       return file;
     },
-    rawUrl: (path, download) => `/raw/${path}${download ? "?download=1" : ""}`,
+    rawPath: (path, download) => `/api/raw/${path}${download ? "?download=1" : ""}`,
     href: (path) => ({ to: "/s/$", params: { _splat: path } }) as unknown as LinkOptions,
     pinned: true,
     textCap: 1000,
@@ -80,10 +82,14 @@ Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 
 beforeEach(() => {
   stubPageWidth(1440);
+  mockApi({ "POST /api/links": mintLinks() });
   Element.prototype.scrollIntoView = vi.fn();
   localStorage.clear();
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const md = (content: string) => ({ "a.md": textFile("a.md", content, "h1") });
 
@@ -155,7 +161,8 @@ test("a relative link opens that file in the browser", async () => {
 
 test("a relative image loads from the root's raw url", async () => {
   renderBrowser(fakeRoot(md("![p](./p.png)")), "/s/a.md");
-  expect(await screen.findByRole("img", { name: "p" })).toHaveAttribute("src", "/raw/p.png");
+  const img = await screen.findByRole("img", { name: "p" });
+  expect(img.getAttribute("src")).toMatch(/^\/api\/raw\/p\.png\?uid=u1&sid=s1&exp=\d+&sig=sig\d+$/);
 });
 
 test("a non-markdown text file has no View control; a markdown file does", async () => {

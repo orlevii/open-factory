@@ -10,7 +10,8 @@ export interface FileRoot {
   label: string;
   list(path: string): Promise<FolderListing>;
   open(path: string): Promise<OpenFile>;
-  rawUrl(path: string, download?: boolean): string;
+  /** The raw file's `/api/…` path (unsigned): the browser loads it by a signed link (`useSignedUrl`, `DownloadButton`). */
+  rawPath(path: string, download?: boolean): string;
   /** Where a path lives in the app (typed router target). */
   href(path: string): LinkOptions;
   /** Query keys Refresh invalidates besides `key` (a skill's detail). */

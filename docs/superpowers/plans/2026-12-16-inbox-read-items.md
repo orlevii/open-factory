@@ -116,11 +116,15 @@
 - Consumes: `visible(now)` from Task 1.
 - Produces:
   - `InboxEntry.hidden?: true`: set on any entry whose row is not visible now (in practice, only in the `all` view and on `inboxItem` by id). `inboxRows(where, now)` selects `visible: sql<boolean>` from the same builder.
+  - `InboxEntry.waiting?: true`: set on a request entry (`handoff_requested`, `form_requested`, `loop_held`) that is not
+    resolved, from the same `resolvedRequest()` builder, selected as a column. The web reads only this flag for the
+    waiting cue (proxy review nit b: no client copy of "resolved").
   - `inboxPage(...)` returns `hasHidden?: boolean` on the first page only (no `before`). It is computed only when the default view's page is empty. It is an `exists` over the user's known non-chat items that are not visible.
 
 - [ ] **Step 1: Write the failing tests**
   - "with `all`, every item comes back newest first, the hidden ones flagged `hidden: true`, the visible ones without the key".
   - "`inboxItem` by id returns a hidden item, flagged".
+  - "`waiting: true` on an open handoff, an open form, and a held loop with live agents; absent on an overdue form, a resumed loop, a loop with an archived agent, a request whose row is missing, and on every non-request item".
   - "an empty default first page says `hasHidden: true` when read items exist, `false` when the inbox never had any; a non-empty page omits it".
   - "paging the default view with `limit = 2` over 6 items, 3 of them read, yields the 3 visible ids exactly once in order, and the last page's `nextCursor` is null".
 
@@ -139,7 +143,7 @@
 - Test: `apps/server/src/inbox/inbox-visibility.db.test.ts`, `apps/server/src/push/push-service.test.ts` (run only, as a caller)
 
 **Interfaces:**
-- `unreadCount(userId)`: unread AND NOT `resolvedRequest()`. Chats still count.
+- `unreadCount(userId)`: unread AND `visible(now)`, the same builder as the list and the notifier, never a second expression of the rule (proxy review nit a). Chats still count (they are unread and `visible` treats them as shown).
 - The notifier path (`o.notify`) keeps unread and adds `visible(now)`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -209,7 +213,7 @@
 ### Task 6: Wire `hidden`, `hasHidden` and `?all=true`
 
 **Files:**
-- Modify: `packages/shared/src/messaging.ts:178` (`inboxItemSchema`: `hidden: z.literal(true).optional()`)
+- Modify: `packages/shared/src/messaging.ts:178` (`inboxItemSchema`: `hidden: z.literal(true).optional()`, `waiting: z.literal(true).optional()`)
 - Modify: `packages/shared/src/inbox.ts` (`inboxPageSchema`: `hasHidden: z.boolean().optional()`)
 - Modify: `apps/server/src/routes/inbox.ts` (query `all: z.enum(["true","false"]).optional()`, passed as `o.all` and ignored when `notify`; fix the stale "Home's panel" comment on `unread`: it is the notifier's)
 - Test: `apps/server/src/routes/inbox.test.ts`
@@ -352,19 +356,14 @@ React notes:
 
 **Files:**
 - Modify: `apps/web/src/features/inbox/inbox-row.tsx`. In `LineOne`, the loop's `Held` and the handoff's `· {state}` render in ink (`text-foreground`) while waiting and muted when resolved, as the form ask already does (N9). In `labelOf`, the state word moves to right after the sender: `From @dev, held, to @or, 10:22`.
-- Create: `apps/web/src/features/inbox/request-state.ts`
 - Test: `apps/web/src/features/inbox/inbox-row.test.tsx`
 
 **Interfaces:**
-- `export function isWaiting(item: InboxItem): boolean`. True for:
-  - a loop hold with no `resumedAt` and both agents `live`;
-  - a handoff with `state === "open"`;
-  - a form with `state === "open"`.
-
-  It is the web's view of "unresolved", from fields the server already sends.
+- Consumes `item.waiting` (Task 2/6), the server's flag from `resolvedRequest()`. The web holds no copy of the
+  "resolved" rule (proxy review nit b). There is no `isWaiting` helper.
 
 - [ ] **Step 1: Write the failing tests**
-  - `test.each` over `isWaiting` for each kind and state, including "a held loop with an archived agent is not waiting".
+  - "a request row with `waiting: true` renders its state word in the waiting variant (by role/data attribute, not colour); without it, the resolved variant".
   - "a read, held loop row's accessible name says 'held' right after its sender".
   - Do not assert colours (AGENTS.md); ink vs muted is checked in the browser in Task 12.
 

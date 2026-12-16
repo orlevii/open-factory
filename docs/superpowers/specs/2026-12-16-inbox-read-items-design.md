@@ -80,7 +80,7 @@ item, so its clock starts again.
 - No `hidesAt` field (dropped in design review: forms and handoffs expire within 24 h, so only loop holds ever reach
   the 3-day line, and a countdown would suggest a deadline that doesn't exist).
 - `InboxEntry` / `inboxItemSchema`: new optional `hidden: true` on an item the default view would not show. It is set
-  only in the `all` view, computed from the same `visible()` predicate as a selected column, so the web can mute those
+  on any entry the default view would not show (the `all` view, and `inboxItem` by id for a deep link), computed from the same `visible()` predicate as a selected column, so the web can mute those
   rows without a copy of the rules.
 - Performance (proxy note b). The list query is still driven by `inbox_items_user_created_idx` (user, created_at desc)
   with `LIMIT 51`. `visible()` adds, per candidate row, primary-key lookups only: `handoff_requests.id`,
@@ -113,7 +113,7 @@ item, so its clock starts again.
 - Empty state (CPO): when the default list is empty but read items exist, show "You're all caught up." and a muted
   second line, "Read items are hidden.", followed by a **Show read** link that turns the toggle on. An Inbox that has
   never had anything keeps today's copy. "Read items exist" comes from a cheap server flag on the first page:
-  `hasHidden: boolean`, i.e. `exists` an item not visible. Only computed when not `all`.
+  `hasHidden: boolean`, i.e. `exists` an item not visible. Computed only when the default first page is empty (its only consumer is the empty state).
 - Toggle label (CPO): **Show read**. With it on, rows that would be hidden look muted (designer).
 
 ## Design review (designer, 2026-12-16)

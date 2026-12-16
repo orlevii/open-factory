@@ -26,6 +26,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import { notify } from "@/components/ui/toaster";
+import { STORE_REFUSED } from "~/copy.ts";
 import { type FrameBus, routeMessage } from "~/frames/bus.ts";
 import {
   discoveryStatus,
@@ -96,6 +98,8 @@ export type WorkspacesActions = {
    * or `loading` (it may load) in place of a failure state. Returns that status.
    */
   recheck(host: string): Promise<WorkspaceStatus>;
+  /** Loads this workspace's frame again (the menu's Reload). A frame that isn't live has nothing to reload. */
+  reload(host: string): void;
   /** Opens again the sign-in popup this workspace last asked for (Try again after a blocked popup). */
   retryPopup(host: string): void;
   /** Closes this workspace's sign-in popup and stops waiting for it (the trust bar's Cancel). */
@@ -471,7 +475,10 @@ export function WorkspacesProvider({
       setPending(null);
       setList((list) => [...list.filter((w) => w.host !== host), record].sort(byOrder));
       setStatusOf(host, "ready");
-      return persist(() => store.put(record));
+      // It stays in memory and works until the app closes; a refused write is said once, not left silent.
+      return persist(() => store.put(record)).catch(() => {
+        notify({ id: "store-refused", text: STORE_REFUSED });
+      });
     },
     [persist, setList, setPending, setStatusOf, store],
   );
@@ -724,6 +731,24 @@ export function WorkspacesProvider({
           return { ...prev, status: { ...prev.status, [host]: next }, reloads };
         });
         return status;
+      },
+      reload(host) {
+        setFrames((prev) => {
+          if (!prev.live.includes(host)) return prev;
+          // Too old / needs-newer-app come from the stored contract, which a reload doesn't change.
+          const was = prev.status[host];
+          const status =
+            was === "too-old" || was === "needs-newer-app"
+              ? was
+              : isPending(host)
+                ? "pending-add"
+                : "loading";
+          return {
+            ...prev,
+            status: { ...prev.status, [host]: status },
+            reloads: { ...prev.reloads, [host]: (prev.reloads[host] ?? 0) + 1 },
+          };
+        });
       },
       retryPopup(host) {
         const path = popupPaths.current.get(host);

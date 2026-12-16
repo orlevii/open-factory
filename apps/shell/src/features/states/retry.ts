@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useWorkspaces } from "~/workspaces/provider.tsx";
 
 /** Unreachable retries after 5 s, 15 s and 60 s, then every 5 minutes (design §6). */
@@ -42,13 +42,44 @@ export function startRetries(retry: () => Promise<unknown> | undefined): () => v
   };
 }
 
-/** Retries the workspace's discovery while its status is `unreachable`; stops when the status leaves it. */
-export function useAutoRetry(host: string | null) {
+/**
+ * Retries discovery for every workspace whose status is `unreachable`, on screen or not (the rail marks them all),
+ * each on its own schedule, which starts when it turns unreachable and stops when it leaves that status. One
+ * schedule per host, however often the list changes.
+ */
+export function useAutoRetry() {
   const { state, actions } = useWorkspaces();
-  const unreachable = host !== null && state.status[host] === "unreachable";
-  const { recheck } = actions;
+  const hosts = Object.keys(state.status)
+    .filter((host) => state.status[host] === "unreachable")
+    .sort()
+    .join("\n");
+  // The latest `recheck`, so a running schedule never calls a stale one.
+  const recheck = useRef(actions.recheck);
   useEffect(() => {
-    if (!unreachable || host === null) return;
-    return startRetries(() => recheck(host));
-  }, [unreachable, host, recheck]);
+    recheck.current = actions.recheck;
+  });
+  const running = useRef(new Map<string, () => void>());
+  useEffect(() => {
+    const want = new Set(hosts === "" ? [] : hosts.split("\n"));
+    for (const [host, stop] of running.current) {
+      if (want.has(host)) continue;
+      stop();
+      running.current.delete(host);
+    }
+    for (const host of want) {
+      if (!running.current.has(host)) {
+        running.current.set(
+          host,
+          startRetries(() => recheck.current(host)),
+        );
+      }
+    }
+  }, [hosts]);
+  useEffect(() => {
+    const all = running.current;
+    return () => {
+      for (const stop of all.values()) stop();
+      all.clear();
+    };
+  }, []);
 }

@@ -41,6 +41,7 @@ const workspaces = (store: Store): WorkspacesContextValue => ({
     signOut: async () => {},
     move: async () => {},
     setMuted: async () => {},
+    reload: () => {},
     recheck: async () => "loading",
     retryPopup: () => {},
     cancelPopup: () => {},

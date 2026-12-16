@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   frameOf,
   fromFrame,
@@ -90,6 +90,23 @@ describe("the switcher drawer", () => {
     expect(d.getByRole("button", { name: /^Team b\.example.*Can't reach it/ })).toBeVisible();
   });
 
+  test("a muted row says so in its name, and the footer rows have 16px icons", async () => {
+    await openFromFrame();
+    const d = within(await drawer());
+    expect(d.getByRole("button", { name: /^Team c\.example.*Muted/ })).toBeVisible();
+    expect(d.getByRole("button", { name: /^Team b\.example/ })).not.toHaveAccessibleName(/Muted/);
+    const rows = [
+      d.getByRole("link", { name: "Add a server" }),
+      d.getByRole("radiogroup", { name: "Theme" }),
+      d.getByRole("link", { name: /^About/ }),
+    ];
+    for (const row of rows) {
+      const icon = row.querySelector("svg");
+      expect(icon).toHaveAttribute("aria-hidden", "true");
+      expect(icon?.getAttribute("class")).toContain("size-4");
+    }
+  });
+
   test("tapping a row switches to it and closes the drawer, without remounting the frames", async () => {
     const { history, value } = await openFromFrame();
     const before = frameOf(A);
@@ -115,6 +132,33 @@ describe("the switcher drawer", () => {
     expect(more[0]?.className).toContain("size-10");
     await userEvent.click(more[1] as HTMLElement);
     expect(await screen.findByRole("button", { name: "Mute notifications" })).toBeInTheDocument();
+  });
+
+  test("growing to the rail's width closes it", async () => {
+    let change: (() => void) | undefined;
+    let phone = true;
+    const real = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation((q: string) =>
+      q.includes("48rem")
+        ? ({
+            get matches() {
+              return phone;
+            },
+            media: q,
+            addEventListener: (_: string, fn: () => void) => {
+              change = fn;
+            },
+            removeEventListener: () => {},
+          } as unknown as MediaQueryList)
+        : real(q),
+    );
+    const { value } = await openFromFrame();
+    await drawer();
+    expect(value().state.switcherOpen).toBe(true);
+    phone = false;
+    act(() => change?.());
+    await waitFor(() => expect(value().state.switcherOpen).toBe(false));
+    vi.restoreAllMocks();
   });
 
   test("Add a server links to /add and closes the drawer", async () => {

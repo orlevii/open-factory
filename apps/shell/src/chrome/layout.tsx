@@ -3,12 +3,15 @@ import { type ReactNode, useEffect } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { RAIL } from "~/copy.ts";
 import { useAutoRetry } from "~/features/states/retry.ts";
+import { PHONE_QUERY } from "~/lib/phone.ts";
 import { useSystemThemeSync } from "~/lib/theme.ts";
 import { useBadgeAndTitle, useUnreadPolling } from "~/lib/unread.ts";
 import { useWorkspaces } from "~/workspaces/provider.tsx";
 import { AppMenu, AppMenuRows } from "./app-menu.tsx";
+import { focusFrame, focusWorkspaceArea } from "./focus.ts";
 import { PhoneHeader, usePhoneHeader } from "./phone-header.tsx";
-import { focusFrame, Rail } from "./rail.tsx";
+import { Rail } from "./rail.tsx";
+import { RemoveConfirmProvider } from "./remove-confirm.tsx";
 import { SwitcherDrawer } from "./switcher-drawer.tsx";
 
 /** F6 moves between the rail and the frame area (design §2.1). */
@@ -22,7 +25,7 @@ function useF6() {
       if (!rail || (rail.checkVisibility && !rail.checkVisibility())) return;
       e.preventDefault();
       if (rail.contains(document.activeElement)) {
-        if (!focusFrame(current)) document.querySelector<HTMLElement>("main")?.focus();
+        if (!focusFrame(current)) focusWorkspaceArea();
       } else {
         rail.querySelector<HTMLElement>('[data-rail-item][tabindex="0"]')?.focus();
       }
@@ -30,6 +33,21 @@ function useF6() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [current]);
+}
+
+/** The drawer is the phone's switcher: it closes when the viewport grows to the rail's width (768px). */
+function useCloseDrawerOnDesktop() {
+  const { actions } = useWorkspaces();
+  const { setSwitcherOpen } = actions;
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const phone = window.matchMedia(PHONE_QUERY);
+    const onChange = () => {
+      if (!phone.matches) setSwitcherOpen(false);
+    };
+    phone.addEventListener("change", onChange);
+    return () => phone.removeEventListener("change", onChange);
+  }, [setSwitcherOpen]);
 }
 
 /**
@@ -46,44 +64,47 @@ export function Layout({ children }: { children: ReactNode }) {
   const header = usePhoneHeader(pathname);
   useAutoRetry();
   useF6();
+  useCloseDrawerOnDesktop();
   useSystemThemeSync();
   useUnreadPolling();
   useBadgeAndTitle();
   return (
-    <div
-      className="flex h-full"
-      style={{ "--sidebar-current-width": hasRail ? "3.5rem" : "0px" } as React.CSSProperties}
-    >
-      {hasRail ? (
-        <>
-          {/* biome-ignore lint/a11y/useValidAnchor: a skip link; focus is moved by hand so its hash never reaches the router's history */}
-          <a
-            href="#workspace"
-            onClick={(e) => {
-              e.preventDefault();
-              if (!focusFrame(state.current)) document.getElementById("workspace")?.focus();
-            }}
-            className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm"
+    <RemoveConfirmProvider>
+      <div
+        className="flex h-full"
+        style={{ "--sidebar-current-width": hasRail ? "3.5rem" : "0px" } as React.CSSProperties}
+      >
+        {hasRail ? (
+          <>
+            {/* biome-ignore lint/a11y/useValidAnchor: a skip link; focus is moved by hand so its hash never reaches the router's history */}
+            <a
+              href="#workspace"
+              onClick={(e) => {
+                e.preventDefault();
+                if (!focusFrame(state.current)) focusWorkspaceArea();
+              }}
+              className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm"
+            >
+              {RAIL.skip}
+            </a>
+            <div className="hidden md:block">
+              <Rail appMenu={(trigger) => <AppMenu trigger={trigger} />} />
+            </div>
+          </>
+        ) : null}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {header ? <PhoneHeader host={header.host} /> : null}
+          <div
+            id="workspace"
+            tabIndex={-1}
+            className="relative min-h-0 min-w-0 flex-1 overflow-y-auto outline-none"
           >
-            {RAIL.skip}
-          </a>
-          <div className="hidden md:block">
-            <Rail appMenu={(trigger) => <AppMenu trigger={trigger} />} />
+            {children}
           </div>
-        </>
-      ) : null}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {header ? <PhoneHeader host={header.host} /> : null}
-        <div
-          id="workspace"
-          tabIndex={-1}
-          className="relative min-h-0 min-w-0 flex-1 overflow-y-auto outline-none"
-        >
-          {children}
         </div>
+        <SwitcherDrawer appMenuItems={<AppMenuRows />} />
+        <Toaster />
       </div>
-      <SwitcherDrawer appMenuItems={<AppMenuRows />} />
-      <Toaster />
-    </div>
+    </RemoveConfirmProvider>
   );
 }

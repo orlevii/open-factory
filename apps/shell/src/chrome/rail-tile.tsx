@@ -154,6 +154,11 @@ export function RailTile({
           )}
         >
           <WorkspaceIcon iconUrl={ws.iconUrl} className="size-10" />
+          {/* A hairline edge, so the default Fudge tile still reads as a tile on the Fudge rail (light). */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[21%] ring-1 ring-(--brand-paper)/12 ring-inset"
+          />
         </button>
       </Tip>
       {hollow ? (
@@ -190,6 +195,7 @@ export function RailTile({
             setMenu((m) => ({ ...m, open: false }));
           }}
           restoreFocus={() => button.current?.focus()}
+          sideOffset={8}
         >
           {/* The tile itself opens the workspace, so the menu hangs from a still, hidden trigger over it. */}
           <AdaptiveMenuTrigger asChild>

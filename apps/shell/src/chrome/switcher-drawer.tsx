@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { BellOff, Check, MoreHorizontal, X } from "lucide-react";
+import { BellOff, Check, MoreHorizontal, Plus, X } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import { AdaptiveMenuTrigger } from "@/components/ui/adaptive-menu";
 import {
@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { RAIL, SWITCHER } from "~/copy.ts";
 import type { Workspace } from "~/lib/store.ts";
 import { useWorkspaces, type WorkspaceStatus } from "~/workspaces/provider.tsx";
+import { focusShown } from "./focus.ts";
 import { attentionOf } from "./rail-tile.tsx";
 import { WorkspaceIcon } from "./workspace-icon.tsx";
 import { WorkspaceMenu } from "./workspace-menu.tsx";
@@ -21,11 +22,8 @@ import { WorkspaceMenu } from "./workspace-menu.tsx";
 export const FOOTER_ROW =
   "flex min-h-12 w-full items-center gap-3 px-4 text-left text-sm outline-offset-[-2px] hover:bg-muted";
 
-/** Puts focus in the frame on screen (the unhidden one), or on the frames area when none is there to take it. */
-function focusShown() {
-  const frame = document.querySelector<HTMLIFrameElement>("iframe[data-host]:not([hidden])");
-  (frame ?? document.getElementById("workspace"))?.focus();
-}
+/** The footer rows' leading icon: 16px, muted. */
+export const FOOTER_ICON = "size-4 shrink-0 text-muted-foreground";
 
 function Row({
   ws,
@@ -43,7 +41,9 @@ function Row({
   showHost: boolean;
   onOpen(): void;
 }) {
-  const state = attentionOf(status);
+  // Muted is part of the row's name, as on the rail's tile (the BellOff alone is hidden from assistive technology).
+  const state = attentionOf(status) ?? (ws.muted ? RAIL.state.muted : null);
+  const unreachable = attentionOf(status) !== null;
   return (
     <li className="flex items-center">
       <button
@@ -57,7 +57,7 @@ function Row({
       >
         <WorkspaceIcon
           iconUrl={ws.iconUrl}
-          className={cn("size-10", state !== null && "opacity-50")}
+          className={cn("size-10", unreachable && "opacity-50")}
         />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-heading text-[0.9375rem] leading-5 font-semibold">
@@ -118,7 +118,9 @@ export function SwitcherDrawer({ appMenuItems }: { appMenuItems?: ReactNode }) {
       <DrawerContent
         aria-describedby={undefined}
         onCloseAutoFocus={(e) => {
+          // Only the close a row caused: a later one (✕, Escape, Add) returns focus to the opener.
           if (!toFrame.current) return;
+          toFrame.current = false;
           e.preventDefault();
           focusShown();
         }}
@@ -152,6 +154,7 @@ export function SwitcherDrawer({ appMenuItems }: { appMenuItems?: ReactNode }) {
           </ul>
           <div className="border-t">
             <Link to="/add" onClick={close} className={FOOTER_ROW}>
+              <Plus aria-hidden="true" className={FOOTER_ICON} />
               {RAIL.add}
             </Link>
             {appMenuItems}

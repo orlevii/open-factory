@@ -142,6 +142,26 @@ describe("the rail", () => {
     expect(tile(/Team a\.example/)).toHaveFocus();
   });
 
+  test("with a state panel over the workspace, Skip to workspace and F6 land on the frames area", async () => {
+    const { value } = await setupRail();
+    await act(async () => {
+      await value().actions.recheck("a.example");
+    });
+    await waitFor(() => expect(screen.getByTitle("Team a.example")).toHaveAttribute("inert"));
+    const user = userEvent.setup();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Skip to workspace" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(document.getElementById("workspace"));
+    await act(async () =>
+      within(toolbar())
+        .getByRole("button", { name: /Team a\.example/ })
+        .focus(),
+    );
+    await user.keyboard("{F6}");
+    expect(document.activeElement).toBe(document.getElementById("workspace"));
+  });
+
   test("a visually hidden link comes first and skips to the workspace", async () => {
     await setupRail();
     const user = userEvent.setup();
@@ -172,9 +192,23 @@ describe("the workspace menu on the rail", () => {
     return screen.findByRole("menu");
   };
 
-  test("right click opens it, in the design's order", async () => {
+  test("a workspace without a live frame has no Reload", async () => {
     await setupRail("/w/a.example/", [A, B, C]);
     const menu = await open(/Team b\.example/);
+    expect(within(menu).queryByRole("menuitem", { name: "Reload" })).toBeNull();
+  });
+
+  test("it opens to the right of the rail, beside the tile", async () => {
+    await setupRail();
+    const menu = await open(/Team a\.example/);
+    expect(menu).toHaveAttribute("data-side", "right");
+    expect(menu).toHaveAttribute("data-align", "start");
+  });
+
+  test("right click opens it, in the design's order", async () => {
+    await setupRail("/w/a.example/", [A, B, C]);
+    // Only a live frame (the current workspace's) has something to reload.
+    const menu = await open(/Team a\.example/);
     expect(
       within(menu)
         .getAllByRole("menuitem")
@@ -183,10 +217,9 @@ describe("the workspace menu on the rail", () => {
       "Mute notifications",
       "Reload",
       "Open in its own tab",
-      "Move up",
       "Move down",
-      "Sign out of Team b.example",
-      "Remove Team b.example…",
+      "Sign out of Team a.example",
+      "Remove Team a.example…",
     ]);
   });
 
@@ -288,6 +321,72 @@ describe("the workspace menu on the rail", () => {
     );
     await waitFor(() => expect(history.location.pathname).toBe("/w/b.example/"));
     expect(screen.queryByRole("button", { name: /Team a\.example/ })).toBeNull();
+  });
+
+  test("the Remove button is the primary one, not crimson, and Cancel has focus", async () => {
+    await setupRail();
+    const user = userEvent.setup();
+    await user.click(
+      within(await open(/Team a\.example/)).getByRole("menuitem", {
+        name: "Remove Team a.example…",
+      }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    const remove = within(dialog).getByRole("button", { name: "Remove Team a.example" });
+    expect(remove.className).toContain("bg-primary");
+    expect(remove.className).not.toContain("bg-destructive");
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+  });
+
+  test("the dialog outlives the tile until the removal is done, then focus goes to the workspace now shown", async () => {
+    const { value, history } = await setupRail();
+    const user = userEvent.setup();
+    await user.click(
+      within(await open(/Team a\.example/)).getByRole("menuitem", {
+        name: "Remove Team a.example…",
+      }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove Team a.example" }));
+    // The record is gone at once, its tile with it; the dialog is not.
+    await waitFor(() =>
+      expect(value().state.workspaces.map((w) => w.host)).toEqual(["b.example", "c.example"]),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(history.location.pathname).toBe("/w/b.example/");
+    const active = document.activeElement;
+    expect(active === screen.getByTitle("Team b.example") || active?.id === "workspace").toBe(true);
+  });
+
+  test("removing the last workspace leaves focus on the frames area", async () => {
+    await setupRail("/w/a.example/", [A]);
+    const user = userEvent.setup();
+    await user.click(
+      within(await open(/Team a\.example/)).getByRole("menuitem", {
+        name: "Remove Team a.example…",
+      }),
+    );
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Remove Team a.example",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(document.activeElement).toBe(document.getElementById("workspace"));
+  });
+
+  test("Cancel returns focus to the tile", async () => {
+    await setupRail();
+    const user = userEvent.setup();
+    await user.click(
+      within(await open(/Team a\.example/)).getByRole("menuitem", {
+        name: "Remove Team a.example…",
+      }),
+    );
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }),
+    );
+    await waitFor(() => expect(tile(/Team a\.example/)).toHaveFocus());
   });
 
   test("Cancel keeps the workspace", async () => {

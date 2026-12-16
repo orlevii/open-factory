@@ -2,20 +2,8 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { RAIL } from "~/copy.ts";
 import { useWorkspaces } from "~/workspaces/provider.tsx";
+import { focusFrame } from "./focus.ts";
 import { AddTile, AppSettingsButton, RailFocusContext, RailTile } from "./rail-tile.tsx";
-
-/** The iframe of a workspace's frame (frames/workspace-frame.tsx titles it with the workspace's name). */
-function frameOf(host: string): HTMLIFrameElement | null {
-  return document.querySelector<HTMLIFrameElement>(`iframe[data-host="${CSS.escape(host)}"]`);
-}
-
-/** Puts focus in the current workspace's frame, or reports there is none to take it. */
-export function focusFrame(host: string | null): boolean {
-  const frame = host === null ? null : frameOf(host);
-  if (!frame || frame.hidden) return false;
-  frame.focus();
-  return true;
-}
 
 /**
  * The workspace rail (design §2.1) from 768px: one vertical toolbar with roving focus, a tile per workspace, the

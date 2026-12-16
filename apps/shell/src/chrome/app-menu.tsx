@@ -1,4 +1,5 @@
 import { SHELL_CONTRACT_VERSION } from "@brownie/shared";
+import { Download, Info, SunMoon } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import {
   DropdownMenu,
@@ -15,7 +16,7 @@ import { APP_MENU, SETUP_DOCS_URL } from "~/copy.ts";
 import { useInstallPrompt } from "~/lib/install-prompt.ts";
 import { type ThemePreference, useThemePreference } from "~/lib/theme.ts";
 import { APP_VERSION } from "~/version.ts";
-import { FOOTER_ROW } from "./switcher-drawer.tsx";
+import { FOOTER_ICON, FOOTER_ROW } from "./switcher-drawer.tsx";
 
 const THEMES: { value: ThemePreference; label: string }[] = [
   { value: "system", label: APP_MENU.system },
@@ -91,6 +92,7 @@ export function AppMenuRows() {
         aria-labelledby={`${id}-theme`}
         className={cn(FOOTER_ROW, "hover:bg-transparent")}
       >
+        <SunMoon aria-hidden="true" className={FOOTER_ICON} />
         <span id={`${id}-theme`} className="flex-1">
           {APP_MENU.theme}
         </span>
@@ -113,10 +115,12 @@ export function AppMenuRows() {
       </div>
       {canInstall ? (
         <button type="button" className={FOOTER_ROW} onClick={() => void install()}>
+          <Download aria-hidden="true" className={FOOTER_ICON} />
           {APP_MENU.install}
         </button>
       ) : null}
       <a href={SETUP_DOCS_URL} target="_blank" rel="noopener noreferrer" className={FOOTER_ROW}>
+        <Info aria-hidden="true" className={FOOTER_ICON} />
         <span className="flex-1">{APP_MENU.about}</span>
         <span className="text-muted-foreground"> {VERSION_LINE}</span>
       </a>

@@ -269,3 +269,4 @@ PR4a: Approach "one shared worker module built by a Vite plugin, rather than two
 - **A frame's `signed-out`** unsubscribes with a token-less record, so it never sends a DELETE; it relies on the server deleting the row with the session.
 - **The worker build id** uses `Date.now()`, so two builds of one commit (the tarball and Pages) get different worker URLs and cache names.
 - **PR4a's nits still open:** `customTeamName` is case-sensitive; the sw-plugin watch gaps (dev/watch only).
+- **Held switches' thumb (designer's nit, not blocking).** With the device off (or install-first) the row switches are `aria-disabled` with a `muted-foreground` thumb, which looks a little heavier than the enabled-but-off device switch's dark thumb. DESIGN.md: a held control never looks heavier than an enabled one. Give them the normal off-thumb colour and mute the workspace name instead, as the held checkbox does.

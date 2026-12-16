@@ -103,3 +103,9 @@ test("several client origins are all listed, in order", async () => {
     await two.close();
   }
 });
+
+test("the auth error page may be framed only by the server and allowed apps", async () => {
+  const res = await t.app.inject({ url: "/api/auth/error?error=access_denied" });
+  expect(res.headers["content-type"]).toMatch(/text\/html/);
+  expect(res.headers["content-security-policy"]).toBe(APPS_ON);
+});

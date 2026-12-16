@@ -3,7 +3,10 @@ import { fromNodeHeaders } from "better-auth/node";
 import type { FastifyInstance } from "fastify";
 import { handleSignUp } from "../users/sign-up-gate.ts";
 
-export async function authRoutes(app: FastifyInstance, { db }: { db: Db }) {
+export async function authRoutes(
+  app: FastifyInstance,
+  { db, frameAncestors }: { db: Db; frameAncestors: string },
+) {
   app.route({
     method: ["GET", "POST"],
     url: "/api/auth/*",
@@ -48,6 +51,9 @@ export async function authRoutes(app: FastifyInstance, { db }: { db: Db }) {
         if (key !== "set-cookie") reply.header(key, value);
       });
       if (cookies.length) reply.header("set-cookie", cookies);
+      // better-auth's own HTML pages (the error page) follow the same framing rule as the app's (spec §4.3).
+      if (res.headers.get("content-type")?.startsWith("text/html"))
+        reply.header("content-security-policy", frameAncestors);
       return reply.send(res.body ? Buffer.from(await res.arrayBuffer()) : null);
     },
   });

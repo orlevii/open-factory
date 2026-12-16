@@ -14,8 +14,10 @@ export default defineConfig({
       "~": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
-  // The shell's dev port (the server's PORT + 1000 in the plan); no proxy: servers are cross-origin.
-  server: { port: 3231, strictPort: true },
+  // The shell's dev port: 5174, next to apps/web's 5173 (the origin the server's dev config accepts in
+  // BROWNIE_CLIENT_ORIGINS). SHELL_PORT overrides it, for a second checkout on one machine. No proxy:
+  // servers are cross-origin.
+  server: { port: Number(process.env.SHELL_PORT ?? 5174), strictPort: true },
   build: {
     // The polyfill is an inline script, which the CSP (script-src 'self') forbids.
     modulePreload: { polyfill: false },

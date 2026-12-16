@@ -690,3 +690,156 @@ test("in the installed app, an empty Inbox shows the notify suggestion above the
     cleanup();
   }
 });
+
+const itemLinks = () =>
+  within(screen.getByRole("list", { name: "Inbox" }))
+    .getAllByRole("link")
+    .map((a) => a.getAttribute("data-inbox-id"));
+
+/** Items by number: later numbers are newer. Unread ones are in the live list; the server drops a read one. */
+function liveInbox(rows: ReturnType<typeof item>[]) {
+  const state = new Map(rows.map((r) => [r.id, { ...r, read: false }]));
+  const api = mockApi({
+    "GET /api/inbox?": () =>
+      json({
+        chats: [],
+        items: [...state.values()]
+          .filter((r) => !r.read)
+          .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
+        nextCursor: null,
+      }),
+    "GET /api/inbox/unread-count": () => json({ count: 0, byAgent: {} }),
+  });
+  for (const r of rows)
+    api.on(`POST /api/inbox/${r.id}/read`, () => {
+      state.set(r.id, { ...r, read: true });
+      return json({ readAt: at(15, 0) });
+    });
+  return { api, state };
+}
+const itemAt = (n: number, h: number, m: number) => item(n, { createdAt: at(h, m) });
+
+test("the selected item stays after it is read and the refetch drops it, with the pointer outside the list; it leaves once another row is selected", async () => {
+  fakeMatchMedia.installWidth(1280);
+  const { api } = liveInbox([itemAt(1, 14, 10), itemAt(2, 14, 20), itemAt(3, 14, 30)]);
+  const app = renderApp("/inbox", alice);
+  await userEvent.click(await screen.findByRole("link", { name: /^Unread, From @dev.*14:20/ }));
+  await waitFor(() => expect(app.router.state.location.search).toEqual({ item: "i2" }));
+  await waitFor(() => expect(api.calls.some((c) => c.url.endsWith("/i2/read"))).toBe(true));
+  await userEvent.unhover(screen.getByRole("list", { name: "Inbox" }));
+  act(() => (document.activeElement as HTMLElement | null)?.blur());
+  act(() => ws.onMessage?.({ type: "inbox_changed" }));
+  await waitFor(() =>
+    expect(api.calls.filter((c) => c.url.startsWith("/api/inbox?")).length).toBeGreaterThan(1),
+  );
+  await act(async () => {});
+  expect(itemLinks()).toEqual(["i3", "i2", "i1"]);
+  expect(screen.getByRole("link", { name: /From @dev.*14:20/ })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await userEvent.click(screen.getByRole("link", { name: /^Unread, From @dev.*14:30/ }));
+  await userEvent.unhover(screen.getByRole("list", { name: "Inbox" }));
+  act(() => (document.activeElement as HTMLElement | null)?.blur());
+  await waitFor(() => expect(itemLinks()).toEqual(["i3", "i1"]));
+});
+
+test("selecting the next row from the pane drops the previously selected, read row, and the new row is current and scrolled into view", async () => {
+  fakeMatchMedia.installWidth(1280);
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+  const { api } = liveInbox([itemAt(1, 14, 10), itemAt(2, 14, 20), itemAt(3, 14, 30)]);
+  const app = renderApp("/inbox", alice);
+  await userEvent.click(await screen.findByRole("link", { name: /^Unread, From @dev.*14:20/ }));
+  await waitFor(() => expect(api.calls.some((c) => c.url.endsWith("/i2/read"))).toBe(true));
+  await userEvent.unhover(screen.getByRole("list", { name: "Inbox" }));
+  act(() => (document.activeElement as HTMLElement | null)?.blur());
+  act(() => ws.onMessage?.({ type: "inbox_changed" }));
+  await waitFor(() =>
+    expect(api.calls.filter((c) => c.url.startsWith("/api/inbox?")).length).toBeGreaterThan(1),
+  );
+  await act(async () => {});
+  expect(itemLinks()).toContain("i2");
+  scroll.mockClear();
+  // The pane's own next: a navigation the list did not make.
+  await act(() => app.router.navigate({ to: "/inbox", search: { item: "i1" } }));
+  await waitFor(() => expect(itemLinks()).not.toContain("i2"));
+  const row = screen.getByRole("link", { name: /From @dev.*14:10/ });
+  expect(row).toHaveAttribute("aria-current", "true");
+  await waitFor(() => expect(scroll.mock.contexts).toContain(row));
+  scroll.mockRestore();
+});
+
+test("a deep link to a hidden item shows its row, read, in its time slot", async () => {
+  fakeMatchMedia.installWidth(1280);
+  mockApi({
+    "GET /api/inbox?": () =>
+      json({
+        chats: [],
+        items: [itemAt(3, 14, 30), itemAt(1, 14, 10)].map((r) => ({ ...r, read: false })),
+        nextCursor: null,
+      }),
+    "GET /api/inbox/unread-count": () => json({ count: 0, byAgent: {} }),
+    "GET /api/inbox/i2": () => json({ item: itemAt(2, 14, 20) }),
+  });
+  renderApp("/inbox?item=i2", alice);
+  const row = await screen.findByRole("link", { name: /^From @dev.*14:20/ });
+  expect(row).toHaveAttribute("aria-current", "true");
+  expect(screen.queryByRole("link", { name: /^Unread, From @dev.*14:20/ })).toBeNull();
+  expect(itemLinks()).toEqual(["i3", "i2", "i1"]);
+});
+
+test("the selected item's fallback row does not move the paging cutoff: a chat between the oldest loaded item and the fallback still shows", async () => {
+  fakeMatchMedia.installWidth(1280);
+  mockApi({
+    "GET /api/inbox?": () =>
+      json({
+        chats: [chat("bo", "Bo", { latest: { createdAt: at(14, 15) } })],
+        items: [itemAt(3, 14, 30), itemAt(1, 14, 10)].map((r) => ({ ...r, read: false })),
+        nextCursor: "c1",
+      }),
+    "GET /api/inbox/unread-count": () => json({ count: 0, byAgent: {} }),
+    "GET /api/inbox/i2": () => json({ item: itemAt(2, 14, 20) }),
+  });
+  renderApp("/inbox?item=i2", alice);
+  await screen.findByRole("link", { name: /^From @dev.*14:20/ });
+  expect(rowOf("bo")).not.toBeNull();
+  expect(itemLinks()).toEqual(["i3", "i2", `chat:${refFor("bo")}`, "i1"]);
+});
+
+test("an inbox with only read items says it's all caught up and links to Show read", async () => {
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null, hasHidden: true }),
+  });
+  renderApp("/inbox", aliceWithChief);
+  expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
+  expect(screen.getByText(/Read items are hidden\./)).toBeInTheDocument();
+  expect(screen.queryByText("Nothing in your inbox.")).toBeNull();
+  const link = await screen.findByRole("link", { name: "Show read" });
+  expect(link).toHaveAttribute("href", "/inbox?read=true");
+});
+
+test("following the link turns the toggle on and moves focus to it", async () => {
+  mockApi({
+    "GET /api/inbox?": (_b, url) =>
+      json({
+        chats: [],
+        items: url.includes("all=true") ? [item(1)] : [],
+        nextCursor: null,
+        hasHidden: true,
+      }),
+  });
+  renderApp("/inbox", aliceWithChief);
+  await userEvent.click(await screen.findByRole("link", { name: "Show read" }));
+  const toggle = await screen.findByRole("button", { name: "Show read" });
+  await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "true"));
+  expect(toggle).toHaveFocus();
+});
+
+test("an inbox that never had anything keeps 'Nothing in your inbox.'", async () => {
+  mockApi({
+    "GET /api/inbox?": () => json({ chats: [], items: [], nextCursor: null, hasHidden: false }),
+  });
+  renderApp("/inbox", aliceWithChief);
+  expect(await screen.findByText("Nothing in your inbox.")).toBeInTheDocument();
+  expect(screen.queryByText("You're all caught up.")).toBeNull();
+});

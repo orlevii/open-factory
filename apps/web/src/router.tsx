@@ -31,4 +31,8 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: ReturnType<typeof createAppRouter>;
   }
+  interface HistoryState {
+    /** Set by the Inbox's caught-up "Show read" link: the toggle takes focus. */
+    inboxFocusShowRead?: boolean;
+  }
 }

@@ -236,7 +236,7 @@ test.each([
     const row = await screen.findByRole("link", { name: /From Brownie about @ada/ });
     expect(row).toHaveAccessibleName(expect.stringContaining(label));
     // The state follows a separator after "about @ada" (the row's gap spaces them): "about @ada · Open".
-    expect(row).toHaveTextContent(`about @ada· ${word}`);
+    expect(row).toHaveTextContent(`· ${word}about @ada`);
     expect(within(row).getByText(`· ${word}`)).toBeInTheDocument();
     expect(row).toHaveTextContent(/asked you to take over its browser/);
     expect(row).not.toHaveTextContent(REASON);

@@ -22,10 +22,12 @@ import { NO_AGENT_AT_REF, refParams } from "./ref-params.ts";
 const inboxQuerySchema = z.object({
   before: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
-  /** Home's panel: `?unread=true&limit=5`. */
+  /** The notifier's: `?unread=true&notify=true`. */
   unread: z.enum(["true", "false"]).optional(),
   /** The notifier's query: with `unread`, the items that notify, up to 200 whatever `limit` says. */
   notify: z.enum(["true", "false"]).optional(),
+  /** Show read and done items too (the Inbox's "Show read"). Ignored with `notify`. */
+  all: z.enum(["true", "false"]).optional(),
 });
 
 /** Spec §11: the caller's inbox, newest first. Human session only: an agent token gets 401 like no auth. */
@@ -42,7 +44,7 @@ export const inboxRoutes: FastifyPluginAsyncZod = async (app) => {
           userOf(req),
           req.query.before,
           notify ? 200 : req.query.limit,
-          { unread: req.query.unread === "true", notify },
+          { unread: req.query.unread === "true", notify, all: !notify && req.query.all === "true" },
         );
         // The chat rows carry their agent's summary fields (I1 §6.7). The response schema validates and serializes it.
         const { chats: unread, ...rest } = page;

@@ -989,7 +989,14 @@ export class InboxStore {
       .select({ n: count() })
       .from(inboxItems)
       .innerJoin(messages, eq(messages.id, inboxItems.messageId))
-      .where(and(knownRows(), eq(inboxItems.userId, userId), isNull(inboxItems.readAt)));
+      .where(
+        and(
+          knownRows(),
+          eq(inboxItems.userId, userId),
+          isNull(inboxItems.readAt),
+          visible(this.d.store.clock()),
+        ),
+      );
     return r?.n ?? 0;
   }
 

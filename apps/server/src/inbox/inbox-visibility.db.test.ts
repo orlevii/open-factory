@@ -358,3 +358,41 @@ describe("the Show read view", () => {
     expect(last).toBeNull();
   });
 });
+
+describe("the badge and the notifier", () => {
+  test("an unread request that resolved unseen is not in unreadCount", async () => {
+    const f = await form(new Date(Date.now() - 25 * HOUR));
+    const h = await handoff();
+    await t.sql`update handoff_requests set resolved_at = now(), resolution = 'expired' where id = ${h.id}`;
+    await insertAgent(t.sql, { id: "x8", handle: "gone8", archived: true });
+    const l = await hold("x8");
+    expect(await inbox.unreadCount("u1")).toBe(0);
+    expect(f.item).toBeTruthy();
+    expect(l.item).toBeTruthy();
+  });
+
+  test("a visible unread item still counts, and an unread chat still counts", async () => {
+    const l = await hold();
+    await inbox.createHumanMessage({
+      kind: "message",
+      recipientIds: ["u1"],
+      fromAgentId: "a1",
+      to: { userId: "u1" },
+      body: "a chat",
+      urgent: false,
+    });
+    expect(l.item).toBeTruthy();
+    expect(await inbox.unreadCount("u1")).toBe(2);
+  });
+
+  test("an unread request that resolved unseen is not in the notifier page", async () => {
+    const h = await handoff();
+    const l = await hold();
+    const open = await inbox.inboxPage("u1", undefined, 200, { unread: true, notify: true });
+    expect(open.items.map((i) => i.id)).toEqual(expect.arrayContaining([h.item, l.item]));
+    await t.sql`update handoff_requests set resolved_at = now(), resolution = 'expired' where id = ${h.id}`;
+    await t.sql`update loop_holds set resumed_at = now() where id = ${l.id}`;
+    const page = await inbox.inboxPage("u1", undefined, 200, { unread: true, notify: true });
+    expect(page.items).toEqual([]);
+  });
+});

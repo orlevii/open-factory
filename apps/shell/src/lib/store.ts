@@ -32,7 +32,11 @@ export type Store = {
   nextOrder(): Promise<number>;
   app(): Promise<AppSettings>;
   setApp(patch: Partial<AppSettings>): Promise<void>;
-  /** The workspace's unread count, as its last push said (the worker) or its frame reported. */
+  /**
+   * The workspace's unread count, the one source of the badge (spec §8.5): written by its worker on a push and by the
+   * page for every count it learns (a frame's report, a poll). Stored as a whole number from 0 to MAX_UNREAD, and
+   * only while the workspace is stored: a count for a host that isn't (removed, or never added) drops its row.
+   */
   setUnread(host: string, count: number): Promise<void>;
   /** Every stored unread count, by host. */
   unreadAll(): Promise<Record<string, number>>;
@@ -45,6 +49,13 @@ const WORKSPACES = "workspaces";
 const APP = "app";
 const APP_KEY = "app";
 const UNREAD = "unread";
+/** The most an unread count can be (as the shell contract's `unread`). */
+const MAX_UNREAD = 1_000_000;
+
+/** A count as stored: a whole number from 0 to MAX_UNREAD (anything else is 0). */
+function clampCount(n: number): number {
+  return Number.isFinite(n) ? Math.min(MAX_UNREAD, Math.max(0, Math.floor(n))) : 0;
+}
 /** 2 added the `unread` store. */
 const DB_VERSION = 2;
 
@@ -136,8 +147,11 @@ export async function openStore(): Promise<Store> {
       await done(tx);
     },
     async setUnread(host, count) {
-      const tx = db.transaction(UNREAD, "readwrite");
-      tx.objectStore(UNREAD).put({ host, count });
+      // One transaction over both stores, so a remove can't land between the check and the write.
+      const tx = db.transaction([WORKSPACES, UNREAD], "readwrite");
+      const stored = await wrap(tx.objectStore(WORKSPACES).getKey(host));
+      if (stored === undefined) tx.objectStore(UNREAD).delete(host);
+      else tx.objectStore(UNREAD).put({ host, count: clampCount(count) });
       await done(tx);
     },
     async unreadAll() {

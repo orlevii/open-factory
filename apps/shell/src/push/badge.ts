@@ -1,5 +1,6 @@
-// The app's badge: the unread counts the pushes (and frames) stored, summed over the workspaces that notify. No DOM
-// globals: the worker sets it after each push, the page after a mute.
+// The app's badge: the unread counts in the store (the workers' pushes and every count the page learns), summed over
+// the workspaces that notify. The one way the badge is set (spec §8.5): by the worker after each push, by the page
+// after each count it stores and after a mute, an unmute or a remove. No DOM globals.
 import { openStore, type Store } from "../lib/store.ts";
 
 /** The Badging API, where the browser has it (a window's or a worker's navigator). */

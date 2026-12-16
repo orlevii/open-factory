@@ -105,8 +105,8 @@ export function shellWorkerEnv(deps: ShellWorkerDeps): WorkerEnv {
     exists: () => withStore(async (store) => (await store.get(host)) !== undefined),
     unread: (count) =>
       withStore(async (store) => {
-        // A removed workspace's count is never stored again (its worker may outlive it).
-        if (await store.get(host)) await store.setUnread(host, count);
+        // A removed workspace's count is never stored again (its worker may outlive it): setUnread drops it.
+        await store.setUnread(host, count);
         await setBadgeFromStore(store, badge);
       }),
     push: true,

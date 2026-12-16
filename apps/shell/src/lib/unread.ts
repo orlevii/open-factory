@@ -1,5 +1,5 @@
 /**
- * Unread counts for the workspaces without a live frame, the app badge and the document title (design §7.1).
+ * Unread counts for the workspaces without a live frame, and the document title (design §7.1).
  *
  * A live frame reports its own unread through the bus and is never polled. Every other signed-in workspace is asked
  * `GET /api/shell/unread` every minute while the shell is visible, and at once on `focus` and `online`. A frame that
@@ -51,29 +51,15 @@ export function titleOf(badge: number, onScreen: string | null): string {
   return (badge > 0 ? `(${badge}) ` : "") + (onScreen || "Brownie");
 }
 
-type Badging = {
-  setAppBadge?: (contents?: number) => Promise<void>;
-  clearAppBadge?: () => Promise<void>;
-};
-
-function applyBadge(n: number) {
-  const nav = navigator as Navigator & Badging;
-  try {
-    const done = n > 0 ? nav.setAppBadge?.(n) : nav.clearAppBadge?.();
-    // Refused (not installed, no permission): the rail still shows the counts.
-    done?.catch(() => {});
-  } catch {
-    // An engine that throws instead of rejecting.
-  }
-}
-
-/** Sets the app badge and the document title from the workspaces' unread counts (mounted once, in the layout). */
+/**
+ * Sets the document title from the workspaces' unread counts (mounted once, in the layout). The app badge is set by
+ * the provider from the stored counts (the same sum the workers set it from), after each count it stores.
+ */
 export function useBadgeAndTitle() {
   const { state } = useWorkspaces();
   const badge = badgeOf(state.workspaces, state.unread);
   const ws = state.current === null ? undefined : findWorkspace(state, state.current);
   const title = titleOf(badge, ws ? state.titles[ws.host] || ws.name : null);
-  useEffect(() => applyBadge(badge), [badge]);
   useEffect(() => {
     document.title = title;
   }, [title]);

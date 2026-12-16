@@ -89,10 +89,36 @@ describe("the workspace store", () => {
 
   test("each workspace's unread count is kept by host, and a later count replaces it", async () => {
     const store = await openStore();
+    await store.put(workspace("a.example"));
+    await store.put(workspace("b.example"));
     await store.setUnread("a.example", 3);
     await store.setUnread("b.example", 1);
     await store.setUnread("a.example", 4);
     expect(await store.unreadAll()).toEqual({ "a.example": 4, "b.example": 1 });
+  });
+
+  test("a count for a host that isn't stored is never kept (a late write can't bring a removed one back)", async () => {
+    const store = await openStore();
+    await store.put(workspace("gone.example"));
+    await store.remove("gone.example");
+    await store.setUnread("gone.example", 3);
+    expect(await store.unreadAll()).toEqual({});
+  });
+
+  test("a count is stored as a whole number from 0 to a million", async () => {
+    const store = await openStore();
+    for (const host of ["a.example", "b.example", "c.example", "d.example"])
+      await store.put(workspace(host));
+    await store.setUnread("a.example", -4);
+    await store.setUnread("b.example", 2.7);
+    await store.setUnread("c.example", 5_000_000);
+    await store.setUnread("d.example", Number.NaN);
+    expect(await store.unreadAll()).toEqual({
+      "a.example": 0,
+      "b.example": 2,
+      "c.example": 1_000_000,
+      "d.example": 0,
+    });
   });
 
   test("removing a workspace forgets its unread count", async () => {

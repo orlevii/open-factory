@@ -442,6 +442,55 @@ export function WorkspacesProvider({
     [persist, setList, setPending, store],
   );
 
+  /** Sets the app badge from the stored counts: the same sum the workers set it from (spec §8.5). */
+  const syncBadge = useCallback(() => setBadgeFromStore(store), [store]);
+  /**
+   * A count the page learned (a frame's report, a poll, a sign-out's 0): kept in memory for the rail and the title,
+   * and stored, in turn with the record writes (so a remove queued first wins: the store drops a count for a host it
+   * no longer has), then the badge is set from the stored sum. The pending add is in memory only.
+   */
+  const learnUnread = useCallback(
+    (host: string, count: number | null) => {
+      if (removing.current.has(host)) return;
+      setUnread((u) => {
+        if (count === null) {
+          if (!(host in u)) return u;
+          const { [host]: _u, ...rest } = u;
+          return rest;
+        }
+        return u[host] === count ? u : { ...u, [host]: count };
+      });
+      if (pendingRef.current?.host === host || !listRef.current.some((w) => w.host === host))
+        return;
+      persist(() => store.setUnread(host, count ?? 0))
+        .then(syncBadge)
+        .catch(() => {});
+    },
+    [persist, store, syncBadge],
+  );
+  // The counts stored since the app last ran (the workers' pushes) show at once, and the badge is set from them.
+  useEffect(() => {
+    let stale = false;
+    store
+      .unreadAll()
+      .then((saved) => {
+        if (stale) return;
+        setUnread((u) => {
+          const next = { ...u };
+          for (const w of listRef.current) {
+            const n = saved[w.host];
+            if (!(w.host in next) && n !== undefined) next[w.host] = n;
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+    void syncBadge();
+    return () => {
+      stale = true;
+    };
+  }, [store, syncBadge]);
+
   // Push per workspace (spec §9.1): each workspace's subscription, made with its own server's key (from its
   // discovery) and registered with that server only. Records change through `update`, so memory and the store agree.
   // The overrides are a test's, fixed for the provider's life.
@@ -464,10 +513,10 @@ export function WorkspacesProvider({
         settings: store,
         deviceName,
         timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
-        badge: () => setBadgeFromStore(store),
+        badge: syncBadge,
         ...pushOverrides,
       }),
-    [bearerFetch, discover, store, update],
+    [bearerFetch, discover, store, syncBadge, update],
   );
   /** Records what a push call did, and the device switch as stored now. */
   const pushDone = useCallback(
@@ -663,7 +712,7 @@ export function WorkspacesProvider({
       return state;
     },
     setTitle: (title) => setTitles((t) => ({ ...t, [host]: title })),
-    setUnread: (count) => setUnread((u) => ({ ...u, [host]: count })),
+    setUnread: (count) => learnUnread(host, count),
     mirrorRoute: (path) => {
       const safe = safeShellPath(host, path);
       if (safe === null) return; // refused by the URL builder: dropped
@@ -995,13 +1044,13 @@ export function WorkspacesProvider({
       setPolledUnread(host, count) {
         // A live frame (or one mounting) speaks for itself, and only a stored workspace is counted.
         if (liveRef.current.includes(host) || buses.current.has(host) || !find(host)) return;
-        setUnread((u) => (u[host] === count ? u : { ...u, [host]: count }));
+        learnUnread(host, count);
       },
       async markSignedOut(host, token) {
         if (liveRef.current.includes(host) || buses.current.has(host)) return;
         if (find(host)?.token !== token) return;
         setStatusOf(host, "signed-out");
-        setUnread(({ [host]: _u, ...rest }) => rest);
+        learnUnread(host, null);
         await update(host, { token: null }).catch(() => {
           // Signed out in memory all the same; the stored token is one the server refuses.
         });
@@ -1016,6 +1065,7 @@ export function WorkspacesProvider({
     forget,
     hostInUrl,
     isPending,
+    learnUnread,
     openPopup,
     persist,
     push,

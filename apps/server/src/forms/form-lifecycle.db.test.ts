@@ -337,7 +337,7 @@ describe("expiry", () => {
       t.app.inject({ method: "GET", url, headers: { cookie: or.cookie } });
     const request = (await get(`/api/form-requests/${id}`)).json().request;
     expect(request.state).toBe("expired");
-    const item = (await get("/api/inbox"))
+    const item = (await get("/api/inbox?all=true"))
       .json()
       .items.find((i: { form?: { id: string } }) => i.form?.id === id);
     expect(item.form).toMatchObject({ state: "expired", resolvedAt: request.resolvedAt });
@@ -350,12 +350,10 @@ describe("expiry", () => {
       { db: t.app.db, inbox: t.app.inbox, agents: t.app.agents },
       or.id,
     );
-    // The page does carry form items (the fresh one, open); the overdue one is on it as expired, never open.
+    // The page does carry form items (the fresh one, open); the overdue one is resolved, so it no longer notifies
+    // (spec: the notifier requires visible), and is never on the page as open.
     expect(page.items.find((i) => i.form?.id === fresh)?.form?.state).toBe("open");
-    expect(page.items.find((i) => i.form?.id === id)?.form).toMatchObject({
-      state: "expired",
-      resolvedAt: request.resolvedAt,
-    });
+    expect(page.items.find((i) => i.form?.id === id)).toBeUndefined();
   });
 });
 

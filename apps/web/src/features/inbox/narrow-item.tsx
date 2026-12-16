@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import {
   chatRefOf,
   type InboxItem,
+  type InboxView,
   isFullWidthNotice,
   targetOf,
   useLoadedItem,
@@ -11,19 +12,15 @@ import {
 } from "./api";
 import { InboxPane } from "./inbox-pane";
 
-const BACK = (
-  <Button asChild variant="ghost" size="sm" className="-ml-2">
-    <Link to="/inbox" search={{}}>
-      <ArrowLeft aria-hidden="true" />
-      Back
-    </Link>
-  </Button>
-);
-
-function BackBar() {
+function BackBar({ view }: { view: InboxView }) {
   return (
     <div className="flex min-h-[calc(3rem_+_var(--safe-top))] shrink-0 items-center border-b px-4 pt-[var(--safe-top)] md:px-6">
-      {BACK}
+      <Button asChild variant="ghost" size="sm" className="-ml-2">
+        <Link to="/inbox" search={view === "all" ? { read: true } : {}}>
+          <ArrowLeft aria-hidden="true" />
+          Back
+        </Link>
+      </Button>
     </div>
   );
 }
@@ -60,22 +57,22 @@ function TargetNavigate({ link }: { link: InboxItem["link"] }) {
   }
 }
 
-function Resolved({ id }: { id: string }) {
-  const { item, gone, failed } = usePaneItem(id, useLoadedItem(id));
+function Resolved({ id, view }: { id: string; view: InboxView }) {
+  const { item, gone, failed } = usePaneItem(id, useLoadedItem(id, view));
   if (item) {
     // B4 Q132: a deleted session's item opens its parent's Chat; with nothing to open, its pane shows full-width.
     const link = targetOf(item);
     if (!isFullWidthNotice(item) && link) return <TargetNavigate link={link} />;
     return (
       <div className="flex h-svh min-h-0 flex-col">
-        <BackBar />
+        <BackBar view={view} />
         <InboxPane selectedId={id} item={item} />
       </div>
     );
   }
   return (
     <div className="flex h-svh min-h-0 flex-col">
-      <BackBar />
+      <BackBar view={view} />
       {gone || failed ? (
         <p className="px-4 py-6 text-sm text-muted-foreground md:px-6">
           {gone ? "This item no longer exists." : "Couldn't load this item."}
@@ -96,8 +93,8 @@ function Resolved({ id }: { id: string }) {
  * (the loaded pages, else by id) behind a skeleton, never the list; then a notice that lives only in the
  * Inbox opens its pane full-width, and any other kind replaces the URL with its own target.
  */
-export function NarrowItem({ id }: { id: string }) {
+export function NarrowItem({ id, view }: { id: string; view: InboxView }) {
   const chat = chatRefOf(id);
   if (chat) return <Navigate to="/agents/$ref/chat" params={{ ref: chat }} replace />;
-  return <Resolved key={id} id={id} />;
+  return <Resolved key={id} id={id} view={view} />;
 }

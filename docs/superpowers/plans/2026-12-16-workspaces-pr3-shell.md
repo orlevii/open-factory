@@ -455,4 +455,4 @@ Each PR follows `.github/pull_request_template.md`, links the spec and this plan
 - **Browser check:** the shell under the production CSP with Trusted Types was loaded once in Chromium (no violations) against the built app; the full frame flow is PR3b's e2e.
 - **Alias workaround:** the `@/` alias into apps/web is a workaround until the `packages/ui` move (#438). The Biome allow-list is `ui/*`, `confirm-dialog`, `lib/utils`, `tokens.css`, `wordmark`, `brand-paths`, `form-field`, `field-note` (not `AuthCard`: it reads this server's team identity), and relative imports into apps/web are refused too.
 - **CI:** `scripts/build.mjs` now builds the shell, so CI's `pnpm build` runs `check-build`. The Cloudflare Pages project (deploy, DNS) is not part of this PR (tech lead, via Or).
-- **Manifest:** no icons yet (no binaries committed); the installed-app icon comes with the later PRs.
+- **Manifest:** no icons yet (no binaries committed); the installed-app icon comes with the later PRs (manifest icons → PR3c, R14).

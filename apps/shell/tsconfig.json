@@ -6,5 +6,5 @@
     "types": ["vite/client", "@testing-library/jest-dom", "node"],
     "paths": { "@/*": ["../web/src/*"], "~/*": ["./src/*"] }
   },
-  "include": ["src", "vite", "scripts", "headers.ts", "headers.test.ts", "vite.config.ts"]
+  "include": ["src", "vite", "scripts", "e2e", "headers.ts", "headers.test.ts", "vite.config.ts"]
 }

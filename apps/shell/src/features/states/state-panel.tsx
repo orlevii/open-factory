@@ -29,11 +29,9 @@ function Panel({ line, second, children }: { line: string; second: string; child
   return (
     // An alert: the panel replaces the frame, so a screen reader announces the state as it appears.
     <div role="alert" className="absolute inset-0 z-10 grid place-items-center bg-background px-4">
-      <div className="grid w-full max-w-[22rem] justify-items-center gap-1 text-center">
-        <h2 className="font-heading text-[1.375rem] leading-7 font-bold tracking-[-0.015em]">
-          {line}
-        </h2>
-        <p className="text-sm text-muted-foreground">{second}</p>
+      <div className="grid w-full max-w-md justify-items-center gap-1 text-center">
+        <h2 className="text-[0.9375rem] leading-6 font-semibold text-balance">{line}</h2>
+        <p className="text-[0.8125rem] leading-5 text-balance text-muted-foreground">{second}</p>
         <div className="mt-4 flex flex-wrap justify-center gap-2">{children}</div>
       </div>
     </div>
@@ -79,8 +77,22 @@ export function StatePanel() {
     </Button>
   );
   const checkAgain = (
-    <Button type="button" variant="outline" disabled={trying} onClick={check}>
-      {STATES.checkAgain}
+    <Button
+      type="button"
+      variant="outline"
+      aria-disabled={trying}
+      aria-busy={trying}
+      onClick={() => {
+        if (!trying) void check();
+      }}
+    >
+      {trying ? (
+        <>
+          <Spinner /> {STATES.trying}
+        </>
+      ) : (
+        STATES.checkAgain
+      )}
     </Button>
   );
 
@@ -91,7 +103,14 @@ export function StatePanel() {
           line={STATES.unreachable.line(ws.name)}
           second={online ? STATES.unreachable.second(ws.host) : STATES.offline.second}
         >
-          <Button type="button" disabled={trying} aria-busy={trying} onClick={check}>
+          <Button
+            type="button"
+            aria-disabled={trying}
+            aria-busy={trying}
+            onClick={() => {
+              if (!trying) void check();
+            }}
+          >
             {trying ? (
               <>
                 <Spinner /> {STATES.trying}

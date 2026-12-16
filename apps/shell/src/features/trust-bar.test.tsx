@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { displayAddress } from "~/features/trust-bar.tsx";
 import {
   discovery,
   frameOf,
@@ -131,5 +132,58 @@ describe("the trust bar", () => {
     expect(popup.close).toHaveBeenCalled();
     expect(screen.queryByText("Waiting for the sign-in window…")).toBeNull();
     expect(screen.getByText("Signed out of mindmount")).toBeVisible();
+  });
+
+  test("the bar is one 40px row that never wraps; the name gives way, the address does not", async () => {
+    await setupShell("/w/a.example/", [A]);
+    post(msg("signed-out"), fromFrame(A));
+    const bar = await screen.findByRole("region", { name: "a.example" });
+    expect(bar).toHaveClass("h-10");
+    expect(bar.className).not.toMatch(/flex-wrap|min-h-10/);
+    const row = bar.firstElementChild as HTMLElement;
+    expect(row).toHaveClass("flex-nowrap");
+    const name = within(bar).getByText("Signed out of mindmount");
+    expect(name).toHaveClass("min-w-0", "truncate", "shrink-[100]");
+  });
+
+  test("the address drops https:// and keeps the scheme for http", () => {
+    expect(displayAddress("https://mindmount.example.com")).toBe("mindmount.example.com");
+    expect(displayAddress("http://localhost:4000")).toBe("http://localhost:4000");
+  });
+
+  test("a long address is cut in the middle, the end stays whole, and the full value is the title", async () => {
+    const host = "mindmount.example.com.evil-lookalike.io";
+    const L = workspace(host, 0, { name: "mindmount" });
+    await setupShell(`/w/${host}/`, [L]);
+    post(msg("signed-out"), fromFrame(L));
+    const bar = await screen.findByRole("region", { name: host });
+    const full = within(bar).getByTitle(host);
+    expect(full).toHaveTextContent(host);
+    const [head, tail] = Array.from(full.children) as [HTMLElement, HTMLElement];
+    expect(head).toHaveClass("truncate");
+    expect(tail).toHaveClass("shrink-0");
+    expect(tail.textContent).toBe(host.slice(-14));
+    expect(`${head.textContent}${tail.textContent}`).toBe(host);
+  });
+
+  test("the icon is the default tile when there is none, the team icon when there is", async () => {
+    await setupShell("/w/a.example/", [A]);
+    post(msg("signed-out"), fromFrame(A));
+    const bar = await screen.findByRole("region", { name: "a.example" });
+    expect(bar.querySelector("img")).toBeNull();
+    expect(bar.querySelector("svg")).not.toBeNull();
+  });
+
+  test("a stored icon url shows at 20px with a 21% radius", async () => {
+    const I = workspace("i.example", 0, {
+      name: "withicon",
+      iconUrl: "https://i.example/icon.png",
+    });
+    await setupShell("/w/i.example/", [I]);
+    post(msg("signed-out"), fromFrame(I));
+    const bar = await screen.findByRole("region", { name: "i.example" });
+    const img = bar.querySelector("img");
+    expect(img).toHaveAttribute("src", "https://i.example/icon.png");
+    expect(img).toHaveClass("size-5", "rounded-[21%]");
   });
 });

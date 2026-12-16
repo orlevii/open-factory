@@ -66,6 +66,56 @@ describe("state panels", () => {
     expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
   });
 
+  test("Too old without a version says a version of Brownie older than the app supports", async () => {
+    const { value } = await setupShell(
+      "/w/a.example/",
+      [workspace("a.example", 0, { contract: { version: 0, min: 0 } })],
+      () => new Promise<never>(() => {}), // the version is never learned
+    );
+    expect(value().state.status["a.example"]).toBe("too-old");
+    expect(
+      screen.getByText(
+        "Team a.example runs a version of Brownie older than this app supports. An admin can update it. Until then it works in its own tab.",
+      ),
+    ).toBeVisible();
+  });
+
+  test("the first line is plain 15px text, the second 13px muted, both balanced", async () => {
+    const { value } = await setupShell("/w/a.example/", [A]);
+    await act(async () => {
+      await value().actions.recheck("a.example");
+    });
+    const line = screen.getByRole("heading", { name: "Can't reach Team a.example." });
+    expect(line).toHaveClass("text-[0.9375rem]", "font-semibold", "text-balance");
+    expect(line).not.toHaveClass("font-heading");
+    expect(line.nextElementSibling).toHaveClass(
+      "text-[0.8125rem]",
+      "text-muted-foreground",
+      "text-balance",
+    );
+  });
+
+  test("Try again reads Trying… while it runs, busy but never disabled or faded", async () => {
+    let release: () => void = () => {};
+    let hold = false;
+    const { value } = await setupShell("/w/a.example/", [A], async () => {
+      if (hold) await new Promise<void>((r) => (release = r));
+      return { kind: "unreachable" };
+    });
+    await act(async () => {
+      await value().actions.recheck("a.example");
+    });
+    hold = true;
+    await act(async () => screen.getByRole("button", { name: "Try again" }).click());
+    const during = await screen.findByRole("button", { name: /Trying…/ });
+    expect(during).toHaveAttribute("aria-busy", "true");
+    expect(during).toHaveAttribute("aria-disabled", "true");
+    expect(during).not.toBeDisabled();
+    expect(during.className).not.toMatch(/opacity/);
+    await act(async () => release());
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
   test("Not allowed says what an admin can do", async () => {
     const { value } = await setupShell("/w/a.example/", [A], async () => ({
       kind: "ok",
@@ -141,9 +191,15 @@ describe("state panels", () => {
         }),
       );
       expect(value().state.status["a.example"]).toBe("pending-add");
-      await act(() => vi.advanceTimersByTimeAsync(300));
       const frame = within(frameOf(A).parentElement as HTMLElement);
-      expect(frame.getByText("Loading")).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(299));
+      expect(frame.queryByText("Loading…")).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(frame.getByText("Loading…")).toBeInTheDocument();
+      // The Brownie loading mark, not a generic spinner.
+      const mark = (frameOf(A).parentElement as HTMLElement).querySelector("svg");
+      expect(mark).toHaveClass("size-8");
+      expect(mark).not.toHaveAttribute("role", "status");
     } finally {
       vi.useRealTimers();
     }

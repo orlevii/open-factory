@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Spinner } from "@/components/ui/spinner";
+import { LoadingMark } from "@/components/wordmark";
 import { STATES } from "~/copy.ts";
 import { FrameUrlError, frameUrl } from "~/lib/frame-url.ts";
 import { useFrameRegistry, useWorkspaces } from "~/workspaces/provider.tsx";
@@ -158,7 +158,7 @@ export function WorkspaceFrame({
       />
       {showMark && markDue ? (
         <div className="pointer-events-none absolute inset-0 grid place-items-center">
-          <Spinner className="size-6 text-muted-foreground" />
+          <LoadingMark className="size-8" />
         </div>
       ) : null}
       {/* Always rendered, only its text swapped, so a screen reader announces the change. */}

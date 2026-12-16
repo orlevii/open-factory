@@ -52,7 +52,7 @@ export const TRUST_BAR = {
 
 /** The states drawn over a workspace's frame area (design §6, §11). Each is a line, a second line and actions. */
 export const STATES = {
-  loading: "Loading",
+  loading: "Loading…",
   trying: "Trying…",
   checkAgain: "Check again",
   reload: "Reload",
@@ -64,7 +64,7 @@ export const STATES = {
   tooOld: {
     line: TOO_OLD_TITLE,
     second: (name: string, version: string | undefined) =>
-      `${name} runs ${version === undefined ? "an older Brownie" : `Brownie ${version}`}, which is older than this app supports. An admin can update it. Until then it works in its own tab.`,
+      `${name} runs ${version === undefined ? "a version of Brownie older than this app supports" : `Brownie ${version}, which is older than this app supports`}. An admin can update it. Until then it works in its own tab.`,
   },
   notAllowed: {
     line: (name: string) => `${name} doesn't allow this app`,

@@ -22,6 +22,7 @@ on:
       - .github/workflows/base-image*.yml
       - .github/workflows/browser-image*.yml
       - scripts/release-prepare.sh
+      - apps/shell/**
 
 permissions:
   contents: read
@@ -281,16 +282,81 @@ jobs:
           docker buildx imagetools create -t "${IMAGE}:${VERSION}" "${IMAGE}:${PREV}"
           docker buildx imagetools inspect "${IMAGE}:${VERSION}"
 
+  # The Brownie app as a tarball for self-hosting (apps/shell/HOSTING.md is its README). Read-only and a dry run on a
+  # pull request: it builds and packs, and uploads nothing.
+  shell-dry:
+    name: build (shell, dry run)
+    needs: [plan]
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @brownie/shell build
+      - name: Pack
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          cp apps/shell/HOSTING.md apps/shell/dist/README.md
+          tar -czf "brownie-shell-${VERSION}.tar.gz" -C apps/shell/dist .
+          tar -tzf "brownie-shell-${VERSION}.tar.gz"
+
+  # Release: the tarball is built from the release tag, which the tag job has pushed. It only uploads a workflow
+  # artifact, so "Re-run failed jobs" is safe; the release job is the only one touching the Release.
+  shell:
+    name: build (shell)
+    needs: [plan, tag]
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @brownie/shell build
+      - name: Pack
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          cp apps/shell/HOSTING.md apps/shell/dist/README.md
+          tar -czf "brownie-shell-${VERSION}.tar.gz" -C apps/shell/dist .
+          tar -tzf "brownie-shell-${VERSION}.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shell
+          path: brownie-shell-${{ needs.plan.outputs.version }}.tar.gz
+          if-no-files-found: error
+
   # Last, and only when both images are published under the new version.
   release:
-    needs: [plan, tag, base-merge, base-build, browser-merge, browser-build, retag]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.tag.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.base-merge.result == 'success' || needs.retag.result == 'success') && (needs.browser-merge.result == 'success' || needs.retag.result == 'success') }}
+    needs: [plan, tag, shell, base-merge, base-build, browser-merge, browser-build, retag]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.tag.result == 'success' && needs.shell.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.base-merge.result == 'success' || needs.retag.result == 'success') && (needs.browser-merge.result == 'success' || needs.retag.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shell
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
-        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "brownie-shell-${TAG#v}.tar.gz"

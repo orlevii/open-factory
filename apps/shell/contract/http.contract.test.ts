@@ -3,9 +3,10 @@
  * a real server, with the Origin header a browser would send from the Brownie app. Each test fails if the server's
  * side of its rule breaks.
  */
-import { shellDiscoverySchema } from "@brownie/shared";
+import { SHELL_CONTRACT_VERSION, shellDiscoverySchema } from "@brownie/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { claimCode, fetchUnread, signOutRemote } from "../src/lib/api.ts";
+import { negotiate } from "../src/lib/contract.ts";
 import { discover } from "../src/lib/discovery.ts";
 import { type ContractServer, contractServer, fetchFrom } from "./server.ts";
 
@@ -61,6 +62,20 @@ describe("the shell contract over HTTP", () => {
     // The shell's own discovery accepts it.
     const found = await discover(s.origin, fetchFrom(s.clientOrigin));
     expect(found).toMatchObject({ kind: "ok", info: { allowed: true, origin: s.origin } });
+  });
+
+  test("this shell accepts the server's contract range", async () => {
+    const body = shellDiscoverySchema.parse(
+      await (
+        await fetchFrom(s.clientOrigin)(`${s.origin}/api/shell`, { credentials: "omit" })
+      ).json(),
+    );
+    const { version, min } = body.contract;
+    // Against a release server (CONTRACT_SERVER_URL) this is the version check: too old or too new fails by name.
+    expect(
+      negotiate({ version, min }).kind,
+      `the server's contract {version: ${version}, min: ${min}} and this shell (S=${SHELL_CONTRACT_VERSION})`,
+    ).toBe("ok");
   });
 
   test("unread with a bearer from the client origin", async () => {

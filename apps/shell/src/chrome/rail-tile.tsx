@@ -130,7 +130,8 @@ export function RailTile({
               ? undefined
               : (e) => {
                   e.preventDefault();
-                  setMenu({ open: true, anchor: { x: e.clientX, y: e.clientY } });
+                  // Beside the rail, not at the pointer: the tile stays visible while you choose (design review).
+                  setMenu({ open: true });
                 }
           }
           onKeyDown={

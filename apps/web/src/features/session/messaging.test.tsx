@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { principal } from "@/test/chat-fixtures";
+import { mintLinks } from "@/test/fake-links";
 import { json, mockApi } from "@/test/mock-api";
 import { mentionFor, refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
@@ -51,6 +52,7 @@ async function open(
   extra: Record<string, () => Response> = {},
 ) {
   const api = mockApi({
+    "POST /api/links": mintLinks(),
     "GET /api/principals": () =>
       json({
         principals: ["dev", "b", "lead", "gone-ab12"].map((h) => principal(refFor(h), h)),
@@ -1373,16 +1375,14 @@ test("a confirmed attachment is a chip and its line is hidden; images preview th
   const block = screen.getByText("look at these").closest("[data-message-block]") as HTMLElement;
   expect(block).not.toHaveTextContent("[attached:");
   const list = within(block).getByRole("list", { name: "Attached files" });
-  const img = list.querySelector("img");
-  expect(img).toHaveAttribute("src", `/api/agents/${refFor("dev")}/uploads/${UP1}`);
-  expect(within(list).getByRole("link", { name: /shot\.png/ })).toHaveAttribute(
-    "href",
-    `/api/agents/${refFor("dev")}/uploads/${UP1}`,
-  );
-  expect(within(list).getByRole("link", { name: /notes\.txt/ })).toHaveAttribute(
-    "href",
-    `/api/agents/${refFor("dev")}/uploads/${UP2}`,
-  );
+  const signed = (id: string) =>
+    new RegExp(`^/api/agents/${refFor("dev")}/uploads/${id}\\?uid=u1&sid=s1&exp=\\d+&sig=sig\\d+$`);
+  const shot = await within(list).findByRole("link", { name: /shot\.png/ });
+  expect(shot.getAttribute("href")).toMatch(signed(UP1));
+  await waitFor(() => expect(list.querySelector("img")?.getAttribute("src")).toMatch(signed(UP1)));
+  expect(
+    (await within(list).findByRole("link", { name: /notes\.txt/ })).getAttribute("href"),
+  ).toMatch(signed(UP2));
 });
 
 test("a typed [attached: …] line without a confirmed upload stays text", async () => {
@@ -1449,9 +1449,10 @@ test("an image over 1 MB previews only when asked", async () => {
   const list = within(block).getByRole("list", { name: "Attached files" });
   expect(list.querySelector("img")).toBeNull();
   await userEvent.click(within(list).getByRole("button", { name: "Show preview of big.png" }));
-  expect(list.querySelectorAll("img")).toHaveLength(1);
-  expect(list.querySelector("img")).toHaveAttribute(
-    "src",
-    `/api/agents/${refFor("dev")}/uploads/${UP1}`,
+  await waitFor(() => expect(list.querySelectorAll("img")).toHaveLength(1));
+  expect(list.querySelector("img")?.getAttribute("src")).toMatch(
+    new RegExp(
+      `^/api/agents/${refFor("dev")}/uploads/${UP1}\\?uid=u1&sid=s1&exp=\\d+&sig=sig\\d+$`,
+    ),
   );
 });

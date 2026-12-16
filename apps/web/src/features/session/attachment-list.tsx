@@ -7,9 +7,11 @@ import {
   KindIcon,
 } from "@/components/attachments/file-chip";
 import { displayName } from "@/components/composer/attachments";
+import { useSignedUrl } from "@/lib/signed-url";
 
-/** The upload's same-origin, authenticated URL (the session cookie; never an external host). */
-export const uploadUrl = (agentRef: string, uploadId: string) =>
+/** The upload's same-origin API path. The browser loads it by a signed link (`useSignedUrl`), never this bare path
+ *  (the session cookie doesn't go with a request inside the shell's frame), and never an external host. */
+export const uploadPath = (agentRef: string, uploadId: string) =>
   `/api/agents/${encodeURIComponent(agentRef)}/uploads/${encodeURIComponent(uploadId)}`;
 
 const LINK_CLASS =
@@ -27,11 +29,11 @@ export function AttachmentList({
   return (
     <ul aria-label="Attached files" className="mt-2 flex flex-wrap gap-1.5">
       {attachments.map((a) => {
-        const url = uploadUrl(agentRef, a.uploadId);
+        const path = uploadPath(agentRef, a.uploadId);
         return a.kind === "image" ? (
-          <ImageAttachmentChip key={a.uploadId} url={url} attachment={a} />
+          <ImageAttachmentChip key={a.uploadId} path={path} attachment={a} />
         ) : (
-          <DownloadAttachmentChip key={a.uploadId} url={url} attachment={a} />
+          <DownloadAttachmentChip key={a.uploadId} path={path} attachment={a} />
         );
       })}
     </ul>
@@ -39,10 +41,10 @@ export function AttachmentList({
 }
 
 function ImageAttachmentChip({
-  url,
+  path,
   attachment: a,
 }: {
-  url: string;
+  path: string;
   attachment: MessageAttachment;
 }) {
   const name = displayName(a.name);
@@ -50,6 +52,8 @@ function ImageAttachmentChip({
   // Images up to MAX_TEXT_BYTES preview automatically; a larger one (or one whose size the envelope doesn't carry)
   // waits for "Show preview", so a timeline never downloads and decodes a 20 MB image to show 28px.
   const preview = a.bytes <= MAX_TEXT_BYTES || asked;
+  // One link for the chip's open and its preview: a plain anchor, so the browser opens the tab itself (no popup block).
+  const url = useSignedUrl(path);
   return (
     <li className="flex min-w-0 items-center gap-1">
       <a
@@ -62,7 +66,7 @@ function ImageAttachmentChip({
       >
         <span className="sr-only">Open </span>{" "}
         <FileChipLead>
-          {preview ? (
+          {preview && url ? (
             <img
               src={url}
               alt=""
@@ -95,13 +99,14 @@ function ImageAttachmentChip({
 }
 
 function DownloadAttachmentChip({
-  url,
+  path,
   attachment: a,
 }: {
-  url: string;
+  path: string;
   attachment: MessageAttachment;
 }) {
   const name = displayName(a.name);
+  const url = useSignedUrl(path);
   return (
     <li className="flex min-w-0 items-center gap-1">
       <a href={url} download title={`Download ${name}`} data-attachment className={LINK_CLASS}>

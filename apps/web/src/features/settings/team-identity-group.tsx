@@ -159,10 +159,13 @@ function Icon() {
   const custom = icon.kind === "set" || (icon.kind === "keep" && team.iconUrl !== null);
   const previewUrl = icon.kind === "set" ? draftUrl : icon.kind === "keep" ? team.iconUrl : null;
 
-  function closeCrop() {
-    if (image) URL.revokeObjectURL(image.src);
-    setImage(null);
-  }
+  // The chosen image's object URL lives while the crop shows it: given up on close and when the page is left.
+  useEffect(() => {
+    if (!image) return;
+    return () => URL.revokeObjectURL(image.src);
+  }, [image]);
+
+  const closeCrop = () => setImage(null);
 
   async function choose(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];

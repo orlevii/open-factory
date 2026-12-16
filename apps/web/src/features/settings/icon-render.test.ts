@@ -8,9 +8,12 @@ import {
   VIEWPORT,
 } from "./icon-render";
 
+const { createObjectURL, revokeObjectURL } = URL;
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = revokeObjectURL;
 });
 
 /** jsdom decodes no images: a stand-in `Image` that "loads" with the given natural size. */

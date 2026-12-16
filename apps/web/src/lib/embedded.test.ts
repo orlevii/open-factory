@@ -6,6 +6,7 @@ import {
   embeddedToken,
   postTokenToOpener,
   readEmbedCandidate,
+  routePathOf,
   sessionStorageOrNull,
   setEmbeddedController,
   startEmbedded,
@@ -221,9 +222,22 @@ test("a navigate from the shell reaches its handler, and nothing after unsubscri
   const off = controller?.on("navigate", (m) => paths.push(m.path));
   receive(env({ type: "navigate", path: "/tasks/T-1" }));
   receive(env({ type: "navigate", path: "//evil.example" }));
+  receive(env({ type: "navigate", path: "javascript:alert(1)" }));
   off?.();
   receive(env({ type: "navigate", path: "/inbox" }));
   expect(paths).toEqual(["/tasks/T-1"]);
+});
+
+test("a message type this frame doesn't know, from the shell, is ignored", () => {
+  const { win, receive, types } = fakeFrame();
+  const controller = startEmbedded({ shellOrigin: SHELL, v: 1 }, discovery, win);
+  receive(env({ type: "shell-state", ...shellState }));
+  receive(env({ type: "future", token: "future-tok", theme: "light" }));
+  expect(controller?.token()).toBeNull();
+  expect(controller?.state()).toEqual(shellState);
+  expect(types()).toEqual(["ready"]);
+  receive(env({ type: "token", token: "shell-tok" }));
+  expect(controller?.token()).toBe("shell-tok");
 });
 
 test("after a reload the stored candidate is used", () => {
@@ -263,4 +277,15 @@ test.each([
   ["/?v=1", "/"],
 ])("stripEmbedParams(%j) is %j", (input, expected) => {
   expect(stripEmbedParams(input)).toBe(expected);
+});
+
+const long = (n: number) => "a".repeat(n);
+
+test.each([
+  ["a path within the cap, stripped", `/tasks?q=1&embed=${SHELL}&v=1#h`, "/tasks?q=1#h"],
+  ["exactly the cap", `/${long(2047)}`, `/${long(2047)}`],
+  ["over the cap: the pathname alone", `/tasks/T-1?q=${long(2048)}#h`, "/tasks/T-1"],
+  ["a pathname over the cap: nothing", `/${long(2048)}?q=1`, null],
+])("routePathOf: %s", (_, href, expected) => {
+  expect(routePathOf(href)).toBe(expected);
 });

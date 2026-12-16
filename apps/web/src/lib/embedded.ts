@@ -435,3 +435,17 @@ export function stripEmbedParams(url: string): string {
     .filter(keepParam);
   return `${beforeHash.slice(0, q)}${kept.length > 0 ? `?${kept.join("&")}` : ""}${hash}`;
 }
+
+/** The contract's cap on a reported path. */
+const MAX_PATH = 2048;
+
+/**
+ * The path a frame reports in `route` for `href`: without the embed parameters, cut to the pathname when the whole
+ * would pass the contract's cap, and null (nothing to report) when even the pathname would.
+ */
+export function routePathOf(href: string): string | null {
+  const path = stripEmbedParams(href);
+  if (path.length <= MAX_PATH) return path;
+  const pathname = path.split(/[?#]/, 1)[0] ?? "";
+  return pathname.length <= MAX_PATH ? pathname : null;
+}

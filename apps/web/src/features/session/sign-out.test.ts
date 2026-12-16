@@ -1,10 +1,12 @@
 import { expect, test, vi } from "vitest";
 import { signOut } from "@/features/session/sign-out";
+import { authClient } from "@/lib/auth-client";
 import { createQueryClient } from "@/lib/query-client";
 import { refreshSession } from "@/lib/session";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice } from "@/test/render-app";
+import { embedShell } from "@/test/render-embedded";
 
 vi.mock("@/lib/auth-client", () => ({
   authClient: { signOut: vi.fn(async () => ({ data: null, error: null })) },
@@ -35,4 +37,34 @@ test("signing out forgets the previous user's principals, agents and chats, so t
     .getAll()
     .map((q) => q.queryKey);
   expect(left).toEqual([["session"]]);
+});
+
+const signedOutSent = (shell: ReturnType<typeof embedShell>) =>
+  shell.sent().some((m) => m.type === "signed-out");
+
+test("embedded, a sign-out the server ended tells the shell signed-out", async () => {
+  mockApi({ "GET /api/me": () => json({ error: { code: "unauthorized", message: "no" } }, 401) });
+  const shell = embedShell();
+  shell.controller.setToken("shell-tok");
+  await expect(signOut(createQueryClient({ queries: { retry: false } }))).resolves.toBe(true);
+  expect(signedOutSent(shell)).toBe(true);
+  expect(shell.controller.token()).toBeNull();
+});
+
+test.each([
+  ["answers with an error", async () => ({ data: null, error: { status: 500, statusText: "x" } })],
+  [
+    "throws",
+    async () => {
+      throw new TypeError("Failed to fetch");
+    },
+  ],
+])("embedded, a sign-out whose server call %s leaves the shell's token alone", async (_, fail) => {
+  vi.mocked(authClient.signOut).mockImplementationOnce(fail as typeof authClient.signOut);
+  mockApi({ "GET /api/me": () => json(alice.user) });
+  const shell = embedShell();
+  shell.controller.setToken("shell-tok");
+  await expect(signOut(createQueryClient({ queries: { retry: false } }))).resolves.toBe(false);
+  expect(signedOutSent(shell)).toBe(false);
+  expect(shell.controller.token()).toBe("shell-tok");
 });

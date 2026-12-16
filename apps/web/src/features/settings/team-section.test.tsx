@@ -1,15 +1,25 @@
 import type { TeamSettingsDto } from "@brownie/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { teamSettingsQueryOptions } from "@/features/settings/api";
 import { json, mockApi } from "@/test/mock-api";
 import { TeamSection } from "./team-section";
 
+// jsdom has no canvas: the crop's two PNGs are made at the render boundary.
+vi.mock("./icon-render", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./icon-render")>()),
+  renderIcon: async () => new Blob(["icon-png"], { type: "image/png" }),
+  renderMaskable: async () => new Blob(["maskable-png"], { type: "image/png" }),
+}));
+
+const { createObjectURL, revokeObjectURL } = URL;
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = revokeObjectURL;
 });
 
 const settings = (o: Partial<TeamSettingsDto> = {}): TeamSettingsDto => ({
@@ -26,7 +36,7 @@ const settings = (o: Partial<TeamSettingsDto> = {}): TeamSettingsDto => ({
 function renderSection(s: TeamSettingsDto) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
   qc.setQueryData(teamSettingsQueryOptions.queryKey, s);
-  render(
+  return render(
     <QueryClientProvider client={qc}>
       <TeamSection />
     </QueryClientProvider>,
@@ -181,4 +191,86 @@ test("the Apps group says Off when the Brownie app is not allowed", async () => 
   mockApi({ "GET /api/shell": () => json(discovery({ origins: [] })) });
   renderSection(settings());
   expect(await screen.findByText("Allow the Brownie app: Off")).toBeInTheDocument();
+});
+
+/** jsdom decodes no images: a stand-in `Image` that "loads" at `side` × `side`, and a fake object URL. */
+function stubImage(side: number) {
+  class FakeImage {
+    naturalWidth = side;
+    naturalHeight = side;
+    onload: (() => void) | null = null;
+    src = "";
+    constructor() {
+      let src = "";
+      Object.defineProperty(this, "src", {
+        get: () => src,
+        set: (v: string) => {
+          src = v;
+          queueMicrotask(() => this.onload?.());
+        },
+      });
+    }
+  }
+  vi.stubGlobal("Image", FakeImage);
+  URL.createObjectURL = vi.fn(() => "blob:fake");
+  URL.revokeObjectURL = vi.fn();
+}
+
+async function cropAnImage() {
+  await userEvent.upload(
+    screen.getByLabelText("Upload image"),
+    new File([new Uint8Array(10)], "a.png", { type: "image/png" }),
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Use this image" }));
+  await screen.findByRole("img", { name: "Current icon" });
+}
+
+test("Use this image, then Save, sends both PNGs as base64 in a PUT, then the PATCH", async () => {
+  stubImage(400);
+  const api = mockApi({
+    "GET /api/shell": () => json(discovery()),
+    "PUT /api/team/icon": () => json({ iconHash: "0123456789abcdef" }),
+    "PATCH /api/settings/team": () => json(settings({ name: "mindmount" })),
+  });
+  renderSection(settings());
+  await cropAnImage();
+  await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "mindmount");
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(api.calls.some((c) => c.method === "PATCH")).toBe(true));
+  const writes = api.calls.filter((c) => c.method !== "GET");
+  expect(writes.map((c) => `${c.method} ${c.url}`)).toEqual([
+    "PUT /api/team/icon",
+    "PATCH /api/settings/team",
+  ]);
+  expect(writes[0]?.body).toEqual({ icon: btoa("icon-png"), maskable: btoa("maskable-png") });
+});
+
+test("an icon saved before a failed PATCH still refreshes the team's identity", async () => {
+  stubImage(400);
+  const api = mockApi({
+    "GET /api/shell": () => json(discovery()),
+    "PUT /api/team/icon": () => json({ iconHash: "0123456789abcdef" }),
+    "PATCH /api/settings/team": () => json({ error: { code: "internal", message: "no" } }, 500),
+  });
+  renderSection(settings());
+  await cropAnImage();
+  await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "mindmount");
+  const shellReads = () => api.calls.filter((c) => c.url === "/api/shell").length;
+  const before = shellReads();
+  await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByText("Couldn't save. Try again.")).toBeInTheDocument();
+  await waitFor(() => expect(shellReads()).toBeGreaterThan(before));
+});
+
+test("leaving with the crop open gives its image up", async () => {
+  stubImage(400);
+  mockApi({ "GET /api/shell": () => json(discovery()) });
+  const { unmount } = renderSection(settings());
+  await userEvent.upload(
+    screen.getByLabelText("Upload image"),
+    new File([new Uint8Array(10)], "a.png", { type: "image/png" }),
+  );
+  await screen.findByRole("button", { name: "Use this image" });
+  act(() => unmount());
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:fake");
 });

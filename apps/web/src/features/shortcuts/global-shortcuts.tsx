@@ -11,7 +11,8 @@ import { SHORTCUTS_SHEET_ID, ShortcutsSheet } from "./shortcuts-sheet";
 /** Below 768 the sheet is a modal drawer, and `?` still closes it; behind any other modal it stays blocked. */
 const ownsSheet = (modal: Element) => modal.id === SHORTCUTS_SHEET_ID;
 
-const WORKSPACE_KEY = /^[1-9]$/;
+/** The physical digit row, whatever the layout types there (AZERTY's Ctrl+1 is "&"). */
+const WORKSPACE_KEY = /^Digit([1-9])$/;
 
 /**
  * Embedded in the Brownie app that owns the shortcuts, Cmd/Ctrl+1-9 switches workspace: the key goes to the shell
@@ -25,9 +26,10 @@ function useWorkspaceKeys() {
     if (!owns || !send) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.isComposing || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey)) return;
-      if (!WORKSPACE_KEY.test(e.key)) return;
+      const digit = WORKSPACE_KEY.exec(e.code)?.[1];
+      if (!digit) return;
       e.preventDefault();
-      send({ type: "key", key: e.key as "1" });
+      send({ type: "key", key: digit as "1" });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

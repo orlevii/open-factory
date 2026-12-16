@@ -35,6 +35,7 @@ test("Cmd+2 is forwarded, and not acted on by the page, when the app owns the sh
   await shell();
   const e = new KeyboardEvent("keydown", {
     key: "2",
+    code: "Digit2",
     metaKey: true,
     cancelable: true,
     bubbles: true,
@@ -49,8 +50,15 @@ test("Cmd+2 is forwarded, and not acted on by the page, when the app owns the sh
 test("Ctrl+9 is forwarded too", async () => {
   const frame = embedShell({ shortcuts: true });
   await shell();
-  press("9", { ctrlKey: true });
+  press("9", { code: "Digit9", ctrlKey: true });
   expect(keys(frame)).toEqual([expect.objectContaining({ key: "9" })]);
+});
+
+test('the physical digit key is forwarded whatever the layout types (AZERTY Ctrl+1 is "&")', async () => {
+  const frame = embedShell({ shortcuts: true });
+  await shell();
+  press("&", { code: "Digit1", ctrlKey: true });
+  expect(keys(frame)).toEqual([expect.objectContaining({ type: "key", key: "1" })]);
 });
 
 test("nothing is forwarded when the app does not own the shortcuts", async () => {
@@ -58,6 +66,7 @@ test("nothing is forwarded when the app does not own the shortcuts", async () =>
   await shell();
   const e = new KeyboardEvent("keydown", {
     key: "2",
+    code: "Digit2",
     metaKey: true,
     cancelable: true,
     bubbles: true,
@@ -72,10 +81,11 @@ test("nothing is forwarded when the app does not own the shortcuts", async () =>
 test("Cmd+K and other chords are never forwarded", async () => {
   const frame = embedShell({ shortcuts: true });
   await shell();
-  press("k", { metaKey: true });
-  press("0", { metaKey: true });
-  press("2", { metaKey: true, shiftKey: true });
-  press("2");
+  press("k", { code: "KeyK", metaKey: true });
+  press("0", { code: "Digit0", metaKey: true });
+  press("2", { code: "Digit2", metaKey: true, shiftKey: true });
+  press("2", { code: "Digit2", metaKey: true, altKey: true });
+  press("2", { code: "Digit2" });
   expect(keys(frame)).toEqual([]);
 });
 
@@ -83,6 +93,7 @@ test("in its own tab Cmd+2 is left alone", async () => {
   await shell();
   const e = new KeyboardEvent("keydown", {
     key: "2",
+    code: "Digit2",
     metaKey: true,
     cancelable: true,
     bubbles: true,

@@ -163,10 +163,12 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
     const body: PatchTeamSettings = {};
     for (const k of changedKeys) patchOf(body, k, v[k]);
     setPending(true);
+    let iconSaved = false;
     try {
       // The icon first, then the name: a failed icon leaves the name unsent and everything still unsaved.
       if (icon.kind === "set") await putTeamIcon(icon.icon, icon.maskable);
       else if (icon.kind === "reset") await deleteTeamIcon();
+      iconSaved = icon.kind !== "keep";
       // The icon is on the server now: a retry after a failed PATCH must not send it again.
       setIcon({ kind: "keep" });
       const saved = changedKeys.length > 0 ? await patchTeamSettings(body) : undefined;
@@ -180,6 +182,8 @@ function TeamForm({ server }: { server: TeamSettingsDto }) {
       setPending(false);
       o.succeed("Saved.");
     } catch (err) {
+      // The PATCH failed after the icon was saved: the team's icon changed all the same.
+      if (iconSaved) void qc.invalidateQueries({ queryKey: teamIdentityQueryOptions.queryKey });
       setPending(false);
       const fields =
         err instanceof ApiError ? (err.body.fields as Record<string, string>) : undefined;

@@ -3,7 +3,7 @@ import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useUnreadCount } from "@/features/inbox/api";
 import { signOut } from "@/features/session/sign-out";
-import { stripEmbedParams, useEmbedded, useEmbeddedSend, useShellMessage } from "@/lib/embedded";
+import { routePathOf, useEmbedded, useEmbeddedSend, useShellMessage } from "@/lib/embedded";
 import { sameOriginPath } from "@/lib/service-worker";
 import { applyResolvedTheme } from "@/lib/theme";
 
@@ -19,9 +19,11 @@ export function EmbeddedBridge() {
   const send = useEmbeddedSend();
   const href = useRouterState({ select: selectHref });
   useEffect(() => {
-    send?.({ type: "route", path: stripEmbedParams(href) });
+    const path = routePathOf(href);
+    if (path !== null) send?.({ type: "route", path });
   }, [send, href]);
   useShellMessage("navigate", (m) => void router.navigate({ href: sameOriginPath(m.path) }));
+  // signOut tells the shell `signed-out` only when the server ended the session.
   useShellMessage("sign-out", async () => {
     await signOut(qc);
     await router.navigate({ to: "/sign-in" });

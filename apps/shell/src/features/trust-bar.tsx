@@ -87,7 +87,7 @@ export function TrustBar() {
         {waiting || blocked ? null : (
           <>
             <WorkspaceIcon iconUrl={ws.iconUrl} className="size-5" />
-            <span className="min-w-16 shrink-[100] truncate font-medium">
+            <span className="min-w-16 shrink-[1000] truncate font-medium">
               {status === "pending-add"
                 ? TRUST_BAR.signingIn(ws.name)
                 : TRUST_BAR.signedOut(ws.name)}

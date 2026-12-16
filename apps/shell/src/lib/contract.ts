@@ -15,6 +15,7 @@ export function negotiate(
   server: { version: number; min: number },
   shell: number = SHELL_CONTRACT_VERSION,
 ): Negotiation {
+  // The floor is 1: contract version 0 never existed (v1 is the first), so a server claiming 0 is too old.
   if (server.version < Math.max(shell - 1, 1)) return { kind: "too-old" };
   if (server.min > shell) return { kind: "needs-newer-app" };
   return { kind: "ok", v: Math.min(shell, server.version) };

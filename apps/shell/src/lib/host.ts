@@ -15,11 +15,17 @@ const SCHEME = /^([a-z][a-z0-9+.-]*):\/\//i;
 const UNSAFE = /[\u0000- \u007f\\]/;
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
+/**
+ * Names that only resolve on a private network (check 3b: the add field wants a public name): `localhost`,
+ * `*.localhost`, `*.local` (mDNS), `*.home.arpa` (RFC 8375), `*.internal` (ICANN's private-use TLD) and `*.lan`.
+ * A public name that resolves to a private IP passes: the shell can't see DNS, and that's out of scope.
+ */
+const PRIVATE_SUFFIXES = [".localhost", ".local", ".home.arpa", ".internal", ".lan"];
+
 function isLocal(hostname: string): boolean {
   return (
     hostname === "localhost" ||
-    hostname.endsWith(".localhost") ||
-    hostname.endsWith(".local") ||
+    PRIVATE_SUFFIXES.some((suffix) => hostname.endsWith(suffix)) ||
     // A single label (`intranet`, `nas`) only resolves on a private network.
     !hostname.includes(".") ||
     // The URL parser turns every IPv4 form (`2130706433`, `0x7f.1`, `127.1`)

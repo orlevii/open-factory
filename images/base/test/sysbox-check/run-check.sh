@@ -137,25 +137,25 @@ single() {
   ax $a "docker info -f '{{.Driver}}'" | grep -q overlay && pass "inner overlay storage" || fail "inner storage is not overlay (vfs is slow and huge)"
   info "data folder on host: $(stat -c '%U:%G %a' "$ROOT/state/agents/$a/docker")"
 
-  # Pull inner images up front, 3 tries each: shared runner IPs hit Docker Hub rate limits. Only pulls are retried.
-  for img in postgres:18 alpine; do
+  # Pull inner images up front, 3 tries each: shared runner IPs hit registry rate limits (images come from the ECR public mirror of Docker official images). Only pulls are retried.
+  for img in public.ecr.aws/docker/library/postgres:18 public.ecr.aws/docker/library/alpine; do
     for try in 1 2 3; do ax $a "docker pull -q $img" >/dev/null && break; sleep $((try * 5)); done
   done
   # 4. Postgres on localhost:5432 inside, while the host's own :5432 stays untouched
-  ax $a 'docker run -d --name pg -e POSTGRES_PASSWORD=x -p 5432:5432 postgres:18' >/dev/null
+  ax $a 'docker run -d --name pg -e POSTGRES_PASSWORD=x -p 5432:5432 public.ecr.aws/docker/library/postgres:18' >/dev/null
   # shellcheck disable=SC2016 # the loop runs inside the container
   ax $a 'for i in $(seq 60); do docker exec pg pg_isready -h 127.0.0.1 -q && break; sleep 1; done
          timeout 3 bash -c "</dev/tcp/127.0.0.1/5432"' >/dev/null && pass "postgres reachable on the sandbox's localhost:5432" ||
     fail "postgres on localhost"
-  ax $a 'docker run --rm --network host -e PGPASSWORD=x postgres:18 psql -h 127.0.0.1 -U postgres -tAc "select 1"' | grep -q '^1$' &&
+  ax $a 'docker run --rm --network host -e PGPASSWORD=x public.ecr.aws/docker/library/postgres:18 psql -h 127.0.0.1 -U postgres -tAc "select 1"' | grep -q '^1$' &&
     pass "psql select 1 via localhost" || fail "psql via localhost"
   [ -z "$(docker port sbxchk-$a)" ] && pass "nothing published on the host" || fail "a port reached the host"
 
   # 5. Own-file mounts: read, write as inner root, setuid, read-only
   ax $a 'mkdir -p fixtures && echo data > fixtures/hello.txt' >/dev/null
-  ax $a 'docker run --rm -v ./fixtures:/data alpine cat /data/hello.txt' | grep -q '^data$' && pass "-v ./fixtures:/data reads" || fail "-v read"
+  ax $a 'docker run --rm -v ./fixtures:/data public.ecr.aws/docker/library/alpine cat /data/hello.txt' | grep -q '^data$' && pass "-v ./fixtures:/data reads" || fail "-v read"
   info "setuid probe source (host view, before): fixtures $(stat -c '%u:%g %a' "$ws/fixtures"), workspace $(stat -c '%u:%g %a' "$ws")"
-  ax $a 'docker run --rm -v ./fixtures:/data alpine sh -c "echo w > /data/by-inner-root; cp /bin/busybox /data/suid; chmod 4755 /data/suid"' >/dev/null
+  ax $a 'docker run --rm -v ./fixtures:/data public.ecr.aws/docker/library/alpine sh -c "echo w > /data/by-inner-root; cp /bin/busybox /data/suid; chmod 4755 /data/suid"' >/dev/null
   info "inner-root file on host: $(stat -c '%u:%g %a' "$ws/fixtures/by-inner-root" 2>&1)"
   info "inner-root setuid file on host: $(stat -c '%u:%g %a' "$ws/fixtures/suid" 2>&1)"
   # V4 KNOWN ISSUE: inner root acts as host root on the binds (spec §6.6). Docker inside ships with it; the fix is in the
@@ -168,7 +168,7 @@ single() {
     fail "factory user can't delete inner-written workspace files"
 
   # 6. docker build (classic and buildx) from the workspace
-  ax $a 'mkdir -p img && printf "FROM alpine\nRUN echo built > /b\nCMD cat /b\n" > img/Dockerfile &&
+  ax $a 'mkdir -p img && printf "FROM public.ecr.aws/docker/library/alpine\nRUN echo built > /b\nCMD cat /b\n" > img/Dockerfile &&
          docker build -q -t sbx/b img >/dev/null && docker run --rm sbx/b' | grep -q built && pass "docker build" || fail "docker build"
   ax $a 'docker buildx build -q --load -t sbx/bx img >/dev/null && docker run --rm sbx/bx' | grep -q built && pass "buildx" || fail "buildx"
 
@@ -176,12 +176,12 @@ single() {
   ax $a 'mkdir -p cmp && cat > cmp/compose.yaml <<Y
 services:
   db:
-    image: postgres:18
+    image: public.ecr.aws/docker/library/postgres:18
     environment: { POSTGRES_PASSWORD: x }
     networks: { default: { aliases: [database] } }
     healthcheck: { test: ["CMD","pg_isready"], interval: 1s, retries: 60 }
   app:
-    image: postgres:18
+    image: public.ecr.aws/docker/library/postgres:18
     depends_on: { db: { condition: service_healthy } }
     environment: { PGPASSWORD: x }
     command: ["sh","-c","psql -h db -U postgres -tAc \"select 1\" && psql -h database -U postgres -tAc \"select 2\""]
@@ -196,7 +196,7 @@ cd cmp && docker compose up --abort-on-container-exit --exit-code-from app' >"$R
     cat > t.mjs <<J
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import pg from "pg";
-const c = await new PostgreSqlContainer("postgres:18").start();
+const c = await new PostgreSqlContainer("public.ecr.aws/docker/library/postgres:18").start();
 const cl = new pg.Client({ connectionString: c.getConnectionUri() }); await cl.connect();
 console.log("TC", (await cl.query("select 1 as x")).rows[0].x); await cl.end();
 console.log("RYUK", (await import("node:child_process")).execSync("docker ps --filter label=org.testcontainers.ryuk=true -q").toString().trim() ? "up" : "missing");
@@ -206,11 +206,11 @@ node t.mjs' >"$ROOT/tc.out"
   grep -q '^TC 1' "$ROOT/tc.out" && pass "testcontainers postgres" || fail "testcontainers (see tc.out)"
   grep -q '^RYUK up' "$ROOT/tc.out" && pass "ryuk running" || fail "ryuk not running"
   sleep 20
-  [ -z "$(ax $a 'docker ps -q --filter ancestor=postgres:18 --filter label=org.testcontainers=true')" ] &&
+  [ -z "$(ax $a 'docker ps -q --filter ancestor=public.ecr.aws/docker/library/postgres:18 --filter label=org.testcontainers=true')" ] &&
     pass "ryuk reaped the container after exit" || fail "ryuk did not reap"
 
   # 9. Hibernate: outer stop with the factory's 5 s, then wake; cache kept, inner containers stopped
-  ax $a 'docker run -d --name keep alpine sleep infinity' >/dev/null
+  ax $a 'docker run -d --name keep public.ecr.aws/docker/library/alpine sleep infinity' >/dev/null
   # 9a. Root never runs a command the agent put on PATH, here where dockerd comes up (smoke.sh covers its failure path):
   # the agent plants the names now, and the wake below runs the entrypoint again as root. ax runs bash by name, so the
   # plants are made and removed with direct execs, and ax is used again only after they are gone.
@@ -240,13 +240,13 @@ node t.mjs' >"$ROOT/tc.out"
   # shellcheck disable=SC2016 # expands inside the container
   T docker exec -u "$HOST_UID:$HOST_GID" -e NAMES="$ROOT_PATH_NAMES" -e DIRS="$AGENT_PATH_DIRS" "sbxchk-$a" /bin/sh -c \
     'for d in $DIRS; do for b in $NAMES; do /bin/rm -f "$d/$b"; done; done'
-  ax $a 'docker image ls -q postgres:18' | grep -q . && pass "image cache kept across hibernate" || fail "cache lost"
+  ax $a 'docker image ls -q public.ecr.aws/docker/library/postgres:18' | grep -q . && pass "image cache kept across hibernate" || fail "cache lost"
   ax $a 'docker ps -q --filter name=keep' | grep -q . && fail "inner container still running after wake" || pass "inner containers stopped by hibernate"
   ax $a 'docker start keep && docker rm -f keep' >/dev/null && pass "inner container restartable after unclean stop" || fail "inner state broken after stop"
 
   # 9b. Re-create over the kept data folder: the factory re-creates a container whenever its spec hash changes (#1021)
   T docker rm -f sbxchk-$a >/dev/null
-  start_agent $a && ax $a 'docker run --rm postgres:18 true && docker image ls -q | wc -l' | grep -q '[1-9]' &&
+  start_agent $a && ax $a 'docker run --rm public.ecr.aws/docker/library/postgres:18 true && docker image ls -q | wc -l' | grep -q '[1-9]' &&
     pass "re-created container reuses the kept Docker data" || fail "re-create over kept data broken (#1021?)"
 
   # 10. Disk use and deletion of the data folder by the factory (non-root) user
@@ -256,7 +256,7 @@ node t.mjs' >"$ROOT/tc.out"
   if rm -rf "$ROOT/state/agents/$a/docker" 2>/dev/null; then pass "factory user deletes the data folder"
   else
     info "factory user can't delete it; trying a helper container"
-    T docker run --rm -v "$ROOT/state/agents/$a:/s" alpine rm -rf /s/docker && pass "helper container deletes the data folder" ||
+    T docker run --rm -v "$ROOT/state/agents/$a:/s" public.ecr.aws/docker/library/alpine rm -rf /s/docker && pass "helper container deletes the data folder" ||
       fail "data folder not deletable"
   fi
   findmnt -rn | grep -c "sbxchk\|$ROOT" | { read -r c; [ "$c" = 0 ] && pass "no leftover mounts on host" || fail "$c leftover mounts"; }
@@ -291,8 +291,8 @@ parallel() {
   # Each agent: postgres up, then build/run/compose churn (overlay mounts, /proc and /sys through sysbox-fs) until time is up.
   local end=$(( $(date +%s) + MINUTES * 60 ))
   for i in $(seq 1 "$N"); do
-    ( ax "p$i" "docker run -d --name pg -e POSTGRES_PASSWORD=x -p 5432:5432 postgres:18 >/dev/null
-       printf 'FROM alpine\nRUN apk add --no-cache curl >/dev/null; echo \$RANDOM > /r\n' > Dockerfile
+    ( ax "p$i" "docker run -d --name pg -e POSTGRES_PASSWORD=x -p 5432:5432 public.ecr.aws/docker/library/postgres:18 >/dev/null
+       printf 'FROM public.ecr.aws/docker/library/alpine\nRUN apk add --no-cache curl >/dev/null; echo \$RANDOM > /r\n' > Dockerfile
        n=0; while [ \$(date +%s) -lt $end ]; do
          docker build -q --no-cache -t churn . >/dev/null || echo BUILD_FAIL
          docker run --rm -v ./:/w churn sh -c 'cat /proc/meminfo >/dev/null; ls /w >/dev/null' || echo RUN_FAIL
@@ -322,7 +322,7 @@ cleanup() {
   docker ps -aq --filter label=io.brownie.check=sbxchk | xargs -r docker rm -f >/dev/null
   docker image rm "$IMG" >/dev/null 2>&1 || true
   # Inner-root-owned data may need a container to delete it (see single step 10).
-  [ -d "$ROOT" ] && { rm -rf "$ROOT" 2>/dev/null || docker run --rm -v /tmp:/t alpine rm -rf "/t/$(basename "$ROOT")"; }
+  [ -d "$ROOT" ] && { rm -rf "$ROOT" 2>/dev/null || docker run --rm -v /tmp:/t public.ecr.aws/docker/library/alpine rm -rf "/t/$(basename "$ROOT")"; }
   echo "cleaned $ROOT"
 }
 

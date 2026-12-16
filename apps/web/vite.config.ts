@@ -15,7 +15,10 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
     port: 5173,
-    proxy: { "/api": { target: "http://localhost:3000", ws: true, changeOrigin: false } },
+    proxy: {
+      "/api": { target: "http://localhost:3000", ws: true, changeOrigin: false },
+      "/manifest.webmanifest": { target: "http://localhost:3000", changeOrigin: false },
+    },
   },
   test: {
     name: "web",

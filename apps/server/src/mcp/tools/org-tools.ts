@@ -102,10 +102,12 @@ const matches = (query: string | undefined, ...texts: (string | undefined)[]) =>
   return !q || texts.some((t) => t?.toLowerCase().includes(q));
 };
 const settingsOf = (s: {
+  name: string;
   warmWindowMinutes: number;
   loopGuardMessages: number;
   loopGuardWindowMinutes: number;
 }) => ({
+  name: s.name,
   warmWindowMinutes: s.warmWindowMinutes,
   loopGuardMessages: s.loopGuardMessages,
   loopGuardWindowMinutes: s.loopGuardWindowMinutes,
@@ -798,7 +800,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "get_team_settings",
-      "Read the team settings: warmWindowMinutes, loopGuardMessages and loopGuardWindowMinutes.",
+      "Read the team settings: name, warmWindowMinutes, loopGuardMessages and loopGuardWindowMinutes.",
       noArgs,
       async () => settingsOf(d.settings.get()),
     ),

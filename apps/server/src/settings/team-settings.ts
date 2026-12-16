@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type Db, schema } from "@brownie/db";
 import {
   type Actor,
@@ -5,7 +6,7 @@ import {
   readTeamSettingsValues,
   type TeamSettingsValues,
 } from "@brownie/shared";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import { ApiError } from "../errors.ts";
 
@@ -15,19 +16,46 @@ type Current = TeamSettingsValues & {
   updatedAt: Date | null;
   /** The principal (a human or an agent) that made the last change. */
   updatedBy: string | null;
+  /** The team icon's hash (spec §4.4), null for the default. The icon bytes are never held here. */
+  iconHash: string | null;
 };
 type Listener = (prev: TeamSettingsValues, next: TeamSettingsValues) => void;
 type Log = { error: (obj: object, msg: string) => void };
 
 const ROW_ID = 1;
-type Row = typeof schema.teamSettings.$inferSelect;
+/**
+ * The columns every read and write of the row returns: never the icon bytes (spec §4.4, A18), which only the icon
+ * routes read (`iconBytes`). Never `select()` the whole row.
+ */
+const COLUMNS = {
+  settings: schema.teamSettings.settings,
+  updatedAt: schema.teamSettings.updatedAt,
+  updatedBy: schema.teamSettings.updatedBy,
+  iconHash: schema.teamSettings.iconHash,
+};
+type Row = {
+  settings: Partial<TeamSettingsValues>;
+  updatedAt: Date | null;
+  updatedBy: string | null;
+  iconHash: string | null;
+};
 /** The stored object read per key: a missing or invalid key reads as its default. */
 const fromRow = (r: Row): Current => ({
   ...readTeamSettingsValues(r.settings),
   updatedAt: r.updatedAt,
   updatedBy: r.updatedBy,
+  iconHash: r.iconHash,
 });
-const values = ({ updatedAt: _at, updatedBy: _by, ...v }: Current): TeamSettingsValues => v;
+const values = ({
+  updatedAt: _at,
+  updatedBy: _by,
+  iconHash: _icon,
+  ...v
+}: Current): TeamSettingsValues => v;
+
+/** The icons' hash: the first 16 hex characters of sha256(icon ‖ maskable), their URL and ETag (spec §4.4). */
+export const iconHashOf = (icon: Buffer, maskable: Buffer): string =>
+  createHash("sha256").update(icon).update(maskable).digest("hex").slice(0, 16);
 
 /**
  * A settings body as a patch, for the Settings page and the Chief of Staff's tool alike: every rejection is
@@ -74,7 +102,7 @@ export class TeamSettings {
     actions?: () => OrgActionsPort,
   ): Promise<TeamSettings> {
     const [row] = await db
-      .select()
+      .select(COLUMNS)
       .from(schema.teamSettings)
       .where(eq(schema.teamSettings.id, ROW_ID));
     if (!row) throw new Error("team_settings has no row; run the migrations");
@@ -126,18 +154,8 @@ export class TeamSettings {
         updatedBy: principalId,
       })
       .where(eq(schema.teamSettings.id, ROW_ID))
-      .returning();
-    if (!row) throw new Error("team_settings has no row; run the migrations");
-    const prev = values(this.current);
-    this.current = fromRow(row);
-    const next = values(this.current);
-    for (const fn of this.listeners) {
-      try {
-        fn(prev, next);
-      } catch (err) {
-        this.log.error({ err }, "a team settings listener failed");
-      }
-    }
+      .returning(COLUMNS);
+    const { prev, next } = this.swap(row);
     const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<
       keyof TeamSettingsValues
     >;
@@ -149,6 +167,73 @@ export class TeamSettings {
         subject: "team",
       });
     return { changed, before: prev, after: next };
+  }
+
+  /**
+   * Stores the team icon pair and its hash (spec §4.4), then swaps the copy and tells the listeners like `update`. The
+   * caller has checked the images. Returns the hash.
+   */
+  async setIcon(
+    icon: Buffer,
+    maskable: Buffer,
+    principalId: string,
+    actor: Actor,
+  ): Promise<string> {
+    const iconHash = iconHashOf(icon, maskable);
+    await this.writeIcon({ iconPng: icon, maskablePng: maskable, iconHash }, principalId, actor);
+    return iconHash;
+  }
+
+  /** Resets the team icon to the default (spec §4.4), like `setIcon`. */
+  async clearIcon(principalId: string, actor: Actor): Promise<void> {
+    await this.writeIcon({ iconPng: null, maskablePng: null, iconHash: null }, principalId, actor);
+  }
+
+  /**
+   * One stored image of the current icon, when `hash` is still the current one; null for a stale or unknown hash or
+   * no icon. The only read of the bytes.
+   */
+  async iconBytes(kind: "icon" | "maskable", hash: string): Promise<Buffer | null> {
+    const col = kind === "icon" ? schema.teamSettings.iconPng : schema.teamSettings.maskablePng;
+    const [row] = await this.db
+      .select({ png: col })
+      .from(schema.teamSettings)
+      .where(and(eq(schema.teamSettings.id, ROW_ID), eq(schema.teamSettings.iconHash, hash)));
+    return row?.png ?? null;
+  }
+
+  private async writeIcon(
+    icon: { iconPng: Buffer | null; maskablePng: Buffer | null; iconHash: string | null },
+    principalId: string,
+    actor: Actor,
+  ): Promise<void> {
+    const [row] = await this.db
+      .update(schema.teamSettings)
+      .set({ ...icon, updatedAt: new Date(), updatedBy: principalId })
+      .where(eq(schema.teamSettings.id, ROW_ID))
+      .returning(COLUMNS);
+    this.swap(row);
+    await this.actions?.().emit(actor, {
+      verb: "settings_changed",
+      subjectKind: "settings",
+      subject: "team",
+    });
+  }
+
+  /** Swaps the copy for what the row now holds, then calls the listeners (one that throws is logged, never fatal). */
+  private swap(row: Row | undefined): { prev: TeamSettingsValues; next: TeamSettingsValues } {
+    if (!row) throw new Error("team_settings has no row; run the migrations");
+    const prev = values(this.current);
+    this.current = fromRow(row);
+    const next = values(this.current);
+    for (const fn of this.listeners) {
+      try {
+        fn(prev, next);
+      } catch (err) {
+        this.log.error({ err }, "a team settings listener failed");
+      }
+    }
+    return { prev, next };
   }
 
   onChange(fn: Listener): void {

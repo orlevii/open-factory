@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type HarnessId, teamZoneDefault, zoneSchema } from "@brownie/shared";
 import { z } from "zod";
+import { DEFAULT_CLIENT_ORIGIN } from "./auth/origins.ts";
 import { expandHome } from "./host-path.ts";
 import { BROWNIE_IMAGE_TAG } from "./version.ts";
 
@@ -15,6 +16,8 @@ export interface Config {
   publicUrl: string;
   publicOrigin: string;
   devWebOrigin: string;
+  /** `BROWNIE_CLIENT_ORIGINS` as origins: the Brownie apps allowed to call and frame this server (spec §4.1). */
+  clientOrigins: string[];
   port: number;
   host: string;
   logLevel: string;
@@ -106,7 +109,52 @@ const envSchema = z.object({
     .optional(),
   BROWNIE_AGENT_HOST: z.string().optional(),
   BROWNIE_TIMEZONE: zoneSchema.optional(),
+  // "none", or a comma list; each entry is checked in loadConfig, which knows NODE_ENV.
+  BROWNIE_CLIENT_ORIGINS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      v === undefined
+        ? undefined
+        : v.trim() === "none"
+          ? ("none" as const)
+          : v
+              .split(",")
+              .map((o) => o.trim())
+              .filter(Boolean),
+    ),
 });
+
+/**
+ * One BROWNIE_CLIENT_ORIGINS entry as an origin, or the reason it is refused: an `https:` URL with no path, query,
+ * fragment or credentials; outside production `http://localhost:<port>` too, for local shell development.
+ */
+function parseClientOrigin(entry: string, isProduction: boolean): string | { problem: string } {
+  let u: URL;
+  try {
+    u = new URL(entry);
+  } catch {
+    return { problem: "is not a URL" };
+  }
+  const localDev =
+    !isProduction && u.protocol === "http:" && u.hostname === "localhost" && u.port !== "";
+  if (u.protocol !== "https:" && !localDev) {
+    return {
+      problem: isProduction
+        ? "must be an https: origin"
+        : "must be an https: origin (or http://localhost:<port> outside production)",
+    };
+  }
+  // Strict hostname: better-auth matches `*` in trustedOrigins as a wildcard, so none may get through.
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(u.hostname)) {
+    return { problem: "must have a plain hostname (no wildcards)" };
+  }
+  if (u.username || u.password) return { problem: "must not contain a username or password" };
+  if (u.pathname !== "/" || u.search || u.hash || /[?#]/.test(entry)) {
+    return { problem: "must be an origin, with no path, query or fragment" };
+  }
+  return u.origin;
+}
 
 /** Where host skills are read from: `<BROWNIE_HOST_CLAUDE_DIR>/skills` (I5 §5.2). */
 export function hostSkillsDirOf(c: Pick<Config, "hostClaudeDir">): string {
@@ -144,6 +192,25 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
       );
     }
   }
+  const isProduction = e.NODE_ENV === "production";
+  const clientOrigins: string[] = [];
+  if (e.BROWNIE_CLIENT_ORIGINS === undefined) {
+    clientOrigins.push(DEFAULT_CLIENT_ORIGIN);
+  } else if (e.BROWNIE_CLIENT_ORIGINS !== "none") {
+    if (e.BROWNIE_CLIENT_ORIGINS.length === 0) {
+      issues.push(
+        "BROWNIE_CLIENT_ORIGINS lists no origins; set it to none to allow no Brownie app",
+      );
+    }
+    for (const entry of e.BROWNIE_CLIENT_ORIGINS) {
+      const origin = parseClientOrigin(entry, isProduction);
+      if (typeof origin === "string") {
+        if (!clientOrigins.includes(origin)) clientOrigins.push(origin);
+      } else {
+        issues.push(`BROWNIE_CLIENT_ORIGINS entry "${entry}" ${origin.problem}`);
+      }
+    }
+  }
   if (issues.length) throw new ConfigError(issues);
   const imageTag = e.BROWNIE_IMAGE_TAG ?? BROWNIE_IMAGE_TAG;
   return {
@@ -153,10 +220,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     publicUrl,
     publicOrigin: new URL(publicUrl).origin,
     devWebOrigin: new URL(e.DEV_WEB_ORIGIN).origin,
+    clientOrigins,
     port: e.PORT,
     host: e.HOST,
     logLevel: e.LOG_LEVEL,
-    isProduction: e.NODE_ENV === "production",
+    isProduction,
     hostClaudeDir: path.resolve(expandHome(e.BROWNIE_HOST_CLAUDE_DIR)),
     githubUrl: e.BROWNIE_GITHUB_URL.replace(/\/$/, ""),
     allowLocalRuntime: e.BROWNIE_ALLOW_LOCAL_RUNTIME === "true",

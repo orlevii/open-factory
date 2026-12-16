@@ -117,8 +117,23 @@ const bounded = ([lo, hi]: readonly [number, number]) => {
   return z.number({ error: msg }).int(msg).min(lo, msg).max(hi, msg);
 };
 
+export const TEAM_NAME_MAX = 40;
+export const DEFAULT_TEAM_NAME = "Brownie";
+
+/** The team's display name: trimmed, short, and free of control and bidi characters (it is quoted where others read). */
+export const teamNameSchema = z
+  .string()
+  .trim()
+  .max(TEAM_NAME_MAX, `Use ${TEAM_NAME_MAX} characters or fewer.`)
+  .refine((s) => !hasUnsafeText(s), "The name can't contain control or text-direction characters.");
+
+/** The name to show for a stored one: empty (or only spaces) is the default, which is never stored. */
+export const displayTeamName = (stored: string): string => stored.trim() || DEFAULT_TEAM_NAME;
+
 /** The values stored in `team_settings.settings`; a missing key reads as its default. */
 export const teamSettingsValuesSchema = z.object({
+  /** `""` is the default name (see `displayTeamName`). */
+  name: teamNameSchema.default(""),
   warmWindowMinutes: bounded(TEAM_BOUNDS.warmWindowMinutes).default(70),
   loopGuardMessages: bounded(TEAM_BOUNDS.loopGuardMessages).default(10),
   loopGuardWindowMinutes: bounded(TEAM_BOUNDS.loopGuardWindowMinutes).default(10),
@@ -140,6 +155,7 @@ export function readTeamSettingsValues(raw: unknown): TeamSettingsValues {
     return (r.success ? r.data : defaults[k]) as TeamSettingsValues[K];
   };
   return {
+    name: read("name"),
     warmWindowMinutes: read("warmWindowMinutes"),
     loopGuardMessages: read("loopGuardMessages"),
     loopGuardWindowMinutes: read("loopGuardWindowMinutes"),
@@ -156,6 +172,7 @@ export type TeamSettingsDto = z.infer<typeof teamSettingsSchema>;
 
 /** Strict: an unknown field is refused. */
 export const patchTeamSettingsSchema = z.strictObject({
+  name: teamNameSchema.optional(),
   warmWindowMinutes: bounded(TEAM_BOUNDS.warmWindowMinutes).optional(),
   loopGuardMessages: bounded(TEAM_BOUNDS.loopGuardMessages).optional(),
   loopGuardWindowMinutes: bounded(TEAM_BOUNDS.loopGuardWindowMinutes).optional(),

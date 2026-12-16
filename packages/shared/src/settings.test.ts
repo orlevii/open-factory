@@ -3,6 +3,7 @@ import { HARNESSES } from "./harnesses/index.ts";
 import {
   createCredentialBodySchema,
   createSecretBodySchema,
+  displayTeamName,
   patchSecretBodySchema,
   patchTeamSettingsSchema,
   readTeamSettingsValues,
@@ -32,11 +33,13 @@ test("a patch is partial and strict: allowLocalRuntime and unknown keys are refu
 
 test("stored values read with a default for every missing key", () => {
   expect(teamSettingsValuesSchema.parse({})).toEqual({
+    name: "",
     warmWindowMinutes: 70,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
   });
   expect(teamSettingsValuesSchema.parse({ warmWindowMinutes: 90 })).toEqual({
+    name: "",
     warmWindowMinutes: 90,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
@@ -64,6 +67,35 @@ test("patchTeamSettingsSchema bounds the loop guard fields", () => {
   }
 });
 
+test("a name over 40 characters is refused with its sentence", () => {
+  const r = patchTeamSettingsSchema.safeParse({ name: "x".repeat(41) });
+  expect(r.error?.issues.map((i) => i.message)).toEqual(["Use 40 characters or fewer."]);
+  expect(patchTeamSettingsSchema.safeParse({ name: "x".repeat(40) }).success).toBe(true);
+});
+
+test("a bidi override in the name is refused", () => {
+  const r = patchTeamSettingsSchema.safeParse({ name: "a\u202Eb" });
+  expect(r.error?.issues.map((i) => i.message)).toEqual([
+    "The name can't contain control or text-direction characters.",
+  ]);
+});
+
+test("a name is trimmed, and an empty one resets to the default", () => {
+  expect(patchTeamSettingsSchema.parse({ name: "  mindmount " }).name).toBe("mindmount");
+  expect(patchTeamSettingsSchema.parse({ name: "" }).name).toBe("");
+});
+
+test("a whitespace-only name reads as the default", () => {
+  expect(displayTeamName("   ")).toBe("Brownie");
+  expect(displayTeamName("")).toBe("Brownie");
+  expect(displayTeamName(" mindmount ")).toBe("mindmount");
+});
+
+test("a stored non-string name reads as empty", () => {
+  expect(readTeamSettingsValues({ name: 5 }).name).toBe("");
+  expect(readTeamSettingsValues({ name: "mindmount" }).name).toBe("mindmount");
+});
+
 test("an unknown stored key is ignored", () => {
   expect(
     readTeamSettingsValues({
@@ -71,6 +103,7 @@ test("an unknown stored key is ignored", () => {
       bogus: "x",
     }),
   ).toEqual({
+    name: "",
     warmWindowMinutes: 90,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
@@ -79,6 +112,7 @@ test("an unknown stored key is ignored", () => {
 
 test("a stored memberUpdateDebounceSeconds is ignored on read", () => {
   expect(readTeamSettingsValues({ memberUpdateDebounceSeconds: 5, warmWindowMinutes: 9 })).toEqual({
+    name: "",
     warmWindowMinutes: 9,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,

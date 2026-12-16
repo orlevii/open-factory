@@ -267,7 +267,7 @@ describe("GET /api/agents/:ref/avatar.svg", () => {
       expect(r.headers["content-type"]).toMatch(/^image\/svg\+xml/);
       expect(r.headers["x-content-type-options"]).toBe("nosniff");
       expect(r.headers["content-security-policy"]).toBe(
-        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'",
       );
       expect(r.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
       const version = (await call("GET", `/api/agents/${await t.refOf("dev")}`)).json().agent

@@ -29,6 +29,7 @@ import { createPrepareStart } from "./agents/start.ts";
 import { ownerRef, workspaceOwner } from "./agents/workspace-owner.ts";
 import { type Auth, createAuth } from "./auth/auth.ts";
 import type { PasswordHasher } from "./auth/options.ts";
+import { clientOrigins } from "./auth/origins.ts";
 import { authScope } from "./auth/scope.ts";
 import { BrowserManager } from "./browser/manager.ts";
 import { closeBrowsersForShutdown, reconcileBrowsers } from "./browser/reconcile.ts";
@@ -51,6 +52,7 @@ import { CodexDeviceLogin } from "./harnesses/codex/sign-in/device-login.ts";
 import { readAuthFile } from "./harnesses/codex/sign-in/read-auth.ts";
 import { buildHarnessRegistry } from "./harnesses/index.ts";
 import type { HarnessOverrides, HarnessRegistry, ImageLabels } from "./harnesses/types.ts";
+import { corsHook } from "./http/cors.ts";
 import { InboxStore } from "./inbox/inbox-store.ts";
 import { KitIndex } from "./kits/kit-index.ts";
 import { LibraryIndex } from "./library/library-index.ts";
@@ -104,6 +106,7 @@ import { inboxRoutes } from "./routes/inbox.ts";
 import { kitsRoutes } from "./routes/kits.ts";
 import { libraryRoutes } from "./routes/library.ts";
 import { loopHoldsRoutes } from "./routes/loop-holds.ts";
+import { manifestRoutes } from "./routes/manifest.ts";
 import { meRoutes } from "./routes/me.ts";
 import { messagesRoutes } from "./routes/messages.ts";
 import { onboardingRoutes } from "./routes/onboarding.ts";
@@ -114,8 +117,10 @@ import { pushRoutes } from "./routes/push.ts";
 import { schedulesRoutes } from "./routes/schedules.ts";
 import { secretsRoutes } from "./routes/secrets.ts";
 import { settingsRoutes } from "./routes/settings.ts";
+import { shellRoutes } from "./routes/shell.ts";
 import { statusRoutes } from "./routes/status.ts";
 import { tasksRoutes } from "./routes/tasks.ts";
+import { teamIconRoutes } from "./routes/team-icon.ts";
 import { uploadsRoutes } from "./routes/uploads.ts";
 import { usageRoutes } from "./routes/usage.ts";
 import { signUpStateRoutes, usersRoutes } from "./routes/users.ts";
@@ -138,7 +143,7 @@ import { maySpawn } from "./spawning/may-spawn.ts";
 import { Reaper } from "./spawning/reaper.ts";
 import { SpawnService } from "./spawning/spawn-service.ts";
 import { TerminateService } from "./spawning/terminate-service.ts";
-import { registerStatic } from "./static.ts";
+import { frameAncestors, registerStatic } from "./static.ts";
 import { reconcile } from "./supervisor/reconcile.ts";
 import { TaskService } from "./tasks/task-service.ts";
 import { TaskStore } from "./tasks/task-store.ts";
@@ -306,6 +311,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("db", deps.db);
   app.decorate("auth", createAuth(config, deps.db, deps.passwordHasher));
   registerErrorHandlers(app);
+  // Spec §4.2: CORS for the shell contract routes only, ahead of the auth scope so a preflight never meets it.
+  corsHook(app);
   // C2: every route registered from here on needs a signed-in human, except the public allow-list.
   authScope(app);
 
@@ -1087,6 +1094,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(profilesRoutes);
   await app.register(kitsRoutes);
   await app.register(inboxRoutes);
+  await app.register(shellRoutes);
+  await app.register(teamIconRoutes);
+  await app.register(manifestRoutes);
   await app.register(pushRoutes);
   await app.register(loopHoldsRoutes, {
     resume: new LoopResume({ store, guard: loopGuard, router, inbox }),
@@ -1096,7 +1106,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(messagesRoutes);
   await app.register(uploadsRoutes);
   await app.register(filesRoutes);
-  await registerStatic(app, deps.webRoot);
+  await registerStatic(app, deps.webRoot, frameAncestors(clientOrigins(config)));
   // The agent listener (spec §5.3) starts before boot reconciliation: step 6 can start agents, and Claude connects to
   // its MCP servers only at startup. A bind failure fails the boot.
   try {

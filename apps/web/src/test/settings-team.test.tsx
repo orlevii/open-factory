@@ -26,6 +26,7 @@ afterEach(() => {
 const frame = (m: ServerMessage) => act(() => h.opts?.onMessage?.(m));
 
 const settings = (o: Partial<TeamSettingsDto> = {}): TeamSettingsDto => ({
+  name: "",
   warmWindowMinutes: 70,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,

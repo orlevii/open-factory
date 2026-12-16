@@ -335,6 +335,43 @@ describe("session renewal", () => {
     expect((await expiresAtOf(user.id)).getTime()).toBeGreaterThan(Date.now() + 6.9 * DAY_MS);
   });
 
+  test("a bearer session used past its renewal point stays signed in and its row is extended", async () => {
+    const { token, user } = await signUp(t.app);
+    const HOUR_MS = 60 * 60 * 1000;
+    const callMe = () =>
+      t.app.inject({
+        method: "GET",
+        url: "/api/me",
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+    // Control: better-auth judges renewal from expiresAt (due once updateAge of the 7 days has passed). A row with
+    // 6.5 days left isn't due, so the same bearer call leaves it exactly as it was.
+    const notDue = new Date(Date.now() + 6.5 * DAY_MS);
+    await t.db
+      .update(schema.sessions)
+      .set({ expiresAt: notDue, updatedAt: new Date(Date.now() - 12 * HOUR_MS) })
+      .where(eq(schema.sessions.userId, user.id));
+    expect((await callMe()).statusCode).toBe(200);
+    expect((await expiresAtOf(user.id)).getTime()).toBe(notDue.getTime());
+
+    // Past the one-day updateAge with one hour left: the bearer call alone renews the row.
+    await t.db
+      .update(schema.sessions)
+      .set({
+        expiresAt: new Date(Date.now() + HOUR_MS),
+        updatedAt: new Date(Date.now() - 2 * DAY_MS),
+      })
+      .where(eq(schema.sessions.userId, user.id));
+    expect((await expiresAtOf(user.id)).getTime()).toBeLessThanOrEqual(Date.now() + HOUR_MS);
+
+    const res = await callMe();
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual(user);
+    expect((await expiresAtOf(user.id)).getTime()).toBeGreaterThan(Date.now() + 6 * DAY_MS);
+  });
+
   test("an API call on an expired session is 401 and clears the browser's cookie", async () => {
     const { cookie, user } = await signUp(t.app);
     await t.db

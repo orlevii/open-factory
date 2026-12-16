@@ -5,13 +5,13 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { makeTestApp } from "./test/helpers.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
+let dir: string;
 beforeAll(async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "bwn-web-"));
+  dir = mkdtempSync(path.join(os.tmpdir(), "bwn-web-"));
   writeFileSync(path.join(dir, "index.html"), "<!doctype html><div id=app></div>");
   writeFileSync(path.join(dir, "app.js"), "console.log(1)");
   writeFileSync(path.join(dir, "sw.js"), "self.skipWaiting()");
   writeFileSync(path.join(dir, "offline.html"), "<!doctype html><p>offline</p>");
-  writeFileSync(path.join(dir, "manifest.webmanifest"), "{}");
   t = await makeTestApp({ webRoot: dir });
 });
 afterAll(async () => {
@@ -55,7 +55,51 @@ test("the service worker and the offline page are served with no-cache, so a dep
   expect(offline.headers["cache-control"]).toBe("no-cache");
 });
 
-test("the manifest is served as application/manifest+json", async () => {
-  const res = await t.app.inject({ url: "/manifest.webmanifest" });
-  expect(res.headers["content-type"]).toMatch(/^application\/manifest\+json/);
+const APPS_ON = "frame-ancestors 'self' https://web.usebrownie.co";
+
+test("index.html may be framed only by the server and allowed apps", async () => {
+  const root = await t.app.inject({ url: "/" });
+  expect(root.statusCode).toBe(200);
+  expect(root.headers["content-security-policy"]).toBe(APPS_ON);
+  const index = await t.app.inject({ url: "/index.html" });
+  expect(index.headers["content-security-policy"]).toBe(APPS_ON);
+  const offline = await t.app.inject({ url: "/offline.html" });
+  expect(offline.headers["content-security-policy"]).toBe(APPS_ON);
+});
+
+test("the SPA fallback carries the same policy", async () => {
+  const res = await t.app.inject({ url: "/inbox" });
+  expect(res.statusCode).toBe(200);
+  expect(res.headers["content-type"]).toMatch(/text\/html/);
+  expect(res.headers["content-security-policy"]).toBe(APPS_ON);
+  const head = await t.app.inject({ method: "HEAD", url: "/agents" });
+  expect(head.headers["content-security-policy"]).toBe(APPS_ON);
+});
+
+test("with client origins off, only the server may frame it", async () => {
+  const off = await makeTestApp({ webRoot: dir, env: { BROWNIE_CLIENT_ORIGINS: "none" } });
+  try {
+    for (const url of ["/", "/inbox", "/offline.html"]) {
+      const res = await off.app.inject({ url });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-security-policy"]).toBe("frame-ancestors 'self'");
+    }
+  } finally {
+    await off.close();
+  }
+});
+
+test("several client origins are all listed, in order", async () => {
+  const two = await makeTestApp({
+    webRoot: dir,
+    env: { BROWNIE_CLIENT_ORIGINS: "https://a.example,https://b.example" },
+  });
+  try {
+    const res = await two.app.inject({ url: "/inbox" });
+    expect(res.headers["content-security-policy"]).toBe(
+      "frame-ancestors 'self' https://a.example https://b.example",
+    );
+  } finally {
+    await two.close();
+  }
 });

@@ -13,6 +13,7 @@ afterEach(() => {
 });
 
 const settings = (o: Partial<TeamSettingsDto> = {}): TeamSettingsDto => ({
+  name: "",
   warmWindowMinutes: 70,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,

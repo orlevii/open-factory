@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { sendAs } from "../agents/testing/runtime-harness.ts";
+import { DEFAULT_CLIENT_ORIGIN } from "../auth/origins.ts";
 import { makeTestApp, runtimeOf, signUp, TEST_ORIGIN } from "../test/helpers.ts";
 import { UNKNOWN_REF } from "../test/principals.ts";
 
@@ -152,6 +153,13 @@ test("a frame of just under 64 KiB is still processed", async () => {
   ws.close();
 });
 
+test("a client origin is trusted by better-auth but refused on the socket with 401", async () => {
+  expect(t.app.auth.options.trustedOrigins).toContain(DEFAULT_CLIENT_ORIGIN);
+  await expect(open({ cookie: session.cookie, origin: DEFAULT_CLIENT_ORIGIN })).rejects.toThrow(
+    "status 401",
+  );
+});
+
 describe("DEV_WEB_ORIGIN gating", () => {
   const DEV_ORIGIN = "http://localhost:5173";
 
@@ -179,7 +187,7 @@ describe("DEV_WEB_ORIGIN gating", () => {
 
     test("the dev web origin is rejected with 401 and not trusted by better-auth", async () => {
       expect(prod.config.isProduction).toBe(true);
-      expect(prod.app.auth.options.trustedOrigins).toEqual([TEST_ORIGIN]);
+      expect(prod.app.auth.options.trustedOrigins).toEqual([TEST_ORIGIN, DEFAULT_CLIENT_ORIGIN]);
       await expect(
         open({ cookie: prodSession.cookie, origin: DEV_ORIGIN }, prodUrl),
       ).rejects.toThrow("status 401");

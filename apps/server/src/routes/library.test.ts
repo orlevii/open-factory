@@ -132,7 +132,7 @@ const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
   "base64",
 );
-const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'";
 const skillUrl = (kind: "list" | "file" | "raw", p: string, group = "host", name = "tdd") =>
   `/api/library/skills/${group}/${name}/${kind}?path=${encodeURIComponent(p)}`;
 
@@ -188,7 +188,9 @@ test("raw serves an image inline at its sniffed type with the exact bytes", asyn
   expect(r.headers["content-type"]).toBe("image/png");
   expect(r.headers["content-disposition"]).toMatch(/^inline;/);
   expect(r.headers["x-content-type-options"]).toBe("nosniff");
-  expect(r.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+  expect(r.headers["content-security-policy"]).toBe(
+    "default-src 'none'; sandbox; frame-ancestors 'none'",
+  );
   expect(r.headers["cache-control"]).toBe("private, no-store");
   expect(r.headers["content-length"]).toBe(String(PNG.length));
   expect(r.rawPayload.equals(PNG)).toBe(true);
@@ -211,7 +213,9 @@ test("raw serves an SVG on download=1 as an octet-stream attachment under the de
   expect(r.statusCode).toBe(200);
   expect(r.headers["content-type"]).toBe("application/octet-stream");
   expect(r.headers["content-disposition"]).toMatch(/^attachment;/);
-  expect(r.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+  expect(r.headers["content-security-policy"]).toBe(
+    "default-src 'none'; sandbox; frame-ancestors 'none'",
+  );
   expect(r.headers["x-content-type-options"]).toBe("nosniff");
   expect(r.headers["cache-control"]).toBe("private, no-store");
 });
@@ -224,7 +228,9 @@ test("raw serves an image on download=1 as an octet-stream attachment", async ()
   expect(r.headers["content-disposition"]).toMatch(/^attachment;/);
   expect(r.headers["x-content-type-options"]).toBe("nosniff");
   expect(r.headers["cache-control"]).toBe("private, no-store");
-  expect(r.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+  expect(r.headers["content-security-policy"]).toBe(
+    "default-src 'none'; sandbox; frame-ancestors 'none'",
+  );
   expect(r.rawPayload.equals(PNG)).toBe(true);
 });
 

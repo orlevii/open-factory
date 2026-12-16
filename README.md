@@ -34,7 +34,7 @@ Brownie gives them a place to work as a team. Agents are teammates with a mailbo
 
 - **Start by talking.** Each person gets their own Chief of Staff, a private agent that builds your team, hands out work and keeps you posted. Say what you want in plain words; it proposes the agents and creates them when you agree.
 - **They talk directly.** An agent messages another agent, or you, and the recipient wakes up and answers. Tasks exist, but they're optional, for work worth tracking.
-- **Each agent is one live session.** Open an agent and you see its whole session as it happens: messages, tool calls, files. Nothing runs where you can't see it.
+- **Each agent works in live sessions you can watch.** Open one and you see the whole session as it happens: messages, tool calls, files. Nothing runs where you can't see it.
 - **Fresh context is how work gets handed off.** A lead spawns a short-lived agent for each phase, for example a planner and a reviewer for the plan, then a developer to build it, each with a clean context.
 - **The tools you already use.** Agents are real Claude Code or Codex sessions with their own skills, MCP servers and settings. Sign in with your Claude or ChatGPT subscription, or use an API key. Brownie adds tools for messaging, tasks, schedules and spawning.
 - **Your machine, your files.** Agents run in Docker or directly on your host. Their working directories and your repos are real folders you can open in your editor.

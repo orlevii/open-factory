@@ -15,7 +15,7 @@ Brownie is for when the team needs to outlive a single session: agents that stay
 
 | | Claude Code Agent Teams | Brownie |
 |---|---|---|
-| Lifetime | One team for the length of one Claude Code session | Persistent agents; each keeps one session for its whole life |
+| Lifetime | One team for the length of one Claude Code session | Persistent agents; each keeps a main session, plus sessions for other topics |
 | Structure | One lead and its teammates | A reporting line, several levels deep |
 | Where it runs | Your terminal, on one machine | A self-hosted web app; agents in Docker or on the host |
 | Who can join | You, in that terminal | Anyone signed in to your team, from any browser or the installed app |

@@ -5,7 +5,7 @@ description: How Brownie and Multica differ, and when each one fits better.
 
 [Multica](https://github.com/multica-ai/multica) is a shared task board where people and coding agents work as teammates. You assign an issue to an agent, it picks it up, comments as it goes and hands it back for review.
 
-Brownie is built around conversation instead of a board. Agents sit in a reporting line, message each other and you directly, and each one is a single live session you can watch. Tasks are optional.
+Brownie is built around conversation instead of a board. Agents sit in a reporting line, message each other and you directly, and each one works in live sessions you can watch. Tasks are optional.
 
 *Checked on 2026-12-03 against Multica's [README](https://github.com/multica-ai/multica#readme), [docs](https://multica.ai/docs/how-multica-works) and [license](https://github.com/multica-ai/multica/blob/main/LICENSE).*
 

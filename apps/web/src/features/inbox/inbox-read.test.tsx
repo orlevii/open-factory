@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { json, mockApi } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
-import { inboxQueryKey, unreadQueryKey, useInboxCache } from "./api";
+import { inboxQueryKey, unreadQueryKey, useInboxCache, useOpenItem } from "./api";
+import { useMarkAllRead } from "./mark-all-read";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
 const ws = vi.hoisted(() => ({ push: (_m: ServerMessage) => {} }));
@@ -426,5 +427,62 @@ describe("per-agent unread in the cache", () => {
     const first = result.current;
     rerender();
     expect(result.current).toBe(first);
+  });
+});
+
+describe("the Inbox by view", () => {
+  const allKey = [...inboxQueryKey, "all"];
+  const page = (items: unknown[]) => ({
+    pages: [{ chats: [], items, nextCursor: null }],
+    pageParams: [undefined],
+  });
+  const wrapperFor =
+    (qc: QueryClient) =>
+    ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    );
+
+  test("opening a `hidden` unread row in Show read turns it read and leaves the badge count alone", () => {
+    mockApi({ "POST /api/inbox/i1/read": () => json({ ok: true }) });
+    const qc = new QueryClient();
+    const row = item(1, { hidden: true });
+    qc.setQueryData(allKey, page([row]));
+    qc.setQueryData(unreadQueryKey, { count: 4, byAgent: {} });
+    const { result } = renderHook(() => useOpenItem(), { wrapper: wrapperFor(qc) });
+    act(() => result.current(row as never));
+    expect(qc.getQueryData(unreadQueryKey)).toEqual({ count: 4, byAgent: {} });
+    const cached = qc.getQueryData<{ pages: { items: { read: boolean }[] }[] }>(allKey);
+    expect(cached?.pages[0]?.items[0]?.read).toBe(true);
+  });
+
+  test("Mark all read over a page with one hidden unread row lowers the badge by the visible ones only", async () => {
+    const rows = [item(3), item(2), item(1, { hidden: true })];
+    const api = mockApi({
+      "GET /api/inbox?": () => json({ chats: [], items: rows, nextCursor: null }),
+      "POST /api/inbox/read-all": () => json({ readAt: "2026-11-19T15:00:00.123Z", count: 3 }),
+    });
+    const qc = new QueryClient();
+    qc.setQueryData(unreadQueryKey, { count: 5, byAgent: {} });
+    const button = { current: null };
+    const { result } = renderHook(() => useMarkAllRead(button, "all"), {
+      wrapper: wrapperFor(qc),
+    });
+    await waitFor(() => expect(qc.getQueryData<unknown>(allKey)).toBeDefined());
+    // Hold the post so the optimistic count is observable.
+    api.on("POST /api/inbox/read-all", () => new Promise(() => {}));
+    act(() => result.current.run());
+    expect(qc.getQueryData(unreadQueryKey)).toEqual({ count: 3, byAgent: {} });
+  });
+
+  test("a row read in one view reads read in the other's cached page", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(inboxQueryKey, page([item(1), item(2)]));
+    qc.setQueryData(allKey, page([item(1), item(2)]));
+    const { result } = renderHook(() => useInboxCache(), { wrapper: wrapperFor(qc) });
+    act(() => result.current.setRead(new Set(["i1"]), true, -1));
+    for (const key of [inboxQueryKey, allKey]) {
+      const d = qc.getQueryData<{ pages: { items: { id: string; read: boolean }[] }[] }>(key);
+      expect(d?.pages[0]?.items.map((i) => i.read)).toEqual([true, false]);
+    }
   });
 });

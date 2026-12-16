@@ -1,5 +1,5 @@
 import type { ServerMessage } from "@brownie/shared";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fakeMatchMedia } from "@/test/fake-match-media";
@@ -140,4 +140,61 @@ test.each([390, 1440])("a hold row links to /inbox?item= at %ipx", async (width)
   renderApp("/inbox", alice);
   const row = await screen.findByRole("link", { name: /held/ });
   expect(row).toHaveAttribute("href", "/inbox?item=hold1");
+});
+
+const oldRead = {
+  ...hold,
+  id: "old-read",
+  read: true,
+  hidden: true,
+  preview: "An older held loop",
+};
+
+test("Show read is a toggle button, not pressed by default; pressing it shows read items, sets aria-pressed, and Back undoes it", async () => {
+  fakeMatchMedia.installWidth(1440);
+  api.on("GET /api/inbox?", (_b, url) =>
+    json({
+      chats: [],
+      items: url.includes("all=true") ? [...items, oldRead] : items,
+      nextCursor: null,
+    }),
+  );
+  const app = renderApp("/inbox", alice);
+  const toggle = await screen.findByRole("button", { name: "Show read" });
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  expect(screen.queryByText(/An older held loop/)).toBeNull();
+
+  await userEvent.click(toggle);
+  expect(await screen.findByText(/An older held loop/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Show read" })).toHaveAttribute("aria-pressed", "true");
+  expect(app.router.state.location.search).toEqual({ read: true });
+
+  app.router.history.back();
+  await waitFor(() => expect(app.router.state.location.search).toEqual({}));
+  await waitFor(() => expect(screen.queryByText(/An older held loop/)).toBeNull());
+  expect(screen.getByRole("button", { name: "Show read" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+});
+
+test("a deep link with read=true opens with Show read pressed", async () => {
+  fakeMatchMedia.installWidth(1440);
+  renderApp("/inbox?read=true", alice);
+  expect(await screen.findByRole("button", { name: "Show read" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("Show read is the header's last action; Mark all read precedes it", async () => {
+  fakeMatchMedia.installWidth(1440);
+  api.on("GET /api/inbox/unread-count", () => json({ count: 2, byAgent: {} }));
+  renderApp("/inbox", alice);
+  const banner = await screen.findByRole("banner");
+  await within(banner).findByRole("button", { name: "Mark all read" });
+  const names = within(banner)
+    .getAllByRole("button")
+    .map((b) => b.textContent);
+  expect(names.slice(-2)).toEqual(["Mark all read", "Show read"]);
 });

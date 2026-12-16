@@ -13,12 +13,17 @@ import {
   useMarkAllRead,
 } from "@/features/inbox/mark-all-read";
 import { NarrowItem } from "@/features/inbox/narrow-item";
+import { ShowReadToggle } from "@/features/inbox/show-read-toggle";
 import { agentDetailQueryOptions } from "@/features/session/api";
 import { useMedia, WIDE } from "@/lib/breakpoints";
 
 export const Route = createFileRoute("/_app/inbox")({
   // `item` is the reading pane's selection at every width. No loaderDeps: selecting never re-runs the loader.
-  validateSearch: z.object({ item: z.string().min(1).optional().catch(undefined) }),
+  // `read` is Show read: read items stay in the list (a push, so Back undoes it).
+  validateSearch: z.object({
+    item: z.string().min(1).optional().catch(undefined),
+    read: z.boolean().optional().catch(undefined),
+  }),
   // Only so the first load shows the route's pending mark; a failure is the list's own error line.
   loader: async ({ context }) => {
     await context.queryClient.ensureInfiniteQueryData(inboxQueryOptions).catch(() => undefined);
@@ -67,7 +72,9 @@ const sweptFrom = (state: unknown): boolean =>
 function InboxPage() {
   const button = useRef<HTMLButtonElement>(null);
   const lastReadAt = useRef<string>(undefined);
-  const state = useMarkAllRead(button);
+  const read = Route.useSearch({ select: (s) => s.read === true });
+  const view = read ? "all" : "live";
+  const state = useMarkAllRead(button, view);
   const wide = useMedia(WIDE);
   const itemId = Route.useSearch({ select: (s) => s.item });
   const navigate = Route.useNavigate();
@@ -81,7 +88,7 @@ function InboxPage() {
   const swept = useLocation({ select: (l) => sweptFrom(l.state) });
   const onSelect = useCallback(
     (id: string, replace: boolean) => {
-      void navigate({ search: { item: id }, replace, state: sweptState(replace) });
+      void navigate({ search: (s) => ({ ...s, item: id }), replace, state: sweptState(replace) });
     },
     [navigate],
   );
@@ -92,8 +99,14 @@ function InboxPage() {
   const header = (
     <PageHeader
       wrap
+      wrapActions
       title="Inbox"
-      actions={<MarkAllReadButton state={state} buttonRef={button} />}
+      actions={
+        <>
+          <MarkAllReadButton state={state} buttonRef={button} />
+          <ShowReadToggle pressed={read} />
+        </>
+      }
     />
   );
   // The live regions stay mounted (so the outcome is announced), but take room only with a line
@@ -111,7 +124,12 @@ function InboxPage() {
           <div className="relative w-[23.75rem] max-w-[45%] shrink-0 overflow-y-auto border-r border-border pb-[env(safe-area-inset-bottom)]">
             <div className="py-4">
               {outcome}
-              <InboxList selectedId={itemId} selectedChat={selectedChat} onSelect={onSelect} />
+              <InboxList
+                view={view}
+                selectedId={itemId}
+                selectedChat={selectedChat}
+                onSelect={onSelect}
+              />
             </div>
           </div>
           <InboxPane selectedId={itemId} item={item} autoFocus={!swept} />
@@ -123,7 +141,7 @@ function InboxPage() {
       {header}
       <PageBody>
         {outcome}
-        <InboxList />
+        <InboxList view={view} />
       </PageBody>
     </>
   );

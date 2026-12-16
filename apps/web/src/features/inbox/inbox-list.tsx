@@ -27,6 +27,7 @@ import {
   chatRefOf,
   chatRowId,
   type InboxItem,
+  type InboxView,
   prefetchChat,
   prefetchPane,
   useInbox,
@@ -44,6 +45,13 @@ const plainClick = (e: MouseEvent) =>
 type Row =
   | { kind: "chat"; id: string; at: string; chat: ChatRow }
   | { kind: "item"; id: string; at: string; item: InboxItem };
+
+/** The nearest ancestor that scrolls itself (the two-pane list column), or null when the page scrolls. */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement; p; p = p.parentElement)
+    if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+  return null;
+}
 
 const rowKey = (r: Row) => r.id;
 /** A row the live list dropped, still on screen while held: read, with no count. */
@@ -74,23 +82,26 @@ function interleave(chats: readonly ChatRow[], items: readonly InboxItem[], more
  *  Enter or `r` on a chat row also moves focus to the pane's composer. While the pointer or focus is in
  *  the list, rows are not removed, re-sorted or inserted (`useHeldList`). */
 export function InboxList({
+  view = "live",
   selectedId,
   selectedChat,
   onSelect,
 }: {
+  /** "live" hides read items; "all" is Show read. */
+  view?: InboxView;
   selectedId?: string;
   /** The selected chat when it has nothing unread (a reload, Back): a read row that keeps its place. */
   selectedChat?: ChatRow | undefined;
   onSelect?: (id: string, replace: boolean) => void;
 }) {
-  const q = useInbox();
+  const q = useInbox(view);
   const qc = useQueryClient();
   const open = useOpenItem();
   const viewer = useQuery(sessionQueryOptions).data?.user.handle;
   const chief = useChiefOfStaff();
   const items = q.data ?? NO_ITEMS;
   const loaded = q.data !== undefined;
-  const chats = useInboxChats();
+  const chats = useInboxChats(view);
   const list = useRef<HTMLUListElement>(null);
   // The rows' times are relative to the minute: a number, so a selection doesn't re-render every row.
   const now = Math.floor(Date.now() / 60_000) * 60_000;
@@ -152,6 +163,27 @@ export function InboxList({
     const links = list.current?.querySelectorAll<HTMLElement>("a[data-inbox-id]") ?? [];
     [...links].find((a) => a.dataset.inboxId === selectedId)?.scrollIntoView?.({ block });
   }, [selectedId, index]);
+  // A view change swaps the list instantly: the selected row stays in view if the new list has it, else the list
+  // goes to the top. Armed on the change, done once the new list's rows are there.
+  const shownView = useRef(view);
+  const armed = useRef<InboxView>(undefined);
+  if (shownView.current !== view) {
+    shownView.current = view;
+    armed.current = view;
+  }
+  useEffect(() => {
+    if (armed.current !== view || !loaded) return;
+    armed.current = undefined;
+    const links = [...(list.current?.querySelectorAll<HTMLElement>("a[data-inbox-id]") ?? [])];
+    const selected = selectedId ? links.find((a) => a.dataset.inboxId === selectedId) : undefined;
+    if (selected) {
+      selected.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+    const scroller = scrollParent(list.current);
+    if (scroller) scroller.scrollTop = 0;
+    else window.scrollTo?.({ top: 0 });
+  }, [view, loaded, selectedId]);
   const prevId = index > 0 ? rows[index - 1]?.id : undefined;
   const nextId = index >= 0 ? rows[index + 1]?.id : undefined;
   useEffect(() => {

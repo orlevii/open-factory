@@ -26,6 +26,9 @@
 //        --b https://b.e2e.example:3241 --b-up http://127.0.0.1:3238 \
 //        --c https://c.e2e.example:3242 --c-up http://127.0.0.1:3239
 //
+//    (A fourth server, --d https://d.e2e.example:3243 --d-up http://127.0.0.1:<port>, fresh and never signed in, is for
+//    a pending add beside a rail; WebKit's container needs its name in its hosts file too.)
+//
 //    WebKit needs system libraries a host may lack: copy e2e/frame.e2e.ts and e2e/serve.ts, playwright-core and the
 //    shell's dist into one scratch folder (<dir>/e2e/…, <dir>/node_modules/playwright-core, <dir>/dist), make the
 //    certificate there first (a host run, or `ensureCert`), and run in the image of the pinned version, mounting only
@@ -71,7 +74,9 @@ const { values: args } = parseArgs({
     a: { type: "string" },
     b: { type: "string" },
     c: { type: "string" },
+    d: { type: "string" },
     "a-up": { type: "string" },
+    "d-up": { type: "string" },
     "b-up": { type: "string" },
     "c-up": { type: "string" },
     shots: { type: "string" },
@@ -91,10 +96,13 @@ const SHELL = new URL(args.shell ?? "https://shell.e2e.example:3237").origin;
 const A = new URL(args.a ?? "https://a.e2e.example:3240").origin;
 const B = new URL(args.b ?? "https://b.e2e.example:3241").origin;
 const C = new URL(args.c ?? "https://c.e2e.example:3242").origin;
+/** A fourth server (only ever added pending, for the rail-plus-pending-add shot; it needs no owner). */
+const D = new URL(args.d ?? "https://d.e2e.example:3243").origin;
 const UP = {
   [A]: need("a-up", args["a-up"]),
   [B]: need("b-up", args["b-up"]),
   [C]: need("c-up", args["c-up"]),
+  [D]: need("d-up", args["d-up"]),
 };
 const DIST = need("dist", args.dist);
 const CERTS = need("certs", args.certs);
@@ -351,6 +359,8 @@ const sameDocument = (page: Page) =>
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
+  // Menus, tooltips and dialogs fade in: shoot the UI at rest, not mid-animation.
+  await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(SHOTS, `${browserName}-${name}.png`) });
 }
 
@@ -667,6 +677,27 @@ async function run(context: BrowserContext) {
           throw new Error(`${NAME[o]}'s tile is aria-current`);
       return names.join(" | ");
     });
+
+    await step(
+      "a pending add beside a rail: the pending tile ends the rail, then Cancel",
+      async () => {
+        await page.goto(`${SHELL}/add`);
+        await page.getByLabel("Server address").fill(D, { timeout: STEP_MS });
+        await page.getByRole("button", { name: "Continue" }).click();
+        await urlIs(page, new RegExp(`^/w/${hostOf(D)}/`));
+        const bar = await trustBar(page, D);
+        await bar.getByText("Signing in to").waitFor({ timeout: STEP_MS });
+        await shot(page, "desktop-light-pending-with-rail");
+        await bar.getByRole("button", { name: "Cancel" }).click();
+        await until(
+          "the pending add to go",
+          async () => (await (await trustBar(page, D)).count()) === 0,
+        );
+        const stored = await storedWorkspaces(page);
+        if (stored.length !== 3) throw new Error(`stored: ${stored.map((w) => w.host)}`);
+        return undefined;
+      },
+    );
 
     // ---- Switching (Review Focus 5) ----
     await page.goto(`${SHELL}/add`);
@@ -1103,7 +1134,7 @@ async function run(context: BrowserContext) {
       await urlIs(page, new RegExp(`^/w/(${hostA}|${hostB})/`));
       const stored = await storedWorkspaces(page);
       if (stored.some((w) => w.host === hostC)) throw new Error("C is still stored");
-      if ((await tileNames(page)).length !== 2) throw new Error("the rail still has three tiles");
+      await until("the rail to have two tiles", async () => (await tileNames(page)).length === 2);
       return `opened ${shellHref(page)}`;
     });
     await step("removing the rest from the tile menu ends at first run", async () => {
@@ -1187,12 +1218,12 @@ async function setThemeOnPhone(page: Page, theme: "Light" | "Dark") {
 }
 
 // ---- The fronts, then the browser ----
-const names = [SHELL, A, B, C].map((o) => new URL(o).hostname);
+const names = [SHELL, A, B, C, D].map((o) => new URL(o).hostname);
 TLS = ensureCert(CERTS, names);
 const fronts = new Map<string, import("node:https").Server>();
 (globalThis as unknown as { __fronts: typeof fronts }).__fronts = fronts;
 fronts.set(SHELL, await startStatic({ dist: DIST, port: portOf(SHELL), tls: TLS }));
-for (const o of [A, B, C])
+for (const o of [A, B, C, D])
   fronts.set(o, await startProxy({ port: portOf(o), upstream: UP[o] as string, tls: TLS }));
 
 const contextOptions = {

@@ -1,0 +1,33 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<link rel=manifest href="/manifest.webmanifest"><link rel=apple-touch-icon href="/icon-192.png">
+<meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes>
+<title>Workspace a</title>
+<style>body{font:16px system-ui;margin:16px;max-width:560px}button{font:inherit;padding:10px 14px;margin:4px 4px 4px 0}pre{background:#eee;padding:8px;white-space:pre-wrap;font-size:12px}</style>
+<h2>Workspace a <small id=mode></small></h2>
+<p><a href="/">Home</a> · <a href="/w/a/">A</a> · <a href="/w/b/">B</a></p>
+<div><button id=enable>1. Enable push (this scope)</button><button id=send>2. Send test push</button><button id=clear>Clear badge count</button></div>
+<pre id=log></pre>
+<script>
+const ID = "a", log = (...a) => { document.getElementById("log").textContent += a.join(" ") + "\n"; };
+document.getElementById("mode").textContent = matchMedia("(display-mode: standalone)").matches || navigator.standalone ? "(installed/standalone)" : "(browser tab)";
+log("page url:", location.pathname, "| Notification:", self.Notification?.permission ?? "n/a", "| PushManager:", "PushManager" in self, "| setAppBadge:", "setAppBadge" in navigator);
+const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+navigator.serviceWorker?.addEventListener("message", (e) => log("SW message:", JSON.stringify(e.data)));
+async function reg() { const r = await navigator.serviceWorker.register(`/w/${ID}/sw.js`, { scope: `/w/${ID}/` }); await navigator.serviceWorker.ready; return r; }
+document.getElementById("enable").onclick = async () => {
+  try {
+    const perm = await Notification.requestPermission(); log("permission:", perm); if (perm !== "granted") return;
+    const r = await reg(); log("registered scope:", r.scope);
+    const { key } = await (await fetch(`/key/${ID}`)).json();
+    let sub = await r.pushManager.getSubscription();
+    if (sub) { const cur = new Uint8Array(sub.options.applicationServerKey); if (btoa(String.fromCharCode(...cur)).length) log("existing subscription kept"); }
+    sub ||= await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });
+    log("subscribed. push service host:", new URL(sub.endpoint).host);
+    await fetch(`/sub/${ID}`, { method: "POST", body: JSON.stringify(sub.toJSON()) });
+    log("subscription sent to sender for", ID);
+  } catch (e) { log("ERROR", e.name + ": " + e.message); }
+};
+document.getElementById("send").onclick = async () => { const r = await fetch(`/send/${ID}`, { method: "POST", body: JSON.stringify({ body: "hello from " + ID + " at " + new Date().toLocaleTimeString() }) }); log("sender says:", r.status, await r.text()); };
+document.getElementById("clear").onclick = async () => { const r = await reg(); r.active.postMessage({ type: "clear" }); log("cleared count for", ID); };
+reg().then((r) => r.pushManager.getSubscription()).then((s) => log("existing subscription in this scope:", s ? new URL(s.endpoint).host : "none")).catch((e) => log("sw register error", e.message));
+</script>

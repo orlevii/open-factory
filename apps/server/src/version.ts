@@ -12,7 +12,8 @@ function readRootVersion(): string {
 
 /** Injected by esbuild in the bundle; read from the root package.json when running from source. */
 export const BROWNIE_VERSION: string =
-  typeof __BROWNIE_VERSION__ === "string" ? __BROWNIE_VERSION__ : readRootVersion();
+  process.env.SPIKE_VERSION ??
+  (typeof __BROWNIE_VERSION__ === "string" ? __BROWNIE_VERSION__ : readRootVersion());
 
 /**
  * The tag of Brownie's own images (`base`, `browser`): the version when the bundle was built at that version's

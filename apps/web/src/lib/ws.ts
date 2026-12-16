@@ -1,4 +1,9 @@
-import { type ClientMessage, type ServerMessage, serverMessageSchema } from "@brownie/shared";
+import {
+  type ClientMessage,
+  type ServerMessage,
+  serverMessageSchema,
+} from "@brownie/shared";
+import { embedded, signedPath } from "./embed";
 
 export type WsStatus = "connecting" | "open" | "closed";
 
@@ -10,7 +15,8 @@ export interface WsOptions {
   onOpen?(): void;
   /** Called on every status transition (and once with the initial "connecting"). */
   onStatus?(s: WsStatus): void;
-  url?: string;
+  /** A fixed URL, or a function resolving a fresh one per connect (a signed link expires). */
+  url?: string | (() => Promise<string>);
   WebSocketImpl?: typeof WebSocket;
 }
 
@@ -27,8 +33,7 @@ const MAX_DELAY_MS = 30_000;
  *  in browsers (close 1006), so every close re-checks the session. */
 export function connectWs(opts: WsOptions): WsConnection {
   const Impl = opts.WebSocketImpl ?? WebSocket;
-  const url =
-    opts.url ?? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ws`;
+  const url = opts.url ?? (() => defaultWsUrl("/api/ws"));
   let attempt = 0;
   let stopped = false;
   let state: WsStatus | undefined;
@@ -42,9 +47,16 @@ export function connectWs(opts: WsOptions): WsConnection {
     opts.onStatus?.(next);
   };
 
-  const open = () => {
+  const open = async () => {
     setState("connecting");
-    const socket = new Impl(url);
+    let target: string;
+    try {
+      target = typeof url === "string" ? url : await url();
+    } catch {
+      return void socketClosed();
+    }
+    if (stopped) return;
+    const socket = new Impl(target);
     ws = socket;
     socket.onopen = () => {
       attempt = 0;
@@ -62,22 +74,23 @@ export function connectWs(opts: WsOptions): WsConnection {
       const parsed = serverMessageSchema.safeParse(data);
       if (parsed.success) opts.onMessage?.(parsed.data);
     };
-    socket.onclose = async () => {
-      isOpen = false;
-      if (stopped) return;
-      setState("closed");
-      const authed = await opts.hasSession().catch(() => true); // network error: keep retrying
-      if (stopped) return;
-      if (!authed) {
-        stopped = true;
-        opts.onUnauthenticated();
-        return;
-      }
-      const delay = Math.min(MAX_DELAY_MS, 500 * 2 ** attempt++) * (0.5 + Math.random() / 2);
-      timer = setTimeout(open, delay);
-    };
+    socket.onclose = () => void socketClosed();
   };
-  open();
+  const socketClosed = async () => {
+    isOpen = false;
+    if (stopped) return;
+    setState("closed");
+    const authed = await opts.hasSession().catch(() => true); // network error: keep retrying
+    if (stopped) return;
+    if (!authed) {
+      stopped = true;
+      opts.onUnauthenticated();
+      return;
+    }
+    const delay = Math.min(MAX_DELAY_MS, 500 * 2 ** attempt++) * (0.5 + Math.random() / 2);
+    timer = setTimeout(open, delay);
+  };
+  void open();
   return {
     close() {
       stopped = true;
@@ -93,4 +106,10 @@ export function connectWs(opts: WsOptions): WsConnection {
       return true;
     },
   };
+}
+
+/** `ws(s)://host/<path>`; in a frame a signed link (no cookie, and a browser can't send a header on a WebSocket). */
+export async function defaultWsUrl(path: string): Promise<string> {
+  const p = embedded ? await signedPath(path) : path;
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${p}`;
 }

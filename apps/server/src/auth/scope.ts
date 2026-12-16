@@ -11,6 +11,9 @@ import { decorateViewer, type RequestUser, requireUser } from "./require-user.ts
  */
 export const PUBLIC_ROUTES: readonly { url: string; methods: readonly string[] }[] = [
   { url: "/api/status", methods: ["GET"] },
+  { url: "/api/shell", methods: ["GET"] },
+  { url: "/api/shell/oauth/start", methods: ["GET"] },
+  { url: "/api/shell/oauth/callback", methods: ["GET"] },
   { url: "/api/auth/*", methods: ["GET", "POST"] },
   { url: "/api/auth/sign-up-state", methods: ["GET"] },
 ];

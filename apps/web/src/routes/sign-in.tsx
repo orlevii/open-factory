@@ -10,6 +10,7 @@ import { useOutcome } from "@/components/forms/form-outcome";
 import { useFieldErrors } from "@/components/forms/use-field-errors";
 import { signUpStateQueryOptions } from "@/features/auth/api";
 import { authClient } from "@/lib/auth-client";
+import { embedded, setToken, startPopupSignIn } from "@/lib/embed";
 import { refreshSession, sessionQueryOptions } from "@/lib/session";
 
 export const Route = createFileRoute("/sign-in")({
@@ -86,7 +87,23 @@ function SignIn() {
       ref={formRef}
       onSubmit={() => void submit()}
       footer={
-        bootstrap ? (
+        embedded ? (
+          <button
+            type="button"
+            data-testid="oauth-popup"
+            onClick={async () => {
+              try {
+                setToken(await startPopupSignIn());
+                await refreshSession(qc);
+                await navigate({ to: "/" });
+              } catch (e) {
+                o.fail(String(e));
+              }
+            }}
+          >
+            Continue with FakeGoogle
+          </button>
+        ) : bootstrap ? (
           <span>
             No account yet?{" "}
             <Link

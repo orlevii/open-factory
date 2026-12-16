@@ -63,6 +63,17 @@ export function authOptions(p: AuthOptionParams) {
       ...(p.passwordHasher ? { password: p.passwordHasher } : {}),
     },
     advanced: {
+      // SPIKE T-20: CHIPS cookie for the framed UI.
+      ...(process.env.SPIKE_CHIPS
+        ? {
+            useSecureCookies: true,
+            defaultCookieAttributes: {
+              sameSite: "none" as const,
+              secure: true,
+              partitioned: true,
+            },
+          }
+        : {}),
       database: {
         // A user's id is its principal's (created in `handleSignUp`); every other row gets a random UUID.
         generateId: ({ model }) => (model === "user" ? p.newUserId?.() : undefined) ?? randomUUID(),

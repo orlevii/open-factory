@@ -1,3 +1,4 @@
+import { defaultWsUrl } from "@/lib/ws";
 import {
   type ViewportInput,
   type ViewportServerMessage,
@@ -50,10 +51,11 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-const url = (ref: string) =>
-  `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/agents/${encodeURIComponent(ref)}/viewport?maxFps=${
-    isMobileNow() ? MOBILE_FPS : DESKTOP_FPS
-  }`;
+// Spike T-20: a signed link in a frame (the query is part of the signature).
+const url = async (ref: string) =>
+  defaultWsUrl(
+    `/api/agents/${encodeURIComponent(ref)}/viewport?maxFps=${isMobileNow() ? MOBILE_FPS : DESKTOP_FPS}`,
+  );
 
 /** How long the strip's notice stays: "Handed back · 14:32" and "Moved to another window" about 4 s (spec
  *  §8.2); a refusal, a race or an automatic hand-back's reason long enough to read. */
@@ -351,8 +353,10 @@ export function useViewportSocket(o: {
       setState((s) => apply(s, m));
     };
 
-    const connect = () => {
-      const socket = new WebSocket(url(ref));
+    const connect = async () => {
+      const target = await url(ref);
+      if (closed) return;
+      const socket = new WebSocket(target);
       ws = socket;
       wsRef.current = socket;
       let opened = false;

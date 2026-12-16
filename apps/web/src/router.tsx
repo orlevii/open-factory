@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { type AnyRouter, createRouter, type RouterHistory } from "@tanstack/react-router";
 import { AppPending, NotFound, RouteError } from "./components/route-states";
+import { reportRoute } from "./lib/embed";
 import { routeTree } from "./routeTree.gen";
 
 export function createAppRouter(
@@ -23,6 +24,8 @@ export function createAppRouter(
     defaultErrorComponent: RouteError,
     defaultNotFoundComponent: NotFound,
   });
+  router.subscribe("onResolved", ({ toLocation }) => reportRoute(toLocation.pathname + toLocation.searchStr));
+  window.addEventListener("brownie:navigate", (e) => void router.navigate({ to: (e as CustomEvent<string>).detail }));
   router.update({ context: { queryClient, router } });
   return router;
 }

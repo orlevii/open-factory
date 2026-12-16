@@ -1,0 +1,34 @@
+// B1: email+password sign-in inside the frame, token to the shell via postMessage, framed UI works with NO cookies.
+import { A, SHELL, frameOf, launch, out, shellLog, sleep, until } from "./lib.mjs";
+const kind = process.argv[2] ?? "chromium";
+const ctx = await launch(kind, `b1-${kind}`);
+const page = await ctx.newPage();
+page.on("pageerror", (e) => out("pageerror", String(e).slice(0, 200)));
+await page.goto(`${SHELL}/w/a/`);
+const fr = await until(() => frameOf(page) && frameOf(page).url().includes("/sign-in") && frameOf(page), 20000, "frame sign-in");
+out("frame url", fr.url());
+await until(async () => (await shellLog(page)).some((m) => m.type === "hello"), 10000, "hello");
+await fr.fill('input[name="email"]', "oauth@example.com");
+await fr.fill('input[name="password"]', "password-123");
+await fr.click('button[type="submit"]');
+await until(async () => (await shellLog(page)).some((m) => m.type === "signed-in"), 15000, "signed-in");
+const log = await shellLog(page);
+out("shell log", log);
+out("shell token stored", await page.evaluate(() => !!localStorage.getItem("tok-a")));
+await sleep(1500);
+const f2 = frameOf(page);
+out("frame url after sign-in", f2.url());
+out("frame cookie visible", await f2.evaluate(() => document.cookie));
+out("frame localStorage token", await f2.evaluate(() => !!localStorage.getItem("brownie.token")));
+out("cookies in context for a.localhost", (await ctx.cookies(A)).map((c) => ({ n: c.name, p: c.partitionKey })));
+out("fetch /api/me no auth header, credentials include", await f2.evaluate(async () => (await fetch("/api/me", { credentials: "include" })).status));
+out("fetch /api/me bearer", await f2.evaluate(async () => (await fetch("/api/me", { headers: { authorization: `Bearer ${localStorage.getItem("brownie.token")}` } })).status));
+await page.screenshot({ path: `/tmp/dev-ws-check/b1-${kind}.png` });
+// reload shell: still signed in?
+await page.reload();
+await sleep(4000);
+const f3 = frameOf(page);
+out("after shell reload frame url", f3.url());
+out("route mirrored in shell url", page.url());
+out("ws state (status text)", await f3.evaluate(() => document.body.innerText.slice(0, 200).replace(/\n/g, " | ")));
+await ctx.close();

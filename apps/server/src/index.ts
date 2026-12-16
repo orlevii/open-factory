@@ -11,7 +11,7 @@ declare const __BUNDLED__: boolean | undefined;
 const bundled = typeof __BUNDLED__ !== "undefined" && __BUNDLED__;
 // In the bundle, migrations and public/ sit next to index.js. From source, use the db package's folder.
 const migrationsDir = bundled ? here("./migrations") : MIGRATIONS_DIR;
-const webRoot = bundled ? here("./public") : undefined;
+const webRoot = process.env.SPIKE_WEB_ROOT ?? (bundled ? here("./public") : undefined);
 
 async function main() {
   let config: Config;

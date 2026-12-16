@@ -15,6 +15,8 @@ export interface Config {
   publicUrl: string;
   publicOrigin: string;
   devWebOrigin: string;
+  /** `BROWNIE_CLIENT_ORIGINS`: origins of hosted client apps allowed to call this server cross-origin (spike). */
+  clientOrigins: string[];
   port: number;
   host: string;
   logLevel: string;
@@ -71,6 +73,7 @@ const envSchema = z.object({
   BROWNIE_HOME: z.string().min(1).default("~/brownie"),
   PUBLIC_URL: httpUrl.optional(),
   DEV_WEB_ORIGIN: httpUrl.default("http://localhost:5173"),
+  BROWNIE_CLIENT_ORIGINS: z.string().default(""),
   PORT: z.coerce.number({ message: "must be a port number" }).int().min(1).max(65535).default(3000),
   HOST: z.string().min(1).default("127.0.0.1"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
@@ -153,6 +156,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     publicUrl,
     publicOrigin: new URL(publicUrl).origin,
     devWebOrigin: new URL(e.DEV_WEB_ORIGIN).origin,
+    clientOrigins: e.BROWNIE_CLIENT_ORIGINS.split(",")
+      .map((o) => o.trim())
+      .filter(Boolean)
+      .map((o) => new URL(o).origin),
     port: e.PORT,
     host: e.HOST,
     logLevel: e.LOG_LEVEL,

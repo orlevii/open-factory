@@ -54,7 +54,7 @@
 //    response and kept in memory: no code, invite, token or password is printed (`redact`), and a shot that would show
 //    one isn't taken. Its shots (Chromium only) are `<what>-<desktop|phone>-<light|dark>.png`, in reduced motion; while
 //    shooting, the first claim is held 8 s so "Checking…" can be shot, and each look's success toast is its own claim.
-//    WebKit runs with service workers blocked (a SKIP): there it hangs a server's own tab once its worker runs.
+//    WebKit runs with service workers blocked (a SKIP, both flows): there a registered worker, even an empty one, hangs a page.
 //
 // Fixtures, not the flow: onboarding is skipped through the API with the frame's own token; B and C's owners, team
 // names and the unread items (a second user's task comment that mentions the owner) are made through the servers'
@@ -1487,12 +1487,6 @@ async function runAddCode(context: BrowserContext, fresh: () => Promise<BrowserC
     return NAME[A];
   });
 
-  if (browserName === "webkit")
-    record(
-      "service workers in WebKit",
-      "skip",
-      "blocked: WebKit (27.2, pinned image) hangs a server's own tab with service workers on, even with both workers empty scripts (R30)",
-    );
   try {
     // ---- (a) The invite, the app step, the arrival and the claim ----
     await step("invite: the new person signs up through the link on A's own tab", async () => {
@@ -1850,10 +1844,17 @@ const contextOptions = {
   colorScheme: "light" as const,
   // Chromium trusts the run's certificate by its key (launch flags); the other engines need this.
   ignoreHTTPSErrors: browserName !== "chromium",
-  // WebKit (the pinned image's) stops answering a server's own tab once its service worker runs there (the add-code
-  // flow's top-level pages): no service workers in WebKit, reported as a SKIP below.
-  ...(browserName === "webkit" && FLOW === "add-code" ? { serviceWorkers: "block" as const } : {}),
+  // WebKit (the pinned image's, 27.2) stops answering a page once a service worker is registered, even an empty one
+  // (the add-code flow's server tab; the shell flow's tab at the tile menu's Mute): no service workers in WebKit,
+  // reported as a SKIP below. R30: the evidence is in the plan's "Deferred from PR4b".
+  ...(browserName === "webkit" ? { serviceWorkers: "block" as const } : {}),
 };
+if (browserName === "webkit")
+  record(
+    "service workers in WebKit",
+    "skip",
+    "blocked: WebKit 27.2 (pinned image) hangs a page once any service worker is registered, even an empty script (R30)",
+  );
 let context: BrowserContext;
 let browser: Browser | null = null;
 let profile: string | null = null;

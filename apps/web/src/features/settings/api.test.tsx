@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { json, mockApi } from "@/test/mock-api";
-import { useCreateSecret, useReplaceSecretValue } from "./api";
+import { putTeamIcon, useCreateSecret, useReplaceSecretValue } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -68,4 +68,10 @@ test.each([
   act(() => result.current.reset());
   await waitFor(() => expect(qc.getMutationCache().getAll()).toHaveLength(0));
   expect(held(qc)).not.toContain(VALUE);
+});
+
+test("the icon upload sends both PNGs as base64 text, the server's body shape", async () => {
+  const api = mockApi({ "PUT /api/team/icon": () => json({ iconHash: "0123456789abcdef" }) });
+  await putTeamIcon(new Blob(["abc"]), new Blob(["wxyz"]));
+  expect(api.calls[0]?.body).toEqual({ icon: "YWJj", maskable: "d3h5eg==" });
 });

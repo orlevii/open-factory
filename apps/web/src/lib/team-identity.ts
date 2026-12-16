@@ -8,7 +8,12 @@ const DEFAULT_NAME = "Brownie";
 export const teamIdentityQueryOptions = queryOptions({
   queryKey: ["team-identity"],
   staleTime: 60_000,
-  queryFn: () => apiFetch("/api/shell", { schema: shellDiscoverySchema }).then((d) => d.team),
+  queryFn: () =>
+    apiFetch("/api/shell", { schema: shellDiscoverySchema }).then((d) => ({
+      ...d.team,
+      /** The app addresses this server allows (Settings → Team shows them read only). */
+      appOrigins: d.apps.origins,
+    })),
 });
 
 export interface TeamIdentity {
@@ -23,6 +28,12 @@ export function useTeamIdentity(): TeamIdentity {
   const name = data?.name ?? DEFAULT_NAME;
   const iconUrl = data?.iconUrl ?? null;
   return { name, iconUrl, isDefault: name === DEFAULT_NAME && iconUrl === null };
+}
+
+/** The addresses of the Brownie apps this server allows, or `null` until the discovery answers. */
+export function useTeamAppOrigins(): string[] | null {
+  const { data } = useQuery(teamIdentityQueryOptions);
+  return data?.appOrigins ?? null;
 }
 
 /** `Inbox · mindmount`. */

@@ -456,3 +456,14 @@ Each PR follows `.github/pull_request_template.md`, links the spec and this plan
 - **Alias workaround:** the `@/` alias into apps/web is a workaround until the `packages/ui` move (#438). The Biome allow-list is `ui/*`, `confirm-dialog`, `lib/utils`, `tokens.css`, `wordmark`, `brand-paths`, `form-field`, `field-note` (not `AuthCard`: it reads this server's team identity), and relative imports into apps/web are refused too.
 - **CI:** `scripts/build.mjs` now builds the shell, so CI's `pnpm build` runs `check-build`. The Cloudflare Pages project (deploy, DNS) is not part of this PR (tech lead, via Or).
 - **Manifest:** no icons yet (no binaries committed); the installed-app icon comes with the later PRs (manifest icons → PR3c, R14).
+
+## Deferred from PR3b (shell frames)
+
+- **Popup token relay (R15):** a sign-in popup the shell opens (`open-popup`) has no opener (`about:blank`, `opener = null`, then the validated same-origin URL), so it can't navigate or post to the shell, and the shell does not relay a token from it. The frame-opened popup (opener = the frame) is the path that works. A relay through the shell lands with the first popup provider, with its own threat review.
+- **Router (D11):** TanStack Router stays, but workspace URLs are written through its history layer (`router.history.push/replace`), not `router.navigate`, which re-encodes the query (`%20` to `+`) and drops trailing slashes. The frame doesn't remount.
+- **PR3c:** the unreachable panel's "Remove…" action and the workspace icon in the trust bar come with the rail and its menu. The `open-switcher`, `open-notifications` and `key` messages are accepted and ignored until then.
+- **Frame reload race:** if a shell-state input changes between an in-frame reload and the reloaded document's `ready`, that document can receive `shell-state` before its `ready`. Narrow; fixing it needs the iframe `load` event to reset the per-frame boot state.
+- **Persisting a signed-in add:** if the store refuses the write when a pending add signs in, the workspace stays usable in memory and nothing is shown.
+- **Dev addresses:** in a dev build, `localhost:3233` is refused as a local address and only `http://localhost:3233` is accepted.
+- **Browser e2e:** it isn't part of CI (no browser there); its onboarding, "stopped server" and workspace switch are stand-ins until the rail (PR3c) and a real stopped server exist.
+- **Trusted Types** can't be checked in the e2e (the dev headers don't require them and a production build won't add an http localhost server).

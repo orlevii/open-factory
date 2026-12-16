@@ -327,7 +327,7 @@ function RowLink({
 }) {
   if (fullWidth)
     return (
-      <Link to="/inbox" search={{ item: id }} {...common}>
+      <Link to="/inbox" search={(s: { read?: boolean }) => ({ ...s, item: id })} {...common}>
         {children}
       </Link>
     );

@@ -328,9 +328,12 @@ export const isFullWidthNotice = (item: InboxItem): boolean =>
   item.notice !== undefined && FULL_WIDTH_NOTICES.includes(item.notice);
 
 /** The selected row from the loaded pages; re-renders only when that row changes. */
-export function useLoadedItem(id: string | undefined): InboxItem | undefined {
+export function useLoadedItem(
+  id: string | undefined,
+  view: InboxView = "live",
+): InboxItem | undefined {
   return useInfiniteQuery({
-    ...inboxQueryOptions,
+    ...inboxListOptions(view),
     select: useCallback(
       (d: { pages: { items: InboxItem[] }[] }) =>
         id === undefined ? undefined : d.pages.flatMap((p) => p.items).find((i) => i.id === id),

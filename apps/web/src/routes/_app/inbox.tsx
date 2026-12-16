@@ -84,7 +84,7 @@ function InboxPage() {
   const itemId = Route.useSearch({ select: (s) => s.item });
   const navigate = Route.useNavigate();
   const chatRef = wide ? chatRefOf(itemId) : undefined;
-  const item = useLoadedItem(chatRef === undefined ? itemId : undefined);
+  const item = useLoadedItem(chatRef === undefined ? itemId : undefined, view);
   const selectedChat = useSelectedChat(chatRef);
   // The list keeps the selected item as a row once a refetch drops it: the loaded row, else what the pane fetched
   // (read from the cache, never fetched here, so the pane's request is the only one).
@@ -107,7 +107,7 @@ function InboxPage() {
   );
 
   // Below 1024 rows navigate to their target; a notice that lives only in the Inbox opens full-width.
-  if (!wide && itemId !== undefined) return <NarrowItem id={itemId} />;
+  if (!wide && itemId !== undefined) return <NarrowItem id={itemId} view={view} />;
 
   const header = (
     <PageHeader
@@ -138,6 +138,7 @@ function InboxPage() {
             <div className="py-4">
               {outcome}
               <InboxList
+                key={view}
                 view={view}
                 selectedId={itemId}
                 selectedChat={selectedChat}
@@ -155,7 +156,7 @@ function InboxPage() {
       {header}
       <PageBody>
         {outcome}
-        <InboxList view={view} />
+        <InboxList key={view} view={view} />
       </PageBody>
     </>
   );

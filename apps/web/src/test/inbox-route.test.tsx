@@ -198,3 +198,47 @@ test("Show read is the header's last action; Mark all read precedes it", async (
     .map((b) => b.textContent);
   expect(names.slice(-2)).toEqual(["Mark all read", "Show read"]);
 });
+
+const readRowLink = async () => {
+  const link = (await screen.findAllByRole("link", { name: /held/ })).find((r) =>
+    r.getAttribute("href")?.includes("old-read"),
+  );
+  if (!link) throw new Error("no read row");
+  return link;
+};
+
+test("in Show read a selected read row opens from the list cache, with no request for the item", async () => {
+  fakeMatchMedia.installWidth(1440);
+  api.on("GET /api/inbox?", (_b, url) =>
+    json({
+      chats: [],
+      items: url.includes("all=true") ? [...items, oldRead] : items,
+      nextCursor: null,
+    }),
+  );
+  renderApp("/inbox?read=true", alice);
+  const row = await readRowLink();
+  expect(row).toHaveAttribute("href", expect.stringContaining("read=true"));
+  await userEvent.click(row);
+  expect(await screen.findByRole("button", { name: "Resume @a and @b" })).toBeInTheDocument();
+  expect(itemFetches()).toHaveLength(0);
+});
+
+test("below 1024 in Show read, an item's Back returns to /inbox?read=true", async () => {
+  fakeMatchMedia.installWidth(390);
+  api.on("GET /api/inbox?", (_b, url) =>
+    json({
+      chats: [],
+      items: url.includes("all=true") ? [...items, oldRead] : items,
+      nextCursor: null,
+    }),
+  );
+  const app = renderApp("/inbox?read=true", alice);
+  await userEvent.click(await readRowLink());
+  expect(await screen.findByRole("button", { name: "Resume @a and @b" })).toBeInTheDocument();
+  expect(itemFetches()).toHaveLength(0);
+  const back = screen.getByRole("link", { name: "Back" });
+  expect(back).toHaveAttribute("href", "/inbox?read=true");
+  await userEvent.click(back);
+  await waitFor(() => expect(app.router.state.location.search).toEqual({ read: true }));
+});

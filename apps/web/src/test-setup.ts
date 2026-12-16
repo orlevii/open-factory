@@ -2,11 +2,14 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 import { setFrameToken } from "@/lib/auth-transport";
+import { clearSignedUrls } from "@/lib/signed-url";
 
 afterEach(() => {
   cleanup();
   // No test inherits an embedded frame's token (in memory or its localStorage cache).
   setFrameToken(null);
+  // Nor another test's signed links.
+  clearSignedUrls();
   // Drafts (the session composer's in localStorage, the comment composer's in sessionStorage): no test
   // inherits another's. A test that left a throwing storage stubbed (private mode) must not fail here.
   try {

@@ -598,7 +598,19 @@ test("?unread=true&notify=true returns the chats and only mention, agent_errored
     inboxKind: "credential",
   });
   await notice("agent_errored", "errored");
-  await notice("loop_held", "held");
+  // A held loop notifies only while its hold is open: seed one between ada and bob.
+  const bobId = (await agentRowOf(h.app, "bob"))?.id as string;
+  const [agentA, agentB] = [adaId, bobId].sort() as [string, string];
+  await h.sql`insert into loop_holds (id, agent_a, agent_b, opened_at) values ('hold-1', ${agentA}, ${agentB}, now())`;
+  await h.app.inbox.createHumanMessage({
+    kind: "system",
+    notice: "loop_held",
+    subjectAgentId: adaId,
+    loopHoldId: "hold-1",
+    to: "all",
+    body: "held",
+    urgent: false,
+  });
   await notice("server_restarted", "restarted"); // never notifies
   const r = await get("/api/inbox?unread=true&notify=true");
   expect(r.statusCode).toBe(200);
@@ -630,7 +642,7 @@ async function adaAsks(reason: string, to = "@or") {
   expect(r.isError).not.toBe(true);
 }
 const handoffItem = async () => {
-  const page = (await get("/api/inbox")).json();
+  const page = (await get("/api/inbox?all=true")).json();
   return page.items.find((i: { notice?: string }) => i.notice === "handoff_requested");
 };
 
@@ -684,7 +696,7 @@ test("a replaced request reads as replaced", async () => {
   await signUp(h.app, { handle: "sam", name: "Sam" });
   await adaAsks("second", "@sam");
   await adaAsks("third");
-  const page = (await get("/api/inbox")).json();
+  const page = (await get("/api/inbox?all=true")).json();
   const states = page.items
     .filter((i: { notice?: string }) => i.notice === "handoff_requested")
     .map((i: { handoff: { reason: string; state: string } }) => [
@@ -802,7 +814,7 @@ test("a resolved access request's Inbox item carries its outcome", async () => {
     body: "asked",
     urgent: false,
   });
-  const page = (await get("/api/inbox")).json();
+  const page = (await get("/api/inbox?all=true")).json();
   const item = page.items.find((i: { notice?: string }) => i.notice === "form_requested");
   expect(item.form).toMatchObject({ state: "answered", outcome: "already_on", reason: "Log in" });
 });
@@ -818,4 +830,29 @@ test("an item of a removed kind is not listed, counted or fetched", async () => 
   expect(list.json().items.map((i: { id: string }) => i.id)).not.toContain("old-i");
   expect((await get("/api/inbox/unread-count")).json().count).toBe(before);
   expect((await get("/api/inbox/old-i")).statusCode).toBe(404);
+});
+
+test("GET /api/inbox hides a read item; with ?all=true it returns it with hidden: true", async () => {
+  const { or, agent } = await actors();
+  await h.app.tasks.create(or, { title: "Plan", assignee: "ada" });
+  await h.app.tasks.comment(agent, "T-1", "@or look");
+  const id = (await get("/api/inbox")).json().items[0].id;
+  await post(`/api/inbox/${id}/read`);
+  expect((await get("/api/inbox")).json().items).toEqual([]);
+  const all = (await get("/api/inbox?all=true")).json();
+  expect(all.items).toHaveLength(1);
+  expect(all.items[0]).toMatchObject({ id, read: true, hidden: true });
+  expect(all.hasHidden).toBeUndefined();
+});
+
+test("an empty first page carries hasHidden", async () => {
+  const { or, agent } = await actors();
+  await h.app.tasks.create(or, { title: "Plan", assignee: "ada" });
+  await h.app.tasks.comment(agent, "T-1", "@or look");
+  expect((await get("/api/inbox")).json().hasHidden).toBeUndefined(); // only an empty page says
+  const id = (await get("/api/inbox")).json().items[0].id;
+  await post(`/api/inbox/${id}/read`);
+  const page = (await get("/api/inbox")).json();
+  expect(page.items).toEqual([]);
+  expect(page.hasHidden).toBe(true);
 });

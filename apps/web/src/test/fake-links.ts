@@ -5,7 +5,8 @@ import { type Handler, json } from "./mock-api";
 /**
  * The server's `POST /api/links`, for `mockApi({ "POST /api/links": mintLinks() })`: each path comes back with
  * `uid`, `sid`, `exp` and a `sig` that differs on every mint (so a test can tell a re-mint from a cached link),
- * valid `ttlS` seconds (60 by default) on the test's clock. A body the server would refuse gets its 400.
+ * valid `ttlS` seconds (60 by default) on the test's clock. A body the server would refuse gets its 400, and as on
+ * the server one path that doesn't resolve inside /api/ (`/api/../x`) fails the whole batch with `invalid_link`.
  */
 export function mintLinks(): Handler {
   let n = 0;
@@ -13,6 +14,11 @@ export function mintLinks(): Handler {
     const parsed = mintLinksBodySchema.safeParse(body);
     if (!parsed.success || parsed.data.urls.length > MAX_LINKS_PER_BATCH)
       return json({ error: { code: "invalid_request", message: "bad body" } }, 400);
+    const bad = parsed.data.urls.find(
+      (u) => !u.startsWith("/api/") || !new URL(u, "http://x").pathname.startsWith("/api/"),
+    );
+    if (bad)
+      return json({ error: { code: "invalid_link", message: "not signable", url: bad } }, 400);
     const ttlS = Math.min(parsed.data.ttlS ?? 60, 300);
     const exp = Math.floor(Date.now() / 1000) + ttlS;
     const links = parsed.data.urls.map((u) => {

@@ -122,6 +122,84 @@ test("a fresh link is minted anew even when one is cached", async () => {
   expect(mints()).toHaveLength(2);
 });
 
+test("a token change re-mints for mounted images", async () => {
+  render(<Avatar path="/api/agents/a/avatar" />);
+  await flush();
+  const before = screen.getByRole("img").getAttribute("src");
+  clearSignedUrls();
+  await flush();
+  const after = screen.getByRole("img").getAttribute("src");
+  expect(after).toContain("&sig=");
+  expect(after).not.toBe(before);
+  expect(mints()).toHaveLength(2);
+});
+
+test("a link whose mint was in flight when the session changed is not used", async () => {
+  const mint = mintLinks();
+  let release!: () => void;
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let n = 0;
+  api.on("POST /api/links", async (body, url) => {
+    const res = mint(body, url);
+    // The first (old-session) mint answers only after the session has changed.
+    if (++n === 1) await held;
+    return res;
+  });
+  const path = "/api/agents/a/avatar";
+  render(<Avatar path={path} />);
+  const awaited = signedUrl(path);
+  await flush();
+  expect(mints()).toHaveLength(1);
+  clearSignedUrls();
+  await flush();
+  const img = () => screen.getByRole("img").getAttribute("src");
+  expect(img()).toContain("&sig=sig2");
+  release();
+  await flush();
+  expect(img()).toContain("&sig=sig2");
+  expect(await awaited).toContain("&sig=sig2");
+  expect(await signedUrl(path)).toContain("&sig=sig2");
+});
+
+test("one bad path doesn't stop the others in its batch", async () => {
+  const paths = [
+    "/api/agents/a/avatar",
+    "/api/../secret",
+    "/api/agents/b/avatar",
+    "/api/agents/c/avatar",
+  ];
+  render(<Gallery paths={paths} />);
+  await flush();
+  const items = screen.getAllByRole("listitem").map((li) => li.textContent);
+  expect(items[0]).toContain("&sig=");
+  expect(items[1]).toBe("pending");
+  expect(items[2]).toContain("&sig=");
+  expect(items[3]).toContain("&sig=");
+  await expect(signedUrl("/api/../secret")).rejects.toThrow();
+});
+
+test("a refused path stops retrying quickly", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  render(<Avatar path="/api/../secret" />);
+  await flush();
+  // Ten minutes: a fixed 5 s retry would ask 120 times; backing off to a minute (jittered down to no less than
+  // half) asks at most 23.
+  for (let i = 0; i < 600; i++) await act(async () => vi.advanceTimersByTime(1_000));
+  expect(mints().length).toBeGreaterThan(1);
+  expect(mints().length).toBeLessThanOrEqual(24);
+  // Still backing off at the minute cap, not hammering.
+  const before = mints().length;
+  for (let i = 0; i < 25; i++) await act(async () => vi.advanceTimersByTime(1_000));
+  expect(mints().length - before).toBeLessThanOrEqual(1);
+});
+
+test("a path longer than the server takes is refused without a request", async () => {
+  await expect(signedUrl(`/api/files/raw?path=${"a".repeat(4096)}`)).rejects.toThrow();
+  expect(mints()).toEqual([]);
+});
+
 test.each(["https://evil.example/api/x", "//evil.example/api/x", "/assets/x.png"])(
   "%s is refused without a request, and doesn't spoil the batch it was asked with",
   async (bad) => {

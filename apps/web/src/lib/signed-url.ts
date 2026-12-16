@@ -1,4 +1,4 @@
-import { MAX_LINKS_PER_BATCH, mintLinksResponseSchema } from "@brownie/shared";
+import { ApiError, MAX_LINKS_PER_BATCH, mintLinksResponseSchema } from "@brownie/shared";
 import { useMemo, useSyncExternalStore } from "react";
 import { apiFetch } from "./api-fetch";
 
@@ -9,7 +9,8 @@ import { apiFetch } from "./api-fetch";
  *
  * Paths asked for in the same tick go to `POST /api/links` together (at most 100 per request), a link is reused
  * until 10 s before it expires, and a path already being minted isn't asked for twice. A failed mint is never
- * cached: the next ask tries again.
+ * cached: the next ask tries again. A batch the server refuses (one bad path fails the whole request) is split until
+ * the bad path is alone, so only its own askers fail.
  */
 
 /** The life asked for each link. Expiry is reckoned on this window's clock from when the request was sent, never
@@ -17,8 +18,12 @@ import { apiFetch } from "./api-fetch";
 export const LINK_TTL_S = 60;
 /** A cached link is replaced this long before it expires, so a link handed out always has time left to load. */
 export const REFRESH_BEFORE_MS = 10_000;
-/** After a failed refresh of a link someone is showing, how long until it tries again. */
+/** After a failed mint of a link someone is showing, how long until it tries again: doubled for each failure in a
+ *  row up to MAX_RETRY_MS, and jittered so watchers of many paths don't all retry in the same tick. */
 const RETRY_MS = 5_000;
+const MAX_RETRY_MS = 60_000;
+/** The longest path the server signs (`mintLinksBodySchema`). */
+const MAX_PATH_LENGTH = 4096;
 
 interface Entry {
   link: string;
@@ -38,7 +43,12 @@ const cache = new Map<string, Entry>();
 const inflight = new Map<string, Promise<string>>();
 const listeners = new Map<string, Set<() => void>>();
 const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Failed mints in a row, per path, for the retry's backoff. */
+const failures = new Map<string, number>();
 let queue: Waiter[] = [];
+/** Bumped by `clearSignedUrls`: a mint sent under an older generation belongs to another session, and its answer
+ *  is never used. */
+let generation = 0;
 
 const isFresh = (e: Entry | undefined, now = Date.now()): e is Entry =>
   e !== undefined && now < e.expiresAt - REFRESH_BEFORE_MS;
@@ -56,20 +66,36 @@ function scheduleRefresh(path: string, delay: number) {
     setTimeout(() => {
       refreshTimers.delete(path);
       if (!listeners.get(path)?.size) return;
-      signedUrl(path).catch(() => scheduleRefresh(path, RETRY_MS));
+      signedUrl(path).catch(() => retryLater(path));
     }, delay),
   );
 }
 
+/** After a failed mint of a watched path: try again later, backing off while it keeps failing. */
+function retryLater(path: string) {
+  const n = Math.max(1, failures.get(path) ?? 1);
+  const backoff = Math.min(MAX_RETRY_MS, RETRY_MS * 2 ** (n - 1));
+  scheduleRefresh(path, backoff / 2 + Math.random() * (backoff / 2));
+}
+
 function store(path: string, entry: Entry) {
+  failures.delete(path);
   cache.set(path, entry);
   notify(path);
   scheduleRefresh(path, Math.max(0, entry.expiresAt - REFRESH_BEFORE_MS - Date.now()));
 }
 
-async function mintBatch(batch: Waiter[]) {
+/** Ask again, under the current session, for a waiter whose mint was sent under an older one. */
+function askAgain(w: Waiter) {
+  (w.cache ? signedUrl(w.path) : enqueue(w.path, false)).then(w.resolve, w.reject);
+}
+
+async function mintBatch(batch: Waiter[]): Promise<void> {
+  const gen = generation;
   const urls = [...new Set(batch.map((w) => w.path))];
   const sentAt = Date.now();
+  let byPath: Map<string, string> | undefined;
+  let error: unknown;
   try {
     const res = await apiFetch("/api/links", {
       method: "POST",
@@ -78,16 +104,35 @@ async function mintBatch(batch: Waiter[]) {
     });
     if (res.links.length !== urls.length)
       throw new Error("POST /api/links answered a different count");
+    byPath = new Map(urls.map((u, i) => [u, res.links[i] as string]));
+  } catch (err) {
+    error = err;
+  }
+  // The session changed while this was out: its links (or its failure) belong to the old one.
+  if (gen !== generation) {
+    for (const w of batch) askAgain(w);
+    return;
+  }
+  if (byPath) {
     const expiresAt = sentAt + LINK_TTL_S * 1000;
-    const byPath = new Map(urls.map((u, i) => [u, res.links[i] as string]));
     for (const w of batch) {
       const link = byPath.get(w.path) as string;
       if (w.cache) store(w.path, { link, expiresAt });
       w.resolve(link);
     }
-  } catch (err) {
-    for (const w of batch) w.reject(err);
+    return;
   }
+  // One path the server refuses fails the whole batch: split it until the bad path is alone.
+  if (error instanceof ApiError && error.status === 400 && urls.length > 1) {
+    const half = new Set(urls.slice(0, Math.ceil(urls.length / 2)));
+    await Promise.all([
+      mintBatch(batch.filter((w) => half.has(w.path))),
+      mintBatch(batch.filter((w) => !half.has(w.path))),
+    ]);
+    return;
+  }
+  for (const p of urls) failures.set(p, (failures.get(p) ?? 0) + 1);
+  for (const w of batch) w.reject(error);
 }
 
 function flush() {
@@ -122,9 +167,10 @@ function enqueue(path: string, cacheResult: boolean): Promise<string> {
   });
 }
 
-/** Only this server's API paths are signed (the server refuses anything else, and one bad path fails a batch). */
+/** Only this server's API paths are signed: what the server is sure to refuse is refused here, without a request. */
 function checkPath(path: string) {
   if (!path.startsWith("/api/")) throw new Error(`not an API path: ${path}`);
+  if (path.length > MAX_PATH_LENGTH) throw new Error("path too long to sign");
 }
 
 /**
@@ -142,7 +188,10 @@ export function signedUrl(path: string, opts: { fresh?: boolean } = {}): Promise
   if (isFresh(hit)) return Promise.resolve(hit.link);
   const pending = inflight.get(path);
   if (pending) return pending;
-  const p = enqueue(path, true).finally(() => inflight.delete(path));
+  const p = enqueue(path, true).finally(() => {
+    // A session change may have put a newer mint in its place.
+    if (inflight.get(path) === p) inflight.delete(path);
+  });
   inflight.set(path, p);
   return p;
 }
@@ -164,11 +213,12 @@ function subscribe(path: string, onChange: () => void): () => void {
   set.add(onChange);
   const hit = cache.get(path);
   if (isFresh(hit)) scheduleRefresh(path, hit.expiresAt - REFRESH_BEFORE_MS - Date.now());
-  else signedUrl(path).catch(() => scheduleRefresh(path, RETRY_MS));
+  else signedUrl(path).catch(() => retryLater(path));
   return () => {
     set.delete(onChange);
     if (set.size === 0) {
       listeners.delete(path);
+      failures.delete(path);
       clearTimeout(refreshTimers.get(path));
       refreshTimers.delete(path);
     }
@@ -225,11 +275,22 @@ export function useSignedUrl(path: string | null): string | undefined {
   return useSyncExternalStore(subscribeOne, () => (path ? current(path) : undefined));
 }
 
-/** Forget every link (sign-out, and between tests). Waiters already queued still get their answer. */
+/**
+ * Forget every link: the session ended or changed (sign-out, a new token, and between tests). A mint still out is
+ * never used: whoever waits on it gets a link minted after this. What is on screen shows nothing until its new link,
+ * minted at once, arrives.
+ */
 export function clearSignedUrls(): void {
+  generation++;
   cache.clear();
+  inflight.clear();
+  failures.clear();
   for (const t of refreshTimers.values()) clearTimeout(t);
   refreshTimers.clear();
+  for (const path of listeners.keys()) {
+    notify(path);
+    signedUrl(path).catch(() => retryLater(path));
+  }
 }
 
 /**

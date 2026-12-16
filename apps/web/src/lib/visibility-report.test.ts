@@ -122,6 +122,27 @@ test("a shell visibility change re-reports at once", () => {
   expect(sent).toEqual([]);
 });
 
+test("an unchanged shell-state sends no report", () => {
+  const shell = new Set<() => void>();
+  const stop = reportVisibility(
+    conn,
+    route,
+    () => true,
+    (fn) => {
+      shell.add(fn);
+      return () => shell.delete(fn);
+    },
+  );
+  sent.length = 0;
+  for (const fn of shell) fn(); // a shell-state that changed only the theme, say
+  for (const fn of shell) fn();
+  expect(sent).toEqual([]);
+  // The 30 s refresh is untouched by it.
+  vi.advanceTimersByTime(VISIBLE_REFRESH_MS);
+  expect(sent).toEqual([{ type: "visibility", visible: true, view: null }]);
+  stop();
+});
+
 test.each([
   ["/agents/abc123/chat", { kind: "chat", agent: "abc123" }],
   ["/agents/abc123/chat/", { kind: "chat", agent: "abc123" }],

@@ -22,6 +22,7 @@ on:
       - .github/workflows/base-image*.yml
       - .github/workflows/browser-image*.yml
       - scripts/release-prepare.sh
+      - apps/shell/**
 
 permissions:
   contents: read

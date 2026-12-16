@@ -116,5 +116,4 @@ The content, in this order:
 
 - **No real release has run the `shell` job or `release` wiring** (only the pull request dry run, by rule): the first real release is its first real test.
 - **The `shell-compat` run path has only run locally against a branch commit** (`SHELL_COMPAT_REF`); until a release containing the shell contract exists, CI shows the skip notice.
-- **`release.yml`'s pull_request paths don't include `apps/shell/**`**: a shell-only PR doesn't run the tarball dry run. Add it if shell breakage in packing shows up.
 - **The Safari pass is manual** (releases.md): it stays until Playwright's WebKit can run with a service worker.

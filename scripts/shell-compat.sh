@@ -37,10 +37,14 @@ if [ -n "${SHELL_COMPAT_REF:-}" ]; then
   tag="$SHELL_COMPAT_REF"
   ref="$tag"
 else
-  tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null || true)
-  if [ -z "$tag" ]; then
-    echo "::notice title=Shell compatibility::No release yet: skipped. This job turns itself on with the first release."
-    exit 0
+  if ! tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2> "$scratch/gh.err"); then
+    # Skip only when there is no release. Auth, rate limit and network errors fail.
+    if grep -qi "release not found" "$scratch/gh.err"; then
+      echo "::notice title=Shell compatibility::No release yet: skipped. This job turns itself on with the first release."
+      exit 0
+    fi
+    echo "::error::could not read the latest release: $(head -c 300 "$scratch/gh.err")"
+    exit 1
   fi
   git fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
   ref="refs/tags/$tag"
@@ -52,6 +56,8 @@ git worktree add --detach "$release_dir" "$ref"
 (cd "$release_dir" && pnpm install --frozen-lockfile && pnpm build)
 
 secret=$(openssl rand -hex 32)
+# So the log tail of a failed boot can never show it.
+echo "::add-mask::$secret"
 (
   cd "$release_dir"
   # NODE_ENV=development so an http://localhost client origin is accepted (spec §4.1).

@@ -3,6 +3,7 @@ import { AlertCircle, BellOff, Plus, SlidersHorizontal } from "lucide-react";
 import { createContext, type ReactNode, use, useRef, useState } from "react";
 import { AdaptiveMenuTrigger } from "@/components/ui/adaptive-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useLongPressMenu } from "@/hooks/use-long-press-menu";
 import { cn } from "@/lib/utils";
 import { RAIL } from "~/copy.ts";
 import type { Workspace } from "~/lib/store.ts";
@@ -93,6 +94,9 @@ export function RailTile({
   const item = useRailItem(ws.host);
   const button = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<MenuState>({ open: false });
+  // A touch long-press opens the same menu, hung from the press point (design §2.1); its lifting finger opens nothing.
+  const longPress = useLongPressMenu();
+  const shownMenu: MenuState = longPress.menu.open ? longPress.menu : menu;
   const attention = attentionOf(status);
   const hollow = ws.muted && unread > 0;
   const count = unread > 99 ? "99+" : String(unread);
@@ -106,7 +110,7 @@ export function RailTile({
   ];
 
   return (
-    <div className="relative" data-longpress-region="">
+    <div className="relative" data-longpress-region="" {...(pending ? {} : longPress.press)}>
       {selected ? (
         <span
           aria-hidden="true"
@@ -178,9 +182,13 @@ export function RailTile({
       {pending ? null : (
         <WorkspaceMenu
           host={ws.host}
-          open={menu.open}
-          anchor={menu.anchor}
-          onOpenChange={(open) => setMenu((m) => (open ? m : { ...m, open }))}
+          open={shownMenu.open}
+          anchor={shownMenu.anchor}
+          onOpenChange={(open) => {
+            if (open) return;
+            longPress.menu.onOpenChange(false);
+            setMenu((m) => ({ ...m, open: false }));
+          }}
           restoreFocus={() => button.current?.focus()}
         >
           {/* The tile itself opens the workspace, so the menu hangs from a still, hidden trigger over it. */}

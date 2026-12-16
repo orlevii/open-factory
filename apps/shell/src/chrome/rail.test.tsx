@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fromFrame, msg, post, resetDb, setupShell, workspace } from "~/test-shell.tsx";
 
 beforeEach(resetDb);
@@ -319,5 +319,60 @@ describe("the workspace menu on the rail", () => {
       expect((await store.list()).find((w) => w.host === "a.example")?.token).toBeNull(),
     );
     expect(tile(/Team a\.example/)).toBeInTheDocument();
+  });
+});
+
+describe("long-press on a tile (touch)", () => {
+  const touch = (x: number, y: number) => ({
+    pointerType: "touch",
+    clientX: x,
+    clientY: y,
+    pointerId: 1,
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    // Ends the lift guard a long-press arms, so it can't reach the next test.
+    fireEvent.pointerDown(document.body, { pointerType: "touch", pointerId: 99 });
+  });
+
+  test("holding a tile opens its menu at the press point, and the lift doesn't open the workspace", async () => {
+    const { history } = await setupRail();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const b = tile(/Team b\.example/);
+    fireEvent.pointerDown(b, touch(30, 120));
+    act(() => void vi.advanceTimersByTime(500));
+    const menu = screen.getByRole("menu");
+    expect(
+      within(menu).getByRole("menuitem", { name: "Sign out of Team b.example" }),
+    ).toBeVisible();
+    // The stand-in the menu hangs from sits at the press point.
+    const standIn = document.querySelector<HTMLElement>("[data-menu-stand-in]");
+    expect(standIn?.style.left).toBe("30px");
+    expect(standIn?.style.top).toBe("120px");
+    fireEvent.pointerUp(b, touch(30, 120));
+    fireEvent.click(b);
+    expect(history.location.pathname).toBe("/w/a.example/");
+  });
+
+  test("a short tap opens the workspace, not the menu", async () => {
+    const { history } = await setupRail();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const b = tile(/Team b\.example/);
+    fireEvent.pointerDown(b, touch(30, 120));
+    act(() => void vi.advanceTimersByTime(200));
+    fireEvent.pointerUp(b, touch(30, 120));
+    fireEvent.click(b);
+    act(() => void vi.advanceTimersByTime(600));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(history.location.pathname).toBe("/w/b.example/");
+  });
+
+  test("a mouse held down is not a long-press", async () => {
+    await setupRail();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    fireEvent.pointerDown(tile(/Team b\.example/), { pointerType: "mouse", pointerId: 1 });
+    act(() => void vi.advanceTimersByTime(800));
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 });

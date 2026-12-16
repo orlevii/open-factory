@@ -15,6 +15,11 @@ const ALLOW = "clipboard-read; clipboard-write; fullscreen";
 
 /** No `ready` this long after the frame's `load` event: the shell asks discovery whether the server is there. */
 export const READY_TIMEOUT_MS = 20_000;
+/**
+ * No `load` (nor `ready`) this long after the frame mounts: the same check. Firefox fires neither `load` nor `error`
+ * on an iframe whose connection is refused, so a stopped server would otherwise stay loading for good.
+ */
+export const LOAD_TIMEOUT_MS = 30_000;
 /** The loading mark shows after this (nothing if the frame is faster). */
 const MARK_DELAY_MS = 300;
 
@@ -90,7 +95,13 @@ export function WorkspaceFrame({
     clearTimeout(watchdog.current);
     void recheck(host);
   };
-  useEffect(() => () => clearTimeout(watchdog.current), []);
+  // Armed at mount; `load` re-arms it for the ready timeout, and `ready` clears it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per frame; `stuck` only reads a ref and `recheck`
+  useEffect(() => {
+    if (src === null) return;
+    watchdog.current = setTimeout(stuck, LOAD_TIMEOUT_MS);
+    return () => clearTimeout(watchdog.current);
+  }, []);
   // React doesn't attach `error` to an iframe, so the element is listened to directly.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `stuck` only reads a ref and `recheck`
   useEffect(() => {

@@ -10,6 +10,7 @@ import {
   setupShell,
   workspace,
 } from "~/test-shell.tsx";
+import { LOAD_TIMEOUT_MS } from "./workspace-frame.tsx";
 
 beforeEach(resetDb);
 afterEach(() => vi.useRealTimers());
@@ -60,6 +61,16 @@ describe("the frame load watchdog", () => {
     post(msg("ready", { contract: { version: 1, min: 1 } }), fromFrame(A));
     await advance(60_000);
     expect(discover).not.toHaveBeenCalled();
+  });
+
+  test("a frame that never fires load or error (Firefox on a refused connection) shows Unreachable after the load timeout", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { value, discover } = await setupShell("/w/a.example/", [A], down);
+    await advance(LOAD_TIMEOUT_MS - 1);
+    expect(discover).not.toHaveBeenCalled();
+    await advance(1);
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(value().state.status["a.example"]).toBe("unreachable");
   });
 
   test("an iframe error runs the check at once", async () => {

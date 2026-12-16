@@ -10,7 +10,7 @@ import { createFrameBus } from "./bus.ts";
  * user activation), or goes to the tech lead.
  */
 const SANDBOX =
-  "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals";
+  "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-forms";
 const ALLOW = "clipboard-read; clipboard-write; fullscreen";
 
 /** No `ready` this long after the frame's `load` event: the shell asks discovery whether the server is there. */

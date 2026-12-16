@@ -89,7 +89,7 @@ describe("the frame element", () => {
     await setup("/w/a.example/");
     const el = frame(A);
     expect(el.getAttribute("sandbox")).toBe(
-      "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals",
+      "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-forms",
     );
     expect(
       el

@@ -178,11 +178,7 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: path.join(SHOTS, `${browserName}-${name}.png`) });
 }
 
-/**
- * Signs up the server's first user in its frame and returns once the frame has left /sign-up. If the browser blocks
- * the form's submission (the sandbox has no `allow-forms`), the step fails and the form's submit event is fired
- * directly, so the rest of the flow can still be checked.
- */
+/** Signs up the server's first user in its frame (a real form submission) and returns once the frame has left /sign-up. */
 async function signUp(page: Page, origin: string, label: string) {
   const frame = frameLocator(page, origin);
   await step(`${label}: the frame shows its sign-in page`, async () => {
@@ -196,31 +192,19 @@ async function signUp(page: Page, origin: string, label: string) {
   await frame.getByLabel("Password").fill(`e2e-${randomBytes(12).toString("hex")}`);
   const before = consoleLines.length;
   await frame.getByRole("button", { name: "Sign up" }).click();
-  // The frame's own URL, not the address bar: this step must not depend on route mirroring.
-  const frameLeft = () => {
-    const url = frameOf(page, origin)?.url();
-    return url !== undefined && !new URL(url).pathname.startsWith("/sign-up");
-  };
-  const submitted = await until("the frame to leave /sign-up", async () => frameLeft(), 5_000)
-    .then(() => true)
-    .catch(() => false);
-  const blocked = consoleLines.slice(before).some((l) => /form submission|allow-forms/i.test(l));
-  record(
-    `${label}: the sign-up form submits in the frame`,
-    submitted,
-    submitted ? "" : blocked ? "the sandbox blocked the form submission (no allow-forms)" : "",
-  );
-  if (!submitted) {
-    // Workaround, so the rest of the flow runs: the submit event without the browser's form submission.
-    await frame
-      .locator("form")
-      .evaluate((form) =>
-        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
-      );
-    await until("the frame to leave /sign-up (submit event fired directly)", async () =>
-      frameLeft(),
-    );
-  }
+  await step(`${label}: the sign-up form submits in the frame`, async () => {
+    // The frame's own URL, not the address bar: this step must not depend on route mirroring.
+    await until("the frame to leave /sign-up", async () => {
+      const url = frameOf(page, origin)?.url();
+      return url !== undefined && !new URL(url).pathname.startsWith("/sign-up");
+    }).catch((error: Error) => {
+      const blocked = consoleLines
+        .slice(before)
+        .some((l) => /form submission|allow-forms/i.test(l));
+      throw blocked ? new Error("the sandbox blocked the form submission") : error;
+    });
+    return undefined;
+  });
 }
 
 /** A test fixture, not the flow: skips onboarding through the API with the frame's own token. */

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Wordmark } from "@/components/wordmark";
 import { FIRST_RUN, SETUP_DOCS_URL } from "~/copy.ts";
 import type { AddResult } from "~/lib/add-checks.ts";
 import { AddForm } from "./add-form.tsx";
@@ -14,8 +15,7 @@ export function FirstRun({ onAdded, ...props }: Props) {
   const [passed, setPassed] = useState<Extract<AddResult, { ok: true }> | null>(null);
   return (
     <Column>
-      {/* The shared Wordmark lives outside the imports Biome allows the shell, so the name is set in the heading face. */}
-      <p className="mb-10 h-8 font-heading text-[1.625rem] leading-8 font-bold">Brownie</p>
+      <Wordmark className="mb-10 h-8" />
       <Title>{FIRST_RUN.title}</Title>
       <p className="mb-6 text-sm text-muted-foreground">{FIRST_RUN.intro}</p>
       {passed ? (

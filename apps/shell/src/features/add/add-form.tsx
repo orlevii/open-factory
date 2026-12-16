@@ -1,8 +1,6 @@
-import { CircleAlert } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { ADD, failureView } from "~/copy.ts";
 import { type AddResult, runAddChecks } from "~/lib/add-checks.ts";
@@ -77,41 +75,28 @@ export function AddForm({
   return (
     <form onSubmit={submit} noValidate className="grid gap-3">
       <div className="grid gap-2">
-        <Label htmlFor="server">{ADD.label}</Label>
-        <Input
-          id="server"
-          name="server"
-          type="url"
-          inputMode="url"
-          autoComplete="off"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          // 16px so iOS doesn't zoom on focus.
-          className="h-9 text-base"
-          placeholder={ADD.placeholder}
-          value={value}
-          readOnly={checking}
-          autoFocus={focusOnMount}
-          aria-invalid={note ? true : undefined}
-          aria-describedby="server-note"
-          onChange={(e) => setValue(e.target.value)}
-        />
-        {/* One reserved line: an error replaces the help in place, so nothing below moves. */}
-        <p
-          id="server-note"
-          role={note ? "alert" : undefined}
-          className={`min-h-[1.125rem] text-[0.8125rem] leading-[1.125rem] ${note ? "text-destructive" : "text-muted-foreground"}`}
-        >
-          {note ? (
-            <span className="flex items-start gap-1.5">
-              <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-              <span className="min-w-0 [overflow-wrap:anywhere]">{note.text}</span>
-            </span>
-          ) : (
-            ADD.note
-          )}
-        </p>
+        {/* The error swaps in on the field's reserved note line; the live region announces it as it arrives. */}
+        <div aria-live="assertive">
+          <FormField
+            name="server"
+            label={ADD.label}
+            help={ADD.note}
+            error={note?.text}
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            // 16px so iOS doesn't zoom on focus.
+            className="text-base"
+            placeholder={ADD.placeholder}
+            value={value}
+            readOnly={checking}
+            autoFocus={focusOnMount}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        </div>
         {note?.useHttps || note?.retry || note?.openIt ? (
           <div className="-mt-1 flex gap-2">
             {note.useHttps ? (

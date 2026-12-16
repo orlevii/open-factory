@@ -82,7 +82,10 @@ describe("AddForm", () => {
     expect(screen.getByLabelText("Server address")).toHaveValue("https://a.example");
     expect(fetchMock).not.toHaveBeenCalled();
     expect(onAdded).not.toHaveBeenCalled();
-    expect(screen.queryByText("The app connects over https only.")).toBeNull();
+    // The note slot keeps the last message hidden (it holds the line's height); it is no longer shown.
+    expect(screen.getByText("The app connects over https only.").closest("p")).not.toHaveAttribute(
+      "data-shown",
+    );
   });
 
   test("a passing server calls onAdded with the checked result", async () => {
@@ -124,6 +127,7 @@ describe("FirstRun", () => {
   test("shows the heading and the address field, with no Cancel", async () => {
     await setup(() => <FirstRun onOpenExisting={() => {}} />);
     expect(screen.getByRole("heading", { name: "Add your Brownie server" })).toBeVisible();
+    expect(screen.getByRole("img", { name: "Brownie" })).toBeInTheDocument();
     expect(screen.getByLabelText("Server address")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });

@@ -73,10 +73,14 @@
                       "@/**",
                       "!@/components/ui/*",
                       "!@/components/confirm-dialog",
+                      "!@/components/wordmark",
+                      "!@/components/brand-paths",
+                      "!@/components/form-field",
+                      "!@/components/field-note",
                       "!@/lib/utils",
                       "!@/tokens.css"
                     ],
-                    "message": "The shell imports from apps/web only its UI components, the confirm dialog, @/lib/utils and the tokens (plan: how the shell shares apps/web's UI). Shell code goes in ~/."
+                    "message": "The shell imports from apps/web only its UI components, the confirm dialog, the brand wordmark and the form field components, @/lib/utils and the tokens (plan: how the shell shares apps/web's UI). Shell code goes in ~/."
                   }
                 ]
               }

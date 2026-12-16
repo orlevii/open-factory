@@ -254,3 +254,105 @@ test("Mark all read hides read notices but leaves an open request; undoReadAll w
   const [seen] = await t.sql`select read_at from inbox_items where id = ${l.item}`;
   expect(seen?.read_at).toBeNull();
 });
+
+async function errored() {
+  const { row } = await inbox.createHumanMessage({
+    kind: "system",
+    notice: "agent_errored",
+    subjectAgentId: "a1",
+    to: { userId: "u1" },
+    body: "dev errored",
+    urgent: false,
+  });
+  return itemOf(row?.id as string);
+}
+
+describe("the Show read view", () => {
+  test("with `all`, every item comes back newest first, the hidden ones flagged hidden: true, the visible ones without the key", async () => {
+    const a = await errored();
+    now = new Date(NOW.getTime() + 1000);
+    const b = await errored();
+    now = new Date(NOW.getTime() + 2000);
+    const c = await errored();
+    await inbox.markRead("u1", b);
+    const all = (await inbox.inboxPage("u1", undefined, 50, { all: true })).items;
+    expect(all.map((i) => i.id)).toHaveLength(3);
+    expect(new Set(all.map((i) => i.id))).toEqual(new Set([a, b, c]));
+    const times = all.map((i) => i.createdAt);
+    expect([...times].sort().reverse()).toEqual(times);
+    const byId = new Map(all.map((i) => [i.id, i]));
+    expect(byId.get(b)?.hidden).toBe(true);
+    expect("hidden" in (byId.get(a) ?? {})).toBe(false);
+    expect("hidden" in (byId.get(c) ?? {})).toBe(false);
+  });
+
+  test("inboxItem by id returns a hidden item, flagged", async () => {
+    const a = await errored();
+    expect((await inbox.inboxItem("u1", a))?.hidden).toBeUndefined();
+    await inbox.markRead("u1", a);
+    const got = await inbox.inboxItem("u1", a);
+    expect(got?.id).toBe(a);
+    expect(got?.hidden).toBe(true);
+  });
+
+  test("waiting is set on open requests only", async () => {
+    const waiting = async (item: string) => (await inbox.inboxItem("u1", item))?.waiting;
+    const h = await handoff();
+    const f = await form();
+    const l = await hold();
+    expect(await waiting(h.item)).toBe(true);
+    expect(await waiting(f.item)).toBe(true);
+    expect(await waiting(l.item)).toBe(true);
+
+    const late = await form(new Date(Date.now() - 25 * HOUR));
+    expect(await waiting(late.item)).toBeUndefined();
+
+    await insertAgent(t.sql, { id: "x7", handle: "gone7" });
+    await insertAgent(t.sql, { id: "x6", handle: "gone6" });
+    const resumed = await hold("x7");
+    await t.sql`update loop_holds set resumed_at = now() where id = ${resumed.id}`;
+    expect(await waiting(resumed.item)).toBeUndefined();
+
+    await insertAgent(t.sql, { id: "x8", handle: "gone8", archived: true });
+    const arch = await hold("x8");
+    expect(await waiting(arch.item)).toBeUndefined();
+
+    const missing = await hold("x6");
+    await t.sql`update messages set loop_hold_id = null where id = (select message_id from inbox_items where id = ${missing.item})`;
+    expect(await waiting(missing.item)).toBeUndefined();
+
+    expect(await waiting(await errored())).toBeUndefined();
+  });
+
+  test("an empty default first page says hasHidden: true when read items exist, false when the inbox never had any; a non-empty page omits it", async () => {
+    expect((await inbox.inboxPage("u1")).hasHidden).toBe(false);
+    const a = await errored();
+    expect("hasHidden" in (await inbox.inboxPage("u1"))).toBe(false);
+    await inbox.markRead("u1", a);
+    const empty = await inbox.inboxPage("u1");
+    expect(empty.items).toEqual([]);
+    expect(empty.hasHidden).toBe(true);
+  });
+
+  test("paging the default view with limit 2 over 6 items, 3 of them read, yields the 3 visible ids once in order", async () => {
+    const made: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      now = new Date(NOW.getTime() + i * 1000);
+      made.push(await errored());
+    }
+    for (const i of [1, 3, 4]) await inbox.markRead("u1", made[i] as string);
+    const want = [made[5], made[2], made[0]];
+    const got: string[] = [];
+    let before: string | undefined;
+    let last: string | null = null;
+    for (let n = 0; n < 5; n++) {
+      const p = await inbox.inboxPage("u1", before, 2);
+      got.push(...p.items.map((i) => i.id));
+      last = p.nextCursor;
+      if (!last) break;
+      before = last;
+    }
+    expect(got).toEqual(want);
+    expect(last).toBeNull();
+  });
+});

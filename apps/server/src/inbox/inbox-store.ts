@@ -154,6 +154,10 @@ export interface InboxEntry {
   handoff?: InboxItem["handoff"];
   /** A `form_requested` notice's request (Chief of Staff spec §9.3). */
   form?: InboxItem["form"];
+  /** A request notice that is not resolved: still waits for a person to act. */
+  waiting?: true;
+  /** The default list would not show this item now (only seen in the `all` view, or opened by id). */
+  hidden?: true;
   link:
     | { kind: "session"; agentRef: string; seq?: number }
     | { kind: "task"; key: string; commentId?: string }
@@ -332,7 +336,7 @@ export class InboxStore {
   }
 
   /** The inbox item rows (item, message and the joined names) matching `where`, unordered. */
-  private inboxRows(where: SQL | undefined) {
+  private inboxRows(where: SQL | undefined, now: Date) {
     const sa = alias(agents, "sa");
     const sp = alias(principals, "sp");
     const tu = alias(principals, "tu");
@@ -358,6 +362,8 @@ export class InboxStore {
         taskNumber: tasks.number,
         taskTitle: tasks.title,
         preview: sql<string>`left(${messages.body}, 280)`,
+        visible: visible(now),
+        waiting: sql<boolean>`${messages.kind} = 'system' and ${inArray(messages.notice, [...REQUEST_NOTICES])} and not ${resolvedRequest()}`,
         createdAtIso: sql<string>`to_char(${inboxItems.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       })
       .from(inboxItems)
@@ -418,6 +424,7 @@ export class InboxStore {
           preview: r.preview,
           urgent: r.m.urgent,
           createdAt: r.item.createdAt.toISOString(),
+          ...(r.visible ? {} : { hidden: true as const }),
           credential: {
             name: r.credName,
             expiresAt: r.credExpiresAt?.toISOString() ?? null,
@@ -476,6 +483,8 @@ export class InboxStore {
         preview: r.preview,
         urgent: r.m.urgent,
         createdAt: r.item.createdAt.toISOString(),
+        ...(r.visible ? {} : { hidden: true as const }),
+        ...(r.waiting ? { waiting: true as const } : {}),
         ...(gone
           ? {
               deleted: true as const,
@@ -707,7 +716,10 @@ export class InboxStore {
 
   /** One item of the user's inbox, or null when it does not exist or belongs to someone else. */
   async inboxItem(userId: string, id: string): Promise<InboxEntry | null> {
-    const rows = await this.inboxRows(and(eq(inboxItems.userId, userId), eq(inboxItems.id, id)));
+    const rows = await this.inboxRows(
+      and(eq(inboxItems.userId, userId), eq(inboxItems.id, id)),
+      this.d.store.clock(),
+    );
     return (await this.toEntries(userId, rows))[0] ?? null;
   }
 
@@ -724,7 +736,10 @@ export class InboxStore {
     chats?: UnreadChat[];
     items: InboxEntry[];
     nextCursor: string | null;
+    /** First page of the default view only, and only when it is empty: items exist but none is visible. */
+    hasHidden?: boolean;
   }> {
+    const now = this.d.store.clock();
     let cursor: SQL | undefined;
     if (before) {
       const [at, id] = Buffer.from(before, "base64url").toString().split("|");
@@ -739,7 +754,7 @@ export class InboxStore {
         ne(messages.kind, "message"),
         cursor,
         o.unread || o.notify ? isNull(inboxItems.readAt) : undefined,
-        o.all ? undefined : visible(this.d.store.clock()),
+        o.all ? undefined : visible(now),
         // What notifies (I8 §5.1): a mention, a credential, or an @brownie error, held loop, handoff or form request.
         o.notify
           ? or(
@@ -756,6 +771,7 @@ export class InboxStore {
             )
           : undefined,
       ),
+      now,
     )
       .orderBy(desc(inboxItems.createdAt), desc(inboxItems.id))
       .limit(limit + 1);
@@ -768,7 +784,22 @@ export class InboxStore {
         : null;
     // `chats` are unpaginated: only the first page carries them.
     if (before) return { items, nextCursor };
-    return { chats: await this.unreadChats(userId), items, nextCursor };
+    const chats = await this.unreadChats(userId);
+    if (o.all || items.length > 0) return { chats, items, nextCursor };
+    const hid = await this.d.db
+      .select({ id: inboxItems.id })
+      .from(inboxItems)
+      .innerJoin(messages, eq(messages.id, inboxItems.messageId))
+      .where(
+        and(
+          knownRows(),
+          eq(inboxItems.userId, userId),
+          ne(messages.kind, "message"),
+          sql`not ${visible(now)}`,
+        ),
+      )
+      .limit(1);
+    return { chats, items, nextCursor, hasHidden: hid.length > 0 };
   }
 
   /**

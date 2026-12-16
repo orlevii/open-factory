@@ -86,6 +86,9 @@ export function fakeBrowser() {
         .sort((a, b) => b.length - a.length)[0];
       return match ? regs.get(match) : undefined;
     }),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    startMessages: vi.fn(),
     get ready(): Promise<never> {
       throw new Error("navigator.serviceWorker.ready never resolves outside the scope");
     },
@@ -131,4 +134,26 @@ export function fakeServers(log: string[], failing: Set<string> = new Set()) {
     return new Response(null, { status: 204 });
   });
   return { calls, fetch: fetchImpl as unknown as typeof fetch };
+}
+
+/**
+ * Makes `browser` the page's own: `Notification.permission` follows its state, and `navigator.serviceWorker` and
+ * `PushManager` exist, so the shell's real code paths (device state, the provider's push) see a push-capable browser.
+ * Returns the undo (a test's afterEach calls it).
+ */
+export function installBrowser(browser: ReturnType<typeof fakeBrowser>): () => void {
+  vi.stubGlobal("Notification", {
+    get permission() {
+      return browser.state.permission;
+    },
+  });
+  vi.stubGlobal("PushManager", class {});
+  Object.defineProperty(navigator, "serviceWorker", {
+    value: browser.container,
+    configurable: true,
+  });
+  return () => {
+    Reflect.deleteProperty(navigator, "serviceWorker");
+    vi.unstubAllGlobals();
+  };
 }

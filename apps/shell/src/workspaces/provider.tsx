@@ -50,6 +50,7 @@ import { touchLru } from "~/lib/lru.ts";
 import { isPhoneNow } from "~/lib/phone.ts";
 import type { Store, Workspace } from "~/lib/store.ts";
 import { setBadgeFromStore } from "~/push/badge.ts";
+import type { DeviceState } from "~/push/device-state.ts";
 import { listenForWorkerOpen, openTarget } from "~/push/open-listener.ts";
 import { createPush, type PushDeps, type PushResult } from "~/push/subscriptions.ts";
 import type { createShellRouter } from "~/router.tsx";
@@ -86,6 +87,10 @@ export type WorkspacesState = {
   reloads: Record<string, number>;
   /** The phone's workspace switcher drawer is open (opened by its header or by the current frame's `open-switcher`). */
   switcherOpen: boolean;
+  /** The shell's Notifications sheet is open (the app menu's item, or the current frame's `open-notifications`). */
+  notificationsOpen: boolean;
+  /** What this device can do about notifications (push/device-state.ts); it follows the permission and the switch. */
+  device: DeviceState;
   /** The device switch (AppSettings.notifyDevice): this device notifies, for the workspaces that aren't muted. */
   notifyDevice: boolean;
   /** What the last push call did for each workspace (on, failed, …), for the Notifications sheet's rows. */
@@ -133,6 +138,7 @@ export type WorkspacesActions = {
   /** Closes this workspace's sign-in popup and stops waiting for it (the trust bar's Cancel). */
   cancelPopup(host: string): void;
   setSwitcherOpen(open: boolean): void;
+  setNotificationsOpen(open: boolean): void;
   /**
    * A polled unread count (lib/unread.ts) for a stored workspace without a live frame. Dropped for a live frame,
    * which reports its own.
@@ -382,6 +388,9 @@ export function WorkspacesProvider({
     [fetchImpl],
   );
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifyDevice, setNotifyDevice] = useState(false);
+  const [pushResults, setPushResults] = useState<Record<string, PushResult>>({});
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [serverVersion, setServerVersion] = useState<Record<string, string>>({});
 
@@ -395,7 +404,7 @@ export function WorkspacesProvider({
   const sent = useRef(new Map<string, ShellStateMessage>());
   const popupRef = useRef<Popup | null>(null);
   const [popupFlags, setPopupFlags] = useState<Record<string, "waiting" | "blocked">>({});
-  const env = useShellEnvironment();
+  const env = useShellEnvironment(notifyDevice, pushResults);
 
   // Store writes go one at a time, so a later write of a record never lands before an earlier one.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -426,8 +435,6 @@ export function WorkspacesProvider({
 
   // Push per workspace (spec §9.1): each workspace's subscription, made with its own server's key (from its
   // discovery) and registered with that server only. Records change through `update`, so memory and the store agree.
-  const [notifyDevice, setNotifyDevice] = useState(false);
-  const [pushResults, setPushResults] = useState<Record<string, PushResult>>({});
   // The overrides are a test's, fixed for the provider's life.
   // biome-ignore lint/correctness/useExhaustiveDependencies: pushOverrides is read once
   const push = useMemo(
@@ -661,6 +668,10 @@ export function WorkspacesProvider({
     // from 768px the rail is the switcher.
     openSwitcher: () => {
       if (hostInUrl() === host && isPhoneNow()) setSwitcherOpen(true);
+    },
+    // The Notifications sheet, from the workspace on screen only (a hidden frame is not the user's), at any width.
+    openNotifications: () => {
+      if (hostInUrl() === host) setNotificationsOpen(true);
     },
     // Only the workspace on screen speaks for the keyboard (a hidden frame is not the user's), only while the shell
     // owns the shortcuts (the `shortcuts` this frame is told: the installed app), and only as "switch to workspace
@@ -935,6 +946,7 @@ export function WorkspacesProvider({
         setPopupFlag(host, null);
       },
       setSwitcherOpen,
+      setNotificationsOpen,
       notifications: {
         prepare: () => push.prepare(listRef.current),
         turnOn() {
@@ -1070,6 +1082,8 @@ export function WorkspacesProvider({
         serverVersion,
         reloads: frames.reloads,
         switcherOpen,
+        notificationsOpen,
+        device: env.notifications,
         notifyDevice,
         push: pushResults,
         ...popupState,
@@ -1086,6 +1100,8 @@ export function WorkspacesProvider({
       titles,
       serverVersion,
       switcherOpen,
+      notificationsOpen,
+      env.notifications,
       notifyDevice,
       pushResults,
       popupState,

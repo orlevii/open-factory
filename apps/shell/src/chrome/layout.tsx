@@ -6,6 +6,8 @@ import { useAutoRetry } from "~/features/states/retry.ts";
 import { PHONE_QUERY } from "~/lib/phone.ts";
 import { useSystemThemeSync } from "~/lib/theme.ts";
 import { useBadgeAndTitle, useUnreadPolling } from "~/lib/unread.ts";
+import { NotificationsSheet } from "~/push/notifications-sheet.tsx";
+import { NotifyStrip } from "~/push/notify-strip.tsx";
 import { useWorkspaces } from "~/workspaces/provider.tsx";
 import { AppMenu, AppMenuRows } from "./app-menu.tsx";
 import { focusFrame, focusWorkspaceArea } from "./focus.ts";
@@ -60,6 +62,9 @@ function useCloseDrawerOnDesktop() {
 export function Layout({ children }: { children: ReactNode }) {
   const { state } = useWorkspaces();
   const hasRail = state.workspaces.length > 0;
+  // The notify strip waits for a workspace on screen that has signed in (design §7.2).
+  const here = state.workspaces.find((w) => w.host === state.current);
+  const signedIn = here !== undefined && state.status[here.host] === "ready";
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const header = usePhoneHeader(pathname);
   useAutoRetry();
@@ -94,6 +99,7 @@ export function Layout({ children }: { children: ReactNode }) {
         ) : null}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {header ? <PhoneHeader host={header.host} /> : null}
+          {signedIn ? <NotifyStrip workspaceName={here.name} /> : null}
           <div
             id="workspace"
             tabIndex={-1}
@@ -103,6 +109,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </div>
         <SwitcherDrawer appMenuItems={<AppMenuRows />} />
+        <NotificationsSheet />
         <Toaster />
       </div>
     </RemoveConfirmProvider>

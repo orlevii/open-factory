@@ -109,15 +109,25 @@ describe("the frame's key message", () => {
 });
 
 describe("open-notifications", () => {
-  test("does nothing until PR4's sheet, and doesn't throw", async () => {
+  test("the frame on screen opens the Notifications sheet, at any width", async () => {
     const { history, value } = await setupShell("/w/a.example/", [A, B]);
     ready(A);
-    const before = value().state;
+    post(msg("open-notifications"), fromFrame(A));
+    expect(await screen.findByRole("dialog", { name: "Notifications" })).toBeVisible();
+    expect(history.location.pathname).toBe("/w/a.example/");
+    expect(value().state.notificationsOpen).toBe(true);
+    expect(value().state.switcherOpen).toBe(false);
+  });
+
+  test("a frame that isn't on screen can't", async () => {
+    const { value } = await setupShell("/w/a.example/", [A, B]);
+    ready(A);
+    await act(async () => value().actions.open("b.example"));
+    await screen.findByTitle(B.name);
     post(msg("open-notifications"), fromFrame(A));
     await act(async () => {});
-    expect(history.location.pathname).toBe("/w/a.example/");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(value().state.switcherOpen).toBe(before.switcherOpen);
+    expect(value().state.notificationsOpen).toBe(false);
   });
 });
 

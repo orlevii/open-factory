@@ -5,6 +5,7 @@
 import type { ShellToFrame } from "@brownie/shared";
 import { isInstalled } from "~/lib/installed.ts";
 import type { Workspace } from "~/lib/store.ts";
+import { deviceState } from "~/push/device-state.ts";
 
 export type ShellStateMessage = Extract<ShellToFrame, { type: "shell-state" }>;
 export type Insets = ShellStateMessage["insets"];
@@ -91,10 +92,9 @@ export function readTheme(): ShellStateMessage["theme"] {
   return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 }
 
-/** PR4 replaces this with the shell's own notification state ("on", "install-first"). */
-export function readNotifications(): NotificationsState {
-  if (typeof Notification === "undefined") return "unsupported";
-  return Notification.permission === "denied" ? "blocked" : "off";
+/** The device's notification state (push/device-state.ts), as the frames are told it. */
+export function readNotifications(notifyDevice: boolean): NotificationsState {
+  return deviceState(notifyDevice);
 }
 
 /** The safe-area insets, read from a probe element whose padding is `env(safe-area-inset-*)`. */
@@ -109,12 +109,15 @@ export function readInsets(probe: HTMLElement): Insets {
   };
 }
 
-export function readEnvironment(probe: HTMLElement | null): ShellEnvironment {
+export function readEnvironment(
+  probe: HTMLElement | null,
+  notifyDevice: boolean,
+): ShellEnvironment {
   return {
     theme: readTheme(),
     insets: probe ? readInsets(probe) : { top: 0, right: 0, bottom: 0, left: 0 },
     pageVisible: document.visibilityState === "visible",
-    notifications: readNotifications(),
+    notifications: readNotifications(notifyDevice),
     installed: isInstalled(),
   };
 }

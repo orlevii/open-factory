@@ -40,6 +40,8 @@ export type SessionIO = {
   openPopup(path: string): void;
   /** Opens the phone switcher. The provider drops it unless this workspace is on screen and the viewport is a phone. */
   openSwitcher(): void;
+  /** Opens the Notifications sheet. The provider drops it unless this workspace is on screen. */
+  openNotifications(): void;
   /**
    * A forwarded ⌘/Ctrl+digit ("1" to "9"). The provider drops it unless this workspace is on screen and the shell
    * owns the shortcuts (installed), and maps it through `workspaceForKey`: the only thing it can do is switch to the
@@ -96,8 +98,7 @@ export async function onFrameMessage(ws: Workspace, m: FrameToShell, io: Session
       io.openSwitcher();
       return;
     case "open-notifications":
-      // Ignored until PR4, which adds the shell's Notifications sheet and opens it here (for the workspace on
-      // screen only, like open-switcher).
+      io.openNotifications();
       return;
     case "key":
       // Only the digit is read: a frame can't name a host, a path or modifiers. Checked again here, though the

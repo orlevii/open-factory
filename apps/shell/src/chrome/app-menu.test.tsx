@@ -11,6 +11,7 @@ import {
   post,
   resetDb,
   setPhone,
+  setupPushShell,
   setupShell,
   workspace,
 } from "~/test-shell.tsx";
@@ -54,7 +55,7 @@ function offerInstall() {
 }
 
 describe("the app menu on the rail", () => {
-  test("Theme as a radio group, About with the versions, and no Notifications item yet", async () => {
+  test("Notifications first, Theme as a radio group, About with the versions", async () => {
     await setupShell("/w/a.example/", [A]);
     const menu = within(await openAppMenu());
     expect(menu.getByText("Theme")).toBeInTheDocument();
@@ -67,7 +68,8 @@ describe("the app menu on the rail", () => {
       "aria-checked",
       "true",
     );
-    expect(menu.queryByText(/Notifications/)).toBeNull();
+    // A browser that can't notify (jsdom) still has the item, with no state beside it: the sheet says why.
+    expect(menu.getByRole("menuitem", { name: "Notifications" })).toBeInTheDocument();
     // No prompt was offered: no Install app.
     expect(menu.queryByRole("menuitem", { name: /Install app/ })).toBeNull();
     const about = menu.getByRole("menuitem", { name: /About/ });
@@ -131,13 +133,21 @@ describe("the app menu in the phone switcher's footer", () => {
     ).toEqual(["System", "Light", "Dark"]);
     expect(within(group).getByRole("radio", { name: "System" })).toBeChecked();
     expect(group.className).toContain("min-h-12");
-    expect(d.queryByText(/Notifications/)).toBeNull();
     expect(d.queryByRole("button", { name: "Install app" })).toBeNull();
     const about = d.getByRole("link", { name: /About/ });
     expect(about).toHaveTextContent(`Brownie app ${APP_VERSION} · contract 1`);
     // Add a server comes first.
     const add = d.getByRole("link", { name: "Add a server" });
     expect(add.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Notifications is the row between them.
+    const notifications = d.getByRole("button", { name: "Notifications" });
+    expect(
+      add.compareDocumentPosition(notifications) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      notifications.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(notifications.className).toContain("min-h-12");
   });
 
   test("choosing Light there applies it", async () => {
@@ -154,5 +164,72 @@ describe("the app menu in the phone switcher's footer", () => {
     const prompt = offerInstall();
     await userEvent.setup().click(await d.findByRole("button", { name: "Install app" }));
     expect(prompt).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the Notifications item shows the device's state and opens the sheet", () => {
+  let undo: (() => void) | null = null;
+  afterEach(() => {
+    undo?.();
+    undo = null;
+  });
+  const IOS_SAFARI =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1";
+
+  async function shell() {
+    const mounted = await setupPushShell("/w/a.example/", [
+      { ...A, token: "tok-a" },
+      { ...B, token: "tok-b" },
+    ]);
+    undo = mounted.undo;
+    return mounted;
+  }
+
+  test("Off, then On once the device is on, and it opens the sheet", async () => {
+    const { value } = await shell();
+    const user = userEvent.setup();
+    expect(
+      within(await openAppMenu()).getByRole("menuitem", { name: "Notifications Off" }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("menuitem", { name: "Notifications Off" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Notifications" }));
+    expect(value().state.notificationsOpen).toBe(true);
+    await user.click(sheet.getByRole("switch", { name: "Notify on this device" }));
+    await waitFor(() => expect(value().state.device).toBe("on"));
+    await user.click(sheet.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(value().state.notificationsOpen).toBe(false));
+    expect(
+      within(await openAppMenu()).getByRole("menuitem", { name: "Notifications On" }),
+    ).toBeVisible();
+  });
+
+  test("Blocked when the browser says no", async () => {
+    const { browser } = await shell();
+    browser.state.permission = "denied";
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(async () =>
+      expect(
+        within(await openAppMenu()).getByRole("menuitem", { name: "Notifications Blocked" }),
+      ).toBeVisible(),
+    );
+  });
+
+  test("Install first on iOS in the browser", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IOS_SAFARI);
+    await shell();
+    expect(
+      within(await openAppMenu()).getByRole("menuitem", { name: "Notifications Install first" }),
+    ).toBeVisible();
+  });
+
+  test("on a phone the footer row shows the state and replaces the switcher with the sheet", async () => {
+    setPhone(true);
+    const { value } = await shell();
+    ready(A);
+    post(msg("open-switcher"), fromFrame(A));
+    const d = within(await screen.findByRole("dialog", { name: "Workspaces" }));
+    await userEvent.setup().click(d.getByRole("button", { name: "Notifications Off" }));
+    expect(await screen.findByRole("dialog", { name: "Notifications" })).toBeVisible();
+    expect(value().state.switcherOpen).toBe(false);
   });
 });

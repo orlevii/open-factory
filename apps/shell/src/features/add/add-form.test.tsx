@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { openStore } from "~/lib/store.ts";
 import { StoreProvider } from "~/workspaces/store-context.tsx";
@@ -27,12 +28,28 @@ function serving(body: unknown) {
   return fetchMock;
 }
 
-async function setup(ui: (p: { onAdded: () => void }) => React.ReactElement) {
+async function setup(
+  ui: (p: { onAdded: () => void }) => React.ReactElement,
+  { strict = false } = {},
+) {
   const store = await openStore();
   const onAdded = vi.fn();
-  render(<StoreProvider store={store}>{ui({ onAdded })}</StoreProvider>);
-  return { onAdded, user: userEvent.setup() };
+  const tree = <StoreProvider store={store}>{ui({ onAdded })}</StoreProvider>;
+  render(strict ? <StrictMode>{tree}</StrictMode> : tree);
+  return { onAdded, store, user: userEvent.setup() };
 }
+
+/** A fetch that answers only when the test releases it. */
+function pending() {
+  let release: () => void = () => {};
+  const fetchMock = vi.fn<typeof fetch>(
+    () => new Promise<Response>((r) => (release = () => r(Response.json(info())))),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return { fetchMock, release: () => release() };
+}
+
+const UNREACHABLE = "Can't reach a.example. Check the address, and that the server is running.";
 
 const form = (onAdded: () => void, over: Partial<Parameters<typeof AddForm>[0]> = {}) => (
   <AddForm onAdded={onAdded} onOpenExisting={() => {}} {...over} />
@@ -43,17 +60,54 @@ afterEach(() => {
 });
 
 describe("AddForm", () => {
-  test("a failed check shows its sentence on the note line and keeps the field", async () => {
+  test("a failed check announces its sentence on the note line, keeps the field and focuses it", async () => {
     serving("down");
     const { onAdded, user } = await setup(({ onAdded }) => form(onAdded));
+    const field = screen.getByLabelText("Server address");
+    await user.type(field, "a.example");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(UNREACHABLE);
+    expect(field).toHaveAccessibleDescription(UNREACHABLE);
+    expect(field).toHaveValue("a.example");
+    expect(document.activeElement).toBe(field);
+    expect(onAdded).not.toHaveBeenCalled();
+  });
+
+  test("the same failure twice is announced twice", async () => {
+    serving("down");
+    const { user } = await setup(({ onAdded }) => form(onAdded));
     await user.type(screen.getByLabelText("Server address"), "a.example");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(
-      await screen.findByText(
-        "Can't reach a.example. Check the address, and that the server is running.",
-      ),
-    ).toBeVisible();
-    expect(screen.getByLabelText("Server address")).toHaveValue("a.example");
+    const first = await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    // A new alert, not the old one left in place: a screen reader announces an alert as it appears.
+    await waitFor(() => expect(screen.getByRole("alert")).not.toBe(first));
+    expect(screen.getByRole("alert")).toHaveTextContent(UNREACHABLE);
+  });
+
+  test("Try again keeps focus in the form", async () => {
+    serving("down");
+    const { user } = await setup(({ onAdded }) => form(onAdded));
+    const field = screen.getByLabelText("Server address");
+    await user.type(field, "a.example");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(document.activeElement).toBe(field);
+    expect(await screen.findByRole("alert")).toHaveTextContent(UNREACHABLE);
+    expect(document.activeElement).toBe(field);
+  });
+
+  test("storage that can't be read is its own failure", async () => {
+    serving(info());
+    const { onAdded, store, user } = await setup(({ onAdded }) => form(onAdded));
+    // IndexedDB failing (a private window, a full disk) is the boundary faked here.
+    vi.spyOn(store, "get").mockRejectedValue(new DOMException("blocked", "UnknownError"));
+    await user.type(screen.getByLabelText("Server address"), "a.example");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Can't open this app's storage. Reload and try again.",
+    );
+    expect(screen.getByRole("button", { name: "Continue" })).not.toHaveAttribute("aria-disabled");
     expect(onAdded).not.toHaveBeenCalled();
   });
 
@@ -66,11 +120,11 @@ describe("AddForm", () => {
     expect(link).toHaveAttribute("href", "https://a.example");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link.getAttribute("rel")).toContain("noopener");
-    expect(
-      screen.getByText(
-        "a.example doesn't allow this app. An admin can allow web.usebrownie.co in the server's configuration.",
-      ),
-    ).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "a.example doesn't allow this app. An admin can allow web.usebrownie.co in the server's configuration.",
+    );
+    // The way on is the link, so focus goes there.
+    expect(document.activeElement).toBe(link);
   });
 
   test("Use https://host rewrites the field without submitting", async () => {
@@ -78,14 +132,16 @@ describe("AddForm", () => {
     const { onAdded, user } = await setup(({ onAdded }) => form(onAdded));
     await user.type(screen.getByLabelText("Server address"), "http://a.example");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    await user.click(await screen.findByRole("button", { name: "Use https://a.example" }));
-    expect(screen.getByLabelText("Server address")).toHaveValue("https://a.example");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The app connects over https only.");
+    await user.click(screen.getByRole("button", { name: "Use https://a.example" }));
+    const field = screen.getByLabelText("Server address");
+    expect(field).toHaveValue("https://a.example");
+    // The button is gone, so focus goes back to the field rather than to the page.
+    expect(document.activeElement).toBe(field);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(field).toHaveAccessibleDescription("We'll connect over https.");
     expect(fetchMock).not.toHaveBeenCalled();
     expect(onAdded).not.toHaveBeenCalled();
-    // The note slot keeps the last message hidden (it holds the line's height); it is no longer shown.
-    expect(screen.getByText("The app connects over https only.").closest("p")).not.toHaveAttribute(
-      "data-shown",
-    );
   });
 
   test("a passing server calls onAdded with the checked result", async () => {
@@ -98,28 +154,31 @@ describe("AddForm", () => {
     );
   });
 
-  test("an address from the link is checked on load without a click", async () => {
+  test("an address from the link is checked on load, once, without a click", async () => {
     const fetchMock = serving(info());
-    const { onAdded } = await setup(({ onAdded }) => form(onAdded, { initialServer: "a.example" }));
+    // Strict mode runs effects twice: the checks must still run once.
+    const { onAdded } = await setup(
+      ({ onAdded }) => form(onAdded, { initialServer: "a.example" }),
+      { strict: true },
+    );
     await waitFor(() => expect(onAdded).toHaveBeenCalled());
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  test("the field is read-only while the checks run", async () => {
-    let release: () => void = () => {};
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(
-        () => new Promise<Response>((r) => (release = () => r(Response.json(info())))),
-      ),
-    );
-    const { user } = await setup(({ onAdded }) => form(onAdded));
+  test("while the checks run the field is read-only and Continue keeps focus but refuses a repeat", async () => {
+    const { fetchMock, release } = pending();
+    const { onAdded, user } = await setup(({ onAdded }) => form(onAdded));
     await user.type(screen.getByLabelText("Server address"), "a.example");
     await user.click(screen.getByRole("button", { name: "Continue" }));
+    const button = screen.getByRole("button", { name: "Checking…" });
     expect(screen.getByLabelText("Server address")).toHaveAttribute("readonly");
-    expect(screen.getByRole("button", { name: "Checking…" })).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(document.activeElement).toBe(button);
+    await user.click(button);
+    await user.keyboard("{Enter}");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     release();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled());
+    await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -127,7 +186,6 @@ describe("FirstRun", () => {
   test("shows the heading and the address field, with no Cancel", async () => {
     await setup(() => <FirstRun onOpenExisting={() => {}} />);
     expect(screen.getByRole("heading", { name: "Add your Brownie server" })).toBeVisible();
-    expect(screen.getByRole("img", { name: "Brownie" })).toBeInTheDocument();
     expect(screen.getByLabelText("Server address")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });

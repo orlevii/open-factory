@@ -26,6 +26,10 @@ export const FIRST_RUN = {
   invite: "Got an invite? Open the link you were sent; it goes to your server's page.",
 } as const;
 
+/** IndexedDB couldn't be opened or read: on start-up, and in the add checks' "already added" step. */
+export const STORAGE_FAILED = "Can't open this app's storage. Reload and try again.";
+export const RELOAD = "Reload";
+
 /** Where "Set one up" goes. */
 export const SETUP_DOCS_URL = "https://usebrownie.co/docs";
 
@@ -96,5 +100,7 @@ export function failureView(f: {
       };
     case "exists":
       return { kind: "note", text: `${host} is already in your workspaces.`, openIt: true };
+    case "storage":
+      return { kind: "note", text: STORAGE_FAILED };
   }
 }

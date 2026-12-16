@@ -14,7 +14,8 @@ export type AddFailure =
   | "not-allowed"
   | "too-old"
   | "needs-newer-app"
-  | "exists";
+  | "exists"
+  | "storage";
 
 export type AddResult =
   | { ok: true; host: string; origin: string; info: Discovery; v: number }
@@ -59,6 +60,13 @@ export async function runAddChecks(input: string, deps: AddDeps): Promise<AddRes
   if (negotiated.kind === "needs-newer-app")
     return { ok: false, failure: "needs-newer-app", host, origin };
 
-  if (await deps.store.get(host)) return { ok: false, failure: "exists", host, origin };
+  let existing: unknown;
+  try {
+    existing = await deps.store.get(host);
+  } catch {
+    // IndexedDB refused (a private window, a full disk, a blocked upgrade): nothing here can fix that.
+    return { ok: false, failure: "storage", host, origin };
+  }
+  if (existing) return { ok: false, failure: "exists", host, origin };
   return { ok: true, host, origin, info, v: negotiated.v };
 }

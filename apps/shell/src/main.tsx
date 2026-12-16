@@ -1,14 +1,20 @@
+import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { openStore } from "./lib/store.ts";
+import { createShellRouter } from "./router.tsx";
+import { StoreProvider } from "./workspaces/store-context.tsx";
 import "./styles.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element missing");
-// A placeholder until the shell's routes land (the plan's later tasks).
+// The store is opened once; the router's context and the React context both carry this instance.
+const store = await openStore();
+const router = createShellRouter(store);
 createRoot(root).render(
   <StrictMode>
-    <main className="grid h-full place-items-center">
-      <h1 className="font-heading text-2xl">Brownie</h1>
-    </main>
+    <StoreProvider store={store}>
+      <RouterProvider router={router} />
+    </StoreProvider>
   </StrictMode>,
 );

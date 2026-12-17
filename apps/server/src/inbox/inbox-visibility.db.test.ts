@@ -8,7 +8,9 @@ import { testInbox } from "./testing.ts";
 
 /** T-21: the default Inbox list shows only what still needs the person (spec: Rules). */
 
-const NOW = new Date("2026-12-16T12:00:00Z");
+// The real time at load, not a fixed date: a form is overdue 24 hours after it was created by the database's own
+// clock (forms/form-view.ts), so the clock the inbox is given must agree with the database's.
+const NOW = new Date();
 const HOUR = 60 * 60 * 1000;
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -162,7 +164,7 @@ test("an open form request stays after it is read; hidden once answered, and onc
   await t.sql`update form_requests set state = 'answered', resolved_at = now() where id = ${f.id}`;
   expect(await ids()).not.toContain(f.item);
 
-  const late = await form(new Date(Date.now() - 25 * HOUR));
+  const late = await form(new Date(NOW.getTime() - 25 * HOUR));
   expect(await ids()).not.toContain(late.item);
 });
 
@@ -306,7 +308,7 @@ describe("the Show read view", () => {
     expect(await waiting(f.item)).toBe(true);
     expect(await waiting(l.item)).toBe(true);
 
-    const late = await form(new Date(Date.now() - 25 * HOUR));
+    const late = await form(new Date(NOW.getTime() - 25 * HOUR));
     expect(await waiting(late.item)).toBeUndefined();
 
     await insertAgent(t.sql, { id: "x7", handle: "gone7" });
@@ -364,7 +366,7 @@ describe("the Show read view", () => {
 
 describe("the badge and the notifier", () => {
   test("an unread request that resolved unseen is not in unreadCount", async () => {
-    const f = await form(new Date(Date.now() - 25 * HOUR));
+    const f = await form(new Date(NOW.getTime() - 25 * HOUR));
     const h = await handoff();
     await t.sql`update handoff_requests set resolved_at = now(), resolution = 'expired' where id = ${h.id}`;
     await insertAgent(t.sql, { id: "x8", handle: "gone8", archived: true });

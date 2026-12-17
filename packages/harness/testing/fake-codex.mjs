@@ -100,6 +100,31 @@ let nextServerId = 0;
 const threads = new Set(); // thread ids this process knows
 let active; // { threadId, turnId, run } while a turn runs
 const serverReplies = new Map(); // server request id -> resolver
+// #425: the scenario's `brownie` MCP server, by thread: a promise that resolves once it is ready.
+const mcpReady = new Map();
+const startMcp = (threadId) => {
+  if (!scenario.brownieMcp || mcpReady.has(threadId)) return;
+  const status = (s) =>
+    notify("mcpServer/startupStatus/updated", {
+      threadId,
+      name: "brownie",
+      environmentId: null,
+      status: s,
+      error: null,
+      failureReason: null,
+    });
+  status("starting");
+  mcpReady.set(
+    threadId,
+    new Promise((resolve) =>
+      setTimeout(() => {
+        log({ kind: "mcp_connected" });
+        status("ready");
+        resolve();
+      }, scenario.brownieMcp.connectAfterMs),
+    ),
+  );
+};
 
 const persisted = (id) => existsSync(`${threadsDir}/${id}`);
 // A thread is only on disk once its first turn was accepted (a rollout is written lazily).
@@ -312,6 +337,7 @@ function handle(msg) {
       threads.add(threadId);
       respond(id, startResult(threadId, params));
       notify("thread/started", { thread: startResult(threadId, params).thread });
+      startMcp(threadId);
       return;
     }
     case "thread/resume": {
@@ -320,6 +346,7 @@ function handle(msg) {
         return fail(id, -32600, `no rollout found for thread id ${threadId}`);
       }
       threads.add(threadId);
+      startMcp(threadId);
       notify("thread/status/changed", { threadId, status: { type: "idle" } });
       return respond(id, resumeResult(threadId));
     }
@@ -334,6 +361,7 @@ function handle(msg) {
       persist(threadId);
       respond(id, startResult(threadId, params));
       notify("thread/started", { thread: startResult(threadId, params).thread });
+      startMcp(threadId);
       return;
     }
     case "turn/start": {
@@ -388,6 +416,18 @@ function handle(msg) {
         return fail(id, -32600, `thread not found: ${params.threadId}`);
       respond(id, {});
       startTurn(params.threadId, scenario.onCompact);
+      return;
+    }
+    case "mcpServerStatus/list": {
+      // With a thread and a server name, Codex answers once that thread's connection is up (#425).
+      const ready = params.serverName === "brownie" && mcpReady.get(params.threadId);
+      if (!ready) return respond(id, { data: [], nextCursor: null });
+      void ready.then(() =>
+        respond(id, {
+          data: [{ name: "brownie", runtimeStatus: "connected", tools: {} }],
+          nextCursor: null,
+        }),
+      );
       return;
     }
     default:

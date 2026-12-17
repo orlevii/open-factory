@@ -99,6 +99,7 @@ let stdinClosed = false;
 let interrupt; // resolver for a running longTool
 const work = []; // queued user lines
 let busy = false;
+let mcpConnected = false;
 
 function emit(slice) {
   const lines = fixtureLines(slice.fixture).slice(slice.lines[0] - 1, slice.lines[1]);
@@ -183,6 +184,11 @@ async function main() {
     process.stdin.resume();
     return;
   }
+  if (scenario.brownieMcp)
+    setTimeout(() => {
+      mcpConnected = true;
+      log({ kind: "mcp_connected" });
+    }, scenario.brownieMcp.connectAfterMs);
   sessionId = resumeId ?? randomUUID();
   writeFileSync(`${stateDir}/${sessionId}`, "");
   const rl = createInterface({ input: process.stdin });
@@ -205,6 +211,21 @@ async function main() {
         },
       });
       interrupt?.();
+      return;
+    }
+    if (msg.type === "control_request" && msg.request?.subtype === "mcp_status") {
+      // #425: the scenario's `brownie` server, pending until it connects; no server by default.
+      const servers = scenario.brownieMcp
+        ? [{ name: "brownie", status: mcpConnected ? "connected" : "pending" }]
+        : [];
+      out({
+        type: "control_response",
+        response: {
+          subtype: "success",
+          request_id: msg.request_id,
+          response: { mcpServers: servers },
+        },
+      });
       return;
     }
     if (msg.type === "control_request" && msg.request?.subtype === "initialize") {

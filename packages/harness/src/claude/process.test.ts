@@ -5,7 +5,7 @@ import path from "node:path";
 import type { HarnessEvent } from "@brownie/shared";
 import { describe, expect, test, vi } from "vitest";
 import { createFakeClaude, FakeTransport } from "../../testing/index.ts";
-import { StderrTail } from "../process-support.ts";
+import { MCP_READY_TIMEOUT_MS, StderrTail } from "../process-support.ts";
 import { readFixture } from "../test-fixtures.ts";
 import { localTransport } from "../transport/local.ts";
 import { type AgentRuntimeSpec, type BrownieMessage, ProcessNotRunningError } from "../types.ts";
@@ -174,7 +174,12 @@ test("interrupt writes a control_request", async () => {
     .log()
     .filter((e) => e.kind === "stdin")
     .map((e) => (e.kind === "stdin" ? JSON.parse(e.line) : null));
-  expect(ctl.map((l) => l.request?.subtype ?? l.type)).toEqual(["initialize", "user", "interrupt"]);
+  expect(ctl.map((l) => l.request?.subtype ?? l.type)).toEqual([
+    "initialize",
+    "mcp_status",
+    "user",
+    "interrupt",
+  ]);
   await p.stop({ graceMs: 2000 });
 });
 
@@ -369,6 +374,24 @@ const initTrace = readFixture("u3/control-initialize-commands") as {
 const tick = () => new Promise((r) => setImmediate(r));
 const written = (t: FakeTransport) => t.writes.map((w) => JSON.parse(w));
 /** The spike's `initialize` answer, re-addressed to the request this process wrote. */
+/** An `mcp_status` answer listing `servers`, addressed to `requestId`. */
+const mcpAnswer = (requestId: string, servers: Record<string, unknown>[]) =>
+  JSON.stringify({
+    type: "control_response",
+    response: { subtype: "success", request_id: requestId, response: { mcpServers: servers } },
+  });
+const brownie = (status: string) => ({ name: "brownie", status });
+/** A transport whose peer answers every `mcp_status` with `servers` (the CLI's answer), and nothing else. */
+const mcpPeer = (servers: Record<string, unknown>[] | (() => Record<string, unknown>[])) => {
+  const t: FakeTransport = new FakeTransport({
+    onWrite: (line) => {
+      const w = JSON.parse(line);
+      if (w.request?.subtype === "mcp_status")
+        t.emitStdout(mcpAnswer(w.request_id, typeof servers === "function" ? servers() : servers));
+    },
+  });
+  return t;
+};
 const initAnswer = (requestId: string) => {
   const out = initTrace.find((l) => l.dir === "out" && l.type === "control_response");
   if (!out?.response) throw new Error("no control_response in the trace");
@@ -408,11 +431,15 @@ describe("commands", () => {
     expect(events.map((e) => e.type)).toEqual(["exited"]);
   });
 
-  test("a send before the list arrives is written at once", async () => {
-    const t = new FakeTransport();
+  test("a send before the list arrives doesn't wait for it", async () => {
+    const t = mcpPeer([]);
     const p = new ClaudeProcess(spec("c"), {}, t);
     await p.send([human("m1", "hi")]);
-    expect(written(t).map((w) => w.type)).toEqual(["control_request", "user"]);
+    expect(written(t).map((w) => w.request?.subtype ?? w.type)).toEqual([
+      "initialize",
+      "mcp_status",
+      "user",
+    ]);
     t.exitWith(0);
     await expect(p.commands()).resolves.toBeUndefined();
   });
@@ -502,7 +529,7 @@ describe("commands", () => {
   });
 
   test("raw() writes the raw text as one user line", async () => {
-    const t = new FakeTransport();
+    const t = mcpPeer([]);
     const p = new ClaudeProcess(spec("c"), {}, t);
     await p.raw("/code-review src/");
     expect(t.writes.at(-1)).toBe(
@@ -639,4 +666,146 @@ test("stream_event lines are not logged at debug", async () => {
   t.exitWith(0);
   await collectUntil(p.events, () => false, []);
   expect(debug).toEqual([init]);
+});
+
+describe("#425: a process's first input waits for the Brownie MCP server", () => {
+  const kinds = (t: FakeTransport) => written(t).map((w) => w.request?.subtype ?? w.type);
+
+  test("while it is pending nothing is written; once it connects the input goes", async () => {
+    let status = "pending";
+    const t = mcpPeer(() => [brownie(status)]);
+    const p = new ClaudeProcess(spec("c"), {}, t);
+    let sent = false;
+    const send = p.send([human("m1", "hi")]).then(() => {
+      sent = true;
+    });
+    await vi.waitFor(() =>
+      expect(kinds(t).filter((k) => k === "mcp_status").length).toBeGreaterThanOrEqual(2),
+    );
+    expect(kinds(t)).not.toContain("user");
+    expect(sent).toBe(false);
+    status = "connected";
+    await send;
+    expect(kinds(t).at(-1)).toBe("user");
+    expect(kinds(t).filter((k) => k === "user")).toHaveLength(1);
+  });
+
+  test("a failed server, no Brownie server, or a CLI that refuses mcp_status doesn't hold the input", async () => {
+    for (const servers of [[brownie("failed")], [{ name: "other", status: "pending" }]]) {
+      const t = mcpPeer(servers);
+      await new ClaudeProcess(spec("c"), {}, t).send([human("m1", "hi")]);
+      expect(kinds(t)).toEqual(["initialize", "mcp_status", "user"]);
+    }
+    const t: FakeTransport = new FakeTransport({
+      onWrite: (line) => {
+        const w = JSON.parse(line);
+        if (w.request?.subtype === "mcp_status")
+          t.emitStdout(
+            JSON.stringify({
+              type: "control_response",
+              response: { subtype: "error", request_id: w.request_id, error: "Unknown subtype" },
+            }),
+          );
+      },
+    });
+    await new ClaudeProcess(spec("c"), {}, t).send([human("m1", "hi")]);
+    expect(kinds(t)).toEqual(["initialize", "mcp_status", "user"]);
+  });
+
+  test("still pending after MCP_READY_TIMEOUT_MS: the input goes anyway and the wait is logged", async () => {
+    vi.useFakeTimers();
+    try {
+      const warns: string[] = [];
+      const t = mcpPeer([brownie("pending")]);
+      const p = new ClaudeProcess(spec("c"), {}, t, {
+        debug() {},
+        error() {},
+        warn: (_o, msg) => void warns.push(msg),
+      });
+      let sent = false;
+      void p.send([human("m1", "hi")]).then(() => {
+        sent = true;
+      });
+      await vi.advanceTimersByTimeAsync(MCP_READY_TIMEOUT_MS - 1);
+      expect(kinds(t)).not.toContain("user");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sent).toBe(true);
+      expect(kinds(t).at(-1)).toBe("user");
+      expect(warns).toContain(
+        "Brownie MCP server still not connected: sending the first input anyway",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("only the first input waits: later ones, raw lines and compactions follow it unchecked", async () => {
+    let status = "pending";
+    const t = mcpPeer(() => [brownie(status)]);
+    const p = new ClaudeProcess(spec("c"), {}, t);
+    const first = p.send([human("m1", "one")]);
+    const second = p.raw("/context");
+    const third = p.control("compact");
+    await vi.waitFor(() => expect(kinds(t)).toContain("mcp_status"));
+    // An interrupt is a control request, never held.
+    await p.control("interrupt");
+    expect(kinds(t)).not.toContain("user");
+    status = "connected";
+    await Promise.all([first, second, third]);
+    await p.send([human("m2", "two")]);
+    const users = written(t)
+      .filter((w) => w.type === "user")
+      .map((w) => (typeof w.message.content === "string" ? w.message.content : ""));
+    expect(users.slice(1)).toEqual(["/context", "/compact", expect.stringContaining("two")]);
+    expect(users[0]).toContain("one");
+    expect(kinds(t).filter((k) => k === "mcp_status").length).toBeGreaterThanOrEqual(1);
+    const lastCheck = kinds(t).lastIndexOf("mcp_status");
+    expect(kinds(t).indexOf("user")).toBeGreaterThan(lastCheck);
+  });
+
+  test("an exit during the wait rejects the input at once", async () => {
+    const t = mcpPeer([brownie("pending")]);
+    const p = new ClaudeProcess(spec("c"), {}, t);
+    const send = p.send([human("m1", "hi")]);
+    await vi.waitFor(() => expect(kinds(t)).toContain("mcp_status"));
+    t.exitWith(1);
+    await expect(send).rejects.toBeInstanceOf(ProcessNotRunningError);
+    expect(kinds(t)).not.toContain("user");
+  });
+
+  test("a failed resume (which answers no control request) doesn't hold the input", async () => {
+    const fake = createFakeClaude({ scenario: "reply" });
+    const p = createClaudeDriver({ transports: { local: localTransport } }).start(spec(fake.bin), {
+      resumeSessionId: "00000000-0000-4000-8000-000000000000",
+    });
+    const errored = collectUntil(p.events, (e) => e.type === "error", []);
+    const t0 = Date.now();
+    await errored;
+    await p.send([human("m1", "hi")]);
+    expect(Date.now() - t0).toBeLessThan(MCP_READY_TIMEOUT_MS / 2);
+    await p.stop({ graceMs: 2000 });
+  });
+
+  test("with the fake CLI: the first user line reaches stdin only after the server connected", async () => {
+    const fake = createFakeClaude({
+      scenario: {
+        onUser: [{ emit: { fixture: "rate-limit-event-allowed", lines: [1, 5] } }],
+        brownieMcp: { connectAfterMs: 400 },
+      },
+    });
+    const p = createClaudeDriver({ transports: { local: localTransport } }).start(
+      spec(fake.bin),
+      {},
+    );
+    await p.send([human("m1", "hi")]);
+    await collectUntil(p.events, (e) => e.type === "turn_end", []);
+    const log = fake.log();
+    const connected = log.findIndex((e) => e.kind === "mcp_connected");
+    const firstUser = log.findIndex(
+      (e) => e.kind === "stdin" && JSON.parse(e.line).type === "user",
+    );
+    expect(connected).toBeGreaterThan(-1);
+    expect(firstUser).toBeGreaterThan(connected);
+    await p.stop({ graceMs: 2000 });
+  });
 });

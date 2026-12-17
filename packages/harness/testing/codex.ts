@@ -40,12 +40,16 @@ export interface FakeCodexScenario {
   };
   /** The `data` of `model/list`. */
   models?: unknown[];
+  /** #425: a `brownie` MCP server on every thread, `ready` `connectAfterMs` after the thread starts (logged as
+   *  `mcp_connected`); `mcpServerStatus/list` for it answers then. None by default: the list is empty. */
+  brownieMcp?: { connectAfterMs: number };
 }
 export type FakeCodexLogEntry =
   | { kind: "start"; argv: string[]; env: Record<string, string> }
   | { kind: "rpc"; method: string; params: unknown }
   /** The client's answer to a server request. */
   | { kind: "response"; id: string | number; result?: unknown; error?: unknown }
+  | { kind: "mcp_connected" }
   | { kind: "exit"; code: number };
 
 export interface FakeCodex {

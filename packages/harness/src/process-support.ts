@@ -7,6 +7,14 @@ export interface DriverLog {
 }
 export const silent: DriverLog = { debug() {}, warn() {}, error() {} };
 
+/** #425: how long a process's first input waits for the Brownie MCP server to connect before it is sent anyway. */
+export const MCP_READY_TIMEOUT_MS = 10_000;
+/** The Brownie MCP server's name in every agent's MCP config (reserved: a profile can't use it). */
+export const BROWNIE_MCP_SERVER = "brownie";
+/** What a process logs when that wait runs out. */
+export const MCP_NOT_READY_MSG =
+  "Brownie MCP server still not connected: sending the first input anyway";
+
 const STDERR_LINES = 50;
 const STDERR_BYTES = 8 * 1024;
 

@@ -20,10 +20,14 @@ export interface FakeScenario {
   onInterrupt?: FakeStep[];
   /** What `initialize` answers with (U3 §13.3); none by default. */
   commands?: { name: string; description: string; argumentHint: string; builtin?: boolean }[];
+  /** #425: `mcp_status` lists a `brownie` server, `pending` until `connectAfterMs` after start, then `connected`
+   *  (logged as `mcp_connected`). None by default: `mcp_status` lists no server. */
+  brownieMcp?: { connectAfterMs: number };
 }
 export type FakeLogEntry =
   | { kind: "start"; argv: string[]; env: Record<string, string>; pid: number }
   | { kind: "stdin"; line: string }
+  | { kind: "mcp_connected" }
   | { kind: "exit"; code: number };
 
 export interface FakeClaude {

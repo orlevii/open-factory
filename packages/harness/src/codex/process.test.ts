@@ -6,7 +6,7 @@ import type { HarnessEvent } from "@brownie/shared";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { createFakeCodex, FakeTransport } from "../../testing/index.ts";
 import { renderEnvelopes } from "../envelope.ts";
-import type { DriverLog } from "../process-support.ts";
+import { type DriverLog, MCP_NOT_READY_MSG, MCP_READY_TIMEOUT_MS } from "../process-support.ts";
 import { localTransport } from "../transport/local.ts";
 import {
   type AgentRuntimeSpec,
@@ -129,6 +129,8 @@ class Server {
     "turn/steer": (p) => ({ result: { turnId: p.expectedTurnId } }),
     "turn/interrupt": () => ({ result: {} }),
     "thread/compact/start": () => ({ result: {} }),
+    // #425: no Brownie server configured, as most of these tests have it.
+    "mcpServerStatus/list": () => ({ result: { data: [], nextCursor: null } }),
   };
 
   private heard(line: string) {
@@ -769,4 +771,95 @@ test("the real fake app-server over the local transport: a reply turn end to end
   expect(start?.kind === "start" && start.argv).toEqual([...CODEX_APP_SERVER_ARGS]);
   const info = await p.stop({ graceMs: 2000 });
   expect(info.code).toBe(0);
+});
+
+test("#425: the first turn/start waits for the thread's Brownie MCP server; later inputs don't ask again", async () => {
+  const server = new Server({ "mcpServerStatus/list": () => undefined });
+  server.turnIds = [SUB_TURN];
+  const { p } = start(server);
+  let sent = false;
+  const first = p.send([human("m1", "hi")]).then(() => {
+    sent = true;
+  });
+  await until(() => server.requested("mcpServerStatus/list").length === 1);
+  const [ask] = server.requested("mcpServerStatus/list");
+  // With the thread and the server's name, Codex answers once that connection is up (or failed).
+  expect(ask?.params).toEqual({ threadId: OWN, serverName: "brownie", detail: "toolsAndAuthOnly" });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(server.requested("turn/start")).toHaveLength(0);
+  expect(sent).toBe(false);
+  server.reply(ask as Request, {
+    result: { data: [{ name: "brownie", runtimeStatus: "connected" }], nextCursor: null },
+  });
+  await first;
+  expect(server.requested("turn/start")).toHaveLength(1);
+  await p.send([human("m2", "more")]);
+  expect(server.requested("mcpServerStatus/list")).toHaveLength(1);
+});
+
+test("#425: an exit during the wait rejects the first input at once", async () => {
+  const server = new Server({ "mcpServerStatus/list": () => undefined });
+  const { p } = start(server);
+  const send = p.send([human("m1", "hi")]);
+  await until(() => server.requested("mcpServerStatus/list").length === 1);
+  server.t.exitWith(1);
+  await expect(send).rejects.toBeInstanceOf(ProcessNotRunningError);
+  expect(server.requested("turn/start")).toHaveLength(0);
+});
+
+test("#425: an app-server that refuses mcpServerStatus/list doesn't hold the first turn", async () => {
+  const server = new Server({
+    "mcpServerStatus/list": () => ({ error: { code: -32601, message: "Method not found" } }),
+  });
+  const { p } = start(server);
+  await p.send([human("m1", "hi")]);
+  expect(server.requested("turn/start")).toHaveLength(1);
+});
+
+test("#425: no answer within MCP_READY_TIMEOUT_MS: the first turn starts anyway and the wait is logged", async () => {
+  vi.useFakeTimers();
+  try {
+    const server = new Server({ "mcpServerStatus/list": () => undefined });
+    const { p, log } = start(server);
+    let sent = false;
+    void p.send([human("m1", "hi")]).then(() => {
+      sent = true;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.requested("mcpServerStatus/list")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(MCP_READY_TIMEOUT_MS - 1);
+    expect(server.requested("turn/start")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(server.requested("turn/start")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toBe(true);
+    expect(log.warns.map((w) => w[1])).toContain(MCP_NOT_READY_MSG);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("#425: with the fake app-server, the first turn/start goes only after the Brownie server is ready", async () => {
+  const fake = createFakeCodex({
+    scenario: {
+      onTurn: [{ emit: { fixture: "main", lines: [177, 178] } }],
+      brownieMcp: { connectAfterMs: 400 },
+    },
+  });
+  onTestFinished(fake.cleanup);
+  const cwd = mkdtempSync(path.join(tmpdir(), "codex-agent-"));
+  const p = createCodexDriver({
+    log: quiet(),
+    transports: { docker: localTransport, local: localTransport },
+  }).start(
+    spec({ bin: fake.bin, runtime: "local", cwd, env: { PATH: process.env.PATH ?? "" } }),
+    {},
+  );
+  await p.send([human("m1", "hi")]);
+  const log = fake.log();
+  const connected = log.findIndex((e) => e.kind === "mcp_connected");
+  const turnStart = log.findIndex((e) => e.kind === "rpc" && e.method === "turn/start");
+  expect(connected).toBeGreaterThan(-1);
+  expect(turnStart).toBeGreaterThan(connected);
+  await p.stop({ graceMs: 2000 });
 });

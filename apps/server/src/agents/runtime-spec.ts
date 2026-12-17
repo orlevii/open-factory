@@ -22,9 +22,6 @@ export function buildAgentEnv(
   extra: {
     /** The env the harness's `prepareWorkspace` named (Claude Code: its config dir, no self-update). */
     harnessEnv: Record<string, string>;
-    /** Its handle at this start (the git author name) and its ref (the git email). */
-    handle: string;
-    ref: string;
     /** What the adapter turns the credential into: env variables to set and names to unset. */
     credential: CredentialDelivery;
     /**
@@ -61,8 +58,6 @@ export function buildAgentEnv(
   Object.assign(env, extra.harnessEnv);
   for (const k of extra.credential.unset ?? []) delete env[k]; // exactly one credential var
   Object.assign(env, extra.credential.env);
-  env.GIT_AUTHOR_NAME = env.GIT_COMMITTER_NAME = extra.handle;
-  env.GIT_AUTHOR_EMAIL = env.GIT_COMMITTER_EMAIL = `${extra.ref}@brownie.local`;
   env.BROWNIE_URL = extra.listenerUrl;
   // A container's PATH is the image's, where /opt/brownie/bin/bwn is already first.
   if (runtime === "local" && extra.hostBinDir)

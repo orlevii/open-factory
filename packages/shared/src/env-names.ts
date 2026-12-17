@@ -24,10 +24,6 @@ export const BROWNIE_ENV_NAMES: readonly string[] = [
   "CODEX_HOME",
   "CLAUDE_CODE_OAUTH_TOKEN",
   "ANTHROPIC_API_KEY",
-  "GIT_AUTHOR_NAME",
-  "GIT_AUTHOR_EMAIL",
-  "GIT_COMMITTER_NAME",
-  "GIT_COMMITTER_EMAIL",
   "DISABLE_AUTOUPDATER",
   "DISABLE_UPDATES",
   // The built-in browser's connection (an agent's own, set at start): no config file sets them.

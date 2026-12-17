@@ -54,7 +54,7 @@ export interface PrepareInput {
    * The owner's start passes its own (`.claude-config`, `.codex-home`); a session passes its session folder's.
    */
   processDir: string;
-  /** The agent's handle at this start (the system prompt and the git identity name it). */
+  /** The agent's handle at this start (the system prompt names it). */
   handle: string;
   /** The agent as CLAUDE.md names it: a mention with its current handle. */
   self: Mentioned;

@@ -514,7 +514,7 @@ test("kit projects stay with the spawner: kit design lists acme-web; the CTO hol
   expect(out.note).toBe("Not passed on, because you don't hold them: projects acme-web.");
   const childRow = await agentRowOf(h.app, out.handle);
   if (!childRow) throw new Error("no child row");
-  expect(child.spec.env.GIT_AUTHOR_NAME).toBe(out.handle);
+  expect(child.spec.ref).toBe(childRow.ref);
   // The child's workdir links the projects it was granted: the spawner's only.
   expect(readdirSync(path.join(agentWorkdir(h.brownieHome, childRow.ref), "projects"))).toEqual([
     "acme-api",

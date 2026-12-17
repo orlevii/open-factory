@@ -14,7 +14,6 @@ describe("env names (spec §7.4)", () => {
       "CODEX_HOME",
       "CLAUDE_CODE_OAUTH_TOKEN",
       "ANTHROPIC_API_KEY",
-      "GIT_AUTHOR_NAME",
       "DISABLE_AUTOUPDATER",
       "BROWNIE_URL",
       "PATH",
@@ -29,7 +28,17 @@ describe("env names (spec §7.4)", () => {
       "A-B",
     ])
       expect(isReservedEnvName(n), n).toBe(true);
-    for (const n of ["GH_TOKEN", "LOG_LEVEL", "HTTPS_PROXY", "CLAUDE_CODE_MAX_OUTPUT_TOKENS"])
+    for (const n of [
+      "GH_TOKEN",
+      "LOG_LEVEL",
+      "HTTPS_PROXY",
+      "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
+      // Brownie sets no git identity: an agent's env may name its own.
+      "GIT_AUTHOR_NAME",
+      "GIT_AUTHOR_EMAIL",
+      "GIT_COMMITTER_NAME",
+      "GIT_COMMITTER_EMAIL",
+    ])
       expect(isReservedEnvName(n), n).toBe(false);
   });
 
@@ -62,7 +71,7 @@ describe("env names (spec §7.4)", () => {
   });
 
   test("Brownie's names and the syntax live here; the secret-name rule is gone", async () => {
-    expect(isBrownieEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
+    expect(isBrownieEnvName("DISABLE_AUTOUPDATER")).toBe(true);
     expect(isBrownieEnvName("GH_TOKEN")).toBe(false);
     expect(ENV_NAME.test("A_1")).toBe(true);
     expect("isReservedSecretName" in (await import("./env-names.ts"))).toBe(false);
@@ -82,8 +91,6 @@ describe("env names (spec §7.4)", () => {
       "CLAUDE_CONFIG_DIR",
       "CLAUDE_CODE_OAUTH_TOKEN",
       "ANTHROPIC_API_KEY",
-      "GIT_AUTHOR_NAME",
-      "GIT_COMMITTER_EMAIL",
     ])
       expect(isReservedEnvName(n), n).toBe(true);
   });

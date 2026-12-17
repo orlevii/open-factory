@@ -21,7 +21,6 @@ describe("config-base", () => {
     expect(isBrownieEnvName("CLAUDE_CONFIG_DIR")).toBe(true);
     expect(isBrownieEnvName("BROWNIE_URL")).toBe(true);
     expect(isBrownieEnvName("GH_TOKEN")).toBe(false);
-    expect(isBrownieEnvName("GIT_COMMITTER_EMAIL")).toBe(true);
   });
   describe("strict", () => {
     const s = strict({ a: z.string().optional() });

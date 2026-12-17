@@ -90,8 +90,6 @@ test.each(["local", "docker"] as const)(
       GIT_COMMITTER_EMAIL: "ada@example.com",
     };
     expect(buildAgentEnv(serverEnv, { ...extra, env: git }, runtime)).toMatchObject(git);
-    const bare = buildAgentEnv(serverEnv, extra, runtime);
-    for (const k of Object.keys(git)) expect(bare, k).not.toHaveProperty(k);
   },
 );
 

@@ -22,18 +22,16 @@ export type Write =
 
 /**
  * The handle a start's instruction file (CLAUDE.md or AGENTS.md in its config dir) gives the agent: its own mention,
- * `<@ref|handle>`. Read when the process starts, since the next start rewrites the file. A Docker start's dir is a
- * container path, read through its mount.
+ * `<@ref|handle>`. Read when the process starts, since the next start rewrites the file. A Docker workdir is mounted
+ * at its host path, so the dir reads the same on both runtimes.
  */
 function handleAtStart(spec: AgentRuntimeSpec): string | undefined {
   const dir = spec.env.CLAUDE_CONFIG_DIR ?? spec.env.CODEX_HOME;
   if (!dir) return undefined;
-  const mount = spec.mounts.find((m) => dir === m.target || dir.startsWith(`${m.target}/`));
-  const hostDir = mount ? path.join(mount.source, path.relative(mount.target, dir)) : dir;
   for (const file of ["CLAUDE.md", "AGENTS.md"]) {
     let text: string;
     try {
-      text = readFileSync(path.join(hostDir, file), "utf8");
+      text = readFileSync(path.join(dir, file), "utf8");
     } catch {
       continue;
     }

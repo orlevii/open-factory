@@ -22,13 +22,11 @@ const serverEnv = {
   RANDOM_NEW_VAR: "x",
 };
 
-test("env is the allowlist plus config dir, credential, yaml env and git identity, nothing else", () => {
+test("env is the allowlist plus config dir, credential and yaml env, nothing else", () => {
   const env = buildAgentEnv(
     serverEnv,
     {
       harnessEnv: { CLAUDE_CONFIG_DIR: "/w/.claude-config", DISABLE_AUTOUPDATER: "1" },
-      handle: "lead",
-      ref: "p3dh8vcn",
       credential: cred("oauth_token", "agent-token"),
       env: { LOG_LEVEL: "debug" },
       agentToken: "t",
@@ -48,10 +46,6 @@ test("env is the allowlist plus config dir, credential, yaml env and git identit
     DISABLE_AUTOUPDATER: "1",
     CLAUDE_CODE_OAUTH_TOKEN: "agent-token",
     LOG_LEVEL: "debug",
-    GIT_AUTHOR_NAME: "lead",
-    GIT_COMMITTER_NAME: "lead",
-    GIT_AUTHOR_EMAIL: "p3dh8vcn@brownie.local",
-    GIT_COMMITTER_EMAIL: "p3dh8vcn@brownie.local",
     BROWNIE_AGENT_TOKEN: "t",
     BROWNIE_URL: "http://127.0.0.1:3001",
   });
@@ -61,7 +55,6 @@ test.each([
   ["PATH", "/usr/bin"],
   ["CLAUDE_CODE_OAUTH_TOKEN", "brownie-token"],
   ["CLAUDE_CONFIG_DIR", "/c"],
-  ["GIT_AUTHOR_NAME", "a1"],
   ["BROWNIE_AGENT_TOKEN", "t"],
   ["DISABLE_AUTOUPDATER", "1"],
   // a yaml env named like the other credential var is not a way to set two credentials
@@ -73,8 +66,6 @@ test.each([
       serverEnv,
       {
         harnessEnv: { CLAUDE_CONFIG_DIR: "/c", DISABLE_AUTOUPDATER: "1" },
-        handle: "a1",
-        ref: "p3dh8vcn",
         credential: cred("oauth_token", "brownie-token"),
         agentToken: "t",
         listenerUrl: "http://127.0.0.1:3001",
@@ -89,6 +80,19 @@ test.each([
   }
 });
 
+test.each(["local", "docker"] as const)(
+  "%s: Brownie sets no git identity, so a yaml env's own reaches the agent",
+  (runtime) => {
+    const git = {
+      GIT_AUTHOR_NAME: "Ada",
+      GIT_AUTHOR_EMAIL: "ada@example.com",
+      GIT_COMMITTER_NAME: "Ada",
+      GIT_COMMITTER_EMAIL: "ada@example.com",
+    };
+    expect(buildAgentEnv(serverEnv, { ...extra, env: git }, runtime)).toMatchObject(git);
+  },
+);
+
 test("a yaml env literal with a name Brownie doesn't own is passed through", () => {
   const env = buildAgentEnv(serverEnv, { ...extra, env: { LOG_LEVEL: "debug" } }, "local");
   expect(env.LOG_LEVEL).toBe("debug");
@@ -99,8 +103,6 @@ test("api_key credentials set ANTHROPIC_API_KEY and never the OAuth var", () => 
     serverEnv,
     {
       harnessEnv: { CLAUDE_CONFIG_DIR: "/c", DISABLE_AUTOUPDATER: "1" },
-      handle: "a1",
-      ref: "p3dh8vcn",
       credential: cred("api_key", "k"),
       env: {},
       agentToken: "t",
@@ -120,8 +122,6 @@ test("the server's own ANTHROPIC_*/CLAUDE_* never leak; exactly one credential v
       serverEnv,
       {
         harnessEnv: { CLAUDE_CONFIG_DIR: "/c", DISABLE_AUTOUPDATER: "1" },
-        handle: "a1",
-        ref: "p3dh8vcn",
         credential: cred(kind, "agent"),
         env: {},
         agentToken: "t",
@@ -143,8 +143,6 @@ test("two agents with different credentials get their own values", () => {
     {},
     {
       harnessEnv: { CLAUDE_CONFIG_DIR: "/a", DISABLE_AUTOUPDATER: "1" },
-      handle: "aa",
-      ref: "p3dh8vcn",
       credential: cred("oauth_token", "A"),
       env: {},
       agentToken: "t",
@@ -156,8 +154,6 @@ test("two agents with different credentials get their own values", () => {
     {},
     {
       harnessEnv: { CLAUDE_CONFIG_DIR: "/b", DISABLE_AUTOUPDATER: "1" },
-      handle: "bb",
-      ref: "p3dh8vcn",
       credential: cred("oauth_token", "B"),
       env: {},
       agentToken: "t",
@@ -170,8 +166,6 @@ test("two agents with different credentials get their own values", () => {
 
 const extra = {
   harnessEnv: { CLAUDE_CONFIG_DIR: "/w/.claude-config", DISABLE_AUTOUPDATER: "1" },
-  handle: "lead",
-  ref: "p3dh8vcn",
   credential: cred("oauth_token", "agent-token"),
   env: {},
   agentToken: "t",
@@ -216,10 +210,6 @@ test("docker: no host PATH/HOME/USER/SHELL; BROWNIE_URL set", () => {
       "CLAUDE_CODE_OAUTH_TOKEN",
       "CLAUDE_CONFIG_DIR",
       "DISABLE_AUTOUPDATER",
-      "GIT_AUTHOR_EMAIL",
-      "GIT_AUTHOR_NAME",
-      "GIT_COMMITTER_EMAIL",
-      "GIT_COMMITTER_NAME",
       "BROWNIE_AGENT_TOKEN",
       "BROWNIE_URL",
     ].sort(),
@@ -332,8 +322,6 @@ test.each([
     serverEnv,
     {
       harnessEnv: { CLAUDE_CONFIG_DIR: "/w/.claude-config", DISABLE_AUTOUPDATER: "1" },
-      handle: "lead",
-      ref: "p3dh8vcn",
       credential: cred(kind, "v"),
       env: { LOG_LEVEL: "debug" },
       agentToken: "t",
@@ -341,7 +329,7 @@ test.each([
     },
     runtime,
   );
-  for (const k of ["CLAUDE_CONFIG_DIR", "GIT_AUTHOR_NAME", "BROWNIE_AGENT_TOKEN"])
+  for (const k of ["CLAUDE_CONFIG_DIR", "BROWNIE_AGENT_TOKEN"])
     expect(isBrownieEnvName(k), k).toBe(true);
   for (const k of Object.keys(env).filter((k) => k !== "LOG_LEVEL" && !(k in serverEnv)))
     expect(isBrownieEnvName(k), k).toBe(true);
@@ -352,8 +340,6 @@ test("a credential delivery's files never reach the env: the workspace prepare m
     serverEnv,
     {
       harnessEnv: {},
-      handle: "lead",
-      ref: "p3dh8vcn",
       credential: {
         env: {},
         files: [
@@ -371,8 +357,6 @@ test("a credential delivery's files never reach the env: the workspace prepare m
 
 const browserExtra = {
   harnessEnv: {},
-  handle: "lead",
-  ref: "p3dh8vcn",
   credential: cred("oauth_token", "agent-token"),
   env: {},
   agentToken: "tok-9",

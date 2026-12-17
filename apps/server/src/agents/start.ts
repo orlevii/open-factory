@@ -542,8 +542,6 @@ export function createPrepareStart(d: {
           serverEnv,
           {
             harnessEnv: prepared.env,
-            handle: self.handle,
-            ref,
             credential,
             env: literals,
             listenerUrl: docker ? d.config.agentUrl : `http://127.0.0.1:${d.config.agentPort}`,

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createFakeClaude } from "@brownie/harness/testing";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -48,6 +49,10 @@ test("an agent renamed between two starts keeps its workdir and resumes its sess
   ).json().events as { event: { type: string; sessionId?: string } }[];
   const sessionId = events.find((e) => e.event.type === "session_started")?.event.sessionId;
   expect(sessionId).toBeTruthy();
+  const workdir = path.join(t.brownieHome, "agents", ref, "workspace");
+  // What the instructions call the agent: its handle at this start, with the ref that survives a rename.
+  const named = () => readFileSync(path.join(workdir, ".claude-config", "CLAUDE.md"), "utf8");
+  expect(named()).toContain(`You are <@${ref}|dev>`);
 
   // A rename changes the principal's handle only; the ref names the agent, so the next message still reaches it.
   await t.sql`update principals set handle = 'dev-renamed' where id = ${agent.id}`;
@@ -66,16 +71,9 @@ test("an agent renamed between two starts keeps its workdir and resumes its sess
   await until(() => sessionStarts().length === 2);
 
   const [first, second] = sessionStarts();
-  const workdir = path.join(t.brownieHome, "agents", ref, "workspace");
   expect(first?.env.CLAUDE_CONFIG_DIR).toBe(path.join(workdir, ".claude-config"));
   // The same folder, so the cwd-derived session path is the one that holds the session.
   expect(second?.env.CLAUDE_CONFIG_DIR).toBe(first?.env.CLAUDE_CONFIG_DIR);
   expect(second?.argv).toEqual(expect.arrayContaining(["--resume", sessionId as string]));
-  // The git identity: the handle at start, and an email that survives a rename.
-  expect(first?.env.GIT_AUTHOR_NAME).toBe("dev");
-  expect(second?.env.GIT_AUTHOR_NAME).toBe("dev-renamed");
-  expect([first?.env.GIT_AUTHOR_EMAIL, second?.env.GIT_AUTHOR_EMAIL]).toEqual([
-    `${ref}@brownie.local`,
-    `${ref}@brownie.local`,
-  ]);
+  expect(named()).toContain(`You are <@${ref}|dev-renamed>`);
 });

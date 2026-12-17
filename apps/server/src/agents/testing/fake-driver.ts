@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   type AgentRuntimeSpec,
   AsyncQueue,
@@ -18,6 +20,27 @@ export type Write =
   | { kind: "control"; cmd: string; arg?: string }
   | { kind: "raw"; text: string };
 
+/**
+ * The handle a start's instruction file (CLAUDE.md or AGENTS.md in its config dir) gives the agent: its own mention,
+ * `<@ref|handle>`. Read when the process starts, since the next start rewrites the file. A Docker workdir is mounted
+ * at its host path, so the dir reads the same on both runtimes.
+ */
+function handleAtStart(spec: AgentRuntimeSpec): string | undefined {
+  const dir = spec.env.CLAUDE_CONFIG_DIR ?? spec.env.CODEX_HOME;
+  if (!dir) return undefined;
+  for (const file of ["CLAUDE.md", "AGENTS.md"]) {
+    let text: string;
+    try {
+      text = readFileSync(path.join(dir, file), "utf8");
+    } catch {
+      continue;
+    }
+    const self = text.match(new RegExp(`<@${spec.ref}\\|([^>]+)>`));
+    if (self) return self[1];
+  }
+  return undefined;
+}
+
 export class FakeProcess implements HarnessProcess {
   readonly events = new AsyncQueue<HarnessEvent>();
   /** Optional on HarnessProcess (U3 §11.1); tests push partial-message events with `emitLive`. */
@@ -30,10 +53,14 @@ export class FakeProcess implements HarnessProcess {
     return this.done;
   }
   readonly pid = 4242;
+  /** The handle its instructions gave it at this start (see `handleAtStart`); undefined without them. */
+  readonly handle: string | undefined;
   constructor(
     readonly spec: AgentRuntimeSpec,
     readonly opts: HarnessStartOptions,
-  ) {}
+  ) {
+    this.handle = handleAtStart(spec);
+  }
 
   get sent() {
     return this.writes
@@ -166,9 +193,9 @@ export class FakeDriver implements HarnessDriver {
     this.starts.push(p);
     return p;
   }
-  /** The processes started for the agent with this handle (its git author name at that start). */
+  /** The processes started for the agent with this handle (as its instructions named it at that start). */
   startsOf(handle: string): FakeProcess[] {
-    return this.starts.filter((p) => p.spec.env.GIT_AUTHOR_NAME === handle);
+    return this.starts.filter((p) => p.handle === handle);
   }
   get last(): FakeProcess {
     const p = this.starts.at(-1);

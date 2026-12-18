@@ -32,7 +32,15 @@ async function closeStale(): Promise<void> {
     if (typeof key !== "string" || key === "" || key === "test") continue;
     if (live.get(key) === n.tag) continue;
     n.close();
-    if (typeof newestId === "string" && newestId && n.tag) closed.push([n.tag, newestId]);
+    // Within the route's limits, so one odd notification never fails the whole report.
+    if (
+      typeof newestId === "string" &&
+      newestId &&
+      newestId.length <= 128 &&
+      n.tag &&
+      n.tag.length <= 512
+    )
+      closed.push([n.tag, newestId]);
   }
   if (closed.length === 0) return;
   const sub = await reg.pushManager.getSubscription();

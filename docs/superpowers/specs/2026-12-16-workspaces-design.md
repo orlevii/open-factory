@@ -144,7 +144,7 @@ All JSON. Errors use the server's normal `{ error: { code, message } }`. "Bearer
 | `DELETE /api/push/subscriptions/:id` | bearer | none | 204 |
 | `POST /api/push/test` | bearer | today's body | today's |
 | `POST /api/push/dismissable` | bearer | today's body (the dismiss report the worker sends) | today's |
-| `POST /api/push/closed` | bearer | `{ endpoint, tags: [tag, newestId][] }` (the worker's report that a notification was tapped or swiped away) | 204 |
+| `POST /api/push/closed` | bearer | `{ endpoint, tags: [tag, newestId][] }` (a notification tapped or swiped away, reported by the worker; or closed by the server's own page) | 204 |
 | `POST /api/inbox/:id/read` | bearer | none | today's |
 
 - `GET /api/shell`: `origin` is the server's `publicOrigin`, so the shell can confirm it reached what it asked for. `iconUrl`/`maskableIconUrl` are absolute hash URLs, or `null` for the default (the shell draws the Brownie mark). `allowed` is `isClientOrigin(request Origin)`, false when there's no Origin. `apps.origins` is `clientOrigins` (public: the Settings read-only group and the invite link use it). Everything here is public anyway (the name and icon are in the manifest, the VAPID key is public) (**P**, A16).

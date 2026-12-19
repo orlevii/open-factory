@@ -1,0 +1,120 @@
+import { mkdir } from "node:fs/promises";
+import os from "node:os";
+import type { AgentRuntimeSpec, Transport } from "@brownie/harness";
+import type { HarnessId } from "@brownie/shared";
+import type { EventStore } from "../../agents/event-store.ts";
+import { workspaceOwner } from "../../agents/workspace-owner.ts";
+import type { AgentRecord } from "../../principals/principal-store.ts";
+import { SYSTEM } from "../../principals/viewer.ts";
+import { ProcessJournal } from "../../runtime/local/journal.ts";
+import { agentWorkdir } from "../../workspace/paths.ts";
+import type {
+  IsolationCapabilities,
+  ProbeResult,
+  RunnerCheck,
+  RunnerConnection,
+  RunnerIsolation,
+  StopResult,
+  Workload,
+  WorkloadInfo,
+  WorkloadRef,
+  WorkloadSpec,
+} from "../types.ts";
+
+const hasProcess = (j: AgentRecord["runtimeJournal"] | undefined) =>
+  Boolean(j?.proc || j?.descendants?.length);
+
+/**
+ * Host isolation (spec §5.4, §12.1): the harness runs as the Connection's user, as today's local runtime. Its
+ * processes are found again through the process journal (`runtime_journal`), reaped over the Connection.
+ */
+export class HostIsolation implements RunnerIsolation {
+  readonly kind = "host" as const;
+  /** This machine's Host: the host user's own home, its own zone, the browser on the host. */
+  readonly capabilities: IsolationCapabilities = {
+    sandboxed: false,
+    image: false,
+    dockerInside: false,
+    browser: true,
+    clock: "host",
+    home: "user",
+  };
+  private readonly journal: Pick<ProcessJournal, "reap">;
+
+  constructor(
+    private readonly d: {
+      connection: RunnerConnection;
+      store: Pick<EventStore, "agentByIdSystem" | "listAgents">;
+      brownieHome: string;
+      /** The verified reap; by default a `ProcessJournal` whose `ps` runs over `connection`. */
+      journal?: Pick<ProcessJournal, "reap">;
+    },
+  ) {
+    this.journal = d.journal ?? new ProcessJournal({ connection: d.connection });
+  }
+
+  /** The workspace owner's workdir (today's `agents/<ref>/workspace`, until PR4), made when missing. */
+  async ensure(w: WorkloadSpec, signal: AbortSignal): Promise<Workload> {
+    signal.throwIfAborted();
+    const cwd = agentWorkdir(this.d.brownieHome, w.ownerRef);
+    await mkdir(cwd, { recursive: true });
+    return { ownerId: w.ownerId, ownerRef: w.ownerRef, cwd, driveRoot: cwd, home: os.homedir() };
+  }
+
+  /** The harness spawned on the Connection (today's `localTransport`): detached, with exactly the spec's env. */
+  transport(_w: Workload, spec: AgentRuntimeSpec, args: string[]): Transport {
+    return this.d.connection.spawn([spec.bin, ...args], { env: spec.env, cwd: spec.cwd });
+  }
+
+  /**
+   * Spec §9.2 step 1, §12: reaps the processes the agent's `runtime_journal` names now, each only while its start time
+   * still matches. `agentId` is the process that left; absent, the owner's own. Undefined when nothing was signalled.
+   */
+  async stop(owner: WorkloadRef, agentId: string = owner.ownerId): Promise<StopResult> {
+    let j: AgentRecord["runtimeJournal"] | undefined;
+    try {
+      j = (await this.d.store.agentByIdSystem(agentId))?.runtimeJournal;
+    } catch (err) {
+      // The process did exit: what failed is the DB read, so nothing could be verified or reaped.
+      throw new Error("Reading the runtime journal from the database failed; nothing was reaped", {
+        cause: err,
+      });
+    }
+    if (!j || !hasProcess(j)) return undefined;
+    const killedProcesses = await this.journal.reap(j);
+    return killedProcesses ? { killedProcesses } : undefined;
+  }
+
+  /** The host user's home is never touched: removing a Host workload only stops it. */
+  async remove(owner: WorkloadRef): Promise<void> {
+    await this.stop(owner);
+  }
+
+  /** The workspace owners whose agents' journals still name processes (running as far as the journal knows). */
+  async list(): Promise<WorkloadInfo[]> {
+    const rows = await this.d.store.listAgents(SYSTEM);
+    const byId = new Map(rows.map((a) => [a.id, a]));
+    const owners = new Map<string, WorkloadInfo>();
+    for (const a of rows) {
+      if (!hasProcess(a.runtimeJournal)) continue;
+      const owner = byId.get(workspaceOwner(a)) ?? a;
+      owners.set(owner.id, {
+        ownerId: owner.id,
+        ownerRef: owner.ref,
+        running: true,
+        complete: true,
+      });
+    }
+    return [...owners.values()];
+  }
+
+  /** The per-runner harness probe is spec §12.3's (PR5): not answered here yet. */
+  async probeHarness(_h: HarnessId, _image?: string): Promise<ProbeResult> {
+    return { ok: false, reason: "The harness isn't probed on this runner yet." };
+  }
+
+  /** The runner page's checks are spec §13.3's (S1, PR8): none for This machine yet. */
+  async check(): Promise<RunnerCheck[]> {
+    return [];
+  }
+}

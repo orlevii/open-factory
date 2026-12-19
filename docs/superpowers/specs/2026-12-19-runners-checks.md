@@ -16,6 +16,7 @@ Spec: `docs/superpowers/specs/2026-12-19-runners-design.md` §15. Run by the T-2
 | 3. Mounting without root, and the sidecar | **Pass**, with three design findings (now in the spec) |
 | 4. Several agents refreshing one ChatGPT sign-in | **Pending:** waits for the credentials |
 | 5. A Docker-inside agent can't leave privileged files reachable from the host | **Pass**, on stock storage permissions (now a runner check row) |
+| 7. Docker on macOS (spike, evidence on Colima) | **Pass**: all 14 steps on `macos-15-intel` with Colima |
 | 6. The hardened container running our usual stacks | **Pass**, with two spec changes |
 
 ## Shared setup
@@ -108,6 +109,32 @@ Pending: waits for Or's OK on a fresh device-code sign-in made for the test.
 ## Check 5: a Docker-inside agent can't leave privileged files reachable from the host
 
 A Docker-inside agent can't leave privileged files reachable from the host. **Pass** on this host; it relies on the stock permissions of Docker's storage roots, so the runner checks it (the row "Docker's storage is private").
+
+## Check 7: Docker on macOS (spike, evidence on Colima)
+
+This was a GitHub Actions run on `macos-15-intel`, on a branch that is never merged: https://github.com/usebrownie/brownie/actions/runs/50476948771.
+- **The machine:** Colima 0.10.3 on Virtualization.framework, with an Ubuntu 24.04 VM (kernel 6.8) and Docker 29.5.2. Lima, Colima and the Docker CLI came from pinned release binaries, because Homebrew no longer builds them for Intel Macs.
+- **The setup:**
+  - the drive stack runs in the VM and is published on the Mac's `127.0.0.1`;
+  - a stub stands in for Brownie's listener and the model API, bound to the Mac's `127.0.0.1`;
+  - no real credentials were used.
+
+| Step | Result |
+|---|---|
+| The drive through the relay: `drive:7070` → `host.docker.internal:<port>` over TCP | ok |
+| The sidecar mount, its share folder inside the VM (`/var/lib/brownie-share/…`, created by the daemon) | ok, ready in 3.97 s (0.4-0.7 s on Linux) |
+| Propagation into the running hardened agent container (parent bind, `rslave`): read, write, append, seen through the API | ok |
+| A graceful sidecar restart: the running agent sees the new mount without restarting | ok |
+| The home volume across a re-created container | ok |
+| The agent reaches the listener at `brownie:7000` → `host.docker.internal:<port>`, bound to the Mac's loopback | ok |
+| The agent can't reach `drive:7070`, and has no direct egress (internal network) | ok |
+| One Claude Code turn (2.1.331) against the stub model API through the relay, with `CLAUDE_CONFIG_DIR` on the drive; the transcript appears on the drive | ok |
+| The cleanup helper (lazy unmount, then delete) | ok |
+
+**Findings:**
+- `host.docker.internal` resolves natively on Colima (to 192.168.5.2). It also reaches services bound only to the Mac's loopback, so the listener keeps binding `127.0.0.1` on macOS.
+- Nothing in the run needed a Mac-specific branch beyond the relay's TCP targets.
+- **Not covered:** Docker Desktop (this is evidence on Colima only), the browser's loopback-published port (PR7), and Apple-silicon Macs.
 
 ## Check 6: the hardened container running our usual stacks
 

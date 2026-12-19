@@ -39,7 +39,7 @@ There is no runtime interface today. `"local" | "docker"` is compared in about 4
 2. **Agents reach Brownie over TCP.** Host unix sockets don't cross into the VM, so the relay forwards to `host.docker.internal:<port>` instead of the server's sockets (§9.2).
 3. **The sidecar's share folder is a path inside the VM** (`/var/lib/brownie-share/<sid6>/<ref>`, which the daemon creates there), as mindmount's sidecar doc describes (§7.5).
 
-A VM-backed Docker host is detected by the server's own platform (`process.platform === "darwin"` for This machine (Docker)); SSH runners are Linux only (§13.3) (TL). Evidence comes from a spike on a macOS CI runner with Colima (check 7); Docker Desktop itself is untested.
+A VM-backed Docker host is detected by the server's own platform (`process.platform === "darwin"` for This machine (Docker)); SSH runners are Linux only (§13.3) (TL). Check 7 passed on a macOS CI runner with Colima (evidence on Colima). `host.docker.internal` reaches the Mac's loopback there. Docker Desktop itself is untested.
 
 **Anti-goals: these make it a failure even if it works.**
 - A sandboxed agent can reach another agent's network, the LAN, or the runner host's services (other than Brownie).
@@ -699,7 +699,7 @@ They run on add, on demand (Check again), on reconnect, and the server-address a
 
 ## 15. Must-pass checks (Or: before feature code)
 
-**Results so far:** checks 2, 3, 5 and 6 pass, with findings folded into this spec. Checks 1 and 4 wait for credentials, and check 7 (macOS Docker) is a CI spike. See `docs/superpowers/specs/2026-12-19-runners-checks.md`.
+**Results so far:** checks 2, 3, 5 and 6 pass, with findings folded into this spec. Checks 1 and 4 wait for credentials. Check 7 (macOS Docker) passes, as evidence on Colima. See `docs/superpowers/specs/2026-12-19-runners-checks.md`.
 
 Each check runs only in `tl-runners-*` containers, networks and volumes. They use Postgres on 5537, mindmount and RustFS on 9100-9119, and scratch in `/tmp/tl-runners`. Everything is removed afterwards. Evidence goes to `docs/superpowers/specs/2026-12-19-runners-checks.md`. **Any failure stops the work and goes to the CTO and the CPO.**
 

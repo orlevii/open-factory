@@ -125,11 +125,12 @@ api -X PUT -H 'Content-Type: application/octet-stream' --data-binary 'hello from
   "http://$DRIVE_BIND:$DRIVE_PORT/v1/files/agents/a1/hello.txt" >/dev/null
 
 step "The stub listener and model API on the host ($STUB_BIND:$STUB_PORT)"
-python3 "$HERE/stub.py" "$STUB_BIND" "$STUB_PORT" > "$TMP/stub.log" 2>&1 &
+python3 -u "$HERE/stub.py" "$STUB_BIND" "$STUB_PORT" > "$TMP/stub.log" 2>&1 &
 STUB_PID=$!
 echo $STUB_PID > "$TMP/stub.pid"
-sleep 1
-curl -sS "http://$STUB_BIND:$STUB_PORT/api/status" || die "stub didn't start"
+ok=0
+for i in $(seq 1 40); do curl -sS -m 2 "http://$STUB_BIND:$STUB_PORT/api/status" 2>/dev/null && ok=1 && break; sleep 0.5; done
+[ $ok = 1 ] || { cat "$TMP/stub.log"; ps -p $STUB_PID || true; die "stub didn't start"; }
 echo
 
 step "host.docker.internal from a container"

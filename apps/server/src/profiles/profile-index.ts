@@ -51,7 +51,12 @@ import { type PolicyInputs, resolveProfileRuntime } from "../agents/policy-input
 import { proxyPasswordProblem } from "../browser/proxy-conf.ts";
 import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import type { Config } from "../config.ts";
-import { ConfigDocuments, type DocOwner, type DocsTx } from "../config-docs/documents.ts";
+import {
+  CONFIG_STALE,
+  ConfigDocuments,
+  type DocOwner,
+  type DocsTx,
+} from "../config-docs/documents.ts";
 import { EXPORT_MSG } from "../config-docs/export.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
@@ -114,13 +119,9 @@ const importExists = (name: string) =>
   new FieldError("name", EXPORT_MSG.exists("profile", name), "folder_exists");
 const exists = () => new FieldError("name", FIELD_MSG.profileExists, "folder_exists");
 
+/** A base hash that misses: the configuration changed since the editor read it. */
 const changedOnDisk = (extra: Record<string, unknown>) =>
-  new ApiError(
-    409,
-    "changed_on_disk",
-    "Changed on disk since you opened it. Reload to see the changes.",
-    extra,
-  );
+  new ApiError(409, "changed_on_disk", CONFIG_STALE, extra);
 
 type StoredDocs = Map<string, { content: string; hash: string }>;
 
@@ -506,8 +507,11 @@ export class ProfileIndex {
     ctx: ValidationContext,
   ): Promise<{ row: ProfileRow; hashes: Record<string, string> }> {
     let row: ProfileRow | undefined;
-    const hashes = await this.docs.write(this.owner(name), files, base, async (tx, now) => {
-      row = await this.upsert(tx, (await this.parse(name, textsOf(now), ctx)).values);
+    const hashes = await this.docs.write(this.owner(name), files, base, {
+      prepare: async (now) => (await this.parse(name, textsOf(now), ctx)).values,
+      commit: async (tx, values) => {
+        row = await this.upsert(tx, values);
+      },
     });
     if (!row) throw new Error("profile save wrote no row");
     return { row, hashes };
@@ -1012,11 +1016,14 @@ export class ProfileIndex {
   /**
    * An import: a new profile from an export's documents, written like a create (parse on write). A reserved name, a
    * document that isn't a profile file or one with errors is refused and nothing is written; a taken name is a 409.
+   * Human only, by type. An imported local profile is a new local profile: its own acknowledgement (spec §13.1), as a
+   * copy's.
    */
   async importDocuments(
     name: string,
     documents: Record<string, string>,
-    actor: Actor,
+    actor: Extract<Actor, { kind: "human" }>,
+    acknowledgedRisk?: string,
   ): Promise<{ issues: ProfileIssue[] }> {
     if (!NAME_PATTERN.test(name)) throw new FieldError("name", MSG.nameChars);
     if (isReservedProfileName(name)) throw new FieldError("name", MSG.nameReserved);
@@ -1024,6 +1031,14 @@ export class ProfileIndex {
     const stray = Object.keys(documents).find((f) => !known.includes(f));
     if (stray !== undefined) throw new ApiError(422, "bad_export", EXPORT_MSG.unknownEntry(stray));
     const texts = textsOf(new Map(Object.entries(documents)));
+    const yaml = parseYaml(texts["profile.yaml"] ?? "").value;
+    if (isRecord(yaml))
+      this.refuseUnacknowledgedLocal({
+        harness: yaml.harness,
+        before: undefined,
+        after: yaml.runtime,
+        acknowledgedRisk,
+      });
     const done = await this.locks.run(name, async () => {
       const ctx = await this.context("write");
       if (await this.taken(name)) throw importExists(name);

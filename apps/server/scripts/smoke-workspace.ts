@@ -25,7 +25,7 @@ import { ApiError } from "../src/errors.ts";
 import { SYSTEM } from "../src/principals/viewer.ts";
 import { writeProfileFiles } from "../src/profiles/testing/profile-files.ts";
 import { A_HUMAN, principalSql, testRef } from "../src/test/principals.ts";
-import { agentConfigDir, agentWorkdir, claudeConfigDir } from "../src/workspace/paths.ts";
+import { agentWorkdir, claudeConfigDir } from "../src/workspace/paths.ts";
 import { byHandle } from "./by-handle.ts";
 
 const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
@@ -503,8 +503,10 @@ try {
   const aDeny: string[] = aSettings.permissions?.deny ?? [];
   const bDeny: string[] = bSettings.permissions?.deny ?? [];
   // Env lives in agent.yaml (copied from the profile) and reaches the process only, never settings.json (spec §7.5).
-  const [aYaml = "", bYaml = ""] = ["smoke-alpha", "smoke-beta"].map((s) =>
-    readFileSync(path.join(agentConfigDir(brownieHome, refFor(s)), "agent.yaml"), "utf8"),
+  const [aYaml = "", bYaml = ""] = await Promise.all(
+    ["smoke-alpha", "smoke-beta"].map(
+      async (s) => (await app.configStore.read(refFor(s)))["agent.yaml"].content ?? "",
+    ),
   );
   check(
     "7. separate config dirs with their own settings (alpha deny rules, beta BETA_MARK in its own agent.yaml)",

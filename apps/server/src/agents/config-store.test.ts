@@ -95,10 +95,9 @@ test("an agent's persona is persona.md", async () => {
   const r = await store.parsed(a.ref);
   if ("issues" in r) throw new Error(JSON.stringify(r.issues));
   expect(r.persona).toBe("# Reviewer\nYou review.\n");
-  // Stored as the persona.md document of the agent's principal id; no file on disk.
+  // Stored as the persona.md document of the agent's principal id.
   const docs = await new ConfigDocuments(t.db).read({ kind: "agent", id: a.id });
   expect(docs.get("persona.md")?.content).toBe("# Reviewer\nYou review.\n");
-  expect(existsSync(path.join(dir(a.ref), "persona.md"))).toBe(false);
 });
 
 test.each([

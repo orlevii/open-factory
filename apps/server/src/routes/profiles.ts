@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
   type Actor,
+  acknowledgedRiskSchema,
   createProfileBodySchema,
   issuesResponseSchema,
   nameSchema,
@@ -22,6 +23,7 @@ import {
   EXPORT_MSG,
   expectKind,
   exportBundle,
+  exportFileName,
   importBundle,
   MAX_EXPORT_ZIP_BYTES,
 } from "../config-docs/export.ts";
@@ -32,6 +34,7 @@ import { profileView } from "../profiles/profile-view.ts";
 
 const params = z.object({ name: nameSchema });
 const fileParams = z.object({ name: nameSchema, file: profileFileSchema });
+const importQuery = z.object({ acknowledgedRisk: acknowledgedRiskSchema.optional() });
 
 export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
   const humanOf = (req: FastifyRequest): Extract<Actor, { kind: "human" }> => {
@@ -198,16 +201,25 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
     const docs = await app.profiles.exportDocuments(req.params.name);
     return reply
       .header("Content-Type", "application/zip")
-      .header("Content-Disposition", `attachment; filename="profile-${req.params.name}.zip"`)
+      .header(
+        "Content-Disposition",
+        `attachment; filename="${exportFileName("profile", req.params.name)}"`,
+      )
       .send(Buffer.from(exportBundle("profile", req.params.name, docs)));
   });
 
-  app.post("/api/profiles/import", {}, async (req, reply) => {
+  // The body is the zip, so a local profile's acknowledgement (spec §13.1) rides in the query.
+  app.post("/api/profiles/import", { schema: { querystring: importQuery } }, async (req, reply) => {
     if (!String(req.headers["content-type"] ?? "").startsWith("application/zip"))
       throw new ApiError(415, "unsupported_media_type", EXPORT_MSG.noZipBody);
     const bundle = importBundle(new Uint8Array(req.body as Buffer));
     expectKind(bundle, "profile");
-    await app.profiles.importDocuments(bundle.name, bundle.documents, humanOf(req));
+    await app.profiles.importDocuments(
+      bundle.name,
+      bundle.documents,
+      humanOf(req),
+      req.query.acknowledgedRisk,
+    );
     return reply.code(201).send({ profile: await detailOf(bundle.name, req.viewer) });
   });
 

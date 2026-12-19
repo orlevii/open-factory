@@ -259,8 +259,11 @@ export class KitIndex {
     refs: KitRefs,
   ): Promise<{ row: KitRow; hashes: Record<string, string> }> {
     let row: KitRow | undefined;
-    const hashes = await this.docs.write(this.owner(name), files, base, async (tx, now) => {
-      row = await this.upsert(tx, await this.parse(name, textsOf(now), refs), name);
+    const hashes = await this.docs.write(this.owner(name), files, base, {
+      prepare: (now) => this.parse(name, textsOf(now), refs),
+      commit: async (tx, parsed) => {
+        row = await this.upsert(tx, parsed, name);
+      },
     });
     if (!row) throw new Error("kit save wrote no row");
     return { row, hashes };
@@ -571,13 +574,7 @@ export class KitIndex {
       name,
       { [file]: { content, baseHash } },
       actor,
-      (currentHash) =>
-        new ApiError(
-          409,
-          "changed_on_disk",
-          "Changed on disk since you opened it. Reload to see the changes.",
-          { currentHash },
-        ),
+      (currentHash) => new ApiError(409, "changed_on_disk", CONFIG_STALE, { currentHash }),
     );
     return { hash: hashes[file] as string, issues };
   }

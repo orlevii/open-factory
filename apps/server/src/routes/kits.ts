@@ -14,6 +14,7 @@ import {
   EXPORT_MSG,
   expectKind,
   exportBundle,
+  exportFileName,
   importBundle,
   MAX_EXPORT_ZIP_BYTES,
 } from "../config-docs/export.ts";
@@ -96,7 +97,10 @@ export const kitsRoutes: FastifyPluginAsyncZod = async (app) => {
     const docs = await app.kits.exportDocuments(req.params.name);
     return reply
       .header("Content-Type", "application/zip")
-      .header("Content-Disposition", `attachment; filename="kit-${req.params.name}.zip"`)
+      .header(
+        "Content-Disposition",
+        `attachment; filename="${exportFileName("kit", req.params.name)}"`,
+      )
       .send(Buffer.from(exportBundle("kit", req.params.name, docs)));
   });
 

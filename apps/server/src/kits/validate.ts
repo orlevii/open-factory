@@ -162,8 +162,8 @@ export type KitValidation = {
 };
 
 /**
- * The one kit validator (spec §10.2), for every actor and every path, in order: the schema; `settings.json`/`AGENTS.md`
- * and links; in-layer duplicates; env tier 1, then tier 2 for agents; secret keys and projects; for agent actors the
+ * The one kit validator (spec §10.2), for every actor and every path, in order: the schema; links in `skills/`;
+ * in-layer duplicates; env tier 1, then tier 2 for agents; secret keys and projects; for agent actors the
  * rule-1 allow-list over the kit keys (the local-runtime rule is `KitIndex`'s, before any write). Messages never carry a value from a file: an env name
  * only when it is plain (`isStrictEnvDisplayName`), a secret key never.
  */

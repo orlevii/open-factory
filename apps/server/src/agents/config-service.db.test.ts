@@ -727,7 +727,6 @@ test("an agent's save is held to the policy: a frozen field is refused", async (
 test("an agent may not add a local profile to may_spawn; one already there doesn't count", async () => {
   const profileRow = (name: string, runtime?: "docker" | "local") => ({
     name,
-    path: `/t/${name}`,
     valid: true,
     config: {
       displayName: name,
@@ -741,7 +740,6 @@ test("an agent may not add a local profile to may_spawn; one already there doesn
       env: {},
       bundledSkills: [],
     },
-    scannedAt: new Date(),
   });
   await t.db
     .insert(schema.profiles)

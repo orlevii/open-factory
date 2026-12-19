@@ -17,10 +17,22 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 export type DocsTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
- * Runs inside a write's transaction, after the documents are written, with the owner's documents as they are now: an
- * index parses them and upserts its row there, so the row and the documents commit together. A throw rolls both back.
+ * An index's row written with the documents, so the two commit together. `prepare` runs before the transaction over
+ * the owner's documents as the write will leave them (it may read the database through the pool and the disk: the
+ * Library, the trees); `commit` runs inside the transaction with only `tx`, so a write never waits on a second pool
+ * connection while it holds one and the owner's locks. Any of the owner's documents changed between the two is
+ * CONFIG_STALE and nothing is written. A throw rolls both back.
  */
-export type AfterWrite = (tx: DocsTx, docs: Map<string, string>) => Promise<void>;
+export type AfterWrite<T> = {
+  prepare: (docs: Map<string, string>) => Promise<T>;
+  commit: (tx: DocsTx, prepared: T) => Promise<void>;
+};
+
+const stale = () => new ApiError(409, "config_stale", CONFIG_STALE);
+
+/** The owner serialised on an advisory lock: FOR UPDATE can't lock a row that doesn't exist yet. */
+const lockOwner = (tx: DocsTx, o: DocOwner) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${o.kind}:${o.id}`}))`);
 
 /** The config documents in Postgres: one row per (owner, name), written atomically per owner. */
 export class ConfigDocuments {
@@ -41,18 +53,30 @@ export class ConfigDocuments {
   /**
    * Writes the files in one transaction; `null` deletes. When `base` is given, each named document's current hash
    * must equal it (null: the document must not exist), else CONFIG_STALE and nothing is written.
-   * Returns the new hash of every written document. `after` runs in the same transaction (`AfterWrite`).
+   * Returns the new hash of every written document. `after` writes a row with them (`AfterWrite`).
    */
-  async write(
+  async write<T>(
     o: DocOwner,
     files: Record<string, string | null>,
     base?: Record<string, string | null>,
-    after?: AfterWrite,
+    after?: AfterWrite<T>,
   ): Promise<Record<string, string>> {
     const names = Object.keys(files);
+    let seen: Map<string, string> | undefined;
+    let prepared: T | undefined;
+    if (after) {
+      const before = await this.read(o);
+      seen = new Map([...before].map(([n, d]) => [n, d.hash]));
+      const next = new Map([...before].map(([n, d]) => [n, d.content]));
+      for (const name of names) {
+        const content = files[name];
+        if (content == null) next.delete(name);
+        else next.set(name, content);
+      }
+      prepared = await after.prepare(next);
+    }
     return this.db.transaction(async (tx) => {
-      // FOR UPDATE can't lock a row that doesn't exist yet, so the owner is also serialised on an advisory lock.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`${o.kind}:${o.id}`}))`);
+      await lockOwner(tx, o);
       const locked = await tx
         .select({
           name: configDocuments.name,
@@ -62,13 +86,14 @@ export class ConfigDocuments {
         .from(configDocuments)
         .where(and(eq(configDocuments.ownerKind, o.kind), eq(configDocuments.ownerId, o.id)))
         .for("update");
+      const current = new Map(locked.map((r) => [r.name, r.hash]));
       if (base) {
-        const current = new Map(locked.map((r) => [r.name, r.hash]));
-        for (const [name, hash] of Object.entries(base)) {
-          if ((current.get(name) ?? null) !== hash)
-            throw new ApiError(409, "config_stale", CONFIG_STALE);
-        }
+        for (const [name, hash] of Object.entries(base))
+          if ((current.get(name) ?? null) !== hash) throw stale();
       }
+      // What `prepare` parsed must still be the owner's documents.
+      if (seen && (seen.size !== current.size || [...seen].some(([n, h]) => current.get(n) !== h)))
+        throw stale();
       const hashes: Record<string, string> = {};
       const removed = names.filter((n) => files[n] === null);
       if (removed.length > 0) {
@@ -95,22 +120,15 @@ export class ConfigDocuments {
             set: { content, hash, updatedAt: new Date() },
           });
       }
-      if (after) {
-        const now = new Map(locked.map((r) => [r.name, r.content]));
-        for (const name of names) {
-          const content = files[name];
-          if (content == null) now.delete(name);
-          else now.set(name, content);
-        }
-        await after(tx, now);
-      }
+      if (after) await after.commit(tx, prepared as T);
       return hashes;
     });
   }
 
-  /** Deletes every document of the owner; `after` runs in the same transaction. */
+  /** Deletes every document of the owner, under the owner's lock as `write`; `after` runs in the same transaction. */
   async removeOwner(o: DocOwner, after?: (tx: DocsTx) => Promise<void>): Promise<void> {
     await this.db.transaction(async (tx) => {
+      await lockOwner(tx, o);
       await tx
         .delete(configDocuments)
         .where(and(eq(configDocuments.ownerKind, o.kind), eq(configDocuments.ownerId, o.id)));

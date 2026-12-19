@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { exportBundle } from "../config-docs/export.ts";
 import { fileHash } from "../profiles/profile-index.ts";
 import { profileDoc, writeProfileFiles } from "../profiles/testing/profile-files.ts";
 import { makeTestApp } from "../test/helpers.ts";
@@ -100,6 +101,25 @@ test("copying a local Codex profile is a new local profile: it needs it too", as
   expect(refused.body).toContain(ACK);
   expect((await copy("cx-copy", { acknowledgedRisk: "codex-local" })).statusCode).toBe(201);
   expect(await stored("cx-copy")).not.toMatch(/acknowledged|codex-local/);
+});
+
+test("importing a local Codex profile is a new local profile: it needs it too", async () => {
+  const zip = Buffer.from(
+    exportBundle("profile", "cx-imp", { "profile.yaml": yaml("local"), "AGENTS.md": "# Cx\n" }),
+  );
+  const post = (query = "") =>
+    h.app.inject({
+      method: "POST",
+      url: `/api/profiles/import${query}`,
+      headers: { cookie, "content-type": "application/zip" },
+      payload: zip,
+    });
+  const refused = await post();
+  expect(refused.statusCode).toBe(400);
+  expect(refused.body).toContain(ACK);
+  expect(await stored("cx-imp")).toBeUndefined();
+  expect((await post("?acknowledgedRisk=codex-local")).statusCode).toBe(201);
+  expect(await stored("cx-imp")).toBe(yaml("local"));
 });
 
 test("an agent actor's write to a local Codex profile is human-only", async () => {

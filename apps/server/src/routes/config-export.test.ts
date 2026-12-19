@@ -39,6 +39,9 @@ test("a profile exported, deleted and imported comes back with the same document
   const out = await json("GET", "/api/profiles/writer/export");
   expect(out.statusCode).toBe(200);
   expect(out.headers["content-type"]).toBe("application/zip");
+  expect(out.headers["content-disposition"]).toBe(
+    'attachment; filename="writer.brownie-profile.zip"',
+  );
   expect((await json("DELETE", "/api/profiles/writer")).statusCode).toBe(204);
 
   const back = await importZip("/api/profiles/import", out.rawPayload);
@@ -52,7 +55,9 @@ test("importing a profile over an existing name is 409 and leaves it as it was",
   const before = await stored("profile", "writer");
   const r = await importZip("/api/profiles/import", out.rawPayload);
   expect(r.statusCode).toBe(409);
-  expect(r.json().error.message).toBe("A profile named writer exists.");
+  expect(r.json().error.message).toBe(
+    "A profile named writer already exists. Rename or delete it first.",
+  );
   expect(await stored("profile", "writer")).toEqual(before);
 });
 
@@ -63,6 +68,7 @@ test("a kit exported, deleted and imported comes back with the same documents", 
   const before = await stored("kit", "tools");
   const out = await json("GET", "/api/kits/tools/export");
   expect(out.statusCode).toBe(200);
+  expect(out.headers["content-disposition"]).toBe('attachment; filename="tools.brownie-kit.zip"');
   expect((await json("DELETE", "/api/kits/tools")).statusCode).toBe(204);
 
   const back = await importZip("/api/kits/import", out.rawPayload);
@@ -74,7 +80,9 @@ test("importing a kit over an existing name is 409", async () => {
   const out = await json("GET", "/api/kits/tools/export");
   const r = await importZip("/api/kits/import", out.rawPayload);
   expect(r.statusCode).toBe(409);
-  expect(r.json().error.message).toBe("A kit named tools exists.");
+  expect(r.json().error.message).toBe(
+    "A kit named tools already exists. Rename or delete it first.",
+  );
 });
 
 test.each(["/api/profiles/nope/export", "/api/kits/nope/export"])(

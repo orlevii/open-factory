@@ -7,13 +7,16 @@ export const MANIFEST = "brownie-export.json";
 export const FILES_PREFIX = "files/";
 
 /** Limits on what an import unpacks, so a small zip can't expand into memory (a zip bomb). */
-export const MAX_UNPACKED_BYTES = 512 * 1024 * 1024;
+export const MAX_UNPACKED_BYTES = 128 * 1024 * 1024;
 export const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
 export const MAX_ENTRIES = 20_000;
 /** The body limit of an import request (the zip itself). */
-export const MAX_EXPORT_ZIP_BYTES = 256 * 1024 * 1024;
+export const MAX_EXPORT_ZIP_BYTES = 80 * 1024 * 1024;
 
 export type ExportKind = "profile" | "kit";
+
+/** The download's file name (spec §17): `<name>.brownie-profile.zip` or `<name>.brownie-kit.zip`. */
+export const exportFileName = (kind: ExportKind, name: string) => `${name}.brownie-${kind}.zip`;
 
 /** Copy for the web, one place. */
 export const EXPORT_MSG = {
@@ -26,7 +29,8 @@ export const EXPORT_MSG = {
   tooLarge: "This export is too large to import.",
   wrongKind: (got: ExportKind, want: ExportKind) =>
     `This is a ${got} export, not a ${want} export. Import it as a ${got}.`,
-  exists: (kind: ExportKind, name: string) => `A ${kind} named ${name} exists.`,
+  exists: (kind: ExportKind, name: string) =>
+    `A ${kind} named ${name} already exists. Rename or delete it first.`,
   noZipBody: "Send the export as application/zip.",
 } as const;
 

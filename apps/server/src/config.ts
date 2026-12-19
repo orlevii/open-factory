@@ -41,6 +41,8 @@ export interface Config {
   agentUrl: string;
   /** `BROWNIE_DRIVE_URL`: the mindmount drive server. */
   driveUrl: string;
+  /** `BROWNIE_MINDMOUNT_BIN`: the `mindmount` binary a Host runner's drive mount starts. */
+  mindmountBin: string;
   agentPort: number;
   /** `BROWNIE_AGENT_HOST`: replaces the default bind list when set. */
   agentHosts: string[] | undefined;
@@ -105,6 +107,7 @@ const envSchema = z.object({
   BROWNIE_CLI_BUNDLE: z.string().min(1).default(DEFAULT_CLI_BUNDLE),
   BROWNIE_AGENT_URL: httpUrl.optional(),
   BROWNIE_DRIVE_URL: httpUrl.default("http://127.0.0.1:7070"),
+  BROWNIE_MINDMOUNT_BIN: z.string().min(1).default("mindmount"),
   BROWNIE_AGENT_PORT: z.coerce
     .number({ message: "must be a port number" })
     .int()
@@ -241,6 +244,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     },
     cliBundle: path.resolve(e.BROWNIE_CLI_BUNDLE),
     driveUrl: e.BROWNIE_DRIVE_URL.replace(/\/$/, ""),
+    mindmountBin: e.BROWNIE_MINDMOUNT_BIN,
     agentUrl: (e.BROWNIE_AGENT_URL ?? `http://host.docker.internal:${agentPort}`).replace(
       /\/$/,
       "",

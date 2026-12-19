@@ -1,11 +1,17 @@
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
+import { AgentStartError } from "../../agents/errors.ts";
 import { EventStore } from "../../agents/event-store.ts";
 import { insertAgent } from "../../agents/testing/rows.ts";
+import { FUSE_ALLOW_OTHER, hostMountPoint, MOUNT_FAILED } from "../../drive/mount-config.ts";
 import { ProcessJournal } from "../../runtime/local/journal.ts";
 import { createTestDb } from "../../test/helpers.ts";
 import { principalSql } from "../../test/principals.ts";
 import { hostBinDir } from "../../workspace/paths.ts";
 import { FakeConnection } from "../testing/fake-runner.ts";
+import type { WorkloadSpec } from "../types.ts";
 import { HostIsolation } from "./host.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -120,4 +126,163 @@ test("a Host base env is the server's allowlisted names only, with the bwn folde
     serverEnv: {},
   });
   expect(bare.baseEnv()).toEqual({ PATH: hostBinDir("/bh") });
+});
+
+// The drive mount: `BROWNIE_MINDMOUNT_BIN` is a fake script that does what the real one does at the edges.
+const SCRATCH = "/tmp/dev-runners-pr4a";
+mkdirSync(SCRATCH, { recursive: true });
+const scratch = mkdtempSync(path.join(SCRATCH, "host-mount-"));
+let n = 0;
+const pidAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const started: HostIsolation[] = [];
+afterEach(async () => {
+  vi.useRealTimers();
+  for (const h of started.splice(0)) await h.stop({ ownerId: "o1", ownerRef: "ada" });
+});
+
+/** A fake `mindmount`: records its argv and pid, then runs `body`. */
+function fakeMindmount(body: string) {
+  const dir = path.join(scratch, `mm-${n++}`);
+  mkdirSync(dir, { recursive: true });
+  const bin = path.join(dir, "mindmount");
+  const argv = path.join(dir, "argv");
+  const pid = path.join(dir, "pid");
+  writeFileSync(bin, `#!/bin/sh\necho "$@" > "${argv}"\necho $$ > "${pid}"\nmp="$2"\n${body}\n`, {
+    mode: 0o755,
+  });
+  return {
+    bin,
+    dir,
+    argv: () => readFileSync(argv, "utf8").trim(),
+    pid: () => Number(readFileSync(pid, "utf8")),
+  };
+}
+const SERVE = `mkdir -p "$mp/.mindmount"
+sleep 0.3
+echo ok > "$mp/.mindmount/status"
+trap 'exit 0' TERM
+while true; do sleep 0.05; done`;
+
+function hostWith(
+  bin: string,
+  tokens = { workload: (id: string, g: number) => `tok:${id}:g${g}` },
+) {
+  const home = mkdtempSync(path.join(scratch, "home-"));
+  const host = new HostIsolation({
+    connection: new FakeConnection(),
+    store: {
+      agentByIdSystem: async () => ({ driveGeneration: 3 }) as never,
+      listAgents: async () => [],
+    },
+    brownieHome: "/nonexistent",
+    home,
+    serverEnv: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
+    journal: new ProcessJournal({ sleep: async () => {} }),
+    drive: { url: "http://127.0.0.1:7070", tokens, mindmountBin: bin },
+    mountReadyMs: 3000,
+  });
+  started.push(host);
+  return { host, home };
+}
+const spec = (): WorkloadSpec => ({
+  ownerId: "o1",
+  ownerRef: "ada",
+  agentId: "o1",
+  dockerInside: "off",
+  env: {},
+  driveToken: "",
+});
+
+test("a Host start waits for the mount's status file", async () => {
+  const mm = fakeMindmount(SERVE);
+  const { host, home } = hostWith(mm.bin);
+  const t0 = Date.now();
+  const w = await host.ensure(spec(), new AbortController().signal);
+  const mp = hostMountPoint("ada", home);
+  expect(Date.now() - t0).toBeGreaterThanOrEqual(250);
+  expect(statSync(path.join(mp, ".mindmount", "status")).isFile()).toBe(true);
+  expect(w).toMatchObject({ cwd: path.join(mp, "agents", "ada"), driveRoot: mp, home });
+  expect(statSync(w.cwd).isDirectory()).toBe(true);
+  const tokenFile = path.join(home, ".brownie", "run", "ada.token");
+  expect(readFileSync(tokenFile, "utf8")).toBe("tok:o1:g3");
+  const argv = mm.argv();
+  expect(argv).toContain(
+    `mount ${mp} --server http://127.0.0.1:7070 --token-file ${tokenFile} --config `,
+  );
+  expect(argv).toContain(`--uid ${process.getuid?.()} --gid ${process.getgid?.()}`);
+  // A second ensure keeps the same mount process.
+  const first = mm.pid();
+  await host.ensure(spec(), new AbortController().signal);
+  expect(mm.pid()).toBe(first);
+});
+
+test("a missing user_allow_other fails the start with the fuse.conf line", async () => {
+  const mm = fakeMindmount(
+    `echo "fusermount3: option allow_other only allowed if 'user_allow_other' is set in /etc/fuse.conf" >&2\nexit 1`,
+  );
+  const { host, home } = hostWith(mm.bin);
+  const err = await host.ensure(spec(), new AbortController().signal).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err.message).toBe(FUSE_ALLOW_OTHER);
+  // Nothing is left behind: no token, no mount process.
+  expect(() => statSync(path.join(home, ".brownie", "run", "ada.token"))).toThrow();
+
+  const other = hostWith(fakeMindmount(`echo "boom" >&2\nexit 2`).bin);
+  const err2 = await other.host.ensure(spec(), new AbortController().signal).catch((e) => e);
+  expect(err2.message).toBe(MOUNT_FAILED);
+});
+
+test("stop ends the mount process", async () => {
+  const mm = fakeMindmount(SERVE);
+  const { host, home } = hostWith(mm.bin);
+  await host.ensure(spec(), new AbortController().signal);
+  const pid = mm.pid();
+  expect(pidAlive(pid)).toBe(true);
+  await host.stop({ ownerId: "o1", ownerRef: "ada" });
+  await vi.waitFor(() => expect(pidAlive(pid)).toBe(false));
+  expect(() => statSync(path.join(home, ".brownie", "run", "ada.token"))).toThrow();
+});
+
+test("a session leaving keeps the owner's mount", async () => {
+  const mm = fakeMindmount(SERVE);
+  const { host } = hostWith(mm.bin);
+  await host.ensure(spec(), new AbortController().signal);
+  await host.stop({ ownerId: "o1", ownerRef: "ada" }, "session-1");
+  expect(pidAlive(mm.pid())).toBe(true);
+});
+
+test("a mount a crashed server left is reaped before the next one starts", async () => {
+  const mm = fakeMindmount(SERVE);
+  const { host, home } = hostWith(mm.bin);
+  const stray = spawn("sleep", ["60"], { stdio: "ignore" });
+  try {
+    const snap = await new ProcessJournal({}).snapshot(stray.pid as number);
+    mkdirSync(path.join(home, ".brownie", "run"), { recursive: true });
+    writeFileSync(path.join(home, ".brownie", "run", "ada.mount.json"), JSON.stringify(snap.proc));
+    await host.ensure(spec(), new AbortController().signal);
+    await vi.waitFor(() => expect(pidAlive(stray.pid as number)).toBe(false));
+  } finally {
+    stray.kill("SIGKILL");
+  }
+});
+
+test("the token file is 0600 and rewritten on rotation", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const mm = fakeMindmount(SERVE);
+  let issued = 0;
+  const { host, home } = hostWith(mm.bin, { workload: (id, g) => `tok${++issued}:${id}:g${g}` });
+  await host.ensure(spec(), new AbortController().signal);
+  const file = path.join(home, ".brownie", "run", "ada.token");
+  expect(readFileSync(file, "utf8")).toBe("tok1:o1:g3");
+  expect(statSync(file).mode & 0o777).toBe(0o600);
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  expect(readFileSync(file, "utf8")).toBe("tok2:o1:g3");
+  expect(statSync(file).mode & 0o777).toBe(0o600);
 });

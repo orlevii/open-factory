@@ -458,6 +458,16 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         connection: thisMachine,
         store,
         brownieHome: config.brownieHome,
+        // An injected drive (a test's fake) has no server to mount: that Host keeps the local workdir.
+        ...(deps.drive
+          ? {}
+          : {
+              drive: {
+                url: config.driveUrl,
+                tokens: driveTokens,
+                mindmountBin: config.mindmountBin,
+              },
+            }),
         // Only the real driver's processes are ours to journal (spec §12): a fake process's pid isn't.
         trackProcesses: !Object.values(deps.harnesses ?? {}).some((o) => o?.driver),
       }),

@@ -2,7 +2,6 @@ import { type Db, schema } from "@brownie/db";
 import { THIS_MACHINE_DOCKER, THIS_MACHINE_HOST } from "@brownie/shared";
 import { HOST_RUNNERS_OFF } from "../config.ts";
 import {
-  DOCKER_NEEDS_LINUX,
   NO_DOCKER_ENGINE,
   type RegisteredRunner,
   RunnerRegistry,
@@ -26,16 +25,14 @@ export async function upsertThisMachineRunners(db: Pick<Db, "insert">): Promise<
 
 /**
  * Why one of this machine's runners is unavailable, or undefined when it is usable (runners spec §6.2): Docker needs
- * Linux and an answering Docker Engine; Host needs `BROWNIE_ALLOW_HOST_RUNNERS=true`.
+ * an answering Docker Engine; Host needs `BROWNIE_ALLOW_HOST_RUNNERS=true`.
  */
 export function thisMachineUnavailable(i: {
   isolation: "host" | "docker";
-  platform: NodeJS.Platform;
   dockerAnswered: boolean;
   allowHostRunners: boolean;
 }): string | undefined {
   if (i.isolation === "host") return i.allowHostRunners ? undefined : HOST_RUNNERS_OFF;
-  if (i.platform !== "linux") return DOCKER_NEEDS_LINUX;
   return i.dockerAnswered ? undefined : NO_DOCKER_ENGINE;
 }
 
@@ -50,11 +47,8 @@ export async function bootRunners(d: {
   isolations: { host: RunnerIsolation; docker: RunnerIsolation };
   /** `BROWNIE_ALLOW_HOST_RUNNERS`, read at each status (the config's, as every other reader of it). */
   allowHostRunners: () => boolean;
-  /** `process.platform` unless a test sets it. */
-  platform?: NodeJS.Platform;
 }): Promise<RunnerRegistry> {
-  const platform = d.platform ?? process.platform;
-  let dockerAnswered = platform === "linux" && (await d.connection.checkDocker());
+  let dockerAnswered = await d.connection.checkDocker();
   await upsertThisMachineRunners(d.db);
   const build = (row: RunnerRow): RegisteredRunner | undefined => {
     // SSH runners are built from Stack 2 on.
@@ -65,11 +59,10 @@ export async function bootRunners(d: {
       unavailable: () =>
         thisMachineUnavailable({
           isolation: row.isolation,
-          platform,
           dockerAnswered,
           allowHostRunners: d.allowHostRunners(),
         }),
-      ...(row.isolation === "docker" && platform === "linux"
+      ...(row.isolation === "docker"
         ? {
             recheck: async () => {
               dockerAnswered = await d.connection.checkDocker();

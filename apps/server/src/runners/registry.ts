@@ -9,9 +9,6 @@ export type RunnerRow = typeof schema.runners.$inferSelect;
 export const UNKNOWN_RUNNER = (n: string) => `Runner \`${n}\` doesn't exist on this server.`;
 /** This machine (Docker)'s reason when the Docker Engine doesn't answer (runners spec §6.2). */
 export const NO_DOCKER_ENGINE = "This machine has no Docker Engine.";
-/** This machine (Docker)'s reason on a server that isn't on Linux (runners spec §2, §6.2). */
-export const DOCKER_NEEDS_LINUX =
-  "Docker runners need Docker on Linux for now. Use This machine (Host) or an SSH runner.";
 /** Waking an agent whose runner isn't ready fails with this (runners spec §6.4); there is no failover. */
 export const RUNNER_UNREACHABLE = "Runner unreachable";
 

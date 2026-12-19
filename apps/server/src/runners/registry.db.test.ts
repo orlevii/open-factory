@@ -4,7 +4,7 @@ import { HOST_RUNNERS_OFF } from "../config.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { ThisMachineConnection } from "./connection/this-machine.ts";
-import { DOCKER_NEEDS_LINUX, NO_DOCKER_ENGINE, UNKNOWN_RUNNER } from "./registry.ts";
+import { NO_DOCKER_ENGINE, UNKNOWN_RUNNER } from "./registry.ts";
 import { bootRunners } from "./runners-service.ts";
 import { FakeIsolation } from "./testing/fake-runner.ts";
 
@@ -14,11 +14,7 @@ beforeAll(async () => {
 });
 afterAll(() => db.close());
 
-const boot = (o: {
-  dockerDown?: boolean;
-  allowHostRunners: boolean;
-  platform?: NodeJS.Platform;
-}) => {
+const boot = (o: { dockerDown?: boolean; allowHostRunners: boolean }) => {
   const docker = new FakeDockerClient();
   if (o.dockerDown) docker.down = new Error("connect ENOENT /var/run/docker.sock");
   return bootRunners({
@@ -26,7 +22,6 @@ const boot = (o: {
     connection: new ThisMachineConnection({ docker, agentPort: 0 }),
     isolations: { host: new FakeIsolation("host"), docker: new FakeIsolation("docker") },
     allowHostRunners: () => o.allowHostRunners,
-    ...(o.platform ? { platform: o.platform } : {}),
   });
 };
 
@@ -42,12 +37,6 @@ test.each([
     o: { dockerDown: true, allowHostRunners: false },
     docker: { state: "unavailable", reason: NO_DOCKER_ENGINE },
     host: { state: "unavailable", reason: HOST_RUNNERS_OFF },
-  },
-  {
-    when: "the server isn't on Linux",
-    o: { allowHostRunners: true, platform: "darwin" as const },
-    docker: { state: "unavailable", reason: DOCKER_NEEDS_LINUX },
-    host: { state: "ready" },
   },
 ])(
   "boot lists both this-machine runners, each with its reason when unavailable: $when",
@@ -79,7 +68,6 @@ test("a Docker Engine that comes up after boot is found by the next recheck", as
     connection: new ThisMachineConnection({ docker, agentPort: 0 }),
     isolations: { host: new FakeIsolation("host"), docker: new FakeIsolation("docker") },
     allowHostRunners: () => true,
-    platform: "linux",
   });
   const changes: string[] = [];
   registry.onChange(() => changes.push(registry.status("this-machine-docker").state));

@@ -2,13 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import { useId } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { RUNNER_COPY } from "@/features/runners/messages";
 import { harnessesQueryOptions } from "@/features/settings/api";
 
 /**
- * What choosing Local says when the harness has a `localRisk` (spec §17.1a), by the harness label. The paragraph and
- * the announcement are the same wherever the choice is made; the checkbox label and the submit error name the act.
+ * What choosing a runner that isn't sandboxed says when the harness has a `localRisk` (spec §17.1a), by the harness
+ * label. The paragraph and the announcement are the same wherever the choice is made; the checkbox label and the
+ * submit error name the act.
  */
-export const localRiskCopy = (label: string) => ({
+export const sandboxRiskCopy = (label: string) => ({
   paragraph: `${label} will run directly on this machine with full access. It has no approval prompts and no sandbox. Forbidden commands are a guard against mistakes, not a boundary. Choose Docker unless you trust everything this agent will read and run.`,
   /** Create and Configure. */
   checkbox:
@@ -18,20 +20,20 @@ export const localRiskCopy = (label: string) => ({
     "I understand agents from this profile can read and change anything on this machine that the user running Brownie can.",
   /** Configure: saving the switch on an agent. */
   switchError: (handle: string) =>
-    `Confirm that you understand before switching @${handle} to the local runtime.`,
+    `Confirm that you understand before switching @${handle} to a Host runner.`,
   /** The profile editor's save. */
-  profileError: `Confirm that you understand before saving a local ${label} profile.`,
+  profileError: `Confirm that you understand before saving a ${label} profile on a Host runner.`,
   /** Create. */
-  createError: `Confirm that you understand before creating a local ${label} agent.`,
-  announce: "Local runtime needs your confirmation below.",
+  createError: `Confirm that you understand before creating a ${label} agent on a Host runner.`,
+  announce: "A Host runner needs your confirmation below.",
 });
 
 /**
- * The inline risk block under the Runtime control: behind a 1px left rule, no box, no modal. One paragraph and one real
- * checkbox (40px target on touch, a freely wrapping label). Its error is the Runtime row's note line, not shown here;
+ * The inline risk block under the Runner field: behind a 1px left rule, no box, no modal. One paragraph and one real
+ * checkbox (40px target on touch, a freely wrapping label). Its error is the Runner row's note line, not shown here;
  * `invalid` flags the box's edge and `describedBy` names that note.
  */
-export function LocalRiskBlock({
+export function SandboxRiskBlock({
   label,
   checked,
   onChange,
@@ -48,9 +50,9 @@ export function LocalRiskBlock({
   describedBy?: string;
 }) {
   const id = `field-ack-${useId()}`;
-  const copy = localRiskCopy(label);
+  const copy = sandboxRiskCopy(label);
   return (
-    <div data-local-risk="" className="mt-1 grid min-w-0 gap-2 border-l border-border pl-3">
+    <div data-sandbox-risk="" className="mt-1 grid min-w-0 gap-2 border-l border-border pl-3">
       <p className="text-[0.8125rem] leading-[1.125rem] [overflow-wrap:anywhere]">
         {copy.paragraph}
       </p>
@@ -72,47 +74,55 @@ export function LocalRiskBlock({
 }
 
 /**
- * The persistent badge of a local run that widens what an agent can touch (spec §17.1a): plain Geist, a warning icon
- * (accessible name "Warning") and words, never colour alone and not crimson: it is a standing fact, not an error.
+ * The persistent badge of a run on a runner that isn't sandboxed, where it widens what an agent can touch (spec
+ * §17.1a): plain Geist, a warning icon (accessible name "Warning") and words, never colour alone and not crimson: it
+ * is a standing fact, not an error.
  */
-export function LocalFullAccessBadge({ inline }: { inline?: boolean } = {}) {
+export function FullAccessBadge({ inline }: { inline?: boolean } = {}) {
   const icon = (
     <TriangleAlert role="img" aria-label="Warning" className="size-3.5 shrink-0 text-warning" />
   );
-  // In a subtitle that already names the harness, the runtime reads first: "Codex · Local ⚠ full access".
+  // In a subtitle that already names the harness, the runner reads first: "Codex · Host ⚠ full access".
   if (inline)
-    return <span className="inline-flex items-center gap-1">Local {icon} full access</span>;
+    return <span className="inline-flex items-center gap-1">Host {icon} full access</span>;
   return (
     <span className="inline-flex items-center gap-1 text-[0.8125rem]">
       {icon}
-      Local · full access
+      {RUNNER_COPY.fullAccess}
     </span>
   );
 }
 
+/** A runner as the payloads carry it, or nothing known (an unreadable agent.yaml). */
+type RunnerLike = { capabilities: { sandboxed: boolean } } | null | undefined;
+
+/** Whether a known runner isn't sandboxed. An unknown one (none named, not listed) is never said to be. */
+export const unsandboxed = (r: RunnerLike): boolean => r?.capabilities.sandboxed === false;
+
 /**
- * The harness a local run widens access for (spec §17.1a): its label when the server says this harness's Local runtime
- * carries a `localRisk` and the runtime is local, else undefined. Read from the harness list, never from an id.
+ * The harness a run on a runner that isn't sandboxed widens access for (spec §17.1a): its label when the server says
+ * this harness carries a `localRisk` and the runner isn't sandboxed, else undefined. Read from the harness list, never
+ * from an id.
  */
-export function useLocalRiskLabel(
+export function useFullAccessLabel(
   harness: string | null | undefined,
-  runtime: string | null | undefined,
+  runner: RunnerLike,
 ): string | undefined {
   const list = useQuery(harnessesQueryOptions).data;
-  if (runtime !== "local") return undefined;
+  if (!unsandboxed(runner)) return undefined;
   const meta = list?.find((h) => h.id === harness);
   return meta?.localRisk ? meta.label : undefined;
 }
 
 /**
- * Whether a profile runs locally on a harness whose Local runtime widens access (spec §17.1a): read from the harness
- * list, like `useLocalRiskLabel`, so the Profiles list and the pickers mark the same profiles.
+ * Whether a profile runs on a runner that isn't sandboxed, on a harness for which that widens access (spec §17.1a):
+ * read from the harness list, like `useFullAccessLabel`, so the Profiles list and the pickers mark the same profiles.
  */
 export function useFullAccess(): (p: {
   harness?: string | undefined;
-  runtime?: string | undefined;
+  runner?: RunnerLike;
 }) => boolean {
   const list = useQuery(harnessesQueryOptions).data;
   return (p) =>
-    p.runtime === "local" && Boolean(list?.some((h) => h.id === p.harness && h.localRisk));
+    unsandboxed(p.runner) && Boolean(list?.some((h) => h.id === p.harness && h.localRisk));
 }

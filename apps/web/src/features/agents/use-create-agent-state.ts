@@ -34,8 +34,8 @@ import {
 } from "@/features/agents/agent-form-state";
 import { agentsListQueryOptions } from "@/features/agents/api";
 import { deriveHandle, useTakenNames } from "@/features/agents/derive-handle";
-import { localRiskCopy } from "@/features/agents/local-risk";
 import type { MissingSecret } from "@/features/agents/profile-field";
+import { sandboxRiskCopy, unsandboxed } from "@/features/agents/sandbox-risk";
 import { effortLabel } from "@/features/config/effort-field";
 import { fieldForPath } from "@/features/config/fields";
 import { useModelRows } from "@/features/config/run-settings-section";
@@ -43,6 +43,8 @@ import { useHarnessOptions } from "@/features/harnesses/use-harness-options";
 import { kitsQueryOptions } from "@/features/kits/api";
 import { useHandleTaken } from "@/features/principals/use-handle-taken";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
+import { runnersQueryOptions } from "@/features/runners/api";
+import { runnerOptions } from "@/features/runners/runner-field";
 import {
   credentialsQueryOptions,
   harnessesQueryOptions,
@@ -52,7 +54,6 @@ import {
 import { inlineKey, useSheetDraft } from "@/features/sheets/drafts";
 import { useInlineAdd, usePrerequisiteGuards } from "@/features/sheets/inline-add";
 import { FORM_MSG } from "@/lib/form-messages.ts";
-import { runtimeOfRunner } from "@/lib/legacy-runtime";
 import { sessionQueryOptions } from "@/lib/session";
 
 /** The New agent copy that is this form's own. */
@@ -70,7 +71,7 @@ export const FIELDS = [
   "reportsTo",
   "description",
   "credential",
-  "runtime",
+  "runner",
   "image",
   "kits",
   "maySpawn",
@@ -82,9 +83,9 @@ type Issue = { severity?: string; file?: string; path?: string; message?: string
 
 /**
  * A refused create's errors by field: the body's `fields` (a schema failure names the top-level key: `kits`,
- * `maySpawn`, `runtime`) and the `agent.yaml` errors a `config_invalid` lists (`kits.N`, `may_spawn`, `runtime`), read
- * the way Configure reads them (`fieldForPath`). A field the form doesn't show (Runtime when local is disallowed) is
- * left out, so its message goes to the outcome line instead.
+ * `maySpawn`, `runner`) and the `agent.yaml` errors a `config_invalid` lists (`kits.N`, `may_spawn`, `runner`), read
+ * the way Configure reads them (`fieldForPath`). A field the form doesn't show is left out, so its message goes to the
+ * outcome line instead.
  */
 export function createFieldErrors(
   body: Record<string, unknown>,
@@ -188,7 +189,12 @@ export function useCreateAgentState({
   const handleTaken = useHandleTaken(undefined);
   /** Every address the server refuses: the handle a blank display name derives from is one that is free. */
   const taken = useTakenNames(true);
-  const allowLocal = true;
+  const runners = useQuery(runnersQueryOptions).data;
+  /** The runners New agent offers: the usable ones (no agent names one yet). Undefined while the list loads. */
+  const runnerList = runners ? runnerOptions(runners.runners) : undefined;
+  const usableRunner = runnerList
+    ? (name: string) => runnerList.some((r) => r.name === name)
+    : undefined;
 
   // A profile named in the draft fills its fields once its detail lands (the opener's prefill, or a pick).
   const detail = useQuery({
@@ -208,7 +214,7 @@ export function useCreateAgentState({
   /** The profile that fixes the harness (the picker locks while it is picked). */
   const lockedBy = profileHarness ? d.profile : undefined;
   const switchedLabel = d.switchedTo ? HARNESSES[d.switchedTo].label : undefined;
-  const [announced, setAnnounced] = useState({ runtime: "" });
+  const [announced, setAnnounced] = useState({ runner: "" });
   const applied = useRef(draft.start.profile);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the named profile or its detail changes
   useEffect(() => {
@@ -220,15 +226,17 @@ export function useCreateAgentState({
       displayName: config.displayName,
       description: config.description,
       kits: config.kits,
-      // TASK5: delete (the runtime read from the profile's runner).
-      ...(runtimeOfRunner(config.runner) ? { runtime: runtimeOfRunner(config.runner) } : {}),
+      ...(config.runner ? { runner: config.runner } : {}),
       ...(config.image ? { image: config.image } : {}),
       ...(config.model ? { model: config.model } : {}),
       ...(config.effort ? { effort: config.effort } : {}),
       harness: config.harness,
       ...(config.credential ? { credential: config.credential } : {}),
     };
-    const next = pickProfile(latest.current, p, { allowLocal, credentials: credentials ?? [] });
+    const next = pickProfile(latest.current, p, {
+      ...(usableRunner ? { usable: usableRunner } : {}),
+      credentials: credentials ?? [],
+    });
     // Untouched since the open, the filled form is the new baseline, so closing it now leaves no draft.
     if (prefill.current && JSON.stringify(latest.current) === JSON.stringify(prefill.current))
       rebase(next);
@@ -238,7 +246,7 @@ export function useCreateAgentState({
   const setProfile = (name: string) => {
     if (name === "") {
       applied.current = undefined;
-      update(pickProfile(latest.current, undefined, { allowLocal }));
+      update(pickProfile(latest.current, undefined, {}));
     } else update({ ...latest.current, profile: name });
     o.clear();
   };
@@ -297,7 +305,15 @@ export function useCreateAgentState({
   // Unpicked, the only credential stands in; none or several need a pick.
   const credentialUsable =
     Boolean(choice.credential) || (credentialNames.length === 1 && !profileCredentialMissing);
-  const riskOpen = Boolean(localRisk) && eff.runtime === "local";
+  // The runner the form shows: the draft's, else the default when it can be used, else the first usable one.
+  const runnerName =
+    eff.runner ??
+    (runners && usableRunner?.(runners.defaultRunner)
+      ? runners.defaultRunner
+      : runnerList?.[0]?.name);
+  const runner = runners?.runners.find((r) => r.name === runnerName);
+  const takesImage = runner?.capabilities.image ?? true;
+  const riskOpen = Boolean(localRisk) && unsandboxed(runner);
   // A typed handle that is taken: the free one the line offers (`Try @…`). Only once the taken names have answered.
   const handleSuggestion =
     d.handleTouched && taken && handleTaken(d.handle) ? deriveHandle(d.handle, taken) : undefined;
@@ -342,15 +358,15 @@ export function useCreateAgentState({
         return credentialUsable || noCredentials ? undefined : "Pick a credential.";
       case "image": {
         const image = v.image.trim();
-        if (v.runtime === "local" || image === "") return undefined;
+        if (!takesImage || image === "") return undefined;
         const r = imageRefSchema.safeParse(image);
         return r.success
           ? undefined
           : (r.error.issues[0]?.message ?? "Not a valid image reference.");
       }
-      case "runtime":
-        return localRisk && v.runtime === "local" && !v.acknowledged
-          ? localRiskCopy(current?.label ?? "").createError
+      case "runner":
+        return localRisk && unsandboxed(runner) && !v.acknowledged
+          ? sandboxRiskCopy(current?.label ?? "").createError
           : undefined;
       default:
         return undefined;
@@ -376,28 +392,25 @@ export function useCreateAgentState({
    */
   const pickHarness = (id: HarnessId) => {
     if (id === harnessId || lockedBy) return;
-    // Local needs the team to allow it; otherwise the switch falls back to Docker.
     const meta = harnessList?.find((h) => h.id === id);
-    const next = setHarness(latest.current, id, { localAllowed: allowLocal, localOn: allowLocal });
-    update(next);
-    f.change("runtime");
+    update(setHarness(latest.current, id));
+    f.change("runner");
     f.change("credential");
     o.clear();
     setAnnounced({
-      runtime:
-        meta?.localRisk && next.runtime === "local" ? localRiskCopy(meta.label).announce : "",
+      runner: meta?.localRisk && unsandboxed(runner) ? sandboxRiskCopy(meta.label).announce : "",
     });
     autoOpened.current = id;
     if (!credentials) return;
     if (credentials.some((c) => c.harness === id)) credentialAdd.close();
     else credentialAdd.show();
   };
-  const pickRuntime = (v: CreateDraft["runtime"]) => {
-    patch("runtime", { ...edit(latest.current, "runtime", v), acknowledged: false });
-    const opens = v === "local" && Boolean(localRisk);
+  const pickRunner = (name: string) => {
+    patch("runner", { ...edit(latest.current, "runner", name), acknowledged: false });
+    const opens = Boolean(localRisk) && unsandboxed(runners?.runners.find((r) => r.name === name));
     setAnnounced((a) => ({
       ...a,
-      runtime: opens ? localRiskCopy(current?.label ?? "").announce : "",
+      runner: opens ? sandboxRiskCopy(current?.label ?? "").announce : "",
     }));
   };
   /** The handle follows the display name again (Match name, Esc, or an emptied field). */
@@ -410,8 +423,8 @@ export function useCreateAgentState({
     manager: (v: string | null) => patch("reportsTo", { ...latest.current, managerRef: v ?? "" }),
     displayName: (v: string) => patch("displayName", edit(latest.current, "displayName", v)),
     description: (v: string) => patch("description", edit(latest.current, "description", v)),
-    runtime: pickRuntime,
-    acknowledged: (v: boolean) => patch("runtime", { ...latest.current, acknowledged: v }),
+    runner: pickRunner,
+    acknowledged: (v: boolean) => patch("runner", { ...latest.current, acknowledged: v }),
     model: (v: string | undefined) => {
       if (!harnessId) return;
       // Default model picks the harness's default one: its efforts decide what stays.
@@ -530,14 +543,21 @@ export function useCreateAgentState({
     inFlight.current = true;
     setPending(true);
     try {
-      await send(toCreateBody(eff, { harness: harnessId, handle: eff.handle, localRisk }));
+      await send(
+        toCreateBody(eff, {
+          harness: harnessId,
+          handle: eff.handle,
+          localRisk,
+          runner,
+          defaultRunner: runners?.defaultRunner,
+        }),
+      );
     } catch (err) {
       inFlight.current = false;
       // Re-enabled in the commit that focuses the field.
       setPending(false);
       if (!(err instanceof ApiError)) o.fail(FORM_MSG.unreachable);
-      else if (!f.server(createFieldErrors(err.body, (x) => x !== "runtime" || allowLocal)))
-        o.fail(err.message);
+      else if (!f.server(createFieldErrors(err.body, () => true))) o.fail(err.message);
       return "failed";
     }
     inFlight.current = false;
@@ -577,9 +597,13 @@ export function useCreateAgentState({
     modelRows,
     harness: current,
     harnessLabel: current?.label,
-    /** Whether the Local runtime of this harness needs the acknowledgement (the server's `localRisk`). */
+    /** Whether a run of this harness on a runner that isn't sandboxed needs the acknowledgement (`localRisk`). */
     localRisk,
     riskOpen,
+    /** The runners offered (undefined while the list loads), and the one the form shows and sends. */
+    runners: runnerList,
+    runner,
+    takesImage,
     pickHarness,
     announced,
     credentials: harnessCredentials,
@@ -607,7 +631,6 @@ export function useCreateAgentState({
     credentialFromProfile,
     credentialUsable,
     noCredentials,
-    allowLocal,
     secrets: secrets.data,
     kits,
     guards,

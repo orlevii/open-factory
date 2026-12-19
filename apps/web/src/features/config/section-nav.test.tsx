@@ -24,7 +24,7 @@ beforeEach(() => {
   config = {
     host: { sysbox: "present", defaultImage: "ghcr.io/usebrownie/brownie/base:main" },
     files: {
-      "agent.yaml": file("runtime: docker\nmodel: sonnet\n", "h-yaml"),
+      "agent.yaml": file("runner: this-machine-docker\nmodel: sonnet\n", "h-yaml"),
       "persona.md": file("You review.\n", "h-md"),
       "settings.json": file(null, null),
       "mcp.json": file(null, null),

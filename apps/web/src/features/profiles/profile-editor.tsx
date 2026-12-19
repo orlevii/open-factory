@@ -5,6 +5,7 @@ import {
   type ProfileDetail,
   type ProfileFile,
   type ProfileIssue,
+  runnerLabel,
 } from "@brownie/shared";
 import type { EditorState } from "@codemirror/state";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -49,7 +50,6 @@ import { CONFIG_PAGE_COPY, PROFILE_TAB_COPY } from "@/features/config/messages";
 import { teamSettingsQueryOptions } from "@/features/settings/api";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
-import { runtimeOfRunner } from "@/lib/legacy-runtime";
 import {
   deletedState,
   forgetProfile,
@@ -406,7 +406,7 @@ export function ProfileEditor({ profile }: { profile: ProfileDetail }) {
       });
       // Overwrite removes the conflict block that held focus.
       if (baseHash !== s.baseHash) focusEditor(f);
-      // The header (display name, runtime, description) and the list read the saved config;
+      // The header (display name, runner, description) and the list read the saved config;
       // the editor itself was seeded once and keeps its own state.
       void qc.invalidateQueries({ queryKey: ["profiles"] });
       // The form reads these files: it reloads silently (it is clean, since this tab was editable).
@@ -848,11 +848,8 @@ const ProfileHeader = memo(function ProfileHeader({
         }
       />
       <div className="flex min-h-8 flex-wrap items-center gap-x-2 border-b px-4 py-1 text-[0.8125rem] text-muted-foreground md:px-6">
-        {/* TASK5: delete (the runtime read from the profile's runner) */}
-        {profile.config && (
-          <span>{runtimeOfRunner(profile.config.runner) === "docker" ? "Docker" : "Local"}</span>
-        )}
-        {profile.config && <span aria-hidden="true">·</span>}
+        {profile.config?.runner && <span>{runnerLabel(profile.config.runner)}</span>}
+        {profile.config?.runner && <span aria-hidden="true">·</span>}
         <span className="flex min-w-0 max-w-full font-mono">
           <MiddleTruncate text={profile.path} />
         </span>

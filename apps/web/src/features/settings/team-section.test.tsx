@@ -52,7 +52,6 @@ test("Settings → Team shows no agent defaults", () => {
   for (const name of ["Model", "Effort", "Image", "Default credential"])
     expect(screen.queryByRole("combobox", { name })).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Image" })).toBeNull();
-  expect(screen.queryByRole("group", { name: "Runtime" })).toBeNull();
 });
 
 test("saving sends only the changed operating settings", async () => {

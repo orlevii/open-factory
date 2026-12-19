@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notify } from "@/components/ui/toaster";
 import { kitsQueryOptions } from "@/features/kits/api";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
+import { runnersQueryOptions } from "@/features/runners/api";
 import {
   credentialsQueryOptions,
   harnessesQueryOptions,
@@ -29,7 +30,8 @@ import { fakeMatchMedia } from "@/test/fake-match-media";
 import { json } from "@/test/mock-api";
 import { refFor } from "@/test/refs";
 import { alice, renderApp } from "@/test/render-app";
-import { pickComboOption, pickOption } from "@/test/select-helpers";
+import { optionNames, pickComboOption, pickOption } from "@/test/select-helpers";
+import { dockerRunner, hostRunner, runnersBody } from "@/test/session-fixtures";
 import { arrivalsSettled } from "./new-agent-sheet";
 
 vi.mock("@/lib/auth-client", () => ({ authClient: { getSession: vi.fn() } }));
@@ -78,6 +80,7 @@ const warm = (qc: QueryClient, profile?: string) =>
     qc.prefetchQuery(teamSettingsQueryOptions),
     qc.prefetchQuery(kitsQueryOptions),
     qc.prefetchQuery(harnessesQueryOptions),
+    qc.prefetchQuery(runnersQueryOptions),
     profile ? qc.prefetchQuery(profileQueryOptions(profile)) : undefined,
   ]);
 
@@ -366,8 +369,6 @@ test("a manager passed by the opener is the Manager and is sent", async () => {
     reportsTo: cto.ref,
   });
 });
-
-// --- Runtime ---
 
 // --- Errors ---
 
@@ -659,14 +660,19 @@ test("the server's maySpawn field error lands on May spawn (R9)", async () => {
   await waitFor(() => expect(add).toHaveFocus());
 });
 
-test("the server's runtime field error lands on Runtime (R9)", async () => {
+test("the server's runner field error lands on Runner (R9)", async () => {
   await open({
-    extra: refuse({ code: "invalid_body", fields: { runtime: "Local runtime is disabled." } }),
+    extra: refuse({
+      code: "invalid_body",
+      fields: { runner: "Host runners are turned off on this server." },
+    }),
   });
   await userEvent.type(displayName(), "dev");
   await userEvent.click(create());
-  expect(await screen.findByText("Local runtime is disabled.")).toBeInTheDocument();
-  expect(screen.getByRole("group", { name: "Runtime" })).toHaveAttribute("aria-invalid", "true");
+  expect(
+    await screen.findByText("Host runners are turned off on this server."),
+  ).toBeInTheDocument();
+  expect(runner()).toHaveAttribute("aria-invalid", "true");
 });
 
 // --- Success (DR1) ---
@@ -887,7 +893,10 @@ test("a profile prefill then typing is a draft, and keeps the profile (R4)", asy
 const RISK = /^Codex will run directly on this machine with full access\./;
 const ACK_LABEL =
   "I understand this agent can read and change anything on this machine that the user running Brownie can.";
-const ACK_ERROR = "Confirm that you understand before creating a local Codex agent.";
+const ACK_ERROR = "Confirm that you understand before creating a Codex agent on a Host runner.";
+const runner = () => screen.getByRole("combobox", { name: "Runner" });
+const pickRunner = (label: string) => pickOption(runner(), label);
+const ANNOUNCE = "A Host runner needs your confirmation below.";
 const ackBox = () => screen.getByRole("checkbox", { name: ACK_LABEL });
 const harnessGroup = () => screen.getByRole("radiogroup", { name: "Harness" });
 const radio = (name: string) => screen.getByRole("radio", { name });
@@ -895,7 +904,7 @@ const codexKey = () => credential("oai", "api_key", "codex");
 const codexProfile = { ...profileSummary("codexer"), harness: "codex" as const };
 const bothHarnesses = { "GET /api/harnesses": () => json(harnessesBothBody) };
 
-/** Both harnesses installed, local allowed, a Claude credential and a Codex key. */
+/** Both harnesses installed, both runners ready, a Claude credential and a Codex key. */
 const bothWorld = (over: World = {}): World => ({
   credentials: [credential("work"), codexKey()],
   ...over,
@@ -938,21 +947,19 @@ test("selecting Codex with no Codex credential opens Add credential for Codex, C
   expect(posts(api)[0]?.body).toMatchObject({ harness: "codex", credential: "fresh-key" });
 });
 
-test("local Codex opens the risk block (announced, focus stays), submit asks for the box, then sends the acknowledgement", async () => {
+test("Codex on a Host runner opens the risk block (announced, focus stays), submit asks for the box, then sends the acknowledgement", async () => {
   const { api } = await open(bothWorld());
   await userEvent.type(displayName(), "dev");
   await userEvent.click(radio("Codex"));
   await openMore();
   expect(screen.queryByText(RISK)).toBeNull();
-  await userEvent.click(radio("Local"));
+  await pickRunner("This machine (Host)");
   expect(screen.getByText(RISK)).toBeInTheDocument();
-  expect(radio("Local")).toHaveFocus();
-  expect(screen.getByRole("status", { name: "Runtime changes" })).toHaveTextContent(
-    "Local runtime needs your confirmation below.",
-  );
+  await waitFor(() => expect(runner()).toHaveFocus());
+  expect(screen.getByRole("status", { name: "Runner changes" })).toHaveTextContent(ANNOUNCE);
   expect(ackBox()).not.toBeChecked();
   await userEvent.click(create());
-  const note = document.getElementById("field-runtime-error") as HTMLElement;
+  const note = document.getElementById("field-runner-error") as HTMLElement;
   expect(note).toHaveTextContent(ACK_ERROR);
   expect(create()).not.toHaveAttribute("aria-disabled");
   expect(posts(api)).toHaveLength(0);
@@ -966,32 +973,32 @@ test("local Codex opens the risk block (announced, focus stays), submit asks for
   });
 });
 
-test("choosing Docker again removes the block and resets the box; Local asks again", async () => {
+test("choosing a sandboxed runner again removes the block and resets the box; the Host runner asks again", async () => {
   const { api } = await open(bothWorld());
   await userEvent.click(radio("Codex"));
   await openMore();
-  await userEvent.click(radio("Local"));
+  await pickRunner("This machine (Host)");
   await userEvent.click(ackBox());
-  await userEvent.click(radio("Docker"));
+  await pickRunner("This machine (Docker)");
   expect(screen.queryByText(RISK)).toBeNull();
-  await userEvent.click(radio("Local"));
+  await pickRunner("This machine (Host)");
   expect(ackBox()).not.toBeChecked();
-  await userEvent.click(radio("Docker"));
+  await pickRunner("This machine (Docker)");
   await userEvent.type(displayName(), "dev");
   await userEvent.click(create());
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).not.toHaveProperty("acknowledgedRisk");
 });
 
-test("Local for Claude Code has no risk block", async () => {
+test("a Host runner for Claude Code has no risk block", async () => {
   await open(bothWorld());
   await openMore();
-  await userEvent.click(radio("Local"));
+  await pickRunner("This machine (Host)");
   expect(screen.queryByText(RISK)).toBeNull();
   expect(screen.queryByRole("checkbox", { name: ACK_LABEL })).toBeNull();
 });
 
-test("creating from a local Codex profile preselects Local with the block open and unchecked", async () => {
+test("creating from a Codex profile on a Host runner preselects that runner with the block open and unchecked", async () => {
   const { api } = await open(
     bothWorld({
       profiles: [codexProfile],
@@ -1005,13 +1012,13 @@ test("creating from a local Codex profile preselects Local with the block open a
     }),
     { profile: "codexer" },
   );
-  await waitFor(() => expect(radio("Local")).toBeChecked());
+  await waitFor(() => expect(runner()).toHaveTextContent("This machine (Host)"));
   expect(radio("Codex")).toBeChecked();
   expect(screen.getByText(RISK)).toBeInTheDocument();
   expect(ackBox()).not.toBeChecked();
   await userEvent.type(displayName(), "dev");
   await userEvent.click(create());
-  expect(document.getElementById("field-runtime-error")).toHaveTextContent(ACK_ERROR);
+  expect(document.getElementById("field-runner-error")).toHaveTextContent(ACK_ERROR);
   expect(posts(api)).toHaveLength(0);
 });
 
@@ -1038,26 +1045,24 @@ test("the More options summary doesn't list the credential, which sits outside M
   expect(screen.getByText(/^No description · default kit/).textContent).not.toMatch(/redential/);
 });
 
-test("switching to a harness that gates Local, with Local already chosen, announces the risk block", async () => {
+test("switching to a harness that gates a Host runner, with one already chosen, announces the risk block", async () => {
   await open(bothWorld());
   await openMore();
-  await userEvent.click(radio("Local"));
+  await pickRunner("This machine (Host)");
   expect(screen.queryByText(RISK)).toBeNull();
   await userEvent.click(radio("Codex"));
   expect(screen.getByText(RISK)).toBeInTheDocument();
-  expect(screen.getByRole("status", { name: "Runtime changes" })).toHaveTextContent(
-    "Local runtime needs your confirmation below.",
-  );
+  expect(screen.getByRole("status", { name: "Runner changes" })).toHaveTextContent(ANNOUNCE);
 });
 
-test("the risk block sits directly under the Runtime control, before its help note", async () => {
+test("the risk block sits directly under the Runner field, before its help note", async () => {
   await open(bothWorld());
   await userEvent.click(radio("Codex"));
   await openMore();
-  await userEvent.click(radio("Local"));
-  const block = document.querySelector("[data-local-risk]") as HTMLElement;
-  const control = radio("Docker");
-  const help = document.getElementById("field-runtime-help") as HTMLElement;
+  await pickRunner("This machine (Host)");
+  const block = document.querySelector("[data-sandbox-risk]") as HTMLElement;
+  const control = runner();
+  const help = document.getElementById("field-runner-help") as HTMLElement;
   expect(control.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(block.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
@@ -1123,32 +1128,32 @@ test("Claude Code Model reads Claude Code default and sends the pick", async () 
   expect(posts(api)[0]?.body).toMatchObject({ harness: "claude", model: "opus" });
 });
 
-test("a local Codex profile's option carries the Local · full access badge on its second line; a Docker one does not", async () => {
+test("a Codex profile on a Host runner carries the Host · full access badge on its option's second line; a Docker one does not", async () => {
   await open(
     bothWorld({
       profiles: [
-        { ...codexProfile, runtime: "local" },
-        { ...profileSummary("dockerish"), harness: "codex" as const, runtime: "docker" },
+        { ...codexProfile, runner: hostRunner },
+        { ...profileSummary("dockerish"), harness: "codex" as const, runner: dockerRunner },
       ],
     }),
   );
   await userEvent.click(radio("Codex"));
   await userEvent.click(screen.getByRole("combobox", { name: "Start from" }));
   const local = await screen.findByRole("option", { name: /codexer/ });
-  expect(within(local).getByText("Local · full access")).toBeInTheDocument();
+  expect(within(local).getByText("Host · full access")).toBeInTheDocument();
   expect(within(local).getByRole("img", { name: "Warning" })).toBeInTheDocument();
   const docker = screen.getByRole("option", { name: /dockerish/ });
-  expect(within(docker).queryByText("Local · full access")).toBeNull();
+  expect(within(docker).queryByText("Host · full access")).toBeNull();
 });
 
-test("a local profile of a harness with no localRisk has no badge on its option", async () => {
+test("a Host-runner profile of a harness with no localRisk has no badge on its option", async () => {
   await open(bothWorld({ profiles: [profileSummary("lead")] }));
   await userEvent.click(screen.getByRole("combobox", { name: "Start from" }));
   const lead = await screen.findByRole("option", { name: /lead/ });
-  expect(within(lead).queryByText("Local · full access")).toBeNull();
+  expect(within(lead).queryByText("Host · full access")).toBeNull();
 });
 
-// --- New order: Start from, Harness, Model and Effort, Runtime and Image, Credential ---
+// --- New order: Start from, Harness, Model and Effort, Runner and Image, Credential ---
 
 const note = (field: string) =>
   document.getElementById(`field-${field}-help`)?.textContent || undefined;
@@ -1473,14 +1478,79 @@ test("a profile whose harness isn't installed keeps its harness on the locked pi
   expect(posts(api)).toHaveLength(0);
 });
 
-test("Runtime is Docker | Local with Image under Docker, its help, and the runtime note", async () => {
+test("Runner lists the usable runners, the default chosen, with Image under a runner that takes one", async () => {
   await open();
-  expect(radio("Docker")).toBeChecked();
-  expect(screen.getByRole("textbox", { name: "Image" })).toHaveClass("font-mono");
+  expect(runner()).toHaveTextContent("This machine (Docker)");
+  expect(screen.getByRole("textbox", { name: "Image" })).toBeInTheDocument();
   expect(note("image")).toBe("Leave empty to use the default image.");
-  expect(note("runtime")).toBe("Only people can change this later, in Configure.");
-  await userEvent.click(radio("Local"));
+  expect(note("runner")).toBe("Only people can change this later, in Configure.");
+  expect(await optionNames(runner())).toEqual(["This machine (Docker)", "This machine (Host)"]);
+  await pickRunner("This machine (Host)");
   expect(screen.queryByRole("textbox", { name: "Image" })).toBeNull();
+});
+
+test("one usable runner is a read-only line", async () => {
+  const { api } = await open({
+    runners: runnersBody({
+      host: { status: "unavailable", reason: "Host runners are turned off on this server." },
+    }),
+    extra: createdRoutes(),
+  });
+  expect(screen.getByText("Runner · This machine (Docker)")).toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: "Runner" })).toBeNull();
+  await userEvent.type(displayName(), "dev");
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).not.toHaveProperty("runner");
+});
+
+test("with the default runner unavailable, the usable one is shown and sent", async () => {
+  const { api } = await open({
+    runners: runnersBody({
+      docker: { status: "unavailable", reason: "This machine has no Docker Engine." },
+    }),
+    extra: createdRoutes(),
+  });
+  expect(screen.getByText("Runner · This machine (Host)")).toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "Image" })).toBeNull();
+  await userEvent.type(displayName(), "dev");
+  await userEvent.click(create());
+  await waitFor(() => expect(posts(api)).toHaveLength(1));
+  expect(posts(api)[0]?.body).toMatchObject({ runner: "this-machine-host" });
+});
+
+test("a profile whose runner is turned off says so under Start from", async () => {
+  await open(
+    {
+      details: {
+        lead: profileDetail(profileConfig(), [
+          {
+            severity: "warning",
+            file: "profile.yaml",
+            path: "runner",
+            message: "Host runners are turned off on this server.",
+          },
+        ]),
+      },
+    },
+    { profile: "lead" },
+  );
+  expect(
+    await within(document.getElementById("profile-summary") as HTMLElement).findByText(
+      "Host runners are turned off on this server.",
+    ),
+  ).toBeInTheDocument();
+});
+
+test("with no usable runner the field says to add one first", async () => {
+  await open({
+    runners: runnersBody({
+      docker: { status: "unavailable", reason: "This machine has no Docker Engine." },
+      host: { status: "unavailable", reason: "Host runners are turned off on this server." },
+    }),
+  });
+  expect(screen.getByText("Add a runner first")).toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: "Runner" })).toBeNull();
 });
 
 test("a malformed image is refused on blur with Not a valid image reference.", async () => {
@@ -1490,10 +1560,10 @@ test("a malformed image is refused on blur with Not a valid image reference.", a
   expect(await screen.findByText("Not a valid image reference.")).toBeInTheDocument();
 });
 
-test("Local shows the risk block in place of Image", async () => {
+test("a Host runner shows the risk block in place of Image", async () => {
   await open(bothWorld());
   await userEvent.click(radio("Codex"));
-  await userEvent.click(radio("Local"));
+  await pickRunner("This machine (Host)");
   expect(screen.getByText(RISK)).toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: "Image" })).toBeNull();
 });

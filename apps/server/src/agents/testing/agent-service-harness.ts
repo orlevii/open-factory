@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
-import type { Actor, AgentSummary, IdentityChanges } from "@brownie/shared";
+import type { Actor, AgentConfigFile, AgentSummary, IdentityChanges } from "@brownie/shared";
 import { vi } from "vitest";
 import { OrgActions } from "../../chief-of-staff/org-actions.ts";
 import { loadConfig } from "../../config.ts";
@@ -18,8 +18,8 @@ import { seedTestUser } from "../../test/principals.ts";
 import { KeyedMutex } from "../../workspace/lock.ts";
 import { Workspace } from "../../workspace/workspace.ts";
 import { AgentService } from "../agent-service.ts";
-import { AgentConfigStore } from "../config-store.ts";
 import { PolicyInputs } from "../policy-inputs.ts";
+import { agentDoc, type DocAt, setAgentDocs, testConfigStore } from "./config-agents.ts";
 import { FakeDriver } from "./fake-driver.ts";
 import { testHarnesses } from "./harnesses.ts";
 
@@ -43,7 +43,7 @@ export async function makeAgentServiceHarness() {
   const library = hostOnlyLibrary(hostClaude, home);
   const lock = new KeyedMutex();
   const policy = new PolicyInputs({ db: t.db });
-  const configs = new AgentConfigStore({ brownieHome: home, lock });
+  const configs = testConfigStore(t.db, home, lock);
   const kits = testKitIndex({ db: t.db, brownieHome: home, library, configs, policy });
   const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs, kits });
   const claude = testHarnesses(new FakeDriver());
@@ -134,6 +134,12 @@ export async function makeAgentServiceHarness() {
     drive,
     defaults,
     configDir: (ref: string) => path.join(home, "agents", ref, "config"),
+    docAt: (ref: string, name: AgentConfigFile): DocAt => ({ ref, name }),
+    /** An agent's config document's text; absent throws. */
+    doc: (at: DocAt) => agentDoc({ ...at, db: t.db }),
+    /** Writes (null: deletes) an agent's config document as it is, past the save path's checks (a hand edit). */
+    setDoc: (at: DocAt, content: string | null) =>
+      setAgentDocs(t.db, at.ref, { [at.name]: content }),
     workdir: (ref: string) => path.join(home, "agents", ref, "workspace"),
     /** `profiles/<name>/` with the given profile.yaml text and an AGENTS.md, plus any other files. */
     writeProfile(name: string, yaml: string, files: Record<string, string> = {}) {

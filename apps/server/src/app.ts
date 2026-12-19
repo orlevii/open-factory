@@ -39,6 +39,7 @@ import { ChiefOfStaffService } from "./chief-of-staff/chief-of-staff-service.ts"
 import { dbHiddenCarriers, dbSecretNames } from "./chief-of-staff/config-actions.ts";
 import { OrgActions } from "./chief-of-staff/org-actions.ts";
 import type { Config } from "./config.ts";
+import { ConfigDocuments } from "./config-docs/documents.ts";
 import { CredentialService } from "./credentials/credential-service.ts";
 import { ExpiryCheck } from "./credentials/expiry-check.ts";
 import { SignInAttempts } from "./credentials/sign-in/attempts.ts";
@@ -354,7 +355,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   if (config.allowLocalRuntime) await ensureHostBin(config.brownieHome, config.cliBundle);
 
   const lock = new KeyedMutex();
-  const configStore = new AgentConfigStore({ brownieHome: config.brownieHome, lock });
+  const configStore = new AgentConfigStore({
+    db: deps.db,
+    docs: new ConfigDocuments(deps.db),
+    brownieHome: config.brownieHome,
+    lock,
+  });
   // Who uses a credential, secret, project or skill: read from the agents' config files.
   const readModel = new ConfigReadModel({ db: deps.db, configs: configStore });
   // S10 §8.2: the settings row loads before anything that reads it (the runtimes, boot reconciliation).

@@ -465,24 +465,16 @@ try {
   // readOnly: true }` to `buildMounts` and make `checkMounts` return `mounts` as its first line; run, then revert.
   const configDir = agentConfigDir(config.brownieHome, refOf(agentId));
   const STEP_1B = "1b. config/ is not visible in the container";
-  must(
-    `${STEP_1B}: config/AGENTS.md exists on the host`,
-    existsSync(path.join(configDir, "AGENTS.md")),
-    configDir,
-  );
+  must(`${STEP_1B}: config/ exists on the host`, existsSync(configDir), configDir);
   const wsDir = await exec(["test", "-d", workdir]);
   must(
     `${STEP_1B}: the workspace is mounted at its host path`,
     wsDir.code === 0,
     `test -d ${workdir} → exit ${wsDir.code}`,
   );
-  const noConfig = await exec([
-    "sh",
-    "-c",
-    `test ! -e '${configDir}' && test ! -e '${configDir}/AGENTS.md'`,
-  ]);
+  const noConfig = await exec(["sh", "-c", `test ! -e '${configDir}'`]);
   check(
-    `${STEP_1B}: neither config/ nor config/AGENTS.md exists inside`,
+    `${STEP_1B}: config/ doesn't exist inside`,
     noConfig.code === 0,
     `test ! -e ${configDir} → exit ${noConfig.code}`,
   );

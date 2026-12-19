@@ -9,6 +9,7 @@ import { AgentService, endedAgentsQuery } from "../agents/agent-service.ts";
 import { CompactingError } from "../agents/errors.ts";
 import { AgentEndedError } from "../agents/message-cancel.ts";
 import { PolicyInputs } from "../agents/policy-inputs.ts";
+import { agentDoc, docAt, setAgentDoc } from "../agents/testing/config-agents.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
@@ -19,7 +20,7 @@ import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { principalSql, seedTestUser, UNKNOWN_REF } from "../test/principals.ts";
 import { png, zip } from "../uploads/fixtures.ts";
-import { agentConfigDir, dockerDataDir, toolsDir } from "../workspace/paths.ts";
+import { dockerDataDir, toolsDir } from "../workspace/paths.ts";
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;
 let cookie: string;
@@ -466,10 +467,7 @@ test("create takes a model and an effort into agent.yaml, and refuses an effort 
     effort: "high",
   });
   expect(ok.statusCode).toBe(201);
-  const yaml = readFileSync(
-    path.join(agentConfigDir(t.brownieHome, ok.json().agent.ref), "agent.yaml"),
-    "utf8",
-  );
+  const yaml = await agentDoc(docAt(t.db, ok.json().agent.ref, "agent.yaml"));
   expect(yaml).toMatch(/^model: opus$/m);
   expect(yaml).toMatch(/^effort: high$/m);
 });
@@ -496,8 +494,7 @@ const seedTunedProfile = () => {
   );
   writeFileSync(path.join(dir, "AGENTS.md"), "# Tuned\n");
 };
-const agentYamlOf = (ref: string) =>
-  readFileSync(path.join(agentConfigDir(t.brownieHome, ref), "agent.yaml"), "utf8");
+const agentYamlOf = async (ref: string) => await agentDoc(docAt(t.db, ref, "agent.yaml"));
 
 test("create writes the image into agent.yaml", async () => {
   const credential = await addClaudeCredential("image-key");
@@ -510,7 +507,7 @@ test("create writes the image into agent.yaml", async () => {
     image: "ghcr.io/acme/agent:1",
   });
   expect(ok.statusCode).toBe(201);
-  expect(agentYamlOf(ok.json().agent.ref)).toMatch(/^image: ghcr\.io\/acme\/agent:1$/m);
+  expect(await agentYamlOf(ok.json().agent.ref)).toMatch(/^image: ghcr\.io\/acme\/agent:1$/m);
 });
 
 test("create refuses a malformed image on the image field", async () => {
@@ -557,7 +554,7 @@ test("null model, effort and image remove a profile's own", async () => {
     image: null,
   });
   expect(ok.statusCode).toBe(201);
-  const yaml = agentYamlOf(ok.json().agent.ref);
+  const yaml = await agentYamlOf(ok.json().agent.ref);
   expect(yaml).not.toMatch(/^model:/m);
   expect(yaml).not.toMatch(/^effort:/m);
   expect(yaml).not.toMatch(/^image:/m);
@@ -1416,9 +1413,9 @@ describe("U3 §13.3: stored commands and GET /api/agents/:ref/commands", () => {
 
   test("stale when agent.yaml's skills changed after the list was stored", async () => {
     // A hand edit of agent.yaml (seeded as JSON, which is YAML) adds a skill.
-    const file = path.join(agentConfigDir(s.brownieHome, s.seededRef("dev")), "agent.yaml");
-    const yaml = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-    writeFileSync(file, JSON.stringify({ ...yaml, skills: ["research", "triage"] }));
+    const file = docAt(s.db, s.seededRef("dev"), "agent.yaml");
+    const yaml = JSON.parse(await agentDoc(file)) as Record<string, unknown>;
+    await setAgentDoc(file, JSON.stringify({ ...yaml, skills: ["research", "triage"] }));
     const body = (await get()).json();
     expect(body).toMatchObject({ source: "session", stale: true });
     // The session's list stays what the menu shows until the next start.

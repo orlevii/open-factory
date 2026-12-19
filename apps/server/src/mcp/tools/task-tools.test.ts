@@ -1,13 +1,13 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { parse } from "yaml";
+import { agentDoc, docAt, setAgentDoc } from "../../agents/testing/config-agents.ts";
 import { FakeDriver } from "../../agents/testing/fake-driver.ts";
 import type { Actor } from "../../tasks/permission.ts";
 import { agentRowOf, makeTestApp, signUp, TEST_PROFILE_YAML } from "../../test/helpers.ts";
 import { A_HUMAN } from "../../test/principals.ts";
 import { asRunning } from "../../test/running.ts";
-import { agentConfigDir } from "../../workspace/paths.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 let h: Awaited<ReturnType<typeof makeTestApp>>;
@@ -58,11 +58,8 @@ test("a spawner lists the spawn tools only while its process runs with them", as
   await h.app.profiles.scan();
   const lead = await agentRowOf(h.app, "lead");
   if (!lead) throw new Error("no lead");
-  const file = path.join(agentConfigDir(h.brownieHome, lead.ref), "agent.yaml");
-  writeFileSync(
-    file,
-    JSON.stringify({ ...parse(readFileSync(file, "utf8")), may_spawn: ["test"] }),
-  );
+  const file = docAt(h.db, lead.ref, "agent.yaml");
+  await setAgentDoc(file, JSON.stringify({ ...parse(await agentDoc(file)), may_spawn: ["test"] }));
   expect(await names("lead")).toEqual(base);
   await asRunning(h.app, lead);
   expect(await names("lead")).toEqual(

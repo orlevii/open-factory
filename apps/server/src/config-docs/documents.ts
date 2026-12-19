@@ -31,13 +31,13 @@ export class ConfigDocuments {
 
   /**
    * Writes the files in one transaction; `null` deletes. When `base` is given, each named document's current hash
-   * must equal it (a document that doesn't exist has no hash), else CONFIG_STALE and nothing is written.
+   * must equal it (null: the document must not exist), else CONFIG_STALE and nothing is written.
    * Returns the new hash of every written document.
    */
   async write(
     o: DocOwner,
     files: Record<string, string | null>,
-    base?: Record<string, string>,
+    base?: Record<string, string | null>,
   ): Promise<Record<string, string>> {
     const names = Object.keys(files);
     return this.db.transaction(async (tx) => {
@@ -51,7 +51,8 @@ export class ConfigDocuments {
       if (base) {
         const current = new Map(locked.map((r) => [r.name, r.hash]));
         for (const [name, hash] of Object.entries(base)) {
-          if (current.get(name) !== hash) throw new ApiError(409, "config_stale", CONFIG_STALE);
+          if ((current.get(name) ?? null) !== hash)
+            throw new ApiError(409, "config_stale", CONFIG_STALE);
         }
       }
       const hashes: Record<string, string> = {};

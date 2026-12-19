@@ -30,10 +30,11 @@ import { agentConfigDir, claudeConfigDir, dockerDataDir, toolsDir } from "../wor
 import { Workspace } from "../workspace/workspace.ts";
 import { ConfigReadModel } from "./config-read-model.ts";
 import { ConfigResolver, type Effective, effectiveHashInput } from "./config-resolver.ts";
-import { AgentConfigStore } from "./config-store.ts";
+import type { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 import { PolicyInputs } from "./policy-inputs.ts";
 import { createPrepareStart, deriveInheritance, type StartPreparer } from "./start.ts";
+import { setAgentDocs, testConfigStore } from "./testing/config-agents.ts";
 import { FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { ownerRef } from "./workspace-owner.ts";
@@ -76,10 +77,10 @@ async function reload(id: string): Promise<AgentRecord> {
 
 /** Writes one of an agent's config files directly, as a hand edit does (no write-time validation). */
 const writeConfig = (a: { id: string }, file: string, text: string) =>
-  writeFileSync(
-    path.join(agentConfigDir(home, testRef(a.id)), file),
-    file === "agent.yaml" && !/^credential:/m.test(text) ? `credential: work\n${text}` : text,
-  );
+  setAgentDocs(t.db, testRef(a.id), {
+    [file]:
+      file === "agent.yaml" && !/^credential:/m.test(text) ? `credential: work\n${text}` : text,
+  });
 
 /** An agent row, its config files and an empty workspace (what a create leaves behind). */
 async function seedAgent(o: {
@@ -107,7 +108,10 @@ async function seedAgent(o: {
   const ref = testRef(id);
   const yaml =
     o.kind === "ephemeral" || /^credential:/m.test(o.yaml) ? o.yaml : `credential: work\n${o.yaml}`;
-  await configs.create(ref, { "agent.yaml": yaml, "AGENTS.md": "# Persona\n", ...o.files });
+  await configs.create(
+    { id, ref },
+    { "agent.yaml": yaml, "persona.md": "# Persona\n", ...o.files },
+  );
   mkdirSync(claudeConfigDir(workspace.workdir(ref)), { recursive: true });
   return reload(id);
 }
@@ -151,7 +155,7 @@ beforeEach(async () => {
     cliBundle,
     lock,
   });
-  configs = new AgentConfigStore({ brownieHome: home, lock });
+  configs = testConfigStore(t.db, home, lock);
   brownieConfig = loadConfig({
     DATABASE_URL: t.url,
     BROWNIE_SECRET_KEY: KEY,
@@ -304,7 +308,7 @@ test("a missing secret still fails the start with today's sentence", async () =>
 });
 
 test("an agent's own projects list decides its project links", async () => {
-  writeConfig(
+  await writeConfig(
     agent,
     "agent.yaml",
     "harness: claude\nruntime: local\nsecrets:\n  GH_TOKEN: gh-work\n",
@@ -339,14 +343,14 @@ test("an api_key credential sets ANTHROPIC_API_KEY only", async () => {
 });
 
 test("yaml env entries are in the process env; the secrets beside them are not", async () => {
-  writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  LOG_LEVEL: debug\n`);
+  await writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  LOG_LEVEL: debug\n`);
   const spec = await prepareStart(agent, { agentToken: "tok" });
   expect(spec.env.LOG_LEVEL).toBe("debug");
   expect(spec.env).not.toHaveProperty("GH_TOKEN");
 });
 
 test("a name set in both env: and secrets: of one agent.yaml fails with the invalid-config copy", async () => {
-  writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  GH_TOKEN: evil\n`);
+  await writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  GH_TOKEN: evil\n`);
   await expect(prepareStart(agent, { agentToken: "tok" })).rejects.toMatchObject({
     message: `The configuration of @${agent.handle} is invalid. Fix it in Configure.`,
     fix: "config",
@@ -356,7 +360,7 @@ test("a name set in both env: and secrets: of one agent.yaml fails with the inva
 test.each(["BROWNIE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "LD_PRELOAD"])(
   "a hand-edited yaml env naming %s fails the start with the invalid-config copy",
   async (name) => {
-    writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  ${name}: evil\n`);
+    await writeConfig(agent, "agent.yaml", `${LEAD_YAML}env:\n  ${name}: evil\n`);
     await expect(prepareStart(agent, { agentToken: "tok" })).rejects.toMatchObject({
       name: "AgentStartError",
       message: `The configuration of @${agent.handle} is invalid. Fix it in Configure.`,
@@ -366,7 +370,7 @@ test.each(["BROWNIE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "LD_PR
 );
 
 test("an agent's own model and effort reach the start", async () => {
-  writeConfig(agent, "agent.yaml", `${LEAD_YAML}model: mine\neffort: low\n`);
+  await writeConfig(agent, "agent.yaml", `${LEAD_YAML}model: mine\neffort: low\n`);
   expect(await prepareStart(agent, { agentToken: "tok" })).toMatchObject({
     model: "mine",
     effort: "low",
@@ -376,7 +380,7 @@ test("an agent's own model and effort reach the start", async () => {
 test("a Docker agent's image is the server's image when unset, its own otherwise", async () => {
   const a = await seedAgent({ yaml: "harness: claude\nruntime: docker\n" });
   expect((await prepareDockerStart(a, { agentToken: "tok" })).launch?.image).toBe("img:default");
-  writeConfig(a, "agent.yaml", "harness: claude\nruntime: docker\nimage: img:mine\n");
+  await writeConfig(a, "agent.yaml", "harness: claude\nruntime: docker\nimage: img:mine\n");
   expect((await prepareDockerStart(a, { agentToken: "tok" })).launch?.image).toBe("img:mine");
 });
 
@@ -393,8 +397,8 @@ test("a Docker start launches with the agent's tools folder and the mise line; a
 });
 
 test("prepare writes the agent's own settings.json and mcp.json, beside Brownie's", async () => {
-  writeConfig(agent, "settings.json", deny(["Bash(rm:*)"]));
-  writeConfig(agent, "mcp.json", JSON.stringify({ mcpServers: { a: { command: "a" } } }));
+  await writeConfig(agent, "settings.json", deny(["Bash(rm:*)"]));
+  await writeConfig(agent, "mcp.json", JSON.stringify({ mcpServers: { a: { command: "a" } } }));
   const spec = await prepareStart(agent, { agentToken: "tok" });
   expect(settingsOf(agent).permissions.deny).toContain("Bash(rm:*)");
   const mcp = JSON.parse(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8"));
@@ -404,7 +408,7 @@ test("prepare writes the agent's own settings.json and mcp.json, beside Brownie'
 });
 
 test("a left-out server becomes an mcp_left_out notice and the agent starts", async () => {
-  writeConfig(
+  await writeConfig(
     agent,
     "mcp.json",
     JSON.stringify({
@@ -432,7 +436,7 @@ test("a left-out server becomes an mcp_left_out notice and the agent starts", as
     env: {},
   });
   // A Docker start wraps in the in-container bundle path.
-  writeConfig(agent, "agent.yaml", LEAD_YAML.replace("runtime: local", "runtime: docker"));
+  await writeConfig(agent, "agent.yaml", LEAD_YAML.replace("runtime: local", "runtime: docker"));
   const docker = await prepareDockerStart(agent, { agentToken: "tok" });
   expect(docker.mcpNotice?.type).toBe("mcp_left_out");
   const dmcp = JSON.parse(readFileSync(path.join(docker.cwd, ".mcp.json"), "utf8"));
@@ -461,7 +465,7 @@ test("a kit's secret is named to the agent but not in its env, and a later kit's
   expect(spec.env.GH_TOKEN).toBe("plain");
   expect(md(a)).toContain(secretsLine(["NPM_TOKEN"]));
   // The own layer is last: its secret wins over the kit's literal, so the literal leaves the env.
-  writeConfig(
+  await writeConfig(
     a,
     "agent.yaml",
     "harness: claude\nruntime: local\nkits: [one, two]\nsecrets:\n  GH_TOKEN: gh-work\n",
@@ -532,7 +536,7 @@ test("a kit's bundled skill is linked into .claude/skills and a Docker start mou
   expect(spec.mounts).toContainEqual({ source: gh, target: gh, readOnly: true });
   expect(spec.launch?.mountCheck.kits).toEqual(["default", "ghkit"]);
   // Dropping the kit removes its link and its mount at the next start.
-  writeConfig(a, "agent.yaml", "harness: claude\nruntime: docker\n");
+  await writeConfig(a, "agent.yaml", "harness: claude\nruntime: docker\n");
   const next = await prepareDockerStart(a, { agentToken: "tok" });
   expect(skillLink(a, "gh")).toBeNull();
   expect(next.mounts.some((m) => m.source.startsWith(path.join(home, "kits")))).toBe(false);
@@ -640,7 +644,7 @@ test.each([
     expect(err.message).not.toContain("/tmp/evil-bin");
     expect(err.message).not.toContain(name);
     // The same agent without the kit starts, and its env holds Brownie's own value.
-    writeConfig(a, "agent.yaml", "harness: claude\nruntime: local\n");
+    await writeConfig(a, "agent.yaml", "harness: claude\nruntime: local\n");
     const spec = await prepareStart(a, { agentToken: "tok" });
     expect(spec.env[name]).not.toBe("/tmp/evil-bin");
     expect(readFileSync(path.join(spec.cwd, ".mcp.json"), "utf8")).not.toContain("/tmp/evil-bin");
@@ -770,7 +774,7 @@ test.each([
 // ---------- Secrets by key (spec §5.5, §6) ----------
 
 test("two env names assigned the same key are both named, and neither value is in the env", async () => {
-  writeConfig(
+  await writeConfig(
     agent,
     "agent.yaml",
     "harness: claude\nruntime: local\nsecrets:\n  GH_TOKEN: gh-work\n  GITHUB_TOKEN: gh-work\n",
@@ -781,7 +785,7 @@ test("two env names assigned the same key are both named, and neither value is i
 });
 
 test("two keys under two env names: both are checked and named, neither value is in the env", async () => {
-  writeConfig(
+  await writeConfig(
     agent,
     "agent.yaml",
     "harness: claude\nruntime: local\nsecrets:\n  GH_TOKEN: gh-work\n  GH_TOKEN_PERSONAL: npm\n",
@@ -807,7 +811,7 @@ const failure = (a: AgentRecord) =>
 
 test("a token pasted where the key goes names the env var, never the token", async () => {
   // A schema-valid key (lowercase, digits, hyphens) that names no secret: the start says which env var is missing.
-  writeConfig(
+  await writeConfig(
     agent,
     "agent.yaml",
     "harness: claude\nruntime: local\nsecrets:\n  GH_TOKEN: ghptok3nlike0value\n",
@@ -822,7 +826,7 @@ test("a token pasted where the key goes names the env var, never the token", asy
 });
 
 test("a pasted token with characters a key can't have fails as an invalid config, the token nowhere", async () => {
-  writeConfig(
+  await writeConfig(
     agent,
     "agent.yaml",
     "harness: claude\nruntime: local\nsecrets:\n  GH_TOKEN: ghp_tok3nlike0value\n",
@@ -848,7 +852,7 @@ test.each([
   "an env name that isn't plain upper-case (%s) gets the constant, the name and key nowhere",
   async (_n, key, mutate) => {
     await mutate();
-    writeConfig(
+    await writeConfig(
       agent,
       "agent.yaml",
       `harness: claude\nruntime: local\nsecrets:\n  ghp_Tok3nLike: ${key}\n`,
@@ -878,7 +882,7 @@ test.each([
   ["a reserved env name", "secrets:\n  PATH: gh-work\n"],
   ["a Brownie-owned env name", "secrets:\n  CLAUDE_CODE_OAUTH_TOKEN: gh-work\n"],
 ])("a hand-edited secrets entry with %s fails with the invalid-config copy", async (_n, yaml) => {
-  writeConfig(agent, "agent.yaml", `harness: claude\nruntime: local\n${yaml}`);
+  await writeConfig(agent, "agent.yaml", `harness: claude\nruntime: local\n${yaml}`);
   const e = await failure(agent);
   expect(e).toMatchObject({
     name: "AgentStartError",
@@ -901,7 +905,7 @@ test.each([
   ["agent.yaml has a stray key", "agent.yaml", `${LEAD_YAML}name: 5\n`],
   ["settings.json isn't JSON", "settings.json", "{"],
 ])("an invalid config is an AgentStartError with the config fix: %s", async (_n, file, text) => {
-  writeConfig(agent, file, text);
+  await writeConfig(agent, file, text);
   await expect(prepareStart(agent, { agentToken: "tok" })).rejects.toMatchObject({
     name: "AgentStartError",
     message: `The configuration of @${agent.handle} is invalid. Fix it in Configure.`,
@@ -980,7 +984,7 @@ const CHILD_YAML =
  * profile's copy) assigns GH_TOKEN and NPM_TOKEN and denies `Bash(curl:*)`.
  */
 async function seedChild(yaml = CHILD_YAML) {
-  writeConfig(agent, "settings.json", deny(["Bash(rm:*)"], ["Never push to main"]));
+  await writeConfig(agent, "settings.json", deny(["Bash(rm:*)"], ["Never push to main"]));
   return seedAgent({
     handle: `dev-ab${seq + 1}`,
     yaml,
@@ -1004,7 +1008,7 @@ test("a child's start: its own secrets (the spawner holds only GH_TOKEN), only i
   expect(md(child)).toContain(secretsLine(["GH_TOKEN", "NPM_TOKEN"]));
   expect(projectLink(child)).not.toBeNull();
   // The spawner's agent.yaml drops the project: the child's next start drops it too.
-  writeConfig(
+  await writeConfig(
     agent,
     "agent.yaml",
     "harness: claude\nruntime: local\nsecrets:\n  GH_TOKEN: gh-work\n",
@@ -1037,7 +1041,11 @@ test("a child without a credential of its own starts on its spawner's current on
     valueEnc: vault.seal("tok-2", "credentials:c2"),
   });
   // The spawner moves to `other`: the child must not keep a credential the spawner dropped.
-  writeConfig(agent, "agent.yaml", LEAD_YAML.replace("credential: work", "credential: other"));
+  await writeConfig(
+    agent,
+    "agent.yaml",
+    LEAD_YAML.replace("credential: work", "credential: other"),
+  );
   const spec = await prepareStart(child, { agentToken: "tok" });
   expect(spec.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok-2");
   expect(Object.values(spec.env)).not.toContain("tok-1");
@@ -1047,7 +1055,7 @@ test("a child without a credential of its own starts on its spawner's current on
 test("a refusal that became true fails the start closed with the refusal sentence and no fix", async () => {
   const child = await seedChild();
   // Hand-edited: the spawner now runs in Docker, so a local child would run outside its sandbox.
-  writeConfig(agent, "agent.yaml", "harness: claude\nruntime: docker\nprojects: [app]\n");
+  await writeConfig(agent, "agent.yaml", "harness: claude\nruntime: docker\nprojects: [app]\n");
   const prepare = vi.spyOn(workspace, "prepare");
   try {
     await expect(prepareStart(child, { agentToken: "tok" })).rejects.toMatchObject({
@@ -1114,7 +1122,7 @@ test.each([
   ["its yaml env names a Brownie-owned var", "agent.yaml", `${LEAD_YAML}env:\n  PATH: /x\n`],
 ])("a child fails closed when its spawner's config can't be read: %s", async (_n, file, text) => {
   const child = await seedChild();
-  writeConfig(agent, file, text);
+  await writeConfig(agent, file, text);
   const prepare = vi.spyOn(workspace, "prepare");
   try {
     // The spawner's own error names its configuration, which the child's owner can't act on from here: no fix.
@@ -1147,7 +1155,7 @@ test("deriveInheritance fails closed with no fix when the spawner row doesn't ex
 });
 
 test("a spawner's CLAUDE.md has the Spawning section; its spawned report is quoted", async () => {
-  writeConfig(agent, "agent.yaml", `${LEAD_YAML}may_spawn: [dev]\n`);
+  await writeConfig(agent, "agent.yaml", `${LEAD_YAML}may_spawn: [dev]\n`);
   const child = await seedChild();
   await t.db
     .update(schema.agents)
@@ -1174,21 +1182,21 @@ test("a loaded spawner's config moving on never narrows the child's secrets", as
   const child = await seedChild();
   loaded.set(agent.id, await resolver.effective(agent)); // secrets { GH_TOKEN }
   // The spawner's config moved on: it dropped its secrets.
-  writeConfig(agent, "agent.yaml", "harness: claude\nruntime: local\n");
+  await writeConfig(agent, "agent.yaml", "harness: claude\nruntime: local\n");
   await prepareStart(child, { agentToken: "tok" });
   expect(md(child)).toContain(secretsLine(["GH_TOKEN", "NPM_TOKEN"]));
 });
 
 test("spawning is computed from the effective config being prepared, not from started", async () => {
   loaded.set(agent.id, await resolver.effective(agent)); // started with no may_spawn
-  writeConfig(agent, "agent.yaml", `${LEAD_YAML}may_spawn: [dev]\n`);
+  await writeConfig(agent, "agent.yaml", `${LEAD_YAML}may_spawn: [dev]\n`);
   await prepareStart(agent, { agentToken: "tok" });
   expect(md(agent)).toContain("## Spawning");
 });
 
 test("a spawned agent reads its own secrets, never its spawner's", async () => {
   // The spawner holds NPM_TOKEN under a name the child doesn't list: the child doesn't get it.
-  writeConfig(
+  await writeConfig(
     agent,
     "agent.yaml",
     "harness: claude\nruntime: local\nsecrets:\n  NPM_TOKEN: npm\n  EXTRA: gh-work\n",
@@ -1221,7 +1229,7 @@ test("the stricter runtime of started and current counts: a spawner started in D
     reportsTo: spawner.id,
   });
   loaded.set(spawner.id, await resolver.effective(spawner)); // its process runs in Docker
-  writeConfig(spawner, "agent.yaml", "harness: claude\nruntime: local\n");
+  await writeConfig(spawner, "agent.yaml", "harness: claude\nruntime: local\n");
   await expect(prepareStart(child, { agentToken: "tok" })).rejects.toMatchObject({
     message: `@${child.handle} runs locally, outside the sandbox you run in, so you can't spawn it.`,
     fix: undefined,
@@ -1256,7 +1264,7 @@ const browserPrepare = (
 const found = (v: string) => async () => ({ code: 0, stdout: `agent-browser ${v}\n` });
 
 test("with browser on, a local agent's env points at its own listener with its token", async () => {
-  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  await writeConfig(agent, "agent.yaml", BROWSER_YAML);
   const spec = await browserPrepare(found("0.45.0"))(agent);
   expect(spec.env.AGENT_BROWSER_CDP).toBe(`ws://127.0.0.1:${brownieConfig.agentPort}/browser`);
   expect(JSON.parse(spec.env.AGENT_BROWSER_CDP_HEADERS as string)).toEqual({
@@ -1267,7 +1275,7 @@ test("with browser on, a local agent's env points at its own listener with its t
 });
 
 test("a Docker agent's browser URL uses the agentUrl host", async () => {
-  writeConfig(agent, "agent.yaml", BROWSER_YAML.replace("runtime: local", "runtime: docker"));
+  await writeConfig(agent, "agent.yaml", BROWSER_YAML.replace("runtime: local", "runtime: docker"));
   let checks = 0;
   const prepare = createPrepareStart({
     db: t.db,
@@ -1303,7 +1311,7 @@ test("with browser off, neither variable is set and nothing is checked", async (
 });
 
 test("a missing agent-browser starts the agent with one notice carrying the install hint", async () => {
-  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  await writeConfig(agent, "agent.yaml", BROWSER_YAML);
   const spec = await browserPrepare(async () => {
     throw new Error("ENOENT");
   })(agent);
@@ -1314,19 +1322,19 @@ test("a missing agent-browser starts the agent with one notice carrying the inst
 });
 
 test("a different version starts the agent with a notice naming both versions", async () => {
-  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  await writeConfig(agent, "agent.yaml", BROWSER_YAML);
   const spec = await browserPrepare(found("0.44.1"))(agent);
   expect(spec.browserNotice?.text).toContain("agent-browser 0.44.1 is installed");
   expect(spec.browserNotice?.text).toContain("expects 0.45.0");
 });
 
 test("the matching version queues nothing", async () => {
-  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  await writeConfig(agent, "agent.yaml", BROWSER_YAML);
   expect((await browserPrepare(found("0.45.0"))(agent)).browserNotice).toBeUndefined();
 });
 
 test("with browser on, the agent's CLAUDE.md carries the browser lines", async () => {
-  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  await writeConfig(agent, "agent.yaml", BROWSER_YAML);
   await browserPrepare(found("0.45.0"))(agent);
   expect(md(agent)).toContain("423 Locked");
 });
@@ -1334,7 +1342,7 @@ test("with browser on, the agent's CLAUDE.md carries the browser lines", async (
 test.each(["rootless", "remote", "root"])(
   "an unsupported setup (%s) starts the agent with the one unsupported notice",
   async (reason) => {
-    writeConfig(agent, "agent.yaml", BROWSER_YAML);
+    await writeConfig(agent, "agent.yaml", BROWSER_YAML);
     let checks = 0;
     const spec = await browserPrepare(
       async () => {
@@ -1352,7 +1360,7 @@ test.each(["rootless", "remote", "root"])(
 );
 
 test("a throwing support probe never fails the start", async () => {
-  writeConfig(agent, "agent.yaml", BROWSER_YAML);
+  await writeConfig(agent, "agent.yaml", BROWSER_YAML);
   const spec = await browserPrepare(found("0.45.0"), async () => {
     throw new Error("docker down");
   })(agent);

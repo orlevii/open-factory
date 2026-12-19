@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
@@ -7,11 +7,11 @@ import type { Actor } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { parse } from "yaml";
+import { agentDoc, docAt, setAgentDoc, setAgentDocs } from "../../agents/testing/config-agents.ts";
 import { agentRecords } from "../../principals/principal-store.ts";
 import { SYSTEM } from "../../principals/viewer.ts";
 import { makeTestApp } from "../../test/helpers.ts";
 import { A_HUMAN, seedTestUser } from "../../test/principals.ts";
-import { agentConfigDir } from "../../workspace/paths.ts";
 import { callTool, mcpCall } from "../testing/mcp-client.ts";
 
 const PROFILE_TOOLS = [
@@ -555,9 +555,9 @@ test("no profile tool result holds a secret value, a credential token or a host 
 
 test("create_profile from_agent by an agent leaves the agent's browser key out of the profile", async () => {
   const ref = await t.refOf("seasoned");
-  const file = path.join(agentConfigDir(t.brownieHome, ref), "agent.yaml");
-  const original = readFileSync(file, "utf8");
-  writeFileSync(file, `${original}browser:\n  enabled: true\n`);
+  const file = docAt(t.db, ref, "agent.yaml");
+  const original = await agentDoc(file);
+  await setAgentDoc(file, `${original}browser:\n  enabled: true\n`);
   try {
     const r = await call("hr-bot", "create_profile", {
       harness: "claude",
@@ -568,7 +568,7 @@ test("create_profile from_agent by an agent leaves the agent's browser key out o
     expect(r.err, r.text).toBe(false);
     expect(parse(read("seasoned-nobrowser", "profile.yaml"))).not.toHaveProperty("browser");
   } finally {
-    writeFileSync(file, original);
+    await setAgentDoc(file, original);
   }
 });
 
@@ -791,12 +791,10 @@ test.each(writers)("create_profile from a local Codex agent: %s", async (_who, c
     },
     human,
   );
-  const config = agentConfigDir(t.brownieHome, await t.refOf(handle));
-  writeFileSync(
-    path.join(config, "agent.yaml"),
-    "harness: codex\nruntime: local\ncredential: team-key\n",
-  );
-  rmSync(path.join(config, "settings.json"), { force: true });
+  await setAgentDocs(t.db, await t.refOf(handle), {
+    "agent.yaml": "harness: codex\nruntime: local\ncredential: team-key\n",
+    "settings.json": null,
+  });
   const name = `cx-saved-${caller}`;
   const save = (extra: object = {}) =>
     call(caller, "create_profile", {

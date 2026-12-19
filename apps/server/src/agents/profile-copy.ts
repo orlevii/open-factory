@@ -113,7 +113,7 @@ export const copyFiles = (
   agentYaml: string,
 ): Record<AgentConfigFile, string | null> => ({
   "agent.yaml": agentYaml,
-  "AGENTS.md": copy.persona,
+  "persona.md": copy.persona,
   "settings.json": copy.settings,
   "mcp.json": copy.mcp,
   "codex.toml": copy.codexToml,

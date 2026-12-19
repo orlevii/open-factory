@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { CONFIG_STALE } from "../agents/config-store.ts";
+import { CONFIG_STALE } from "../config-docs/documents.ts";
 import { makeTestApp } from "../test/helpers.ts";
 
 /** Plan Task 10: `/api/kits` and the effective view with sources (spec §7.2, §13.3). Needs Postgres. */

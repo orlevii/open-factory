@@ -17,6 +17,7 @@ import { createFakeCodex } from "@brownie/harness/testing";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import { parse } from "yaml";
+import { agentDoc, docAt, setAgentDoc } from "../agents/testing/config-agents.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
 import { callTool, mcpCall } from "../mcp/testing/mcp-client.ts";
 import { SYSTEM } from "../principals/viewer.ts";
@@ -239,9 +240,9 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
     const row = await agentRowOf(h.app, handle);
     expect(row?.terminatedAt).toBeInstanceOf(Date);
     // Local: no container to remove.
-    expect(
-      readFileSync(path.join(agentConfigDir(h.brownieHome, row?.ref ?? ""), "agent.yaml"), "utf8"),
-    ).toContain("harness: claude\nruntime: local");
+    expect(await agentDoc(docAt(h.db, row?.ref ?? "", "agent.yaml"))).toContain(
+      "harness: claude\nruntime: local",
+    );
     await settle(handle);
     expect(procOf(handle).stopped).toBe(true);
   }
@@ -649,8 +650,8 @@ test("a Claude Code lead spawns a Codex profile and the child runs on Codex with
   const { spawn } = await startLead(s, "claude");
   const LEAD_DENY = "Bash(lead-only-deny:*)";
   const leadRow = await agentRowOf(h.app, "lead");
-  writeFileSync(
-    path.join(agentConfigDir(h.brownieHome, leadRow?.ref ?? ""), "settings.json"),
+  await setAgentDoc(
+    docAt(h.db, leadRow?.ref ?? "", "settings.json"),
     JSON.stringify({ permissions: { deny: [LEAD_DENY] } }),
   );
 
@@ -685,6 +686,8 @@ test("a Claude Code lead spawns a Codex profile and the child runs on Codex with
   for (const root of [workdir, agentConfigDir(h.brownieHome, childRow?.ref ?? "")])
     for (const f of listTree(root))
       expect(readFileSync(f).toString("latin1"), f).not.toContain("lead-only-deny");
+  for (const [f, d] of Object.entries(await h.app.configStore.read(childRow?.ref ?? "")))
+    expect(d.content ?? "", f).not.toContain("lead-only-deny");
   // The child's grants are the lead's.
   expect(readdirSync(path.join(workdir, "projects"))).toEqual(["app"]);
 
@@ -719,14 +722,11 @@ test("a Codex lead spawns a Claude Code profile in bypass and the child runs byp
   // The Docker child started on the Claude driver, not the Codex one.
   expect(drivers.claude.startsOf(child)).not.toEqual([]);
   expect(drivers.codex.startsOf(child)).toEqual([]);
-  expect(
-    parse(
-      readFileSync(
-        path.join(agentConfigDir(h.brownieHome, childRow?.ref ?? ""), "agent.yaml"),
-        "utf8",
-      ),
-    ),
-  ).toMatchObject({ harness: "claude", runtime: "docker", credential: "child-cred" });
+  expect(parse(await agentDoc(docAt(h.db, childRow?.ref ?? "", "agent.yaml")))).toMatchObject({
+    harness: "claude",
+    runtime: "docker",
+    credential: "child-cred",
+  });
   const childWorkdir = agentWorkdir(h.brownieHome, childRow?.ref ?? "");
   const settings = JSON.parse(
     readFileSync(path.join(childWorkdir, ".claude-config", "settings.json"), "utf8"),
@@ -737,6 +737,8 @@ test("a Codex lead spawns a Claude Code profile in bypass and the child runs byp
   for (const root of [childWorkdir, agentConfigDir(h.brownieHome, childRow?.ref ?? "")])
     for (const f of listTree(root))
       expect(readFileSync(f).toString("latin1"), f).not.toContain("lead-only-deny");
+  for (const [f, d] of Object.entries(await h.app.configStore.read(childRow?.ref ?? "")))
+    expect(d.content ?? "", f).not.toContain("lead-only-deny");
 });
 
 test("a cross-harness child gets its spawner's projects, not its profile's kit's", async () => {

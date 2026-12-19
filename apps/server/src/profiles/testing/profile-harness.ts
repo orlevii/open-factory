@@ -4,9 +4,8 @@ import path from "node:path";
 import { type Db, schema } from "@brownie/db";
 import type { Actor } from "@brownie/shared";
 import { eq } from "drizzle-orm";
-import { AgentConfigStore } from "../../agents/config-store.ts";
 import { PolicyInputs } from "../../agents/policy-inputs.ts";
-import { seedConfigAgent } from "../../agents/testing/config-agents.ts";
+import { seedConfigAgent, testConfigStore } from "../../agents/testing/config-agents.ts";
 import { loadConfig } from "../../config.ts";
 import { testKitIndex } from "../../kits/testing/fake-kits.ts";
 import { agentActor } from "../../principals/agent-actor.ts";
@@ -56,7 +55,7 @@ export async function makeProfileHarness() {
     BROWNIE_HOST_CLAUDE_DIR: hostClaude,
   });
   const policy = new PolicyInputs({ db: t.db });
-  const configs = new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() });
+  const configs = testConfigStore(t.db, home, new KeyedMutex());
   const library = hostOnlyLibrary(hostClaude, home);
   const kits = testKitIndex({ db: t.db, brownieHome: home, library, configs, policy });
   /** The vault's secret values by key, as the proxy password's value check reads them (browser spec §8.7). */

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
@@ -8,8 +8,9 @@ import { type Actor, RUNTIME_FIXED } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { parse, stringify } from "yaml";
-import { CONFIG_STALE } from "../../agents/config-store.ts";
+import { agentDoc, docAt, setAgentDoc } from "../../agents/testing/config-agents.ts";
 import { insertAgent } from "../../agents/testing/rows.ts";
+import { CONFIG_STALE } from "../../config-docs/documents.ts";
 import { agentRecords } from "../../principals/principal-store.ts";
 import { SYSTEM, viewerOfAgent } from "../../principals/viewer.ts";
 import { makeTestApp } from "../../test/helpers.ts";
@@ -773,7 +774,7 @@ test("a Chief of Staff's write_agent_file can't remove a deny rule, and nothing 
 test("write_agent_file on itself: a Chief of Staff can't set chief_of_staff in agent.yaml or touch its built-in settings.json", async () => {
   const ref = await t.refOf("hr-bot");
   // A Chief's settings.json is built in (locked for the save path), so seed it on disk.
-  writeFileSync(path.join(t.brownieHome, "agents", ref, "config", "settings.json"), DENY);
+  await setAgentDoc(docAt(t.db, ref, "settings.json"), DENY);
   const before = (await filesOf("hr-bot")).files;
   const yaml = before["agent.yaml"];
   const escalate = await call("hr-bot", "write_agent_file", {
@@ -798,8 +799,8 @@ test("write_agent_file on itself: a Chief of Staff can't set chief_of_staff in a
 
 test("write_agent_file over a hand-broken settings.json is refused: only a human can repair it", async () => {
   const ref = await t.refOf("dev-1");
-  const file = path.join(t.brownieHome, "agents", ref, "config", "settings.json");
-  writeFileSync(file, '{ "permissions": { "deny": ["Bash(rm:*)"] }, }');
+  const file = docAt(t.db, ref, "settings.json");
+  await setAgentDoc(file, '{ "permissions": { "deny": ["Bash(rm:*)"] }, }');
   const before = (await filesOf("dev-1")).files;
   const r = await call("hr-bot", "write_agent_file", {
     target: "dev-1",
@@ -915,7 +916,7 @@ test("create_agent with only handle and reports_to creates a blank agent on dock
     runtime: "docker",
     credential: "work",
   });
-  expect(cfg.files["AGENTS.md"].content).toBeNull();
+  expect(cfg.files["persona.md"].content).toBeNull();
   const withKit = await call("hr-bot", "create_agent", {
     harness: "claude",
     handle: "bare-kit",
@@ -1049,9 +1050,12 @@ test("get_agent shows its own agent.yaml secrets as env, key and display name, n
 });
 
 test("get_agent shows a null display name when no secret row exists (the key is never echoed as a label)", async () => {
-  const file = path.join(t.brownieHome, "agents", await t.refOf("plain"), "config", "agent.yaml");
-  const doc = parse(readFileSync(file, "utf8"));
-  writeFileSync(file, stringify({ ...doc, secrets: { ...doc.secrets, OTHER_VAR: "no-row-key" } }));
+  const file = docAt(t.db, await t.refOf("plain"), "agent.yaml");
+  const doc = parse(await agentDoc(file));
+  await setAgentDoc(
+    file,
+    stringify({ ...doc, secrets: { ...doc.secrets, OTHER_VAR: "no-row-key" } }),
+  );
   const r = await call("hr-bot", "get_agent", { target: "plain" });
   expect(r.json.secrets).toContainEqual({
     env: "OTHER_VAR",

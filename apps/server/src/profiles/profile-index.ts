@@ -1227,11 +1227,11 @@ export class ProfileIndex {
   /**
    * Save as profile (spec §8.2): a new profile from a non-terminated agent's `config/`. profile.yaml is its agent.yaml
    * without `credential`, `projects` and `may_spawn` (`runtime` kept), with the description and `display_name` (given,
-   * else the agent's display name). `AGENTS.md`, `settings.json`, `mcp.json`, `avatar.svg` and `skills/` are copied,
-   * every entry `lstat`ed (a link refuses the whole save); the agent's `workspace/` is never read. The profile is built
-   * in a hidden staging folder and validated there before it is renamed into place: an error is a 400 with the issues
-   * and nothing is written. An agent actor can't save a local-runtime agent (rule 7) and is judged by the agent rules
-   * over the result.
+   * else the agent's display name). Its documents (`persona.md` as `AGENTS.md`, `settings.json`, `mcp.json`,
+   * `codex.toml`) are copied, and from disk `avatar.svg` and `skills/`, every entry `lstat`ed (a link refuses the whole
+   * save); the agent's `workspace/` is never read. The profile is built in a hidden staging folder and validated there
+   * before it is renamed into place: an error is a 400 with the issues and nothing is written. An agent actor can't save
+   * a local-runtime agent (rule 7) and is judged by the agent rules over the result.
    */
   async fromAgent(
     b: {
@@ -1262,7 +1262,6 @@ export class ProfileIndex {
     if (!agentRow) throw new ApiError(404, "agent_not_found", NO_AGENT_AT_REF);
     // Its role is built into Brownie, so nobody (its owner and itself included) copies it.
     if (agentRow.chief) throw chiefLocked(CHIEF_LOCKS.profile);
-    // A link at the agent's own folder or at one of the four files fails here (SafeFs).
     const agentFiles = await this.configs.read(b.agentRef);
     const yamlText = agentFiles["agent.yaml"].content;
     const parsed = yamlText === null ? null : parseYaml(yamlText);
@@ -1297,7 +1296,14 @@ export class ProfileIndex {
       !actsAsHuman(actor) ? ["browser", "docker"] : [],
     );
     const srcDir = agentConfigDir(this.serverConfig.brownieHome, b.agentRef);
-    const files = (await this.planCopy(srcDir)).filter((f) => f !== "profile.yaml");
+    // From disk: the bundled skills (and the avatar, below); the documents come from the agent's config.
+    const files = (await this.planCopy(srcDir)).filter((f) => f.startsWith("skills/"));
+    const docs: Record<string, string | null> = {
+      "AGENTS.md": agentFiles["persona.md"].content,
+      "settings.json": agentFiles["settings.json"].content,
+      "mcp.json": agentFiles["mcp.json"].content,
+      "codex.toml": agentFiles["codex.toml"].content,
+    };
     const avatar = await lstat(path.join(srcDir, "avatar.svg")).catch(() => null);
     if (avatar && !avatar.isFile())
       throw new ApiError(400, "invalid_profile", "avatar.svg must be a file, not a link.");
@@ -1315,6 +1321,8 @@ export class ProfileIndex {
           await mkdir(path.dirname(path.join(staging, rel)), { recursive: true });
           await writeFile(path.join(staging, rel), bytes);
         }
+        for (const [rel, content] of Object.entries(docs))
+          if (content !== null) await writeFile(path.join(staging, rel), content);
         await writeFile(path.join(staging, "profile.yaml"), profileYaml);
         const v = await validateProfile(staging, b.name, { ...ctx, mode: "write" });
         const issues = dedupe([

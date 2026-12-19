@@ -10,7 +10,13 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { schema } from "@brownie/db";
-import { type Actor, HARNESSES, identityChangesSchema, refOf } from "@brownie/shared";
+import {
+  type Actor,
+  type AgentConfigFile,
+  HARNESSES,
+  identityChangesSchema,
+  refOf,
+} from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
@@ -36,8 +42,8 @@ const idOf = async (handle: string) => {
   return r.id;
 };
 const refFor = async (handle: string) => refOf(await idOf(handle));
-const configOf = async (handle: string, file: string) =>
-  readFileSync(path.join(h.configDir(await refFor(handle)), file), "utf8");
+const configOf = async (handle: string, file: AgentConfigFile) =>
+  h.doc(h.docAt(await refFor(handle), file));
 const agentYamlOf = async (handle: string) =>
   parse(await configOf(handle, "agent.yaml")) as Record<string, unknown>;
 const body = (handle: string, extra: Record<string, unknown> = {}) => ({
@@ -81,12 +87,13 @@ beforeEach(() => {
   h.runtimes.requestRestart.mockClear();
 });
 
-test("create copies the profile into config/: the four files, skills/ and avatar.svg; files/ into the workspace", async () => {
+test("create copies the profile: its four files into the agent's documents, skills/ and avatar.svg into config/; files/ into the workspace", async () => {
   const a = await h.svc.create(body("dev-a", { profile: "dev" }), human);
   const ref = await refFor("dev-a");
   const config = h.configDir(ref);
+  const doc = (name: AgentConfigFile) => h.doc(h.docAt(ref, name));
   // profile.yaml minus display_name and description, plus the runtime resolved at creation; comments survive.
-  const text = readFileSync(path.join(config, "agent.yaml"), "utf8");
+  const text = await doc("agent.yaml");
   expect(text).toContain("# the model is the team's pick");
   expect(parse(text)).toEqual({
     harness: "claude",
@@ -95,16 +102,12 @@ test("create copies the profile into config/: the four files, skills/ and avatar
     runtime: "docker",
     credential: "work",
   });
-  expect(readFileSync(path.join(config, "AGENTS.md"), "utf8")).toBe("# dev\n");
-  expect(readFileSync(path.join(config, "settings.json"), "utf8")).toBe(
-    '{ "permissions": { "allow": ["Bash(ls)"] } }\n',
-  );
-  expect(readFileSync(path.join(config, "mcp.json"), "utf8")).toBe(
-    '{ "mcpServers": { "docs": { "command": "docs-mcp" } } }\n',
-  );
+  expect(await doc("persona.md")).toBe("# dev\n");
+  expect(await doc("settings.json")).toBe('{ "permissions": { "allow": ["Bash(ls)"] } }\n');
+  expect(await doc("mcp.json")).toBe('{ "mcpServers": { "docs": { "command": "docs-mcp" } } }\n');
   expect(readFileSync(path.join(config, "skills/release/SKILL.md"), "utf8")).toContain("release");
   expect(readFileSync(path.join(config, "avatar.svg"), "utf8")).toBe("<svg/>");
-  // The workspace: files/ copied in, and an empty notes file (the persona is config/AGENTS.md).
+  // The workspace: files/ copied in, and an empty notes file (the persona is persona.md).
   expect(readFileSync(path.join(h.workdir(ref), "notes/start.md"), "utf8")).toBe("read me\n");
   expect(readFileSync(path.join(h.workdir(ref), "AGENTS.md"), "utf8")).toBe("");
   expect(existsSync(path.join(h.workdir(ref), "files"))).toBe(false);
@@ -134,7 +137,7 @@ test("an agent's summary names its harness and what the harness supports", async
 test("an agent whose agent.yaml can't be parsed summarizes with no harness (never a guessed one)", async () => {
   await h.svc.create(body("cap-2", { profile: "dev" }), human);
   const ref = await refFor("cap-2");
-  writeFileSync(path.join(h.configDir(ref), "agent.yaml"), "harness: [unclosed\n  : :\n");
+  await h.setDoc(h.docAt(ref, "agent.yaml"), "harness: [unclosed\n  : :\n");
   const s = await h.svc.summary(ref, SYSTEM);
   expect(s.harness).toBeNull();
   expect(s.harnessCapabilities).toBeNull();
@@ -165,10 +168,10 @@ test("create from profile designer: the description is the profile's; editing it
   const a = await h.svc.create(body("des-1", { profile: "designer" }), human);
   expect(a.description).toBe("Reviews UI.");
   const ref = await refFor("des-1");
-  const persona = readFileSync(path.join(h.configDir(ref), "AGENTS.md"), "utf8");
+  const persona = await h.doc(h.docAt(ref, "persona.md"));
   writeFileSync(path.join(h.home, "profiles", "designer", "AGENTS.md"), "# changed\n");
   await h.profiles.scanOne("designer");
-  expect(readFileSync(path.join(h.configDir(ref), "AGENTS.md"), "utf8")).toBe(persona);
+  expect(await h.doc(h.docAt(ref, "persona.md"))).toBe(persona);
   expect((await h.svc.summary(ref, SYSTEM)).description).toBe("Reviews UI.");
 });
 
@@ -197,12 +200,9 @@ test("create from an invalid profile is refused with the Profiles fix", async ()
 test("editing the profile afterwards changes nothing in the agent's config/ and requests no restart", async () => {
   await h.svc.create(body("dev-b", { profile: "dev" }), human);
   const ref = await refFor("dev-b");
-  const before = Object.fromEntries(
-    ["agent.yaml", "AGENTS.md", "settings.json", "mcp.json", "avatar.svg"].map((f) => [
-      f,
-      readFileSync(path.join(h.configDir(ref), f), "utf8"),
-    ]),
-  );
+  const docs = ["agent.yaml", "persona.md", "settings.json", "mcp.json"] as const;
+  const before = await Promise.all(docs.map((f) => h.doc(h.docAt(ref, f))));
+  const avatar = readFileSync(path.join(h.configDir(ref), "avatar.svg"), "utf8");
   const tpl = path.join(h.home, "profiles", "dev");
   writeFileSync(path.join(tpl, "AGENTS.md"), "# a new persona\n");
   writeFileSync(
@@ -212,8 +212,8 @@ test("editing the profile afterwards changes nothing in the agent's config/ and 
   writeFileSync(path.join(tpl, "avatar.svg"), "<svg id='new'/>");
   await h.profiles.scan();
   await h.profiles.scanOne("dev");
-  for (const [f, content] of Object.entries(before))
-    expect(readFileSync(path.join(h.configDir(ref), f), "utf8")).toBe(content);
+  expect(await Promise.all(docs.map((f) => h.doc(h.docAt(ref, f))))).toEqual(before);
+  expect(readFileSync(path.join(h.configDir(ref), "avatar.svg"), "utf8")).toBe(avatar);
   expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
   // The avatar shown is the agent's own copy.
   expect((await h.svc.summary(ref, SYSTEM)).avatarVersion).toMatch(/^\d+-6$/);
@@ -481,7 +481,7 @@ test("two concurrent creates of one handle: one succeeds, the other is handle_ta
   });
   expect(await agentRows("dup-race")).toHaveLength(1);
   expect(existsSync(path.join(h.workdir(await refFor("dup-race")), "AGENTS.md"))).toBe(true);
-  expect(existsSync(path.join(h.configDir(await refFor("dup-race")), "agent.yaml"))).toBe(true);
+  expect(await h.doc(h.docAt(await refFor("dup-race"), "agent.yaml"))).toBeTruthy();
 });
 
 async function createSpawner(handle: string) {
@@ -699,9 +699,7 @@ test.each([
     await make;
     const [row] = await agentRecords(c.db, SYSTEM, eq(schema.principals.handle, "newbie"));
     if (!row) throw new Error("no agent newbie");
-    expect(parse(readFileSync(path.join(c.configDir(row.ref), "agent.yaml"), "utf8"))).toEqual(
-      want.yaml,
-    );
+    expect(parse(await c.doc(c.docAt(row.ref, "agent.yaml")))).toEqual(want.yaml);
     const resolver = new ConfigResolver({
       configs: c.configs,
       library: { resolveSkill: async () => ({ ok: false, reason: "not_added" }) as never },
@@ -739,7 +737,10 @@ test("create without a profile: agent.yaml is the runtime and credential, an emp
     credential: "work",
   });
   expect(readFileSync(path.join(h.workdir(ref), "AGENTS.md"), "utf8")).toBe("");
-  expect(readdirSync(h.configDir(ref)).sort()).toEqual(["agent.yaml"]);
+  expect(
+    Object.entries(await h.configs.read(ref)).flatMap(([f, d]) => (d.content === null ? [] : [f])),
+  ).toEqual(["agent.yaml"]);
+  expect(readdirSync(h.configDir(ref))).toEqual([]);
   expect(h.runtimes.requestRestart).not.toHaveBeenCalled();
 });
 
@@ -814,7 +815,7 @@ test("create from a profile is unchanged by an optional profile (regression)", a
     credential: "work",
   });
   const ref = await refFor("from-reg");
-  expect(readFileSync(path.join(h.configDir(ref), "AGENTS.md"), "utf8")).toBe("# reg\n");
+  expect(await h.doc(h.docAt(ref, "persona.md"))).toBe("# reg\n");
 });
 
 test("creating an agent on a harness that isn't installed is refused", async () => {

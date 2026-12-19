@@ -6,9 +6,8 @@ import { createCredentialBodySchema, type ServerMessage } from "@brownie/shared"
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { ConfigReadModel } from "../agents/config-read-model.ts";
-import { AgentConfigStore } from "../agents/config-store.ts";
 import { EventStore } from "../agents/event-store.ts";
-import { seedConfigAgent } from "../agents/testing/config-agents.ts";
+import { seedConfigAgent, testConfigStore } from "../agents/testing/config-agents.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { Vault } from "../crypto/vault.ts";
 import { FIELD_MSG } from "../field-messages.ts";
@@ -61,7 +60,7 @@ beforeAll(async () => {
   home = mkdtempSync(path.join(tmpdir(), "credentials-"));
   const readModel = new ConfigReadModel({
     db: t.db,
-    configs: new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() }),
+    configs: testConfigStore(t.db, home, new KeyedMutex()),
   });
   const runtimes = {
     credentialReplaced: (id: string) => void resets.push(id),

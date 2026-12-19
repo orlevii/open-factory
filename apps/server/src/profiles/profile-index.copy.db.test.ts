@@ -13,7 +13,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { localRefusalFor } from "../agents/config-validate.ts";
 import { OrgRefusedError } from "../agents/errors.ts";
-import { seedConfigAgent } from "../agents/testing/config-agents.ts";
+import { agentDoc, docAt, seedConfigAgent, setAgentDocs } from "../agents/testing/config-agents.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
@@ -247,9 +247,11 @@ async function sourceAgent(handle: string, yaml = AGENT_YAML) {
     mkdirSync(path.dirname(path.join(cfg, rel)), { recursive: true });
     writeFileSync(path.join(cfg, rel), c);
   };
-  put("AGENTS.md", "# agent persona\n");
-  put("settings.json", '{ "hooks": {} }\n');
-  put("mcp.json", '{"mcpServers":{}}');
+  await setAgentDocs(h.db, a.ref, {
+    "persona.md": "# agent persona\n",
+    "settings.json": '{ "hooks": {} }\n',
+    "mcp.json": '{"mcpServers":{}}',
+  });
   put("avatar.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>");
   put("skills/mine/SKILL.md", "---\nname: mine\ndescription: d\n---\nbody\n");
   const ws = agentWorkdir(home, a.ref);
@@ -273,7 +275,14 @@ test("fromAgent drops credential, projects and may_spawn, keeps runtime, sets th
   // No display name given: the agent's display name (its handle in the fixture).
   expect(text).toMatch(/^display_name: saver$/m);
   expect(text).toContain("# the agent's own note");
-  for (const f of ["AGENTS.md", "settings.json", "mcp.json", "avatar.svg", "skills/mine/SKILL.md"])
+  // The persona is saved as the profile's AGENTS.md.
+  for (const [f, doc] of [
+    ["AGENTS.md", "persona.md"],
+    ["settings.json", "settings.json"],
+    ["mcp.json", "mcp.json"],
+  ] as const)
+    expect(read("saved", f).toString("utf8")).toBe(await agentDoc(docAt(h.db, a.ref, doc)));
+  for (const f of ["avatar.svg", "skills/mine/SKILL.md"])
     expect(read("saved", f).equals(readFileSync(path.join(a.cfg, f)))).toBe(true);
   expect(existsSync(fileOf("saved", "agent.yaml"))).toBe(false);
   expect(existsSync(fileOf("saved", "workspace"))).toBe(false);
@@ -413,8 +422,7 @@ const CODEX_TOML =
 async function codexAgent(handle: string) {
   const a = await seedConfigAgent(h.db, home, { handle, yaml: CODEX_YAML });
   const cfg = agentConfigDir(home, a.ref);
-  writeFileSync(path.join(cfg, "AGENTS.md"), "# codex persona\n");
-  writeFileSync(path.join(cfg, "codex.toml"), CODEX_TOML);
+  await setAgentDocs(h.db, a.ref, { "persona.md": "# codex persona\n", "codex.toml": CODEX_TOML });
   return { ...a, cfg };
 }
 
@@ -486,7 +494,7 @@ test.each(kinds)("save as profile of a local Codex agent: %s", async (_n, who, a
     handle: `codex-local-${who}`,
     yaml: "harness: codex\nruntime: local\n",
   });
-  writeFileSync(path.join(agentConfigDir(home, a.ref), "AGENTS.md"), "# codex persona\n");
+  await setAgentDocs(h.db, a.ref, { "persona.md": "# codex persona\n" });
   const name = `saved-codex-local-${who.toLowerCase()}`;
   const save = (acknowledgedRisk?: string) =>
     idx.fromAgent(

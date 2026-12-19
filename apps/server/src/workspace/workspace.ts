@@ -160,7 +160,7 @@ export class Workspace {
   /**
    * Claims `agents/<ref>/workspace` (non-recursive mkdir; EEXIST → FieldError("handle", …, "folder_exists")), copies
    * the profile's `files/` into it (none without a profile), creates an empty `AGENTS.md` (the agent's own notes: its persona is
-   * `config/AGENTS.md`, spec §8.4) and checks the skill and project links a start will make. Runs after the config
+   * its `persona.md` document, spec §8.4) and checks the skill and project links a start will make. Runs after the config
    * store wrote `config/`, so the bundled skills are checked where a start takes them from.
    */
   async seedWorkspace(ref: string, profile: ProfileSource | null, check: SeedCheck): Promise<void> {
@@ -178,7 +178,7 @@ export class Workspace {
     // A new workspace is its owner's: the owner's process dir (`ref` is the owner's ref).
     const processDir = adapter.processDir(workdir, ref, true);
     const safe = new SafeFs(workdir);
-    // The profile's AGENTS.md is the persona, copied into config/; `files/` can't hold an AGENTS.md (profile
+    // The profile's AGENTS.md is the persona, copied into the agent's persona.md; `files/` can't hold an AGENTS.md (profile
     // validation refuses it), so the notes file is always a new, empty one.
     if (profile) {
       const persona = path.join(profile.dir, "AGENTS.md");

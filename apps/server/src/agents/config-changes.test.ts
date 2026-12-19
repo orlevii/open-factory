@@ -7,16 +7,15 @@ import { loadConfig } from "../config.ts";
 import { fakeKitRefs, noKitSaves } from "../kits/testing/fake-kits.ts";
 import { ProfileIndex } from "../profiles/profile-index.ts";
 import { folderSource, hostOnlyLibrary } from "../test/library.ts";
-import { KeyedMutex } from "../workspace/lock.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
-import { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
 import { EventBus } from "./event-bus.ts";
 import { parseConfigNotice } from "./notices.ts";
 import { PolicyInputs } from "./policy-inputs.ts";
 import { AgentRuntimes } from "./runtimes.ts";
 import type { PrepareStart } from "./start.ts";
+import { testConfigStore } from "./testing/config-agents.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
@@ -480,7 +479,7 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
     config: cfg,
     library,
     policy: new PolicyInputs({ db: h.t.db }),
-    configs: new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() }),
+    configs: testConfigStore(h.t.db, home),
     kits: fakeKitRefs(),
   });
   await profiles.scan();

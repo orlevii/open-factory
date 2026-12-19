@@ -15,7 +15,8 @@ import { eq } from "drizzle-orm";
 import { parse as parseToml } from "smol-toml";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { OrgRefusedError } from "../agents/errors.ts";
-import { seedConfigAgent } from "../agents/testing/config-agents.ts";
+import { agentDoc, docAt, seedConfigAgent, setAgentDoc } from "../agents/testing/config-agents.ts";
+import { seedTestPrincipal } from "../test/principals.ts";
 import { ProfileIndex } from "./profile-index.ts";
 import {
   agent,
@@ -254,9 +255,9 @@ test("the display name can be edited and the name can't", async () => {
   });
   await idx.scan();
   // An agent whose may_spawn names the profile.
-  const agentYaml = path.join(h.home, "agents", "a1b2c3d4", "config", "agent.yaml");
-  mkdirSync(path.dirname(agentYaml), { recursive: true });
-  writeFileSync(agentYaml, "harness: claude\nruntime: docker\nmay_spawn: [designer]\n");
+  const { ref } = await seedTestPrincipal(h.db, "agent", "spawner-of-designer");
+  const agentYaml = docAt(h.db, ref, "agent.yaml");
+  await setAgentDoc(agentYaml, "harness: claude\nruntime: docker\nmay_spawn: [designer]\n");
 
   await idx.writeFile(
     "designer",
@@ -273,7 +274,7 @@ test("the display name can be edited and the name can't", async () => {
   expect(rows[0]?.config?.displayName).toBe("UI Reviewer");
   expect(rows[0]?.path).toBe(h.dirOf("designer"));
   expect((await idx.names()).filter((n) => n === "designer")).toEqual(["designer"]);
-  expect(readFileSync(agentYaml, "utf8")).toBe(
+  expect(await agentDoc(agentYaml)).toBe(
     "harness: claude\nruntime: docker\nmay_spawn: [designer]\n",
   );
 

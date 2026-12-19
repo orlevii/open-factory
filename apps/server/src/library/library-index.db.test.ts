@@ -1,13 +1,13 @@
 // CI only: needs Postgres (createTestDb).
+
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { ConfigReadModel } from "../agents/config-read-model.ts";
-import { AgentConfigStore } from "../agents/config-store.ts";
 import { PolicyInputs } from "../agents/policy-inputs.ts";
-import { seedConfigAgent } from "../agents/testing/config-agents.ts";
+import { seedConfigAgent, testConfigStore } from "../agents/testing/config-agents.ts";
 import { loadConfig } from "../config.ts";
 import { KitIndex } from "../kits/kit-index.ts";
 import { SYSTEM } from "../principals/viewer.ts";
@@ -77,7 +77,7 @@ test("the database store reads live sources, live agents and indexed profiles; b
   );
   // A profile whose listed skill resolves nowhere is invalid, but it still lists the name.
   profile("ops", "harness: claude\ndescription: Operates.\nskills: [other]\n");
-  const configs = new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() });
+  const configs = testConfigStore(tdb.db, home, new KeyedMutex());
   const idx: LibraryIndex = new LibraryIndex({
     db,
     readModel: new ConfigReadModel({ db, configs }),

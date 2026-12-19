@@ -6,9 +6,8 @@ import { schema } from "@brownie/db";
 import type { Actor } from "@brownie/shared";
 import type { ConfigChanges } from "../../agents/config-changes.ts";
 import { ConfigReadModel } from "../../agents/config-read-model.ts";
-import { AgentConfigStore } from "../../agents/config-store.ts";
 import { PolicyInputs } from "../../agents/policy-inputs.ts";
-import { seedConfigAgent } from "../../agents/testing/config-agents.ts";
+import { seedConfigAgent, testConfigStore } from "../../agents/testing/config-agents.ts";
 import { loadConfig } from "../../config.ts";
 import { fileHash, ProfileIndex } from "../../profiles/profile-index.ts";
 import { createTestDb } from "../../test/helpers.ts";
@@ -39,7 +38,7 @@ export async function makeKitHarness(o: { changes?: () => Pick<ConfigChanges, "k
     BROWNIE_HOST_CLAUDE_DIR: hostClaude,
   });
   const policy = new PolicyInputs({ db: t.db });
-  const configs = new AgentConfigStore({ brownieHome: home, lock: new KeyedMutex() });
+  const configs = testConfigStore(t.db, home, new KeyedMutex());
   const library = hostOnlyLibrary(hostClaude, home);
   const readModel = new ConfigReadModel({ db: t.db, configs });
   const idx = new KitIndex({

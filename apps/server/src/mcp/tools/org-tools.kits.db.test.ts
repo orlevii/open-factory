@@ -7,6 +7,7 @@ import type { Actor } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { parse } from "yaml";
+import { agentDoc, docAt, setAgentDoc } from "../../agents/testing/config-agents.ts";
 import { agentRecords } from "../../principals/principal-store.ts";
 import { SYSTEM } from "../../principals/viewer.ts";
 import { makeTestApp } from "../../test/helpers.ts";
@@ -424,10 +425,10 @@ test.each(kitWriters)(
 test("vis row 18: delete_kit by an agent that can't see the Chief of Staff carrying it is refused, naming it by its owner's label", async () => {
   await humanKit("private-kit", "description: Carried by one Chief of Staff.\n");
   const cos = await row("cos");
-  const file = path.join(t.brownieHome, "agents", cos.ref, "config", "agent.yaml");
+  const file = docAt(t.db, cos.ref, "agent.yaml");
   // JSON is YAML: the kit is added to its kits list and written back as JSON.
-  const doc = parse(readFileSync(file, "utf8")) as { kits?: string[] };
-  writeFileSync(file, JSON.stringify({ ...doc, kits: [...(doc.kits ?? []), "private-kit"] }));
+  const doc = parse(await agentDoc(file)) as { kits?: string[] };
+  await setAgentDoc(file, JSON.stringify({ ...doc, kits: [...(doc.kits ?? []), "private-kit"] }));
   // hr-bot is a Chief of Staff of a disabled owner: it sees no other Chief of Staff, so not cos.
   const r = await call("hr-bot", "delete_kit", { name: "private-kit" });
   expect(r).toMatchObject({

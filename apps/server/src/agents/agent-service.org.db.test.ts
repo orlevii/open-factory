@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@brownie/db";
 import { type Actor, kitLocalRefusal, LOCAL_RUNTIME_REFUSAL } from "@brownie/shared";
@@ -593,7 +593,7 @@ const writeKit = (name: string) => {
 };
 const kitsOf = async (handle: string) =>
   (
-    parse(readFileSync(path.join(h.configDir(await refOf(handle)), "agent.yaml"), "utf8")) as {
+    parse(await h.doc(h.docAt(await refOf(handle), "agent.yaml"))) as {
       kits?: string[];
     }
   ).kits;

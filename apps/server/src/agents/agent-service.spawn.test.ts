@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
@@ -12,8 +12,8 @@ import { SYSTEM } from "../principals/viewer.ts";
 import { makeTestApp } from "../test/helpers.ts";
 import { seedTestUser } from "../test/principals.ts";
 import { asRunning } from "../test/running.ts";
-import { agentConfigDir } from "../workspace/paths.ts";
 import { dbConfigChangeAgents } from "./config-changes.ts";
+import { agentDoc, docAt } from "./testing/config-agents.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
 
 type T = Awaited<ReturnType<typeof makeTestApp>>;
@@ -145,9 +145,7 @@ test("done-when 4: a new agent has no spawn_agent; after a human saves may_spawn
     HUMAN,
   );
   const ref = await t.refOf("lead");
-  expect(
-    parse(readFileSync(path.join(agentConfigDir(t.brownieHome, ref), "agent.yaml"), "utf8")),
-  ).not.toHaveProperty("may_spawn");
+  expect(parse(await agentDoc(docAt(t.db, ref, "agent.yaml")))).not.toHaveProperty("may_spawn");
   const { cookie } = await t.signUpUser();
   const first = await toolsOf(t, driver, "lead", cookie);
   const names = first.tools.map((x) => x.name);
@@ -228,10 +226,9 @@ test("a spawned child's agent.yaml is a profile copy without projects or credent
   );
   if (!r.ok) throw new Error(r.message);
   const child = await row(t, r.handle);
-  const dir = agentConfigDir(t.brownieHome, child.ref);
-  const yaml = parse(readFileSync(path.join(dir, "agent.yaml"), "utf8"));
+  const yaml = parse(await agentDoc(docAt(t.db, child.ref, "agent.yaml")));
   expect(yaml).toEqual({ harness: "claude", runtime: "local" });
-  expect(readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toBe("# dev\n");
+  expect(await agentDoc(docAt(t.db, child.ref, "persona.md"))).toBe("# dev\n");
 
   const effective = () => t.app.resolver.effective(child, lead);
   expect((await effective()).config).toMatchObject({

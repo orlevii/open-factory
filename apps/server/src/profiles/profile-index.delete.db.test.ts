@@ -1,13 +1,11 @@
-import { existsSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { existsSync } from "node:fs";
 import { schema } from "@brownie/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { seedConfigAgent } from "../agents/testing/config-agents.ts";
+import { docAt, seedConfigAgent, setAgentDoc } from "../agents/testing/config-agents.ts";
 import { ApiError } from "../errors.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { seedTestUser } from "../test/principals.ts";
-import { agentConfigDir } from "../workspace/paths.ts";
 import { human, makeProfileHarness, type ProfileHarness } from "./testing/profile-harness.ts";
 
 let h: ProfileHarness;
@@ -88,7 +86,7 @@ test("an agent whose settings.json is broken still blocks the delete through its
     handle: "brokenset",
     yaml: "harness: claude\nruntime: docker\nmay_spawn: [broken-settings-target]\n",
   });
-  writeFileSync(path.join(agentConfigDir(h.home, a.ref), "settings.json"), "{ not json");
+  await setAgentDoc(docAt(h.db, a.ref, "settings.json"), "{ not json");
   const e = (await h.idx
     .remove("broken-settings-target", human)
     .catch((x: unknown) => x)) as ApiError;

@@ -720,7 +720,7 @@ describe("row 16: org tools naming C, called by B's Chief of Staff", () => {
     ["unarchive_agent", (target) => ({ target })],
     [
       "write_agent_file",
-      (target) => ({ target, file: "AGENTS.md", content: "hello", base_hash: null }),
+      (target) => ({ target, file: "persona.md", content: "hello", base_hash: null }),
     ],
     [
       "create_profile",

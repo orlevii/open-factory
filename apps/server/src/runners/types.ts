@@ -1,0 +1,109 @@
+import type { Duplex } from "node:stream";
+import type { AgentRuntimeSpec, Transport } from "@brownie/harness";
+import type { HarnessId } from "@brownie/shared";
+import type { DockerClient } from "../runtime/docker/client.ts";
+import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
+
+export type ConnectionState =
+  | { state: "ready" }
+  | { state: "unreachable"; reason: string }
+  | { state: "unavailable"; reason: string };
+export type RunResult = { code: number | null; stdout: string; stderr: string; timedOut?: true };
+export type ServerEndpoint =
+  | { kind: "unix"; path: string }
+  | { kind: "tcp"; host: string; port: number };
+export type WorkloadRef = { ownerId: string; ownerRef: string };
+export type WorkloadSpec = WorkloadRef & {
+  image?: string;
+  dockerInside: DockerInsideMode;
+  env: Record<string, string>;
+  driveToken: string;
+};
+export type Workload = WorkloadRef & {
+  cwd: string;
+  driveRoot: string;
+  home: string;
+  containerId?: string;
+};
+export type StopResult = { killedProcesses?: number; container?: "stopped" } | undefined;
+export type WorkloadInfo = WorkloadRef & { running: boolean; complete: true };
+export type RunnerCheck = {
+  id: string;
+  status: "ok" | "warning" | "failed";
+  title: string;
+  fix?: string;
+  command?: string;
+};
+export type ProbeResult = { ok: true; version: string } | { ok: false; reason: string };
+
+/** The built-in browser for a runner's agents. A placeholder: PR7 fills it (ensure, stop, remove). */
+// biome-ignore lint/suspicious/noEmptyInterface: PR7 fills this in.
+export interface RunnerBrowser {}
+
+/** How the server reaches a runner's machine. One per runner, kept open while the server runs. */
+export interface RunnerConnection {
+  readonly kind: "this_machine" | "ssh";
+  /** Reachability, published as the runner's status; "unreachable" makes waking fail. */
+  readonly state: ConnectionState;
+  onState(fn: (s: ConnectionState) => void): () => void;
+  /** A process on the machine as the connection's user: a byte pipe (the harness `Transport`). */
+  spawn(cmd: string[], o: { env: Record<string, string>; cwd: string }): Transport;
+  /** A short command, collected (probes, checks, reap). Bounded by a timeout. */
+  run(cmd: string[], o?: { stdin?: string; timeoutMs?: number }): Promise<RunResult>;
+  /** The machine's Docker Engine API (dockerode), or undefined when it has none or the user can't reach it. */
+  docker(): DockerClient | undefined;
+  /** A TCP stream to an address as the machine sees it (browser CDP). */
+  connectTcp(host: string, port: number): Promise<Duplex>;
+  /** Where the runner's agents reach the agent listener: a socket path or address on that machine. */
+  serverEndpoint(): ServerEndpoint;
+  close(): Promise<void>;
+}
+
+/** What the Isolation can do, read by callers instead of kind checks. */
+export interface IsolationCapabilities {
+  /** False for Host: the operator opt-in, the risk note, no bypass on this runner, spawn rules. */
+  sandboxed: boolean;
+  /** An agent picks a container image. */
+  image: boolean;
+  /** Docker inside (Sysbox) can be on. */
+  dockerInside: boolean;
+  /** The built-in browser can run for its agents. */
+  browser: boolean;
+  /** The zone the harness's clock reads: containers run UTC, a host its own zone. */
+  clock: "utc" | "host";
+  /**
+   * Whose home the workload uses: "owned" (a volume or folder Brownie made, deleted on terminate and move, so a move
+   * confirms) or "user" (this machine's Host: the host user's own home, never deleted, no confirm).
+   */
+  home: "owned" | "user";
+}
+
+/** How agents are isolated on a Connection. Owns every workload operation. */
+export interface RunnerIsolation {
+  readonly kind: "host" | "docker";
+  readonly capabilities: IsolationCapabilities;
+  /** Home, network, drive mount and container (or folder and mount process); idempotent; ready to exec. */
+  ensure(w: WorkloadSpec, signal: AbortSignal): Promise<Workload>;
+  /** The harness process in a ready workload (Docker: hijacked exec; Host: a spawned process). */
+  transport(w: Workload, spec: AgentRuntimeSpec, args: string[]): Transport;
+  /** The workload stops: every process in it ends, the mount detaches. The home is kept. */
+  stop(owner: WorkloadRef): Promise<StopResult>;
+  /** Terminate or move: stop, then delete what Brownie made for the workload (an owned home, Docker-inside data,
+   *  browser profile, share folder, network); a "user" home is never touched. */
+  remove(owner: WorkloadRef): Promise<void>;
+  /** This server's workloads as the runner has them (boot and reconnect reconcile). */
+  list(): Promise<WorkloadInfo[]>;
+  /** The harness binary's version on this runner. */
+  probeHarness(h: HarnessId, image?: string): Promise<ProbeResult>;
+  /** The built-in browser for an agent of this runner; present iff capabilities.browser. */
+  readonly browser?: RunnerBrowser;
+  /** The add/check list for the runner page. */
+  check(): Promise<RunnerCheck[]>;
+}
+
+export interface Runner {
+  readonly id: string;
+  readonly name: string;
+  readonly connection: RunnerConnection;
+  readonly isolation: RunnerIsolation;
+}

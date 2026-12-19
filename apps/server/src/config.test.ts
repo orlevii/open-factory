@@ -70,6 +70,15 @@ describe("loadConfig", () => {
     );
     expect(() => loadConfig({ ...ok, BROWNIE_DRIVE_URL: "ftp://x" })).toThrow(/BROWNIE_DRIVE_URL/);
   });
+  test("BROWNIE_DRIVE_SOCKET defaults next to the run files and can be set", () => {
+    expect(loadConfig({ ...ok, XDG_RUNTIME_DIR: "/run/user/7" }).driveSocket).toBe(
+      "/run/user/7/brownie/drive.sock",
+    );
+    expect(loadConfig(ok).driveSocket).toMatch(/^\/tmp\/brownie-[^/]+\/drive\.sock$/);
+    expect(loadConfig({ ...ok, BROWNIE_DRIVE_SOCKET: "/srv/d.sock" }).driveSocket).toBe(
+      "/srv/d.sock",
+    );
+  });
   test("BROWNIE_AGENT_PORT can't be PORT (unless 0, any free port)", () => {
     expect(() => loadConfig({ ...ok, PORT: "4000", BROWNIE_AGENT_PORT: "4000" })).toThrow(
       /BROWNIE_AGENT_PORT must differ from PORT/,

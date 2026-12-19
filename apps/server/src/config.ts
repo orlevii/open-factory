@@ -35,12 +35,19 @@ export interface Config {
   defaultImage: string;
   /** The built-in browser's image (BROWNIE_BROWSER_IMAGE). */
   browserImage: string;
+  /** The Docker relay's image (BROWNIE_RELAY_IMAGE). */
+  relayImage: string;
   /** Each harness's binary: on the host (`BROWNIE_<ID>_BIN`) and in the image (`BROWNIE_DOCKER_<ID>_BIN`). */
   harnessBins: Record<HarnessId, { host: string; docker: string }>;
   cliBundle: string;
   agentUrl: string;
   /** `BROWNIE_DRIVE_URL`: the mindmount drive server. */
   driveUrl: string;
+  /**
+   * `BROWNIE_DRIVE_SOCKET`: the unix socket the server pipes to the drive for Docker runners' relay (default
+   * `$XDG_RUNTIME_DIR/brownie/drive.sock`, else `/tmp/brownie-<uid>/drive.sock`).
+   */
+  driveSocket: string;
   /** `BROWNIE_MINDMOUNT_BIN`: the `mindmount` binary a Host runner's drive mount starts. */
   mindmountBin: string;
   agentPort: number;
@@ -102,11 +109,13 @@ const envSchema = z.object({
   // Both default to Brownie's own image at the tag in effect (BROWNIE_IMAGE_TAG, else the build's).
   BROWNIE_DEFAULT_IMAGE: z.string().min(1).optional(),
   BROWNIE_BROWSER_IMAGE: z.string().min(1).optional(),
+  BROWNIE_RELAY_IMAGE: z.string().min(1).optional(),
   BROWNIE_DOCKER_CLAUDE_BIN: z.string().min(1).default("claude"),
   BROWNIE_DOCKER_CODEX_BIN: z.string().min(1).default("codex"),
   BROWNIE_CLI_BUNDLE: z.string().min(1).default(DEFAULT_CLI_BUNDLE),
   BROWNIE_AGENT_URL: httpUrl.optional(),
   BROWNIE_DRIVE_URL: httpUrl.default("http://127.0.0.1:7070"),
+  BROWNIE_DRIVE_SOCKET: z.string().min(1).optional(),
   BROWNIE_MINDMOUNT_BIN: z.string().min(1).default("mindmount"),
   BROWNIE_AGENT_PORT: z.coerce
     .number({ message: "must be a port number" })
@@ -166,6 +175,12 @@ function parseClientOrigin(entry: string, isProduction: boolean): string | { pro
 /** Where host skills are read from: `<BROWNIE_HOST_CLAUDE_DIR>/skills` (I5 §5.2). */
 export function hostSkillsDirOf(c: Pick<Config, "hostClaudeDir">): string {
   return path.join(c.hostClaudeDir, "skills");
+}
+
+/** The drive socket's default: next to the other run files, `$XDG_RUNTIME_DIR/brownie`, else `/tmp/brownie-<uid>`. */
+function defaultDriveSocket(env: NodeJS.ProcessEnv): string {
+  if (env.XDG_RUNTIME_DIR) return path.join(env.XDG_RUNTIME_DIR, "brownie", "drive.sock");
+  return path.join("/tmp", `brownie-${process.getuid?.() ?? "user"}`, "drive.sock");
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -238,12 +253,14 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     imageTag,
     defaultImage: e.BROWNIE_DEFAULT_IMAGE ?? `ghcr.io/usebrownie/brownie/base:${imageTag}`,
     browserImage: e.BROWNIE_BROWSER_IMAGE ?? `ghcr.io/usebrownie/brownie/browser:${imageTag}`,
+    relayImage: e.BROWNIE_RELAY_IMAGE ?? `ghcr.io/usebrownie/brownie/relay:${imageTag}`,
     harnessBins: {
       claude: { host: e.BROWNIE_CLAUDE_BIN, docker: e.BROWNIE_DOCKER_CLAUDE_BIN },
       codex: { host: e.BROWNIE_CODEX_BIN, docker: e.BROWNIE_DOCKER_CODEX_BIN },
     },
     cliBundle: path.resolve(e.BROWNIE_CLI_BUNDLE),
     driveUrl: e.BROWNIE_DRIVE_URL.replace(/\/$/, ""),
+    driveSocket: path.resolve(e.BROWNIE_DRIVE_SOCKET ?? defaultDriveSocket(env)),
     mindmountBin: e.BROWNIE_MINDMOUNT_BIN,
     agentUrl: (e.BROWNIE_AGENT_URL ?? `http://host.docker.internal:${agentPort}`).replace(
       /\/$/,

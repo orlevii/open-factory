@@ -47,8 +47,14 @@ export interface DockerClient {
   logsTail(id: string, n: number): Promise<string>;
   /** The default bridge network's first IPAM entry (`GET /networks/bridge`). */
   bridgeNetwork(): Promise<{ gateway?: string; subnet?: string }>;
-  /** Creates the network when missing (inter-container traffic off); never recreates an existing one. */
-  ensureNetwork(name: string, opts: { iccOff: true }): Promise<void>;
+  /** Creates the network when missing (inter-container traffic off when `iccOff`); never recreates an existing one. */
+  ensureNetwork(name: string, opts: { iccOff: boolean }): Promise<void>;
+  /** Joins a container to one more network, with the aliases it answers to there (the relay's second network). */
+  networkConnect(
+    containerId: string,
+    network: string,
+    opts?: { aliases?: string[] },
+  ): Promise<void>;
   /** The host port published for a container port (from inspect `NetworkSettings.Ports`), read after each start. */
   hostPort(containerId: string, containerPort: "9410/tcp"): Promise<number | undefined>;
   /** Whether the daemon is rootless (`SecurityOptions` contains `name=rootless`), and the runtimes it lists (`Runtimes`). */
@@ -273,6 +279,13 @@ export function dockerodeClient(docker: Docker = new Docker()): DockerClient {
       } catch (err) {
         if (statusOf(err) !== 409) throw err; // created concurrently
       }
+    },
+
+    async networkConnect(containerId, network, opts) {
+      await docker.getNetwork(network).connect({
+        Container: containerId,
+        EndpointConfig: opts?.aliases ? { Aliases: opts.aliases } : undefined,
+      });
     },
 
     async hostPort(containerId, containerPort) {

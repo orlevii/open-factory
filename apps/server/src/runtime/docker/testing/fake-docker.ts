@@ -243,9 +243,15 @@ export class FakeDockerClient implements DockerClient {
     return this.logs;
   }
 
-  async ensureNetwork(name: string, opts: { iccOff: true }) {
+  async ensureNetwork(name: string, opts: { iccOff: boolean }) {
     this.rec("ensureNetwork", name, opts);
     if (!this.networks.has(name)) this.networks.set(name, { iccOff: opts.iccOff });
+  }
+  async networkConnect(containerId: string, network: string, opts?: { aliases?: string[] }) {
+    this.rec("networkConnect", containerId, network, opts);
+    this.byId(containerId);
+    if (!this.networks.has(network))
+      throw Object.assign(new Error("no such network"), { statusCode: 404 });
   }
   async hostPort(containerId: string, containerPort: "9410/tcp") {
     this.rec("hostPort", containerId, containerPort);

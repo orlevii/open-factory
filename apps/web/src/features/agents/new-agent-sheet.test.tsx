@@ -1568,6 +1568,22 @@ test("with no usable runner the field says to add one first", async () => {
   expect(screen.queryByRole("combobox", { name: "Runner" })).toBeNull();
 });
 
+test("with no usable runner Create is refused with the runner note and sends nothing", async () => {
+  const { api } = await open({
+    runners: runnersBody({
+      docker: { status: "unavailable", reason: "This machine has no Docker Engine." },
+      host: { status: "unavailable", reason: "Host runners are turned off on this server." },
+    }),
+    extra: createdRoutes(),
+  });
+  await userEvent.type(displayName(), "dev");
+  await userEvent.click(create());
+  await waitFor(() =>
+    expect(document.getElementById("field-runner-error")).toHaveTextContent("Add a runner first"),
+  );
+  expect(posts(api)).toHaveLength(0);
+});
+
 test("a malformed image is refused on blur with Not a valid image reference.", async () => {
   await open();
   await userEvent.type(screen.getByRole("textbox", { name: "Image" }), "Not An Image!!");

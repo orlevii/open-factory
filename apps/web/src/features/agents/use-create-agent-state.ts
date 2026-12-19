@@ -45,6 +45,7 @@ import { kitsQueryOptions } from "@/features/kits/api";
 import { useHandleTaken } from "@/features/principals/use-handle-taken";
 import { profileQueryOptions, profilesQueryOptions } from "@/features/profiles/api";
 import { runnersQueryOptions } from "@/features/runners/api";
+import { RUNNER_COPY } from "@/features/runners/messages";
 import { runnerOptions } from "@/features/runners/runner-field";
 import {
   credentialsQueryOptions,
@@ -366,6 +367,7 @@ export function useCreateAgentState({
           : (r.error.issues[0]?.message ?? "Not a valid image reference.");
       }
       case "runner":
+        if (runnerList && runnerList.length === 0) return RUNNER_COPY.none;
         return localRisk && unsandboxed(runner) && !v.acknowledged
           ? sandboxRiskCopy(current?.label ?? "").createError
           : undefined;

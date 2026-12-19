@@ -149,6 +149,8 @@ class Boot {
     if (journal) this.journal = journal;
     return reconcile({
       store,
+      db: t.db,
+      serverId: async () => "11111111-2222-4333-8444-555555555555",
       runners: this.runners,
       supervisor: this.runtimes.supervisor,
       runtimes: this.runtimes,
@@ -700,7 +702,7 @@ test("S7 §8: a failed removal of a terminated agent's container makes it stop_f
   expect((await row(id)).errorKind).toBe("stop_failed");
   expect(boot.logs).toContainEqual({
     level: "error",
-    msg: "removing a terminated agent's leftover workload failed; the sweep retries",
+    msg: "removing an agent's leftover workload failed; the sweep retries",
   });
   expect(boot.forwarded).toEqual([]);
 });

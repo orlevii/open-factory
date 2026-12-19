@@ -154,7 +154,7 @@ import { Reaper } from "./spawning/reaper.ts";
 import { SpawnService } from "./spawning/spawn-service.ts";
 import { TerminateService } from "./spawning/terminate-service.ts";
 import { frameAncestors, registerStatic } from "./static.ts";
-import { reconcile } from "./supervisor/reconcile.ts";
+import { reconcile, reconcileOnReady } from "./supervisor/reconcile.ts";
 import { TaskService } from "./tasks/task-service.ts";
 import { TaskStore } from "./tasks/task-store.ts";
 import { UploadService } from "./uploads/service.ts";
@@ -1095,10 +1095,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   app.decorate("library", library);
   app.decorate("skillSources", skillSources);
   let agentListener: { port: number; close(): Promise<void> } | undefined;
+  let unwatchRunners: (() => void) | undefined;
   // Stop agents before the DB closes (index.ts closes the DB after app.close()).
   app.addHook("onClose", async () => {
     // A send still waiting for a boot that failed must not hold the agent listener open.
     router.close();
+    unwatchRunners?.();
     await push.stop();
     expiryCheck.stop();
     reaper.stop();
@@ -1230,6 +1232,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     await reconcile({
       store,
       runners,
+      db: deps.db,
+      serverId: () => settings.serverId(),
       supervisor: runtimes.supervisor,
       runtimes,
       handoffs,
@@ -1249,6 +1253,18 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
           log: app.log,
         }),
       forward: (f) => router.forward(f),
+      log: app.log,
+    });
+    // A runner that turns ready again is reconciled as at boot (runners spec §10.3).
+    unwatchRunners = reconcileOnReady({
+      runners,
+      db: deps.db,
+      serverId: () => settings.serverId(),
+      store,
+      live: (id) => {
+        const status = runtimes.byId(id)?.statusFrame().status;
+        return status !== undefined && status !== "hibernated" && status !== "errored";
+      },
       log: app.log,
     });
     router.bootDone();

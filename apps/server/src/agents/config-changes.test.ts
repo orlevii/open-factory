@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
 import { fakeKitRefs, noKitSaves } from "../kits/testing/fake-kits.ts";
 import { ProfileIndex } from "../profiles/profile-index.ts";
+import { writeProfileFiles } from "../profiles/testing/profile-files.ts";
 import { folderSource, hostOnlyLibrary } from "../test/library.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
@@ -461,13 +462,10 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
   const src = path.join(home, "src");
   mkdirSync(path.join(src, "tdd"), { recursive: true });
   writeFileSync(path.join(src, "tdd", "SKILL.md"), "---\nname: tdd\n---\n# tdd\n");
-  const dir = path.join(home, "profiles", "lib-t");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    path.join(dir, "profile.yaml"),
-    "harness: claude\ndescription: T.\nskills: [tdd]\n",
-  );
-  writeFileSync(path.join(dir, "AGENTS.md"), "# T\n");
+  await writeProfileFiles(h.t.db, home, "lib-t", {
+    "profile.yaml": "harness: claude\ndescription: T.\nskills: [tdd]\n",
+    "AGENTS.md": "# T\n",
+  });
   const cfg = loadConfig({
     DATABASE_URL: h.t.url,
     BROWNIE_SECRET_KEY: "k".repeat(40),

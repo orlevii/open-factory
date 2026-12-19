@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
   type Actor,
   createProfileBodySchema,
@@ -81,14 +82,16 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
   );
 
   /**
-   * U2 §15.3: the profile's `avatar.svg`, served from the handle the symlink checks ran on (`readAvatar`). The path
-   * comes from the index entry, never the URL; anything absent, rejected or over 256 KB is 404. The SVG is locked down:
+   * U2 §15.3: the profile's `avatar.svg` (on disk in its folder), served from the handle the symlink checks ran on
+   * (`readAvatar`). The folder is the indexed profile's, never the URL's; anything absent, rejected or over 256 KB is 404. The SVG is locked down:
    * no sniffing, and a CSP that forbids scripts and fetches and sandboxes it even when opened directly. It's loaded by
    * signed link (spec §4.6), whose URL changes at every mint: a short private cache, never `immutable`.
    */
   app.get("/api/profiles/:name/avatar.svg", { schema: { params } }, async (req, reply) => {
     const row = await app.profiles.scanOne(req.params.name);
-    const avatar = row ? await readAvatar(row.path, app.profiles.dir) : null;
+    const avatar = row
+      ? await readAvatar(path.join(app.profiles.dir, row.name), app.profiles.dir)
+      : null;
     if (!avatar) throw new ApiError(404, "avatar_not_found", "This profile has no avatar.");
     return reply
       .header("Content-Type", "image/svg+xml")

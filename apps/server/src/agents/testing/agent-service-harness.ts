@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
@@ -12,6 +12,7 @@ import { createFakeDrive } from "../../drive/testing/fake-drive.ts";
 import { testKitIndex } from "../../kits/testing/fake-kits.ts";
 import type { PeerChange } from "../../messaging/router.ts";
 import { ProfileIndex } from "../../profiles/profile-index.ts";
+import { writeProfileFiles } from "../../profiles/testing/profile-files.ts";
 import { createTestDb } from "../../test/helpers.ts";
 import { hostOnlyLibrary } from "../../test/library.ts";
 import { seedTestUser } from "../../test/principals.ts";
@@ -141,17 +142,17 @@ export async function makeAgentServiceHarness() {
     setDoc: (at: DocAt, content: string | null) =>
       setAgentDocs(t.db, at.ref, { [at.name]: content }),
     workdir: (ref: string) => path.join(home, "agents", ref, "workspace"),
-    /** `profiles/<name>/` with the given profile.yaml text and an AGENTS.md, plus any other files. */
-    writeProfile(name: string, yaml: string, files: Record<string, string> = {}) {
-      const d = path.join(home, "profiles", name);
-      mkdirSync(d, { recursive: true });
-      writeFileSync(path.join(d, "profile.yaml"), yaml);
-      writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
-      for (const [rel, content] of Object.entries(files)) {
-        mkdirSync(path.dirname(path.join(d, rel)), { recursive: true });
-        writeFileSync(path.join(d, rel), content);
-      }
-      return d;
+    /**
+     * A profile with the given profile.yaml text and an AGENTS.md, plus any other files (`writeProfileFiles`: documents,
+     * and tree paths on disk). Returns its folder of trees.
+     */
+    async writeProfile(name: string, yaml: string, files: Record<string, string> = {}) {
+      await writeProfileFiles(t.db, home, name, {
+        "profile.yaml": yaml,
+        "AGENTS.md": `# ${name}\n`,
+        ...files,
+      });
+      return path.join(home, "profiles", name);
     },
     async addCredential(name: string) {
       const id = randomUUID();

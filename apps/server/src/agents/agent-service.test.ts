@@ -22,8 +22,10 @@ import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
 import { FIELD_MSG } from "../field-messages.ts";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
+import { writeKitFiles } from "../kits/testing/kit-files.ts";
 import { agentRecords, principalById, principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
+import { writeProfileFiles } from "../profiles/testing/profile-files.ts";
 import { principalSql, seedTestPrincipal } from "../test/principals.ts";
 import { ConfigResolver } from "./config-resolver.ts";
 import {
@@ -60,9 +62,9 @@ beforeAll(async () => {
   h = await makeAgentServiceHarness();
   await h.addProject("app");
   await h.addCredential("work");
-  h.writeProfile("lead", leadYaml);
-  h.writeProfile("broken", "harness: claude\ndescription: Broken.\nruntime: nonsense\n");
-  h.writeProfile(
+  await h.writeProfile("lead", leadYaml);
+  await h.writeProfile("broken", "harness: claude\ndescription: Broken.\nruntime: nonsense\n");
+  await h.writeProfile(
     "dev",
     [
       "harness: claude\ndisplay_name: Developer",
@@ -126,7 +128,7 @@ test("the body's display name and description win over the defaults", async () =
 });
 
 test("an agent's summary names its harness and what the harness supports", async () => {
-  h.writeProfile("designer", "harness: claude\ndescription: Reviews UI.\n");
+  await h.writeProfile("designer", "harness: claude\ndescription: Reviews UI.\n");
   await h.profiles.scan();
   await h.svc.create(body("cap-1", { profile: "designer" }), human);
   const s = await h.svc.summary(await refFor("cap-1"), SYSTEM);
@@ -149,7 +151,7 @@ test("create from a profile whose MCP server has a secret in a remote header suc
     .insert(schema.secrets)
     .values({ id: randomUUID(), key: "github-token", displayName: "g", valueEnc: Buffer.from("x") })
     .onConflictDoNothing();
-  h.writeProfile(
+  await h.writeProfile(
     "remote-secret",
     "harness: claude\ndescription: Remote.\nruntime: docker\nsecrets:\n  GH: github-token\n",
     {
@@ -163,13 +165,13 @@ test("create from a profile whose MCP server has a secret in a remote header suc
 });
 
 test("create from profile designer: the description is the profile's; editing its AGENTS.md afterwards changes nothing", async () => {
-  h.writeProfile("designer", "harness: claude\ndescription: Reviews UI.\n");
+  await h.writeProfile("designer", "harness: claude\ndescription: Reviews UI.\n");
   await h.profiles.scan();
   const a = await h.svc.create(body("des-1", { profile: "designer" }), human);
   expect(a.description).toBe("Reviews UI.");
   const ref = await refFor("des-1");
   const persona = await h.doc(h.docAt(ref, "persona.md"));
-  writeFileSync(path.join(h.home, "profiles", "designer", "AGENTS.md"), "# changed\n");
+  await writeProfileFiles(h.db, h.home, "designer", { "AGENTS.md": "# changed\n" });
   await h.profiles.scanOne("designer");
   expect(await h.doc(h.docAt(ref, "persona.md"))).toBe(persona);
   expect((await h.svc.summary(ref, SYSTEM)).description).toBe("Reviews UI.");
@@ -188,7 +190,7 @@ test("the agent's avatar is its own config/avatar.svg, still served after the pr
 
 test("create from an invalid profile is refused with the Profiles fix", async () => {
   // No description: profile.yaml has errors.
-  h.writeProfile("xy", "harness: claude\nruntime: docker\n");
+  await h.writeProfile("xy", "harness: claude\nruntime: docker\n");
   await h.profiles.scan();
   await expect(h.svc.create(body("from-x", { profile: "xy" }), human)).rejects.toMatchObject({
     code: "profile_invalid",
@@ -203,13 +205,12 @@ test("editing the profile afterwards changes nothing in the agent's config/ and 
   const docs = ["agent.yaml", "persona.md", "settings.json", "mcp.json"] as const;
   const before = await Promise.all(docs.map((f) => h.doc(h.docAt(ref, f))));
   const avatar = readFileSync(path.join(h.configDir(ref), "avatar.svg"), "utf8");
-  const tpl = path.join(h.home, "profiles", "dev");
-  writeFileSync(path.join(tpl, "AGENTS.md"), "# a new persona\n");
-  writeFileSync(
-    path.join(tpl, "profile.yaml"),
-    "harness: claude\ndisplay_name: Developer\ndescription: Builds things.\neffort: low\n",
-  );
-  writeFileSync(path.join(tpl, "avatar.svg"), "<svg id='new'/>");
+  await writeProfileFiles(h.db, h.home, "dev", {
+    "AGENTS.md": "# a new persona\n",
+    "profile.yaml":
+      "harness: claude\ndisplay_name: Developer\ndescription: Builds things.\neffort: low\n",
+    "avatar.svg": "<svg id='new'/>",
+  });
   await h.profiles.scan();
   await h.profiles.scanOne("dev");
   expect(await Promise.all(docs.map((f) => h.doc(h.docAt(ref, f))))).toEqual(before);
@@ -220,14 +221,14 @@ test("editing the profile afterwards changes nothing in the agent's config/ and 
 });
 
 test("create from a profile that names no runtime writes docker", async () => {
-  h.writeProfile("plain", "harness: claude\ndescription: Plain.\n");
+  await h.writeProfile("plain", "harness: claude\ndescription: Plain.\n");
   await h.profiles.scan();
   await h.svc.create(body("rt-default", { profile: "plain" }), human);
   expect(await agentYamlOf("rt-default")).toMatchObject({ runtime: "docker" });
 });
 
 test("the runtime: the body's, else the profile's; projects and may_spawn from the body", async () => {
-  h.writeProfile("helper", "harness: claude\ndescription: Helps.\n");
+  await h.writeProfile("helper", "harness: claude\ndescription: Helps.\n");
   await h.profiles.scan();
   await h.svc.create(body("rt-body", { profile: "lead", runtime: "docker" }), human);
   expect(await agentYamlOf("rt-body")).toMatchObject({ runtime: "docker" });
@@ -245,7 +246,10 @@ test("the runtime: the body's, else the profile's; projects and may_spawn from t
 });
 
 test("picking runtime local needs the server's gate, and Docker for a bypass profile", async () => {
-  h.writeProfile("bypass", "harness: claude\ndescription: Bypass.\npermission_mode: bypass\n");
+  await h.writeProfile(
+    "bypass",
+    "harness: claude\ndescription: Bypass.\npermission_mode: bypass\n",
+  );
   await h.profiles.scan();
   await expect(
     h.svc.create(body("byp-1", { profile: "bypass", runtime: "local" }), human),
@@ -687,7 +691,7 @@ test.each([
 ] as const)("create without a credential: %s", async (_n, names, want) => {
   const c = await makeAgentServiceHarness();
   try {
-    c.writeProfile("lead", "harness: claude\ndescription: Leads.\n");
+    await c.writeProfile("lead", "harness: claude\ndescription: Leads.\n");
     for (const n of names) await c.addCredential(n);
     const make = c.svc.create({ profile: "lead", handle: "newbie", reportsTo: "or" }, human);
     if ("error" in want) {
@@ -721,11 +725,8 @@ const noProfile = (handle: string, extra: Record<string, unknown> = {}) => ({
   reportsTo: "or",
   ...extra,
 });
-const writeKit = (name: string, yaml = "description: A kit.\n") => {
-  const dir = path.join(h.home, "kits", name);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "kit.yaml"), yaml);
-};
+const writeKit = (name: string, yaml = "description: A kit.\n") =>
+  writeKitFiles(h.db, h.home, name, { "kit.yaml": yaml });
 
 test("create without a profile: agent.yaml is the runtime and credential, an empty workspace AGENTS.md, the handle as display name", async () => {
   const a = await h.svc.create(noProfile("blank-1", { credential: "work" }), human);
@@ -760,7 +761,7 @@ test("create writes harness: claude into agent.yaml; one that contradicts the pr
 });
 
 test("create without a profile writes the given kits and may_spawn; an unknown kit is refused and leaves nothing", async () => {
-  writeKit("github");
+  await writeKit("github");
   await h.profiles.scan();
   await h.svc.create(
     noProfile("blank-2", { kits: ["github"], maySpawn: ["lead"], runtime: "docker" }),
@@ -806,7 +807,7 @@ test("create without a profile: a local runtime still needs the server's gate", 
 });
 
 test("create from a profile is unchanged by an optional profile (regression)", async () => {
-  h.writeProfile("reg", "harness: claude\ndescription: Reg.\neffort: high\n");
+  await h.writeProfile("reg", "harness: claude\ndescription: Reg.\neffort: high\n");
   await h.svc.create(body("from-reg", { profile: "reg" }), human);
   expect(await agentYamlOf("from-reg")).toEqual({
     harness: "claude",

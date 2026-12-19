@@ -195,7 +195,7 @@ declare module "fastify" {
     /** Named workspaceLock because `lock` is a Fastify (websocket plugin) route method. */
     workspaceLock: KeyedMutex;
     profiles: ProfileIndex;
-    /** The `kits/<name>/` folders and their index; `default` is ensured at boot and on every scan. */
+    /** The kits: their documents and rows, `kits/<name>/` for their trees; `default` is ensured at boot and on every scan. */
     kits: KitIndex;
     /** An agent's effective config: its config files resolved for a start (spec §6.1). */
     resolver: ConfigResolver;
@@ -422,14 +422,13 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const tokens = new AgentTokens();
   const neighborhood = new Neighborhood(deps.db);
   const policy = new PolicyInputs({ db: deps.db });
-  // Spec §5.1: `kits/default/` exists from the first boot; a missing one is re-created, an invalid one left as is.
+  // Spec §5.1: `default` exists from the first boot; a missing one is re-created, an invalid one left as is.
   const kits = new KitIndex({
     db: deps.db,
     brownieHome: config.brownieHome,
     library,
     readModel,
     policy,
-    log: app.log,
     changes: () => configChanges,
     actions: orgActions,
   });

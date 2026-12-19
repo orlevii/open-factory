@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
@@ -19,6 +19,7 @@ import { createCodexAdapter } from "../harnesses/codex/adapter.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
 import { testKitIndex } from "../kits/testing/fake-kits.ts";
+import { writeKitFiles } from "../kits/testing/kit-files.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { createTestDb } from "../test/helpers.ts";
@@ -384,15 +385,11 @@ describe("secrets: ENV: key assignments through the one validator", () => {
     });
 
     test("a server a kit supplies, left out because the agent grants the secret, is warned about on the kit's header", async () => {
-      mkdirSync(path.join(home, "kits", "remote"), { recursive: true });
-      writeFileSync(
-        path.join(home, "kits", "remote", "kit.yaml"),
-        "description: The remote kit.\n",
-      );
-      writeFileSync(
-        path.join(home, "kits", "remote", "mcp.json"),
-        '{"mcpServers":{"hub":{"url":"https://hub.example/mcp","headers":{"Authorization":"Bearer ${GH}"}}}}\n',
-      );
+      await writeKitFiles(t.db, home, "remote", {
+        "kit.yaml": "description: The remote kit.\n",
+        "mcp.json":
+          '{"mcpServers":{"hub":{"url":"https://hub.example/mcp","headers":{"Authorization":"Bearer ${GH}"}}}}\n',
+      });
       await saveYaml(`${SECRET_YAML}kits: [remote]\n`, human);
       const issues = (await cfg.getConfig(ref, SYSTEM)).issues;
       expect(issues).toEqual([
@@ -405,7 +402,7 @@ describe("secrets: ENV: key assignments through the one validator", () => {
     });
 
     test("no secret granted, nothing refused: no such warning", async () => {
-      mkdirSync(path.join(home, "kits", "remote"), { recursive: true });
+      await writeKitFiles(t.db, home, "remote", { "kit.yaml": "description: The remote kit.\n" });
       await saveYaml(`${YAML}kits: [remote]\n`, human);
       expect((await cfg.getConfig(ref, SYSTEM)).issues).toEqual([]);
     });
@@ -795,10 +792,8 @@ test("an archived agent's config can't be saved: 409 agent_archived", async () =
 });
 
 describe("kits: through the one validator", () => {
-  const kit = (name: string) => {
-    mkdirSync(path.join(home, "kits", name), { recursive: true });
-    writeFileSync(path.join(home, "kits", name, "kit.yaml"), `description: The ${name} kit.\n`);
-  };
+  const kit = (name: string) =>
+    writeKitFiles(t.db, home, name, { "kit.yaml": `description: The ${name} kit.\n` });
 
   test("a kit that doesn't exist is `No such kit.` at kits.0, nothing written; an existing one saves", async () => {
     const err = await refusal(saveYaml(`${YAML}kits: [ghost]\n`, human));
@@ -807,13 +802,13 @@ describe("kits: through the one validator", () => {
       { severity: "error", file: "agent.yaml", path: "kits.0", message: "No such kit." },
     ]);
     expect(await doc("agent.yaml")).toBe(YAML);
-    kit("tools");
+    await kit("tools");
     await saveYaml(`${YAML}kits: [tools]\n`, human);
     expect(await doc("agent.yaml")).toBe(`${YAML}kits: [tools]\n`);
   });
 
   test("an agent adding a kit a local-runtime agent carries gets the local copy; a human may", async () => {
-    kit("acme");
+    await kit("acme");
     await seedConfigAgent(t.db, home, {
       handle: "loc",
       yaml: "harness: claude\nruntime: local\nkits: [acme]\n",

@@ -238,10 +238,9 @@ test("update with an unchanged path restarts nobody; one failed restart does not
 const kit = (name: string, projects: string[], valid = true) =>
   t.db.insert(schema.kits).values({
     name,
-    path: `/k/${name}`,
     config: { projects } as never,
     valid,
-    scannedAt: new Date(),
+    updatedAt: new Date(),
   });
 
 test("deleting a project named in a kit.yaml is 409 listing the kit; the kit's carriers count as granted", async () => {

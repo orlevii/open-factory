@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
@@ -12,6 +12,7 @@ import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { testConfigStore } from "../agents/testing/config-agents.ts";
 import { Vault } from "../crypto/vault.ts";
 import { KitIndex } from "../kits/kit-index.ts";
+import { writeKitFiles } from "../kits/testing/kit-files.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary } from "../test/library.ts";
 import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principals.ts";
@@ -85,9 +86,7 @@ beforeEach(async () => {
 });
 
 async function writeKit(name: string, yaml: string) {
-  const dir = path.join(home, "kits", name);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "kit.yaml"), yaml);
+  await writeKitFiles(t.db, home, name, { "kit.yaml": yaml });
   await kits.scanOne(name);
 }
 

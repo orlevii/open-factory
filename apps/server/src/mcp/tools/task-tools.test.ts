@@ -1,9 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { parse } from "yaml";
 import { agentDoc, docAt, setAgentDoc } from "../../agents/testing/config-agents.ts";
 import { FakeDriver } from "../../agents/testing/fake-driver.ts";
+import { writeProfileFiles } from "../../profiles/testing/profile-files.ts";
 import type { Actor } from "../../tasks/permission.ts";
 import { agentRowOf, makeTestApp, signUp, TEST_PROFILE_YAML } from "../../test/helpers.ts";
 import { A_HUMAN } from "../../test/principals.ts";
@@ -51,10 +50,10 @@ const names = async (who: string) =>
 test("a spawner lists the spawn tools only while its process runs with them", async () => {
   const base = await names("qa"); // the full base list is asserted in app.test.ts
   // I2 §6.2: the spawn tools follow the config the running process started with.
-  const tpl = path.join(h.brownieHome, "profiles", "test");
-  mkdirSync(tpl, { recursive: true });
-  writeFileSync(path.join(tpl, "profile.yaml"), TEST_PROFILE_YAML);
-  writeFileSync(path.join(tpl, "AGENTS.md"), "# Test\n");
+  await writeProfileFiles(h.db, h.brownieHome, "test", {
+    "profile.yaml": TEST_PROFILE_YAML,
+    "AGENTS.md": "# Test\n",
+  });
   await h.app.profiles.scan();
   const lead = await agentRowOf(h.app, "lead");
   if (!lead) throw new Error("no lead");

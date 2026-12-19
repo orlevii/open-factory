@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { schema } from "@brownie/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -6,6 +5,7 @@ import { docAt, seedConfigAgent, setAgentDoc } from "../agents/testing/config-ag
 import { ApiError } from "../errors.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { seedTestUser } from "../test/principals.ts";
+import { profileDoc } from "./testing/profile-files.ts";
 import { human, makeProfileHarness, type ProfileHarness } from "./testing/profile-harness.ts";
 
 let h: ProfileHarness;
@@ -20,7 +20,7 @@ const rowOf = async (name: string) =>
   (await h.db.select().from(schema.profiles).where(eq(schema.profiles.name, name)))[0];
 
 test("Review Focus 2: a profile named only in an archived agent's may_spawn can't be deleted", async () => {
-  h.write("designer");
+  await h.write("designer");
   await h.idx.scan();
   const lead = await seedConfigAgent(h.db, h.home, {
     handle: "lead",
@@ -36,12 +36,12 @@ test("Review Focus 2: a profile named only in an archived agent's may_spawn can'
     `Can't delete designer: <@${lead.ref}|lead> may spawn it. Remove it from their Spawning first.`,
   );
   expect(e.extra).toEqual({ agents: [{ ref: lead.ref, handle: "lead", archived: true }] });
-  expect(existsSync(h.dirOf("designer"))).toBe(true);
+  expect(await profileDoc(h.db, "designer", "profile.yaml")).not.toBeNull();
   expect(await rowOf("designer")).toBeDefined();
 });
 
 test("every non-terminated spawner is listed, sorted by handle; a terminated one doesn't count", async () => {
-  h.write("writer");
+  await h.write("writer");
   await h.idx.scan();
   const b = await seedConfigAgent(h.db, h.home, {
     handle: "bea",
@@ -70,17 +70,17 @@ test("every non-terminated spawner is listed, sorted by handle; a terminated one
 });
 
 test("with no references, remove deletes the folder and the row", async () => {
-  h.write("lonely");
+  await h.write("lonely");
   await h.idx.scan();
   expect(await rowOf("lonely")).toBeDefined();
   await h.idx.remove("lonely", human);
-  expect(existsSync(h.dirOf("lonely"))).toBe(false);
+  expect(await profileDoc(h.db, "lonely", "profile.yaml")).toBeNull();
   expect(await rowOf("lonely")).toBeUndefined();
   expect((await h.idx.spawnableByCounts(SYSTEM)).get("lonely")).toBeUndefined();
 });
 
 test("an agent whose settings.json is broken still blocks the delete through its agent.yaml's may_spawn", async () => {
-  h.write("broken-settings-target");
+  await h.write("broken-settings-target");
   await h.idx.scan();
   const a = await seedConfigAgent(h.db, h.home, {
     handle: "brokenset",
@@ -94,11 +94,11 @@ test("an agent whose settings.json is broken still blocks the delete through its
   expect(e.status).toBe(409);
   expect(e.code).toBe("profile_in_use");
   expect(e.extra).toEqual({ agents: [{ ref: a.ref, handle: "brokenset", archived: false }] });
-  expect(existsSync(h.dirOf("broken-settings-target"))).toBe(true);
+  expect(await profileDoc(h.db, "broken-settings-target", "profile.yaml")).not.toBeNull();
 });
 
 test("an agent.yaml with an invalid unrelated key still blocks the delete through its may_spawn", async () => {
-  h.write("badkey-target");
+  await h.write("badkey-target");
   await h.idx.scan();
   const a = await seedConfigAgent(h.db, h.home, {
     handle: "badkey",
@@ -109,16 +109,16 @@ test("an agent.yaml with an invalid unrelated key still blocks the delete throug
   expect(e.status).toBe(409);
   expect(e.code).toBe("profile_in_use");
   expect(e.extra).toEqual({ agents: [{ ref: a.ref, handle: "badkey", archived: false }] });
-  expect(existsSync(h.dirOf("badkey-target"))).toBe(true);
+  expect(await profileDoc(h.db, "badkey-target", "profile.yaml")).not.toBeNull();
 });
 
 test("an agent.yaml that isn't YAML names no profile", async () => {
-  h.write("unparsed-target");
+  await h.write("unparsed-target");
   await h.idx.scan();
   await seedConfigAgent(h.db, h.home, {
     handle: "unparsed",
     yaml: "may_spawn: [unparsed-target\n",
   });
   await h.idx.remove("unparsed-target", human);
-  expect(existsSync(h.dirOf("unparsed-target"))).toBe(false);
+  expect(await profileDoc(h.db, "unparsed-target", "profile.yaml")).toBeNull();
 });

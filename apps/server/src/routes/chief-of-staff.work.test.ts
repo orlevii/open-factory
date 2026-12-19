@@ -1,8 +1,7 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { callTool } from "../mcp/testing/mcp-client.ts";
+import { profileDoc } from "../profiles/testing/profile-files.ts";
 import { makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
 
 /**
@@ -783,7 +782,7 @@ describe("Save as profile from a Chief of Staff", () => {
     as(who, "POST", "/api/profiles", { name, description: "Saved.", fromAgent });
   const expectNothingWritten = async (name: string) => {
     expect(await t.sql`select name from profiles where name = ${name}`).toEqual([]);
-    expect(existsSync(path.join(t.brownieHome, "profiles", name))).toBe(false);
+    expect(await profileDoc(t.db, name, "profile.yaml")).toBeNull();
   };
 
   test("another human with C's ref gets the not-found of a missing ref, nothing written", async () => {

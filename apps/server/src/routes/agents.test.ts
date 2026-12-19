@@ -14,6 +14,7 @@ import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
+import { writeProfileFiles } from "../profiles/testing/profile-files.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { claudeProjectDir, claudeSession, completeTurn, writeFile } from "../sessions/testing.ts";
 import { WORKSPACE_GRACE_MS } from "../spawning/lifecycle.ts";
@@ -484,16 +485,13 @@ const addClaudeCredential = async (name: string) => {
   });
   return name;
 };
-/** A profile that sets its own model, effort, image and description, written where the profiles are read. */
-const seedTunedProfile = () => {
-  const dir = path.join(t.brownieHome, "profiles/tuned");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    path.join(dir, "profile.yaml"),
-    "description: Tuned.\nharness: claude\nmodel: opus\neffort: high\nimage: ghcr.io/x/y:1\n",
-  );
-  writeFileSync(path.join(dir, "AGENTS.md"), "# Tuned\n");
-};
+/** A profile that sets its own model, effort, image and description. */
+const seedTunedProfile = () =>
+  writeProfileFiles(t.db, t.brownieHome, "tuned", {
+    "profile.yaml":
+      "description: Tuned.\nharness: claude\nmodel: opus\neffort: high\nimage: ghcr.io/x/y:1\n",
+    "AGENTS.md": "# Tuned\n",
+  });
 const agentYamlOf = async (ref: string) => await agentDoc(docAt(t.db, ref, "agent.yaml"));
 
 test("create writes the image into agent.yaml", async () => {
@@ -540,7 +538,7 @@ test("create refuses an image with the local runtime", async () => {
 });
 
 test("null model, effort and image remove a profile's own", async () => {
-  seedTunedProfile();
+  await seedTunedProfile();
   const credential = await addClaudeCredential("null-key");
   const ok = await req("POST", "/api/agents", {
     profile: "tuned",
@@ -561,7 +559,7 @@ test("null model, effort and image remove a profile's own", async () => {
 });
 
 test("an empty description is kept over the profile's", async () => {
-  seedTunedProfile();
+  await seedTunedProfile();
   const credential = await addClaudeCredential("empty-desc-key");
   const ok = await req("POST", "/api/agents", {
     profile: "tuned",
@@ -589,13 +587,10 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
       const version = (await call("GET", `/api/agents/${ref}/config`)).json().identity.version;
       return call("PUT", `/api/agents/${ref}/configure`, { identity: { ...identity, version } });
     };
-    const tdir = path.join(t2.brownieHome, "profiles/lead");
-    mkdirSync(tdir, { recursive: true });
-    writeFileSync(
-      path.join(tdir, "profile.yaml"),
-      "display_name: Lead\ndescription: Leads.\nharness: claude\nruntime: local\n",
-    );
-    writeFileSync(path.join(tdir, "AGENTS.md"), "# Lead\n");
+    await writeProfileFiles(t2.db, t2.brownieHome, "lead", {
+      "profile.yaml": "display_name: Lead\ndescription: Leads.\nharness: claude\nruntime: local\n",
+      "AGENTS.md": "# Lead\n",
+    });
     const credId = randomUUID();
     await t2.db.insert(schema.credentials).values({
       id: credId,

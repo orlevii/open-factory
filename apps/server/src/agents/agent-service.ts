@@ -1355,9 +1355,7 @@ export class AgentService {
     const manager = await this.resolveManager(b.reportsTo, viewer);
 
     // Spec §8.1: the profile is copied into the new agent's `config/`, plus the body's projects, credential, may_spawn.
-    const copy = profile
-      ? await readProfileCopy(profile, profile.name, this.d.profiles.dir)
-      : NO_PROFILE_COPY;
+    const copy = profile ? await readProfileCopy(profile, this.d.profiles.dir) : NO_PROFILE_COPY;
     const { profileYaml, persona } = copy;
     const files = copyFiles(
       copy,

@@ -202,7 +202,7 @@ export class SpawnService {
       const profile = await this.d.profiles.loadValid(name);
       const runtime = resolveProfileRuntime(profile.doc.yaml.runtime);
       if (!runtime) return null;
-      const copy = await readProfileCopy(profile, name, this.d.profiles.dir);
+      const copy = await readProfileCopy(profile, this.d.profiles.dir);
       const files = copyFiles(copy, agentYamlText(copy.profileYaml, { runtime }, ["projects"]));
       const parsed = this.d.configs.parse(
         Object.fromEntries(Object.entries(files).map(([k, content]) => [k, { content }])) as Record<

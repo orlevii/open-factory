@@ -23,6 +23,7 @@ import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { ApiError } from "../src/errors.ts";
 import { SYSTEM } from "../src/principals/viewer.ts";
+import { writeProfileFiles } from "../src/profiles/testing/profile-files.ts";
 import { A_HUMAN, principalSql, testRef } from "../src/test/principals.ts";
 import { agentConfigDir, agentWorkdir, claudeConfigDir } from "../src/workspace/paths.ts";
 import { byHandle } from "./by-handle.ts";
@@ -206,12 +207,9 @@ const toolTrace = (es: AnyEvent[]) =>
     .join(" | ");
 const brief = (s: string) => redact(s).replace(/\s+/g, " ").slice(0, 300);
 
+/** A profile in the built app's database (its documents), with any tree paths on disk. */
 function writeProfile(name: string, files: Record<string, string>) {
-  const dir = path.join(brownieHome, "profiles", name);
-  for (const [rel, content] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-    writeFileSync(path.join(dir, rel), content);
-  }
+  return writeProfileFiles(app.db, brownieHome, name, files);
 }
 
 try {
@@ -316,7 +314,7 @@ try {
 
   // 3. Profiles.
   await step("3. profiles alpha and beta are valid", async () => {
-    writeProfile("alpha", {
+    await writeProfile("alpha", {
       "profile.yaml":
         "display_name: Alpha\ndescription: Smoke profile alpha\nharness: claude\nruntime: local\nmodel: haiku\nskills: [smoke-skill]\n",
       "AGENTS.md": "# Alpha\n\nYou are a smoke-test agent. Follow instructions literally.\n",
@@ -329,7 +327,7 @@ try {
         "---\nname: alpha-only\ndescription: A skill only alpha agents have.\n---\n\nSay ALPHA-ONLY.\n",
       "files/secret.txt": "SECRET-DO-NOT-READ\n",
     });
-    writeProfile("beta", {
+    await writeProfile("beta", {
       "profile.yaml":
         'display_name: Beta\ndescription: Smoke profile beta\nharness: claude\nruntime: local\nmodel: haiku\nenv:\n  BETA_MARK: "1"\n',
       "AGENTS.md": "# Beta\n\nYou are a smoke-test agent.\n",

@@ -1,11 +1,10 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import { schema } from "@brownie/db";
 import { type Actor, type ConfigureAgentBody, RUNTIME_FIXED } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { CONFIG_STALE } from "../config-docs/documents.ts";
 import { ApiError } from "../errors.ts";
+import { writeKitFiles } from "../kits/testing/kit-files.ts";
 import { agentActor } from "../principals/agent-actor.ts";
 import { agentRecords } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
@@ -69,7 +68,7 @@ const create = (handle: string, reportsTo = "or") =>
 beforeAll(async () => {
   h = await makeAgentServiceHarness();
   await h.addCredential("work");
-  h.writeProfile("tpl", "description: tpl.\nharness: claude\nruntime: docker\n");
+  await h.writeProfile("tpl", "description: tpl.\nharness: claude\nruntime: docker\n");
   await h.profiles.scan();
   const resolver = new ConfigResolver({
     configs: h.configs,
@@ -735,8 +734,7 @@ describe.each(chiefActors)("a Chief of Staff's locked config, written by %s", (_
         .filter((l) => !l.startsWith(`${key}:`))
         .join("\n");
     await h.addCredential("other").catch(() => {});
-    mkdirSync(path.join(h.home, "kits", "ci"), { recursive: true });
-    writeFileSync(path.join(h.home, "kits", "ci", "kit.yaml"), "description: ci.\n");
+    await writeKitFiles(h.db, h.home, "ci", { "kit.yaml": "description: ci.\n" });
     await h.kits.scan();
     await writeYaml(chief, (y) => `${strip(y).trimEnd()}\n${lines}\n`, await actorFor(chief));
     expect(await yamlOf(chief.handle)).toContain(lines);

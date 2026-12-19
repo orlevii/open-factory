@@ -16,8 +16,10 @@ import { canonicalJson, type SysboxSupport } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { type Config, loadConfig } from "../config.ts";
+import { ConfigDocuments } from "../config-docs/documents.ts";
 import { Vault } from "../crypto/vault.ts";
 import { KitIndex } from "../kits/kit-index.ts";
+import { kitDoc, writeKitFiles } from "../kits/testing/kit-files.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import { type AgentRecord, agentRecords } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
@@ -122,6 +124,7 @@ beforeEach(async () => {
   await t.sql`delete from secrets`;
   await t.sql`delete from projects`;
   await t.sql`delete from kits`;
+  await t.sql`delete from config_documents where owner_kind = 'kit'`;
   loaded.clear();
   home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-start-")));
   const hs = mkdtempSync(path.join(tmpdir(), "hs-"));
@@ -445,19 +448,21 @@ test("a left-out server becomes an mcp_left_out notice and the agent starts", as
 
 // ---------- Kits: default, carried kits in order, own ----------
 
-/** `kits/<name>/` with the given kit.yaml (and mcp.json), as Or writes one by hand. */
+/** A kit with the given kit.yaml (and mcp.json), past the index's checks. */
 function writeKit(name: string, yaml: string, mcp?: unknown) {
-  const dir = path.join(home, "kits", name);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "kit.yaml"), yaml);
-  if (mcp !== undefined) writeFileSync(path.join(dir, "mcp.json"), JSON.stringify(mcp));
+  return writeKitFiles(t.db, home, name, {
+    "kit.yaml": yaml,
+    ...(mcp !== undefined ? { "mcp.json": JSON.stringify(mcp) } : {}),
+  });
 }
+const removeKit = (name: string) =>
+  new ConfigDocuments(t.db).removeOwner({ kind: "kit", id: name });
 const MISSING_KIT = "A kit this agent carries is missing. Fix it in Configure.";
 const KIT_ERRORS = "A kit this agent carries has errors. Fix it in Kits.";
 
 test("a kit's secret is named to the agent but not in its env, and a later kit's literal overrides another", async () => {
-  writeKit("one", "secrets:\n  NPM_TOKEN: npm\n  GH_TOKEN: gh-work\n");
-  writeKit("two", "env:\n  GH_TOKEN: plain\n");
+  await writeKit("one", "secrets:\n  NPM_TOKEN: npm\n  GH_TOKEN: gh-work\n");
+  await writeKit("two", "env:\n  GH_TOKEN: plain\n");
   const a = await seedAgent({ yaml: "harness: claude\nruntime: local\nkits: [one, two]\n" });
   const spec = await prepareStart(a, { agentToken: "tok" });
   expect(spec.env).not.toHaveProperty("NPM_TOKEN");
@@ -476,7 +481,7 @@ test("a kit's secret is named to the agent but not in its env, and a later kit's
 });
 
 test("the default kit's env reaches every agent; its MCP servers and projects too", async () => {
-  writeKit("default", "env:\n  TEAM: core\nprojects: [app]\n", {
+  await writeKit("default", "env:\n  TEAM: core\nprojects: [app]\n", {
     mcpServers: { linear: { command: "linear" } },
   });
   const a = await seedAgent({ yaml: "harness: claude\nruntime: local\n" });
@@ -488,7 +493,7 @@ test("the default kit's env reaches every agent; its MCP servers and projects to
 });
 
 test("a kit's secret that is missing fails the start naming the env var, never the key", async () => {
-  writeKit("one", "secrets:\n  FIGMA_TOKEN: figma-key\n");
+  await writeKit("one", "secrets:\n  FIGMA_TOKEN: figma-key\n");
   await kits.scanOne("one");
   const a = await seedAgent({ yaml: "harness: claude\nruntime: local\nkits: [one]\n" });
   const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
@@ -498,10 +503,10 @@ test("a kit's secret that is missing fails the start naming the env var, never t
 });
 
 test("Review Focus 3: a kit deleted by hand fails the start closed with the constant copy", async () => {
-  writeKit("githubkit", "env:\n  A: b\n");
+  await writeKit("githubkit", "env:\n  A: b\n");
   const a = await seedAgent({ yaml: "harness: claude\nruntime: local\nkits: [githubkit]\n" });
   await prepareStart(a, { agentToken: "tok" });
-  rmSync(path.join(home, "kits", "githubkit"), { recursive: true });
+  await removeKit("githubkit");
   const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
   expect(err).toBeInstanceOf(AgentStartError);
   expect(err.message).toBe(MISSING_KIT);
@@ -510,7 +515,7 @@ test("Review Focus 3: a kit deleted by hand fails the start closed with the cons
 });
 
 test("an invalid kit fails the start closed with the kit-errors copy", async () => {
-  writeKit("badkit", "env: [x\n");
+  await writeKit("badkit", "env: [x\n");
   const a = await seedAgent({ yaml: "harness: claude\nruntime: local\nkits: [badkit]\n" });
   const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
   expect(err).toBeInstanceOf(AgentStartError);
@@ -518,8 +523,8 @@ test("an invalid kit fails the start closed with the kit-errors copy", async () 
 });
 
 /** A kit holding one bundled skill, `kits/<name>/skills/<skill>/SKILL.md`. */
-function writeKitSkill(name: string, skill: string): string {
-  writeKit(name, "{}\n");
+async function writeKitSkill(name: string, skill: string): Promise<string> {
+  await writeKit(name, "{}\n");
   const dir = path.join(home, "kits", name, "skills", skill);
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${skill}\n---\n`);
@@ -529,7 +534,7 @@ const skillLink = (a: { id: string }, name: string) =>
   readlinkOrNull(path.join(workspace.workdir(testRef(a.id)), ".claude/skills", name));
 
 test("a kit's bundled skill is linked into .claude/skills and a Docker start mounts it read-only at its real path", async () => {
-  const gh = writeKitSkill("ghkit", "gh");
+  const gh = await writeKitSkill("ghkit", "gh");
   const a = await seedAgent({ yaml: "harness: claude\nruntime: docker\nkits: [ghkit]\n" });
   const spec = await prepareDockerStart(a, { agentToken: "tok" });
   expect(skillLink(a, "gh")).toBe(gh);
@@ -543,7 +548,7 @@ test("a kit's bundled skill is linked into .claude/skills and a Docker start mou
 });
 
 test("the agent's own Library gh beats its kit's bundled gh: only the Library link, and no kit mount", async () => {
-  writeKitSkill("ghkit2", "gh");
+  await writeKitSkill("ghkit2", "gh");
   writeHostSkill(hostClaude, "gh");
   const a = await seedAgent({
     yaml: "harness: claude\nruntime: docker\nkits: [ghkit2]\nskills: [gh]\n",
@@ -554,8 +559,8 @@ test("the agent's own Library gh beats its kit's bundled gh: only the Library li
 });
 
 test("a later kit's bundled skill beats an earlier kit's of the same name; the agent's own bundled one beats both", async () => {
-  writeKitSkill("first", "review");
-  const second = writeKitSkill("second", "review");
+  await writeKitSkill("first", "review");
+  const second = await writeKitSkill("second", "review");
   const a = await seedAgent({ yaml: "harness: claude\nruntime: local\nkits: [first, second]\n" });
   await prepareStart(a, { agentToken: "tok" });
   expect(skillLink(a, "review")).toBe(second);
@@ -566,7 +571,7 @@ test("a later kit's bundled skill beats an earlier kit's of the same name; the a
 });
 
 test("Review Focus 4: a kit's skill folder swapped for a link fails the start closed (the scan and prepare both refuse it); nothing is linked", async () => {
-  const gh = writeKitSkill("ghkit3", "gh");
+  const gh = await writeKitSkill("ghkit3", "gh");
   const a = await seedAgent({ yaml: "harness: claude\nruntime: local\nkits: [ghkit3]\n" });
   rmSync(gh, { recursive: true });
   symlinkSync(mkdtempSync(path.join(tmpdir(), "planted-")), gh);
@@ -576,19 +581,19 @@ test("Review Focus 4: a kit's skill folder swapped for a link fails the start cl
   expect(skillLink(a, "gh")).toBeNull();
 });
 
-test("a deleted kits/default is re-created and the agent starts", async () => {
-  rmSync(path.join(home, "kits", "default"), { recursive: true });
+test("a deleted default kit is re-created and the agent starts", async () => {
+  await removeKit("default");
   await kits.scan();
-  rmSync(path.join(home, "kits", "default"), { recursive: true });
+  await removeKit("default");
   await prepareStart(agent, { agentToken: "tok" });
   expect(md(agent)).toContain(secretsLine(["GH_TOKEN"]));
-  expect(readFileSync(path.join(home, "kits", "default", "kit.yaml"), "utf8")).toContain(
+  expect((await kitDoc(t.db, "default", "kit.yaml"))?.content).toContain(
     "Every agent carries this kit first.",
   );
 });
 
 test("an invalid default kit (bad YAML) makes every start fail closed with the kit-errors copy", async () => {
-  writeFileSync(path.join(home, "kits", "default", "kit.yaml"), "env: [x\n");
+  await writeKit("default", "env: [x\n");
   const err = await prepareStart(agent, { agentToken: "tok" }).catch((e) => e);
   expect(err).toBeInstanceOf(AgentStartError);
   expect(err.message).toBe(KIT_ERRORS);
@@ -602,7 +607,7 @@ test("effectiveHash never holds a secret value: a kit's and the agent's own vaul
     displayName: "Deploy",
     valueEnc: vault.seal(VALUE, "secrets:s9"),
   });
-  writeKit("one", "secrets:\n  DEPLOY_TOKEN: deploy\n");
+  await writeKit("one", "secrets:\n  DEPLOY_TOKEN: deploy\n");
   const a = await seedAgent({
     yaml: "harness: claude\nruntime: local\nkits: [one]\nsecrets:\n  OWN_TOKEN: deploy\n",
   });
@@ -636,7 +641,7 @@ test.each([
 ])(
   "a hand-written kit mapping tier-1 %s fails the start closed; it never reaches the process env",
   async (_l, yaml, mcp, name) => {
-    writeKit("tier1", yaml, mcp);
+    await writeKit("tier1", yaml, mcp);
     const a = await seedAgent({ yaml: "harness: claude\nruntime: local\nkits: [tier1]\n" });
     const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
     expect(err).toBeInstanceOf(AgentStartError);
@@ -657,7 +662,7 @@ test("a spawned agent works on its spawner's projects, never its kit's", async (
     name: "acme-web",
     hostPath: mkdtempSync(path.join(tmpdir(), "repo-")),
   });
-  writeKit("web", "projects: [acme-web]\n");
+  await writeKit("web", "projects: [acme-web]\n");
   const child = await seedChild("harness: claude\nruntime: local\nkits: [web]\n");
   await prepareStart(child, { agentToken: "tok" });
   const workdir = workspace.workdir(testRef(child.id));

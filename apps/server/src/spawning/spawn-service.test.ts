@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { schema } from "@brownie/db";
+import { type Db, schema } from "@brownie/db";
 import type { ServerMessage } from "@brownie/shared";
 import { mentionOf } from "@brownie/shared/mentions";
 import { and, asc, eq } from "drizzle-orm";
@@ -10,8 +10,11 @@ import { afterEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
 import { agentDoc, docAt, setAgentDoc, testConfigStore } from "../agents/testing/config-agents.ts";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
+import { ConfigDocuments } from "../config-docs/documents.ts";
+import { writeKitFiles } from "../kits/testing/kit-files.ts";
 import { type AgentRecord, principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
+import { writeProfileFiles } from "../profiles/testing/profile-files.ts";
 import { agentRowOf, makeTestApp } from "../test/helpers.ts";
 import { seedTestPrincipal, testRef } from "../test/principals.ts";
 import { asRunning } from "../test/running.ts";
@@ -25,12 +28,11 @@ afterEach(async () => {
   t = undefined;
 });
 
-const writeProfile = (home: string, name: string, y: string) => {
-  const d = path.join(home, "profiles", name);
-  mkdirSync(d, { recursive: true });
-  writeFileSync(path.join(d, "profile.yaml"), y);
-  writeFileSync(path.join(d, "AGENTS.md"), `# ${name}\n`);
-};
+const writeProfile = (app: { db: Db; brownieHome: string }, name: string, y: string) =>
+  writeProfileFiles(app.db, app.brownieHome, name, {
+    "profile.yaml": y,
+    "AGENTS.md": `# ${name}\n`,
+  });
 
 function deferred() {
   let resolve!: () => void;
@@ -61,13 +63,13 @@ async function setup() {
       .insert(schema.secrets)
       .values({ id, key, displayName: key, valueEnc: app.app.vault.seal("v", `secrets:${id}`) });
   }
-  writeProfile(
-    app.brownieHome,
+  await writeProfile(
+    app,
     "tech-lead",
     "display_name: Tech Lead\ndescription: Plans.\nharness: claude\nruntime: local\nsecrets:\n  GH_TOKEN: gh-work\n  NPM_TOKEN: npm\n",
   );
-  writeProfile(
-    app.brownieHome,
+  await writeProfile(
+    app,
     "dev",
     "display_name: Dev\ndescription: Builds.\nharness: claude\nruntime: local\n",
   );
@@ -203,7 +205,7 @@ test("spawn: child row, a config copy without projects or credential, brief, spa
 
 test("a profile that names no runtime gives the child the docker runtime, fixed in its copy", async () => {
   const { t, lead } = await setup();
-  writeProfile(t.brownieHome, "plain", "harness: claude\ndescription: Plain.\n");
+  await writeProfile(t, "plain", "harness: claude\ndescription: Plain.\n");
   await writeLead(t, lead, { ...LEAD, may_spawn: ["plain"] });
   await asRunning(t.app, lead);
   const r = await fixed(t).spawn(lead.id, args({ profile: "plain", suffix: "p" }), null);
@@ -214,7 +216,7 @@ test("a profile that names no runtime gives the child the docker runtime, fixed 
 
 test("spawn copies the profile's harness into the child's agent.yaml", async () => {
   const { t, lead } = await setup();
-  writeProfile(t.brownieHome, "plain", "harness: claude\ndescription: Plain.\n");
+  await writeProfile(t, "plain", "harness: claude\ndescription: Plain.\n");
   await writeLead(t, lead, { ...LEAD, may_spawn: ["plain"] });
   await asRunning(t.app, lead);
   const r = await fixed(t).spawn(lead.id, args({ profile: "plain", suffix: "h" }), null);
@@ -244,8 +246,8 @@ test("a successful spawn publishes principal_updated for the new agent, a refuse
 
 test("the handle is <profile>-<5 random>, or <profile>-<suffix>-<5 random>; the mention carries it, and its display name is the handle", async () => {
   const { t, lead } = await setup();
-  writeProfile(
-    t.brownieHome,
+  await writeProfile(
+    t,
     "designer",
     "display_name: Designer\ndescription: Designs.\nharness: claude\nruntime: local\n",
   );
@@ -270,7 +272,7 @@ test("the handle is <profile>-<5 random>, or <profile>-<suffix>-<5 random>; the 
 
 test("refusals spend nothing: profile not allowed, bad suffix, inheritance, shutdown", async () => {
   const { t, lead } = await setup();
-  writeProfile(t.brownieHome, "other", "description: Other.\nharness: claude\nruntime: local\n");
+  await writeProfile(t, "other", "description: Other.\nharness: claude\nruntime: local\n");
   const solo = await t.seedAgent({ handle: "solo" });
   const before = { folders: folders(t), agents: await agentCount(t) };
   const unchanged = async () => {
@@ -335,15 +337,14 @@ test("an auto lead with deny rules spawns a bypass profile; the child's copy kee
     docAt(t.db, lead.ref, "settings.json"),
     JSON.stringify({ permissions: { deny: ["Bash(rm:*)"] } }),
   );
-  writeProfile(
-    t.brownieHome,
+  await writeProfile(
+    t,
     "dev",
     "display_name: Dev\ndescription: Runs free.\nharness: claude\nruntime: docker\npermission_mode: bypass\n",
   );
-  writeFileSync(
-    path.join(t.brownieHome, "profiles", "dev", "settings.json"),
-    JSON.stringify({ permissions: { deny: ["WebFetch"] } }),
-  );
+  await writeProfileFiles(t.db, t.brownieHome, "dev", {
+    "settings.json": JSON.stringify({ permissions: { deny: ["WebFetch"] } }),
+  });
   const r = await fixed(t).spawn(lead.id, args({ profile: "dev" }), null);
   expect(r).toMatchObject({ ok: true, handle: "dev-abcde" });
   const child = await agentRowOf(t.app, "dev-abcde");
@@ -366,8 +367,8 @@ test("a Docker spawner still can't spawn a local profile", async () => {
 
 test("a Docker spawner can't spawn a local Codex profile either (spec §13.1: today's runtime refusal)", async () => {
   const { t, lead } = await setup();
-  writeProfile(
-    t.brownieHome,
+  await writeProfile(
+    t,
     "cx-local",
     "display_name: Cx\ndescription: Codes.\nharness: codex\nruntime: local\n",
   );
@@ -389,8 +390,8 @@ test("a Docker spawner can't spawn a local Codex profile either (spec §13.1: to
 
 test("a local spawner may spawn a local Codex profile with no new acknowledgement (spec §13.1)", async () => {
   const { t, lead } = await setup();
-  writeProfile(
-    t.brownieHome,
+  await writeProfile(
+    t,
     "cx-local",
     "display_name: Cx\ndescription: Codes.\nharness: codex\nruntime: local\n",
   );
@@ -411,8 +412,8 @@ test("a local spawner may spawn a local Codex profile with no new acknowledgemen
 
 test("a spawn of a profile for the other harness is refused: the child would run on the spawner's credential (spec §9.4)", async () => {
   const { t, lead } = await setup();
-  writeProfile(
-    t.brownieHome,
+  await writeProfile(
+    t,
     "cx-local",
     "display_name: Cx\ndescription: Codes.\nharness: codex\nruntime: local\n",
   );
@@ -441,7 +442,7 @@ const CODEX_PROFILE = "display_name: Cx\ndescription: Codes.\nharness: codex\nru
 
 test("a Claude Code lead spawning a Codex profile with no credential is refused and nothing is materialized", async () => {
   const { t, lead } = await setup();
-  writeProfile(t.brownieHome, "cx-local", CODEX_PROFILE);
+  await writeProfile(t, "cx-local", CODEX_PROFILE);
   await t.app.profiles.scanOne("cx-local");
   await writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "local" });
   await asRunning(t.app, lead);
@@ -458,7 +459,7 @@ test("a Claude Code lead spawning a Codex profile with no credential is refused 
 test("a profile's credential is copied into the child's agent.yaml, and the child runs on it, not its spawner's", async () => {
   const { t, lead } = await setup();
   await seedCredential(t, "team-key", "codex");
-  writeProfile(t.brownieHome, "cx-local", `${CODEX_PROFILE}credential: team-key\n`);
+  await writeProfile(t, "cx-local", `${CODEX_PROFILE}credential: team-key\n`);
   await t.app.profiles.scanOne("cx-local");
   await writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "local" });
   await asRunning(t.app, lead);
@@ -486,7 +487,7 @@ test("a same-harness profile without a credential leaves the child's yaml withou
 test("Review Focus 1: a profile credential deleted by hand after the spawn list was set fails the spawn as missing or invalid; nothing is materialized", async () => {
   const { t, lead } = await setup();
   await seedCredential(t, "team-key", "codex");
-  writeProfile(t.brownieHome, "cx-local", `${CODEX_PROFILE}credential: team-key\n`);
+  await writeProfile(t, "cx-local", `${CODEX_PROFILE}credential: team-key\n`);
   await t.app.profiles.scanOne("cx-local");
   await writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runtime: "local" });
   await asRunning(t.app, lead);
@@ -623,7 +624,7 @@ test("five taken names in a row: the spawn gives up, with nothing created", asyn
 test("a profile name too long to spawn from is refused with nothing created", async () => {
   const { t, lead } = await setup();
   const long = "t".repeat(35);
-  writeProfile(t.brownieHome, long, "description: Long.\nharness: claude\nruntime: local\n");
+  await writeProfile(t, long, "description: Long.\nharness: claude\nruntime: local\n");
   await writeLead(t, lead, { ...LEAD, may_spawn: [long] });
   await asRunning(t.app, lead);
   const before = { folders: folders(t), agents: await agentCount(t) };
@@ -705,8 +706,8 @@ test("Review Focus 4: a profile that turned invalid or went missing after the sp
   const { t, lead } = await setup();
   const before = folders(t);
   // A leftover template key makes the profile invalid (Review Focus 1).
-  writeProfile(
-    t.brownieHome,
+  await writeProfile(
+    t,
     "dev",
     "name: dev\ndescription: Builds.\nharness: claude\nruntime: local\n",
   );
@@ -714,7 +715,7 @@ test("Review Focus 4: a profile that turned invalid or went missing after the sp
     ok: false,
     message: "Profile dev is missing or invalid; ask your manager to fix it.",
   });
-  rmSync(path.join(t.brownieHome, "profiles", "tech-lead"), { recursive: true });
+  await new ConfigDocuments(t.db).removeOwner({ kind: "profile", id: "tech-lead" });
   expect(await fixed(t).spawn(lead.id, args({ suffix: "gone" }), null)).toEqual({
     ok: false,
     message: "Profile tech-lead is missing or invalid; ask your manager to fix it.",
@@ -753,7 +754,7 @@ test("a caller with a manager is told to ask its manager", async () => {
   const { t, lead } = await setup();
   const boss = await t.seedAgent({ handle: "boss" });
   await t.sql`update agents set reports_to = ${boss.id} where id = ${lead.id}`;
-  writeProfile(t.brownieHome, "dev", "harness: claude\ndescription: Builds.\nruntime: nonsense\n");
+  await writeProfile(t, "dev", "harness: claude\ndescription: Builds.\nruntime: nonsense\n");
   expect(await fixed(t).spawn(lead.id, args({ profile: "dev" }), null)).toEqual({
     ok: false,
     message: "Profile dev is missing or invalid; ask your manager to fix it.",
@@ -795,14 +796,12 @@ test("a profile's kit lists projects the spawner doesn't hold: the note names th
       name,
       hostPath: mkdtempSync(path.join(tmpdir(), `bwn-${name}-`)),
     });
-  const kit = path.join(t.brownieHome, "kits", "design");
-  mkdirSync(kit, { recursive: true });
-  writeFileSync(
-    path.join(kit, "kit.yaml"),
-    "description: Design.\nprojects: [web, acme-web, acme-api]\nsecrets:\n  FIGMA_TOKEN: npm\n",
-  );
-  writeProfile(
-    t.brownieHome,
+  await writeKitFiles(t.db, t.brownieHome, "design", {
+    "kit.yaml":
+      "description: Design.\nprojects: [web, acme-web, acme-api]\nsecrets:\n  FIGMA_TOKEN: npm\n",
+  });
+  await writeProfile(
+    t,
     "designer",
     "description: Designs.\nharness: claude\nruntime: local\nkits: [design]\n",
   );

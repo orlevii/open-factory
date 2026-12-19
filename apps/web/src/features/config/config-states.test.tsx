@@ -94,7 +94,6 @@ beforeEach(() => {
         warmWindowMinutes: 70,
         loopGuardMessages: 10,
         loopGuardWindowMinutes: 10,
-        allowLocalRuntime: true,
         updatedAt: null,
         updatedBy: null,
       }),

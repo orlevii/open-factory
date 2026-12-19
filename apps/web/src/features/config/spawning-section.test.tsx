@@ -156,7 +156,7 @@ const world = (profiles: unknown[], credentials: unknown[] = []) =>
     "GET /api/profiles": () => json({ dir: "/p", profiles }),
     "GET /api/harnesses": () => json(harnessesBothBody),
     "GET /api/credentials": () => json({ credentials }),
-    "GET /api/settings/team": () => json({ allowLocalRuntime: true }),
+    "GET /api/settings/team": () => json({}),
   });
 const cred = (name: string, harness: "claude" | "codex") => credential(name, "api_key", harness);
 function showRouted(

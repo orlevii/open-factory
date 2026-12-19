@@ -20,7 +20,6 @@ beforeEach(() => {
     warmWindowMinutes: 70,
     loopGuardMessages: 10,
     loopGuardWindowMinutes: 10,
-    allowLocalRuntime: true,
     updatedAt: null,
     updatedBy: null,
   };
@@ -258,19 +257,6 @@ test("switching to Local takes Bypass back to Auto: bypass needs Docker", async 
     effort: "low",
     permission_mode: "auto",
   });
-});
-
-test("Local is unavailable, with the reason, while the team refuses it", async () => {
-  teamSettings.allowLocalRuntime = false;
-  const onYaml = vi.fn();
-  show({ onYaml });
-  await screen.findByRole("heading", { level: 2, name: "Run settings" });
-  await userEvent.click(await screen.findByRole("button", { name: "Change runtime" }));
-  const local = screen.getByRole("radio", { name: "Local" });
-  expect(local).toHaveAttribute("aria-disabled", "true");
-  await userEvent.click(local);
-  expect(onYaml).not.toHaveBeenCalled();
-  expect(screen.getByText(/BROWNIE_ALLOW_LOCAL_RUNTIME/)).toBeInTheDocument();
 });
 
 test("a read-only config (a spawned agent) shows the runtime and no Change", async () => {

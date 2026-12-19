@@ -137,7 +137,6 @@ export const teamSettings = (o: Partial<TeamSettingsDto> = {}): TeamSettingsDto 
   warmWindowMinutes: 60,
   loopGuardMessages: 10,
   loopGuardWindowMinutes: 10,
-  allowLocalRuntime: false,
   updatedAt: null,
   updatedBy: null,
   ...o,

@@ -289,7 +289,7 @@ function RunSettings({
           value={runtimeValue}
           editable={runtimeEditable}
           builtIn={chief !== null}
-          localRefused={teamSettings?.allowLocalRuntime === false}
+          localRefused={false}
           onChange={chooseRuntime}
           riskLabel={harnessMeta?.localRisk ? harnessMeta.label : undefined}
           askRisk={needsAck}

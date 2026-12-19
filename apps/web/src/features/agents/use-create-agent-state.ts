@@ -47,7 +47,6 @@ import {
   credentialsQueryOptions,
   harnessesQueryOptions,
   secretsQueryOptions,
-  teamSettingsQueryOptions,
   usersQueryOptions,
 } from "@/features/settings/api";
 import { inlineKey, useSheetDraft } from "@/features/sheets/drafts";
@@ -175,7 +174,6 @@ export function useCreateAgentState({
     };
   }, []);
 
-  const teamSettings = useQuery(teamSettingsQueryOptions).data;
   const credentials = useQuery(credentialsQueryOptions).data;
   const agents = useQuery(agentsListQueryOptions("exclude"));
   const users = useQuery(usersQueryOptions);
@@ -189,7 +187,7 @@ export function useCreateAgentState({
   const handleTaken = useHandleTaken(undefined);
   /** Every address the server refuses: the handle a blank display name derives from is one that is free. */
   const taken = useTakenNames(true);
-  const allowLocal = teamSettings?.allowLocalRuntime === true;
+  const allowLocal = true;
 
   // A profile named in the draft fills its fields once its detail lands (the opener's prefill, or a pick).
   const detail = useQuery({

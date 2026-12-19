@@ -78,6 +78,7 @@ run(
       port: 0,
       allowedSources,
       version: "ci",
+      serverId: async () => "11111111-2222-4333-8444-555555555555",
       tokens: new AgentTokens(),
       isEnded: async () => false,
       mcp: async () => new Response("{}"),

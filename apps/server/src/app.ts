@@ -1132,6 +1132,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     agentListener = await listenForAgents(config, {
       db: deps.db,
       vault,
+      serverId: () => settings.serverId(),
       docker,
       tokens,
       store,
@@ -1239,6 +1240,7 @@ async function listenForAgents(
     db: Db;
     /** Opens the granted secrets `POST /api/secrets` returns. */
     vault: Vault;
+    serverId: () => Promise<string>;
     docker: ReturnType<typeof dockerodeClient>;
     tokens: AgentTokens;
     store: EventStore;
@@ -1412,6 +1414,7 @@ async function listenForAgents(
     port: config.agentPort,
     allowedSources: bind.allowedSources,
     version: BROWNIE_VERSION,
+    serverId: d.serverId,
     tokens: d.tokens,
     isEnded,
     mcp,

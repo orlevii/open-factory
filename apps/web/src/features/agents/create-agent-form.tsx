@@ -1,4 +1,4 @@
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { CircleAlert, X } from "lucide-react";
 import {
   createContext,
@@ -37,7 +37,6 @@ import { RUNNER_COPY } from "@/features/runners/messages";
 import { RunnerField } from "@/features/runners/runner-field";
 import {
   credentialsQueryOptions,
-  harnessesQueryOptions,
   secretsQueryOptions,
 } from "@/features/settings/api";
 import { AddCredentialForm } from "@/features/settings/forms/add-credential-form";

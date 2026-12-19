@@ -1247,21 +1247,21 @@ export class AgentService {
     );
   }
 
-  /** Rule 8 for create: the runner it resolves to (`sandboxed`, when known yet; else the body's pick). */
+  /**
+   * Rule 8 for create: the runner it resolves to (`sandboxed`, when known yet; else the body's pick). A pick this server
+   * has no runner for isn't judged here: the create refuses it by name (UNKNOWN_RUNNER) once it resolves the runner.
+   */
   private assertCreateSandboxed(
     b: CreateAgentBody,
     actor: Actor,
     sandboxed?: boolean,
     harness: HarnessId | undefined = b.harness,
   ) {
-    this.assertSandboxed(
-      actor,
-      {
-        agentSandboxed:
-          sandboxed ?? (b.runner !== undefined ? this.d.policy.sandboxedOf(b.runner) : undefined),
-      },
-      harness,
-    );
+    const picked =
+      b.runner !== undefined && this.d.runners.get(b.runner)
+        ? this.d.policy.sandboxedOf(b.runner)
+        : undefined;
+    this.assertSandboxed(actor, { agentSandboxed: sandboxed ?? picked }, harness);
   }
 
   /** The handle of a Chief of Staff's owner (its manager): where its agents report when it names no one. */

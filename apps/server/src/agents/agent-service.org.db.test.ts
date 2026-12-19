@@ -137,6 +137,14 @@ test("an agent can't create a local agent: from a local profile, or by picking r
   expect(agentFolders()).toEqual(before);
 });
 
+test("an agent picking a runner this server lacks is told it doesn't exist, not refused as a local create", async () => {
+  await expect(h.svc.create({ ...body("typo-1"), runner: "typo" }, hr)).rejects.toMatchObject({
+    status: 400,
+    extra: { fields: { runner: "Runner `typo` doesn't exist on this server." } },
+  });
+  expect(await rowOf("typo-1")).toBeUndefined();
+});
+
 test("an agent may pick This machine (Docker) at creation over a local profile", async () => {
   await h.writeProfile("bare", "harness: claude\ndescription: Bare.\n");
   await h.profiles.scan();

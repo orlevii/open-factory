@@ -243,7 +243,7 @@ A runner change is a restart at the next safe moment, like any config change (**
 1. Stops the workload on the old runner.
 2. Renames Claude's transcript folders through the drive API (**P**, 3): Claude keys them by the cwd (`projects/<encoded cwd>/`), and the cwd differs by runner. For the owner's and every session's config folder, `projects/<enc(old cwd)>` → `projects/<enc(new cwd)>`. Codex isn't keyed by cwd, and its resume takes the new cwd. Check 1 proves resume and fork after this (§15).
 3. Removes the old workload (`isolation.remove`). An owned home is deleted. This machine's Host home is the host user's own (`capabilities.home: "user"`), so nothing there is deleted (designer A2).
-4. **Rotates the agent's tokens** (the drive token and the agent listener token), so an old workload that comes back can neither write to the drive nor call the server (**P**, 3). rc.1 can't revoke a token, so drive rotation works by subject: a drive token's `sub` is `<principal id>.g<drive generation>`, the move bumps the agent's `drive_generation` and rewrites its ACL entries under the new subject, and the old token stops matching any entry within ~1 s (TL).
+4. **Rotates the agent's tokens** (the drive token and the agent listener token), so an old workload that comes back can neither write to the drive nor call the server (**P**, 3). rc.1 can't revoke a token, so drive rotation works by subject: a drive token's `sub` is `<principal id>.g<drive generation>`, the move bumps the agent's `drive_generation` and rewrites its ACL entries under the new subject, and the old token stops matching any entry within ~1 s (TL; proxy, 4). This stands in for revocation, which rc.1 lacks (§18). The listener token is revoked on the move too.
 5. Starts on the new runner, which resumes the session from the drive.
 
 **Moving away from an unreachable runner is allowed** (**P**, 4; designer A3). A move is an explicit human action, not failover. Steps 1 and 3 are skipped, step 2 runs (the drive is reachable), and the old workload is removed by the reconcile when that runner reconnects (§6.5). Writes still queued in the old sidecar's memory are lost; that's at most the last seconds of a transcript.
@@ -262,7 +262,7 @@ After Save, Agent details' Runner row keeps the current runner with the hint "gp
 
 ### 7.1 Infrastructure (Or)
 
-Compose gains four services, **infrastructure only** (CPO clarification 10): Brownie itself keeps running on the host, and running it in a container belongs to the launch gate. The dev compose gets them, and an infrastructure compose for production ships with this task:
+Compose gains four services, **infrastructure only** (CPO clarification 10): Brownie itself keeps running on the host, and running it in a container belongs to the launch gate. The dev compose gets them, and CI brings up only these services from it. There's no second compose file: self-hosting runs `docker-compose.dev.yml` today, and a production compose waits for a real production path (proxy, 3):
 - **postgres:18**, as today. An init script (fresh installs only) creates:
   - the database `mindmount`;
   - an owner role `mindmount_owner` for `migrate`;
@@ -288,7 +288,7 @@ The drive API's 72 MiB bodies stream through the pipe; nothing in the server par
 ### 7.2 Brownie as the issuer (TL)
 
 - **The signing key:** an Ed25519 key derived with HKDF from `BROWNIE_SECRET_KEY` (purpose `drive-issuer`), the same pattern as the vault key, so there's nothing new to store.
-- **Verification:** `brownie drive-issuer-key` (an argument to the server's entry point, `node apps/server/dist/index.js drive-issuer-key`; the server has no other subcommands, TL) prints the public key (stable, because it is derived), and mindmount's issuer entry reads it as `public_key_file`. A JWKS URL was rejected: mindmount-server runs in compose, and fetching from Brownie on the host would need container-to-host networking and a start order. At boot the server mints a token and stats `/` to confirm mindmount accepts it. A mismatch fails boot with "The drive doesn't accept this server's tokens. Run `brownie drive-issuer-key` and update mindmount's config.".
+- **Verification:** `pnpm drive-issuer-key` (an argument to the server's entry point, `node apps/server/dist/index.js drive-issuer-key`, with a root script beside `start`; no new CLI, and `bwn` is the agent's tool, TL and proxy, 4) prints the public key (stable, because it is derived), and mindmount's issuer entry reads it as `public_key_file`. A JWKS URL was rejected: mindmount-server runs in compose, and fetching from Brownie on the host would need container-to-host networking and a start order. At boot the server mints a token and stats `/` to confirm mindmount accepts it. A mismatch fails boot with "The drive doesn't accept this server's tokens. Run `pnpm drive-issuer-key` and put the key it prints in mindmount's config." (wording with the CPO).
 - **Tokens, minted by the server:**
   - Per workload: `sub` = the owner's principal id plus its drive generation (`<id>.g<n>`, §6.6), scope `fs:read fs:write`, TTL 1 h. It is rotated every 30 min while awake by rewriting the mount's token file, which the mount re-reads.
   - Server-only: `sub = brownie`, `fs:admin`, TTL 10 min, cached. Used for ACLs, anchors, links, copies, the file browser and session operations.
@@ -310,7 +310,7 @@ An agent's own folder is `$BROWNIE_DRIVE/agents/<ref>`. Every path the server sh
 | `…/.codex-home*/auth.json` | a **server link** to the account file | the link is visible; access is checked on the target | — |
 | `/accounts/chatgpt/<account>/auth.json` | the live ChatGPT sign-in (§10) | `user:<a>=rw` for each agent whose effective credential is that account; **no managers** (CPO) | **off** |
 | `/library/<source id>/<skill>/`, `/kits/<kit>/skills/<skill>/` | shared skills (the Library synced in, kit skills) | per skill: `user:<a>=r` for each agent that has it (filtered by ACL, **Or**) | off |
-| `/team/` | team files | `tenant:*=rw` (every agent and the server) | **on** (CPO clarification 4) |
+| `/team/` | team files | `user:<subject>=rw` for every live agent, listed explicitly and rewritten on create, terminate and move (the server uses its admin token). No carrier uses `tenant:*`, so an old token after a move matches nothing (proxy, 3) | **on** (CPO clarification 4) |
 | `/profiles/<name>/` | profile seed `files/`, `skills/`, `avatar.svg` | no entries (admin only) | off |
 | `/avatars/<ref>.svg` | agent avatars | admin only | off |
 
@@ -797,7 +797,7 @@ Record what fails and the fix: tmpfs flags, env, paths.
    - `runner:` in config;
    - spawns on the spawner's runner;
    - a minimal runner field in the web (the full one is PR 8).
-4. `feat(runners)`, the file model:
+4. `feat(runners)`, the file model, as two stacked PRs (proxy, 4): **4a** everything new below, so no agent path uses the data folder after it; **4b** only the deletions (the data folder and Projects removed):
    - the file trees and the Library moved to the drive, with export and import of the trees;
    - the drive mounts (host process, sidecar);
    - home volumes;
@@ -816,18 +816,20 @@ Record what fails and the fix: tmpfs flags, env, paths.
    - the egress docs and the LAN probe;
    - Docker inside per check 5 and check 6.
 7. `feat(browser)`: the browser on the runner (sibling, volumes, the stream over the Connection).
-8. `feat(web)`: Settings → Runners and the runner page, the full runner field, the move confirm, the notices, the Team files page, DESIGN.md amendments, screenshots.
+8. `feat(web)`: Settings → Runners and the runner page, the full runner field, the move confirm, the notices, the Team files page, Export and Import (CPO clarification 15), DESIGN.md amendments, screenshots.
 
 **Stack 2: SSH.**
 1. The SSH connection: `ssh2`, keys, pinning, reconnect, the add flow API and the Add SSH runner screen, the checks.
 2. SSH Docker: the Docker API over SSH, the reverse tunnel into the relay, the typed address, the browser stream.
 3. SSH Host: exec channels, mount, homes, reap.
 
+Stack 2 runs end to end against a stand-in remote on this host: a Sysbox container with sshd and its own Docker on its own network. Real network and firewall behaviour, and the `DOCKER-USER` rules, go in the PRs' manual checks for Or (CTO).
+
 ## 17. Left to the plan
 
 - The exact module layout (`apps/server/src/runners/{connection,isolation}/…`).
 - The `config_documents` API on `ConfigStore`.
-- The export format. Export and import ship as routes only; the design doc has no screen for them yet (TL).
+- The export format. Export and import get a minimal screen in PR 8 (CPO clarification 15): "Export" on the profile and kit pages downloads `<name>.brownie-profile.zip` / `<name>.brownie-kit.zip`; "Import" on the Profiles and Kits lists takes that zip and confirms with a toast ("Imported profile research"); a name clash is refused with "A profile named research already exists. Rename or delete it first." No merge and no overwrite in v1.
 - The repo's dev compose uses the fixed volume name `brownie-pgdata`, so tests on a shared host use their own stack, never that compose (TL).
 - Host mounts at `~/brownie/<ref>` sit where the old default `BROWNIE_HOME` (`~/brownie`) was. Pre-release, no migration; the self-hosting docs say to clear the old folder (TL).
 - The Codex skills path.
@@ -847,5 +849,6 @@ Record what fails and the fix: tmpfs flags, env, paths.
 7. Cheaper small appends (under 256 KiB).
 8. A refused delete returns success: `rm` of a read-only file, or of a link, returns 0 through the mount, and the file reappears. The server's refusal (403/400) shows only in `/.mindmount/errors`. The security holds, but the agent is misled. An unlink the mount can see is refused (no `can_write`) should fail at once with `EACCES`.
 9. A killed mount leaves a dead FUSE mount that only a privileged lazy unmount clears (mindmount's own `cleanup-share.sh` says so). Unmounting on any exit would help.
+10. Token revocation (by `jti` or by subject). Brownie stands in with a generation in the subject (§6.6), which goes when revocation ships.
 
 Check 1's measurements and which items block transcripts on the drive go to the CPO after check 1 (CPO).

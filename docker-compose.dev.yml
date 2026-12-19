@@ -21,7 +21,7 @@ services:
       retries: 20
 
   # The drive (mindmount): blobs in rustfs, metadata in the postgres above. The init script creates its roles
-  # on an empty volume only; an existing dev database needs the roles created by hand or a fresh volume.
+  # on an empty volume only; an existing dev database needs the roles created once by hand (README, Quickstart) or a fresh volume.
   rustfs-init:
     image: rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2
     entrypoint: ["sh", "-c", "mkdir -p /data/mindmount"]

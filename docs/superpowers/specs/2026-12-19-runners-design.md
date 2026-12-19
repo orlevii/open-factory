@@ -153,7 +153,7 @@ interface Runner { readonly id: string; readonly name: string; readonly connecti
 - The Isolation is built over its Connection: `new DockerIsolation(connection, …)` uses `connection.docker()`, `new HostIsolation(connection, …)` uses `connection.spawn/run`.
 - `AgentRuntimeSpec.runtime` and `.docker` are deleted. The harness drivers take a `TransportFactory` the server binds per start (`(spec, args) => runner.isolation.transport(workload, spec, args)`), so the harness package knows nothing of runners.
 - The interface has nothing only Kubernetes needs (**P**). §5.5 checks the fit.
-- A `RunnerRegistry` owns the live runners: built at boot from `runners` rows, one Connection each, rebuilt when a row changes. `AgentRuntimes` asks it for an agent's runner by the runner of record.
+- A `RunnerRegistry` owns the live runners: built at boot from `runners` rows, one Connection each, rebuilt when a row changes. `AgentRuntimes` asks it for an agent's runner by the runner of record: `agents.workload_runner_id`, where the workload actually lives, as against `agents.runner`, the configured one. They differ only during and after a move off an unreachable runner (TL).
 
 ### 5.3 What becomes of the ~40 sites
 
@@ -235,7 +235,7 @@ Boot's reconcile becomes per runner, and runs at boot and on every reconnect:
 - `isolation.list()` returns this server's workloads, found by the label `io.brownie.server=<serverId>`.
 - Leftovers are stopped. A workload is **removed** when its agent is terminated or its runner of record (Postgres, the authority) is another runner, which happens after a move away from an unreachable runner (§6.6). Removal happens only after the runner's listing completed in full; a partial or failed listing removes nothing (**P**).
 - Container and volume names carry a short server id (`brownie-<sid6>-<ref>`, `brownie-<sid6>-home-<ref>`), so two servers can share a Docker host (TL).
-- The **server id** is a UUID created once in the team settings row. The agent listener's status route returns it (§9.3).
+- The **server id** is a UUID created once in its own column, `team_settings.server_id`, outside the settings jsonb so no settings PATCH can change it (TL). The agent listener's status route returns it (§9.3).
 
 ### 6.6 Moving an agent (Or; P for the mechanism)
 
@@ -243,7 +243,7 @@ A runner change is a restart at the next safe moment, like any config change (**
 1. Stops the workload on the old runner.
 2. Renames Claude's transcript folders through the drive API (**P**, 3): Claude keys them by the cwd (`projects/<encoded cwd>/`), and the cwd differs by runner. For the owner's and every session's config folder, `projects/<enc(old cwd)>` → `projects/<enc(new cwd)>`. Codex isn't keyed by cwd, and its resume takes the new cwd. Check 1 proves resume and fork after this (§15).
 3. Removes the old workload (`isolation.remove`). An owned home is deleted. This machine's Host home is the host user's own (`capabilities.home: "user"`), so nothing there is deleted (designer A2).
-4. **Rotates the agent's tokens** (the drive token and the agent listener token), so an old workload that comes back can neither write to the drive nor call the server (**P**, 3).
+4. **Rotates the agent's tokens** (the drive token and the agent listener token), so an old workload that comes back can neither write to the drive nor call the server (**P**, 3). rc.1 can't revoke a token, so drive rotation works by subject: a drive token's `sub` is `<principal id>.g<drive generation>`, the move bumps the agent's `drive_generation` and rewrites its ACL entries under the new subject, and the old token stops matching any entry within ~1 s (TL).
 5. Starts on the new runner, which resumes the session from the drive.
 
 **Moving away from an unreachable runner is allowed** (**P**, 4; designer A3). A move is an explicit human action, not failover. Steps 1 and 3 are skipped, step 2 runs (the drive is reachable), and the old workload is removed by the reconcile when that runner reconnects (§6.5). Writes still queued in the old sidecar's memory are lost; that's at most the last seconds of a transcript.
@@ -288,9 +288,9 @@ The drive API's 72 MiB bodies stream through the pipe; nothing in the server par
 ### 7.2 Brownie as the issuer (TL)
 
 - **The signing key:** an Ed25519 key derived with HKDF from `BROWNIE_SECRET_KEY` (purpose `drive-issuer`), the same pattern as the vault key, so there's nothing new to store.
-- **Verification:** `brownie drive-issuer-key` prints the public key (stable, because it is derived), and mindmount's issuer entry reads it as `public_key_file`. A JWKS URL was rejected: mindmount-server runs in compose, and fetching from Brownie on the host would need container-to-host networking and a start order. At boot the server mints a token and stats `/` to confirm mindmount accepts it. A mismatch fails boot with "The drive doesn't accept this server's tokens. Run `brownie drive-issuer-key` and update mindmount's config.".
+- **Verification:** `brownie drive-issuer-key` (an argument to the server's entry point, `node apps/server/dist/index.js drive-issuer-key`; the server has no other subcommands, TL) prints the public key (stable, because it is derived), and mindmount's issuer entry reads it as `public_key_file`. A JWKS URL was rejected: mindmount-server runs in compose, and fetching from Brownie on the host would need container-to-host networking and a start order. At boot the server mints a token and stats `/` to confirm mindmount accepts it. A mismatch fails boot with "The drive doesn't accept this server's tokens. Run `brownie drive-issuer-key` and update mindmount's config.".
 - **Tokens, minted by the server:**
-  - Per workload: `sub` = the owner's principal id, scope `fs:read fs:write`, TTL 1 h. It is rotated every 30 min while awake by rewriting the mount's token file, which the mount re-reads.
+  - Per workload: `sub` = the owner's principal id plus its drive generation (`<id>.g<n>`, §6.6), scope `fs:read fs:write`, TTL 1 h. It is rotated every 30 min while awake by rewriting the mount's token file, which the mount re-reads.
   - Server-only: `sub = brownie`, `fs:admin`, TTL 10 min, cached. Used for ACLs, anchors, links, copies, the file browser and session operations.
 - No groups in tokens. Access is all `user:<id>` ACL entries, so an org-chart or grant change takes effect within ~1 s through the mount's feed, with no new token.
 
@@ -352,7 +352,7 @@ The agent container binds the **share folder itself** (not its `fs`) at `/home/a
 - The sidecar is always stopped gracefully (SIGTERM, 30 s grace). A sidecar killed hard leaves a dead FUSE mount on the host, because AutoUnmount doesn't run.
 - Removing a workload deletes its share folder with a short helper container, run in this order:
   1. lazy-unmount any dead mount under it (`/usr/bin/umount -l -c`, deepest first);
-  2. `/bin/rm -rf` the folder.
+  2. `/bin/rm -rf --one-file-system` the folder, so a mount the unmount missed is never deleted through (TL).
 - The helper is root with `CapDrop ALL` plus `SYS_ADMIN` (the unmount) and `DAC_OVERRIDE` (the folders belong to other uids), `apparmor:unconfined`, network none, absolute paths and the fixed root `PATH`. It binds only `/var/lib/brownie-share/<sid6>`, with `rshared`.
 - A helper with every capability dropped can't do it (checked).
 
@@ -443,7 +443,7 @@ Each generated file gets a read-only file carrier, so an agent can't loosen its 
 | `SecurityOpt` | `no-new-privileges:true`; the default seccomp profile (none named) |
 | `ReadonlyRootfs` | `true` |
 | `Tmpfs` | `/tmp` (`rw,nosuid,nodev,exec,size=…`: Docker's default is `noexec`, which broke scripts in check 6), `/run/brownie` |
-| `Mounts` | the home volume at `/home/agent`; downloads volume; the drive share `…/fs` at `/home/agent/brownie` (`rslave`) |
+| `Mounts` | the home volume at `/home/agent`; downloads volume; the drive share folder (the parent of `fs`) at `/home/agent/.drive` (`rslave`), with `~/brownie` a link to `.drive/fs` (§7.5) |
 | `NetworkMode` | the agent's own network (§9.4); no `ExtraHosts` |
 | `Labels` | `io.brownie.server`, `io.brownie.agent-id`, spec hash, image id |
 
@@ -490,7 +490,7 @@ The agent listener (MCP, `/api/secrets` for `bwn`, `/api/status`, the `/browser`
 
 ### 9.2 The relay (P, 3)
 
-One container per Docker runner, `brownie-<sid6>-relay`, from `images/relay`, a minimal image with `socat` as a non-root user. It has `CapDrop ALL`, a read-only root, no-new-privileges and `restart: unless-stopped`.
+One container per Docker runner, `brownie-<sid6>-relay`, from `images/relay`, a minimal image with `socat`, run as the server's own uid:gid so it can open the server's 0600 sockets (the drive socket pipe likewise, TL). It has `CapDrop ALL`, a read-only root, no-new-privileges and `restart: unless-stopped`.
 
 - **Networks:** the relay joins every agent network with the alias `brownie` and listens there on 7000 (the agent listener). It also joins the runner's drive network with the alias `drive` and listens there on 7070 (the drive, §7.1). Each port is offered only on its own network.
 - **Where it forwards, and only there:**
@@ -712,6 +712,7 @@ Each check runs only in `tl-runners-*` containers, networks and volumes. They us
    - **project config shut off** (**P**): with `--setting-sources user`, the drive-linked skills and the cwd's CLAUDE.md still load (record which memory files the flag affects), and a project `.claude/settings.local.json` with a hook doesn't run.
 2. **Codex:** the same set with `codex exec` / `app-server`: `thread/resume`, `thread/fork`, the rollout found by name. Also:
    - the API-key env delivery (§10.2);
+   - skills load from `CODEX_HOME/skills/<name>` (the drive link, §7.4);
    - the notes, inline (not duplicated with a Host cwd);
    - an untrusted project `.codex/config.toml` is ignored, including after resume (**P**).
 3. **Recorded:**
@@ -773,13 +774,13 @@ Record what fails and the fix: tmpfs flags, env, paths.
 
 **Pass:** all of it works with at most documented spec changes, which go back into §8.
 
-## 16. Stack split (proposal; final in the plan)
+## 16. Stack split (final; the plan has the tasks)
 
 **Stack 1: this machine.** Each PR passes CI on its own:
 1. `feat(drive)`:
    - mindmount in compose (init script, RustFS, migrate, server, pinned);
    - the drive client, generated from the pinned OpenAPI;
-   - the issuer and JWKS;
+   - the issuer, `drive-issuer-key` and the boot check;
    - the ACL and anchor writer with its boot reconcile;
    - the server id.
 
@@ -794,7 +795,8 @@ Record what fails and the fix: tmpfs flags, env, paths.
    - the interface, `runners`, the registry and the two this-machine runners on today's behaviour;
    - `runtime` deleted everywhere;
    - `runner:` in config;
-   - spawns on the spawner's runner.
+   - spawns on the spawner's runner;
+   - a minimal runner field in the web (the full one is PR 8).
 4. `feat(runners)`, the file model:
    - the file trees and the Library moved to the drive, with export and import of the trees;
    - the drive mounts (host process, sidecar);
@@ -804,18 +806,20 @@ Record what fails and the fix: tmpfs flags, env, paths.
    - Team files;
    - the data folder and Projects removed;
    - the git credential helper.
-5. `feat(codex)`: the ChatGPT sign-in on the drive, the expired notice and Inbox item, and the logout rule.
+
+   Deleting the data folder pulls into this PR whatever lived there: the ChatGPT account file and the Codex key as env, browser storage as volumes, the relay's drive half (sidecars need `drive:7070` before PR 6), and uid 1000 without the remap. It's about 7,000 lines; the plan marks a split point (4a: the file model, 4b: the deletions) if review wants it smaller.
+5. `feat(credentials)`: one Inbox item per lost ChatGPT sign-in, the expired notice, the logout rule, the per-call placement of §12, and the optional server-side refresh (§10.3).
 6. `feat(runners)`, hardening:
    - the container spec;
    - per-agent networks;
-   - the relay and the agent socket;
+   - the relay's agent half and the agent socket, the server-address check;
    - the egress docs and the LAN probe;
    - Docker inside per check 5 and check 6.
 7. `feat(browser)`: the browser on the runner (sibling, volumes, the stream over the Connection).
-8. `feat(web)`: Settings → Runners, the runner field, the move confirm, the notices.
+8. `feat(web)`: Settings → Runners and the runner page, the full runner field, the move confirm, the notices, the Team files page, DESIGN.md amendments, screenshots.
 
 **Stack 2: SSH.**
-1. The SSH connection: `ssh2`, keys, pinning, reconnect, the add flow API and UI, the checks.
+1. The SSH connection: `ssh2`, keys, pinning, reconnect, the add flow API and the Add SSH runner screen, the checks.
 2. SSH Docker: the Docker API over SSH, the reverse tunnel into the relay, the typed address, the browser stream.
 3. SSH Host: exec channels, mount, homes, reap.
 
@@ -823,7 +827,9 @@ Record what fails and the fix: tmpfs flags, env, paths.
 
 - The exact module layout (`apps/server/src/runners/{connection,isolation}/…`).
 - The `config_documents` API on `ConfigStore`.
-- The export format.
+- The export format. Export and import ship as routes only; the design doc has no screen for them yet (TL).
+- The repo's dev compose uses the fixed volume name `brownie-pgdata`, so tests on a shared host use their own stack, never that compose (TL).
+- Host mounts at `~/brownie/<ref>` sit where the old default `BROWNIE_HOME` (`~/brownie`) was. Pre-release, no migration; the self-hosting docs say to clear the old folder (TL).
 - The Codex skills path.
 - The check rows' copy (designer).
 - The relay image's base and size.

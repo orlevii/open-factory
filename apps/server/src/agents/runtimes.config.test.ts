@@ -142,7 +142,7 @@ const configRows = (agentId: string) =>
     where to_id = ${agentId} and kind = 'system' and notice = 'config_changed'`;
 
 test.each([
-  ["a Host agent with the setting on", "this-machine-host", true, undefined, "local"],
+  ["a Host agent with the setting on", "this-machine-host", true, undefined, "ignored"],
   ["a Host agent with the setting off", "this-machine-host", false, undefined, "off"],
   ["a Docker agent with the setting off", "this-machine-docker", false, "present", "off"],
   ["a Docker agent, setting on, Sysbox present", "this-machine-docker", true, "present", "on"],

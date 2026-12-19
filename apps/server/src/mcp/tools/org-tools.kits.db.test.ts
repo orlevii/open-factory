@@ -326,7 +326,7 @@ test("get_agent shows each capability's source and the collision of two kits set
   expect(r.text).not.toContain(ACME_VALUE);
   expect(r.text).not.toContain(PERSONAL_VALUE);
   // The run settings keep their own sources: the warm window is the only one that can fall back.
-  expect(eff.values).toMatchObject({ runtime: "local" });
+  expect(eff.values).toMatchObject({ runner: { name: "this-machine-host" } });
   expect(eff.sources).toHaveProperty("warmWindowMinutes");
 });
 

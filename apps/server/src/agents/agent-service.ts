@@ -59,8 +59,8 @@ import {
 import { resolveField } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfActor, visibleAgents } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
-import { payloadRuntime } from "../runners/payload.ts";
 import { type RunnerRegistry, resolveRunnerAtCreate, UNKNOWN_RUNNER } from "../runners/registry.ts";
+import { runnerView } from "../runners/view.ts";
 import { afterStartOver } from "../sessions/conversation-window.ts";
 import { firstLine } from "../sessions/first-line.ts";
 import { firstMessagesOf } from "../sessions/first-message.ts";
@@ -863,12 +863,8 @@ export class AgentService {
               : // A session has no config: its spawned agents run on its parent's (I3).
                 await yamlOf(configOwners.get(r.reportsTo) ?? spawner?.ref ?? "")
             : yaml;
-        // A file that doesn't parse: the runner read leniently (display only; unknown shows as sandboxed).
+        // A file that doesn't parse: the runner read leniently (display only).
         const runnerName = yaml?.runner ?? (await this.d.configs.runnerOf(configRef));
-        const runtime = payloadRuntime(
-          runnerName === undefined ||
-            (this.d.runners.get(runnerName)?.isolation.capabilities.sandboxed ?? true),
-        );
         // The harness is the file's alone: an unreadable file, or one naming none, leaves it unknown (never guessed).
         const harness = yaml?.harness ?? null;
         return {
@@ -878,7 +874,7 @@ export class AgentService {
           description: r.description,
           kind: r.kind as "persistent" | "ephemeral" | "session",
           chiefOfStaff: r.chiefOfStaff,
-          runtime,
+          runner: runnerName === undefined ? null : runnerView(this.d.runners, runnerName),
           harness,
           harnessCapabilities:
             harness === null ? null : this.d.harnesses.get(harness).harnessCapabilities,
@@ -1358,9 +1354,9 @@ export class AgentService {
         actor.kind === "human" && profile?.config.runner === runnerName && b.runner === undefined;
       const status = this.d.runners.status(runnerName);
       if (!profileNamedIt && status.state === "unavailable")
-        throw new FieldError("runtime", status.reason);
+        throw new FieldError("runner", status.reason);
       if (profile?.config.permissionMode === "bypass")
-        throw new FieldError("runtime", FIELD_MSG.bypassNeedsSandbox);
+        throw new FieldError("runner", FIELD_MSG.bypassNeedsSandbox);
     }
     // Spec §16: a profile's harness is the agent's, copied verbatim; a blank agent names its own.
     const profileHarness = profile?.config.harness;

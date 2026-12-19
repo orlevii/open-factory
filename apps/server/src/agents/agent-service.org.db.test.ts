@@ -137,16 +137,16 @@ test("an agent can't create a local agent: from a local profile, or by picking r
   expect(agentFolders()).toEqual(before);
 });
 
-test("an agent may pick runtime docker at creation over a local profile", async () => {
+test("an agent may pick This machine (Docker) at creation over a local profile", async () => {
   await h.writeProfile("bare", "harness: claude\ndescription: Bare.\n");
   await h.profiles.scan();
   expect(
     await h.svc.create({ ...body("dock-1", "localtpl"), runner: "this-machine-docker" }, hr),
-  ).toMatchObject({ runtime: "docker" });
+  ).toMatchObject({ runner: { name: "this-machine-docker" } });
   expect(
     await h.svc.create({ ...body("dock-2", "bare"), runner: "this-machine-docker" }, hr),
   ).toMatchObject({
-    runtime: "docker",
+    runner: { name: "this-machine-docker" },
   });
 });
 
@@ -187,11 +187,13 @@ test.each(actors)("create a local-runtime agent: %s", async (_n, who, allowed) =
   const handle = `mk-${who}`;
   if (allowed) {
     // CoS spec §3.3: as its human, so a Claude local create needs no acknowledgement (Claude Code declares no localRisk).
-    expect(await h.svc.create(body(handle, "localtpl"), actor)).toMatchObject({ runtime: "local" });
+    expect(await h.svc.create(body(handle, "localtpl"), actor)).toMatchObject({
+      runner: { name: "this-machine-host" },
+    });
     expect(
       await h.svc.create({ ...body(`${handle}-2`), runner: "this-machine-host" }, actor),
     ).toMatchObject({
-      runtime: "local",
+      runner: { name: "this-machine-host" },
     });
   } else {
     await expect(h.svc.create(body(handle, "localtpl"), actor)).rejects.toThrow(
@@ -237,7 +239,9 @@ test("an agent can't edit, archive or unarchive a local agent", async () => {
 });
 
 test("a human can create from a local profile", async () => {
-  expect(await h.svc.create(body("loc-h", "localtpl"), human)).toMatchObject({ runtime: "local" });
+  expect(await h.svc.create(body("loc-h", "localtpl"), human)).toMatchObject({
+    runner: { name: "this-machine-host" },
+  });
 });
 
 test("an agent actor can make a human the manager of a new agent", async () => {

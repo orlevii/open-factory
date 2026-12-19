@@ -968,7 +968,7 @@ test("gate off: a start on This machine (Host) fails closed with its reason, bef
     await expect(prepareStart(agent, { agentToken: "tok" })).rejects.toMatchObject({
       name: "AgentStartError",
       message: "Host runners are turned off on this server.",
-      fix: "runtime",
+      fix: "runner",
     });
     expect(prepare).not.toHaveBeenCalled();
   } finally {

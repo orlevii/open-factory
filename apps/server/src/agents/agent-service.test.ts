@@ -119,7 +119,11 @@ test("create copies the profile: its four files into the agent's documents, skil
   expect(readFileSync(path.join(h.workdir(ref), "notes/start.md"), "utf8")).toBe("read me\n");
   expect(readFileSync(path.join(h.workdir(ref), "AGENTS.md"), "utf8")).toBe("");
   expect(existsSync(path.join(h.workdir(ref), "files"))).toBe(false);
-  expect(a).toMatchObject({ runtime: "docker", credential: "work", projects: [] });
+  expect(a).toMatchObject({
+    runner: { name: "this-machine-docker" },
+    credential: "work",
+    projects: [],
+  });
   expect(a.avatarVersion).toMatch(/^\d+-6$/);
   // Spec §5.2: the profile's display name labels the profile; the agent's is its handle. The description is the profile's.
   expect(a).toMatchObject({ displayName: "dev-a", description: "Builds things." });
@@ -382,12 +386,12 @@ test("picking This machine (Host) needs the server's gate, and a sandboxed runne
   await h.profiles.scan();
   await expect(
     h.svc.create(body("byp-1", { profile: "bypass", runner: "this-machine-host" }), human),
-  ).rejects.toMatchObject({ extra: { fields: { runtime: FIELD_MSG.bypassNeedsSandbox } } });
+  ).rejects.toMatchObject({ extra: { fields: { runner: FIELD_MSG.bypassNeedsSandbox } } });
   h.defaults.allowLocal = false;
   try {
     await expect(
       h.svc.create(body("gate-1", { profile: "plain", runner: "this-machine-host" }), human),
-    ).rejects.toMatchObject({ extra: { fields: { runtime: HOST_RUNNERS_OFF } } });
+    ).rejects.toMatchObject({ extra: { fields: { runner: HOST_RUNNERS_OFF } } });
   } finally {
     h.defaults.allowLocal = true;
   }
@@ -408,7 +412,7 @@ test("create: layout on disk, rows, projects from the body; then summary in tree
   expect(a).toMatchObject({
     ref: await refFor("lead"),
     handle: "lead",
-    runtime: "local",
+    runner: { name: "this-machine-host" },
     credential: "work",
     projects: ["app"],
     depth: 0,
@@ -859,7 +863,11 @@ const writeKit = (name: string, yaml = "description: A kit.\n") =>
 
 test("create without a profile: agent.yaml is the runner and credential, an empty workspace AGENTS.md, the handle as display name", async () => {
   const a = await h.svc.create(noProfile("blank-1", { credential: "work" }), human);
-  expect(a).toMatchObject({ handle: "blank-1", displayName: "blank-1", runtime: "docker" });
+  expect(a).toMatchObject({
+    handle: "blank-1",
+    displayName: "blank-1",
+    runner: { name: "this-machine-docker" },
+  });
   const ref = await refFor("blank-1");
   expect(await agentYamlOf("blank-1")).toEqual({
     harness: "claude",

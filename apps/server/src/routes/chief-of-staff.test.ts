@@ -71,7 +71,7 @@ describe("create", () => {
       displayName: "Chief of Staff",
       chiefOfStaff: true,
       kind: "persistent",
-      runtime: "docker",
+      runner: { name: "this-machine-docker", label: "This machine (Docker)" },
       reportsTo: { kind: "human", handle: "or", ref: or.user.ref },
     });
     // The face is known before creation, and it is the same for the same human.
@@ -246,7 +246,7 @@ describe("the runner", () => {
     expect(await chiefRows(app)).toHaveLength(0);
     const ok = await start(app, cookie, { acknowledgedRisk: "accepted" });
     expect(ok.statusCode).toBe(201);
-    expect(ok.json().agent.runtime).toBe("local");
+    expect(ok.json().agent.runner.name).toBe("this-machine-host");
   });
 
   test("a team default Host runner that is turned off is 409 with its reason and nothing created", async () => {
@@ -290,7 +290,7 @@ describe("the runner", () => {
       expect(await chiefRows(t)).toHaveLength(0);
       const ok = await start(t, cookie, { acknowledgedRisk: "codex-local" });
       expect(ok.statusCode).toBe(201);
-      expect(ok.json().agent.runtime).toBe("local");
+      expect(ok.json().agent.runner.name).toBe("this-machine-host");
       expect(ok.json().agent.harness).toBe("codex");
     } finally {
       codex.cleanup();
@@ -302,7 +302,7 @@ describe("the runner", () => {
     const { cookie } = await app.signUpUser({ handle: "or" });
     const ok = await start(app, cookie);
     expect(ok.statusCode).toBe(201);
-    expect(ok.json().agent.runtime).toBe("docker");
+    expect(ok.json().agent.runner.name).toBe("this-machine-docker");
   });
 });
 
@@ -464,7 +464,7 @@ describe("the locks over REST", () => {
       handle: "under-chief",
       harness: "claude",
       credential: "work",
-      runtime: "docker",
+      runner: "this-machine-docker",
       reportsTo: agent.ref,
     });
     expect(under.statusCode).toBe(400);

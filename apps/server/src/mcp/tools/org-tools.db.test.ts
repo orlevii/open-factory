@@ -373,7 +373,7 @@ test.each([
     try {
       const a = args();
       const r = await call("chief-ok", "create_agent", a);
-      expect(r).toMatchObject({ err: true, text: `runtime: ${HOST_RUNNERS_OFF}` });
+      expect(r).toMatchObject({ err: true, text: `runner: ${HOST_RUNNERS_OFF}` });
       expect(await exists(a.handle.slice(1))).toBe(false);
     } finally {
       config.allowHostRunners = true;
@@ -388,7 +388,7 @@ test("a human's create from a profile that names local stays exempt while the se
   config.allowHostRunners = false;
   try {
     expect(await t.app.agents.create({ ...body("h-off"), profile: "loc" }, human)).toMatchObject({
-      runtime: "local",
+      runner: { name: "this-machine-host" },
     });
   } finally {
     config.allowHostRunners = true;

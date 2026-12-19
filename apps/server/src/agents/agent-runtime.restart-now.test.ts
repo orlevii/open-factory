@@ -132,7 +132,7 @@ test("row 6: a stop_failed target retries its stop instead of being refused as s
 
 test("row 6: an errored target is refused while its runner is turned off", async () => {
   rt = await h.makeRuntime({ errorKind: "resume", status: "errored" });
-  expect((await refusal(call({ runnerOff: HOST_RUNNERS_OFF }))).code).toBe("runtime_disabled");
+  expect((await refusal(call({ runnerOff: HOST_RUNNERS_OFF }))).code).toBe("runner_off");
   expect(h.driver.starts).toHaveLength(0);
 });
 
@@ -179,9 +179,7 @@ test.each([
   await idle();
   setup(pick());
   await rt.settled();
-  expect((await refusal(call({ ...o, runnerOff: HOST_RUNNERS_OFF }))).code).toBe(
-    "runtime_disabled",
-  );
+  expect((await refusal(call({ ...o, runnerOff: HOST_RUNNERS_OFF }))).code).toBe("runner_off");
   expect(h.driver.last.stopped).toBe(false);
 });
 const pick = () => h.driver.last;

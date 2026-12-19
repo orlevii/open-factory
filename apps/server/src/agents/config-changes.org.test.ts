@@ -18,7 +18,7 @@ const doc = (yaml: Record<string, unknown> = {}): ConfigDoc => ({
 const eff = (d: ConfigDoc): Effective =>
   ({
     doc: d,
-    config: { runtime: "local" },
+    config: { runner: "this-machine-host" },
     library: { skills: {} },
     persona: null,
     capabilities: ownCapabilities(),

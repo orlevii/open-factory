@@ -1,6 +1,6 @@
 import type { Duplex } from "node:stream";
 import type { AgentRuntimeSpec, Mount, Transport } from "@brownie/harness";
-import type { HarnessId } from "@brownie/shared";
+import type { HarnessId, IsolationCapabilities } from "@brownie/shared";
 import type { DockerClient } from "../runtime/docker/client.ts";
 import type { EnsureResult } from "../runtime/docker/containers.ts";
 import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
@@ -86,24 +86,8 @@ export interface RunnerConnection {
   close(): Promise<void>;
 }
 
-/** What the Isolation can do, read by callers instead of kind checks. */
-export interface IsolationCapabilities {
-  /** False for Host: the operator opt-in, the risk note, no bypass on this runner, spawn rules. */
-  sandboxed: boolean;
-  /** An agent picks a container image. */
-  image: boolean;
-  /** Docker inside (Sysbox) can be on. */
-  dockerInside: boolean;
-  /** The built-in browser can run for its agents. */
-  browser: boolean;
-  /** The zone the harness's clock reads: containers run UTC, a host its own zone. */
-  clock: "utc" | "host";
-  /**
-   * Whose home the workload uses: "owned" (a volume or folder Brownie made, deleted on terminate and move, so a move
-   * confirms) or "user" (this machine's Host: the host user's own home, never deleted, no confirm).
-   */
-  home: "owned" | "user";
-}
+/** What the Isolation can do, read by callers instead of kind checks (shared with the web's runner payloads). */
+export type { IsolationCapabilities };
 
 /** How agents are isolated on a Connection. Owns every workload operation. */
 export interface RunnerIsolation {

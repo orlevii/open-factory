@@ -1,5 +1,7 @@
 import { type Db, schema } from "@brownie/db";
 import { THIS_MACHINE_DOCKER, THIS_MACHINE_HOST } from "@brownie/shared";
+import { and, eq, isNull } from "drizzle-orm";
+import { storedRunner } from "../agents/config-store.ts";
 import { HOST_RUNNERS_OFF } from "../config.ts";
 import {
   NO_DOCKER_ENGINE,
@@ -77,4 +79,29 @@ export async function bootRunners(d: {
   });
   await registry.reload();
   return registry;
+}
+
+/**
+ * How many agents name each runner (runners spec §14): agent.yaml's `runner` of every agent that isn't terminated or
+ * deleted, read leniently. A session has no agent.yaml of its own, so it isn't counted.
+ */
+export async function agentsPerRunner(db: Db): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ content: schema.configDocuments.content })
+    .from(schema.configDocuments)
+    .innerJoin(schema.agents, eq(schema.agents.id, schema.configDocuments.ownerId))
+    .where(
+      and(
+        eq(schema.configDocuments.ownerKind, "agent"),
+        eq(schema.configDocuments.name, "agent.yaml"),
+        isNull(schema.agents.terminatedAt),
+        isNull(schema.agents.deletedAt),
+      ),
+    );
+  const counts = new Map<string, number>();
+  for (const { content } of rows) {
+    const name = storedRunner(content);
+    if (name !== null) counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return counts;
 }

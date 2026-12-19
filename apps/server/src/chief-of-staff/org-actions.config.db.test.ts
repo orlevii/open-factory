@@ -134,7 +134,7 @@ test.each([
     verb: "unsandboxed",
     effect: "Unsandboxed @unboxed",
     object: null,
-    detail: "runtime",
+    detail: "runner",
   },
   {
     change: "a secret granted",
@@ -538,7 +538,7 @@ test.each([
     verb: "unsandboxed",
     effect: "Unsandboxed @made-local",
     object: null,
-    detail: "runtime",
+    detail: "runner",
   },
   {
     property: "a kit that carries a secret",

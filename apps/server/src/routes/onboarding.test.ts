@@ -192,7 +192,7 @@ describe("GET /api/onboarding", () => {
       harnesses: ["claude"],
       models,
       efforts: [...HARNESSES.claude.efforts],
-      runtime: "docker",
+      runner: expect.objectContaining({ name: "this-machine-docker", status: "ready" }),
     });
   });
 
@@ -210,7 +210,7 @@ describe("GET /api/onboarding", () => {
     expect(listed.agents.find((a) => a.ref === ref)).toMatchObject({ model: null, effort: null });
   });
 
-  test("the runtime is local when the team's default runner is a Host runner that is on", async () => {
+  test("the runner is the team's default when it is a Host runner that is on", async () => {
     const app = await setup({ docker: false });
     const settings = app.app.teamSettings;
     const read = settings.get.bind(settings);
@@ -219,15 +219,24 @@ describe("GET /api/onboarding", () => {
       defaultRunner: "this-machine-host",
     }));
     const { cookie } = await app.signUpUser({ handle: "or" });
-    expect((await onboarding(app, cookie)).json().options.runtime).toBe("local");
+    expect((await onboarding(app, cookie)).json().options.runner).toMatchObject({
+      name: "this-machine-host",
+      label: "This machine (Host)",
+      status: "ready",
+      capabilities: { sandboxed: false },
+    });
   });
 
-  test("with the default runner not ready the preview is 200 'unavailable', and create is still 409 with nothing created", async () => {
+  test("with the default runner not ready the preview is 200 with the runner unavailable, and create is still 409 with nothing created", async () => {
     const app = await setup({ docker: false });
     const { cookie } = await app.signUpUser({ handle: "or" });
     const res = await onboarding(app, cookie);
     expect(res.statusCode).toBe(200);
-    expect(res.json().options.runtime).toBe("unavailable");
+    expect(res.json().options.runner).toMatchObject({
+      name: "this-machine-docker",
+      status: "unavailable",
+      reason: "This machine has no Docker Engine.",
+    });
     const made = await start(app, cookie);
     expect(made.statusCode).toBe(409);
     expect(made.json().error.code).toBe("docker_unavailable");

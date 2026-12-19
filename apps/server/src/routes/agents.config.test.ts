@@ -68,7 +68,7 @@ describe("GET", () => {
     });
     expect(body.files["mcp.json"]).toEqual({ content: null, hash: null });
     expect(body.issues).toEqual([]);
-    expect(body.effective.values).toMatchObject({ runtime: "local" });
+    expect(body.effective.values).toMatchObject({ runner: { name: "this-machine-host" } });
     expect(body.effective.sources).toEqual(expect.any(Object));
     expect(body.status).toBeNull();
   });
@@ -191,7 +191,7 @@ describe("PUT configure, files", () => {
   test("a human can change the runner (Task 27)", async () => {
     const r = await put(await edit("agent.yaml", await yamlOf({ runner: "this-machine-docker" })));
     expect(r.statusCode).toBe(200);
-    expect((await get()).json().effective.values.runtime).toBe("docker");
+    expect((await get()).json().effective.values.runner.name).toBe("this-machine-docker");
     // Put it back: the other tests share this agent.
     const back = await put(await edit("agent.yaml", await yamlOf({ runner: "this-machine-host" })));
     expect(back.statusCode).toBe(200);

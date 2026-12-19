@@ -7,6 +7,7 @@ import {
   HARNESSES,
   type HarnessId,
   type Onboarding,
+  type RunnerView,
   refOf,
 } from "@brownie/shared";
 import { and, eq, ne } from "drizzle-orm";
@@ -15,8 +16,8 @@ import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
-import { payloadRuntime } from "../runners/payload.ts";
 import { type RunnerRegistry, resolveRunnerAtCreate } from "../runners/registry.ts";
+import { runnerView } from "../runners/view.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { otherAgents } from "./other-agents.ts";
 import { welcomeText } from "./welcome.ts";
@@ -75,7 +76,7 @@ export type ChiefOfStaffDeps = {
   lock: KeyedMutex;
   harnesses: Pick<HarnessRegistry, "installed" | "get">;
   /** The live runners: the Chief of Staff's runner, its status (asked again) and its `sandboxed` capability. */
-  runners: Pick<RunnerRegistry, "get" | "recheck">;
+  runners: Pick<RunnerRegistry, "get" | "recheck" | "status">;
   /** The team's default runner (`settings.defaultRunner`), read live: where the Chief of Staff starts. */
   teamDefaultRunner(): string | undefined;
 };
@@ -107,8 +108,9 @@ export class ChiefOfStaffService {
       // Runners spec §6.3: the team's default runner, which must be ready; one that isn't sandboxed needs the
       // acknowledgement.
       const runner = await this.runner();
-      if (!runner.ready) throw new ApiError(409, "docker_unavailable", runner.reason);
-      if (!runner.sandboxed && body.acknowledgedRisk === undefined)
+      if (runner.status !== "ready")
+        throw new ApiError(409, "docker_unavailable", runner.reason ?? "");
+      if (!runner.capabilities.sandboxed && body.acknowledgedRisk === undefined)
         throw new FieldError("acknowledgedRisk", "Tick this to continue.");
       const handle = await this.handleFor(owner.handle, body.displayName);
       return this.d.agents.create(
@@ -167,9 +169,7 @@ export class ChiefOfStaffService {
         models,
         efforts: installed ? [...adapter.efforts()] : [],
         // Never a refusal: only create refuses when the runner isn't ready.
-        runtime: await this.runner().then((r) =>
-          r.ready ? payloadRuntime(r.sandboxed) : "unavailable",
-        ),
+        runner: await this.runner(),
       },
     };
   }
@@ -191,18 +191,13 @@ export class ChiefOfStaffService {
 
   /**
    * The runner the Chief of Staff starts on (runners spec §6.3): the team's default runner, else This machine
-   * (Docker); with its status, asked again (a Docker Engine started after boot is found), and its `sandboxed`
-   * capability.
+   * (Docker); its status asked again (a Docker Engine started after boot is found).
    */
-  private async runner(): Promise<
-    { name: string; sandboxed: boolean } & ({ ready: true } | { ready: false; reason: string })
-  > {
+  private async runner(): Promise<RunnerView> {
     const teamDefault = this.d.teamDefaultRunner();
     const name = resolveRunnerAtCreate({ kits: [], ...(teamDefault ? { teamDefault } : {}) });
-    const status = await this.d.runners.recheck(name);
-    const sandboxed = this.d.runners.get(name)?.isolation.capabilities.sandboxed ?? false;
-    if (status.state === "ready") return { name, sandboxed, ready: true };
-    return { name, sandboxed, ready: false, reason: status.reason };
+    await this.d.runners.recheck(name);
+    return runnerView(this.d.runners, name);
   }
 
   /**

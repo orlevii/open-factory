@@ -69,7 +69,7 @@ test("list and detail", async () => {
         ref: await t.refOf("dev"),
         handle: "dev",
         status: "hibernated",
-        runtime: "local",
+        runner: expect.objectContaining({ name: "this-machine-host" }),
       }),
     ],
     more: false,
@@ -449,7 +449,6 @@ test("create takes a model and an effort into agent.yaml, and refuses an effort 
   });
   const body = {
     harness: "claude",
-    runtime: "local",
     credential: "model-key",
     reportsTo: await t.refOf("or"),
   };
@@ -498,7 +497,7 @@ test("create writes the image into agent.yaml", async () => {
   const credential = await addClaudeCredential("image-key");
   const ok = await req("POST", "/api/agents", {
     harness: "claude",
-    runtime: "docker",
+    runner: "this-machine-docker",
     credential,
     reportsTo: await t.refOf("or"),
     handle: "imgok",
@@ -512,7 +511,7 @@ test("create refuses a malformed image on the image field", async () => {
   const credential = await addClaudeCredential("bad-image-key");
   const bad = await req("POST", "/api/agents", {
     harness: "claude",
-    runtime: "docker",
+    runner: "this-machine-docker",
     credential,
     reportsTo: await t.refOf("or"),
     handle: "imgbad",
@@ -545,7 +544,7 @@ test("null model, effort and image remove a profile's own", async () => {
   const ok = await req("POST", "/api/agents", {
     profile: "tuned",
     harness: "claude",
-    runtime: "docker",
+    runner: "this-machine-docker",
     credential,
     reportsTo: await t.refOf("or"),
     handle: "nullset",
@@ -566,7 +565,7 @@ test("an empty description is kept over the profile's", async () => {
   const ok = await req("POST", "/api/agents", {
     profile: "tuned",
     harness: "claude",
-    runtime: "docker",
+    runner: "this-machine-docker",
     credential,
     reportsTo: await t.refOf("or"),
     handle: "emptydesc",

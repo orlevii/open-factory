@@ -559,7 +559,17 @@ test("getConfig resolves the run settings with their sources", async () => {
   const c = await cfg.getConfig(ref, SYSTEM);
   expect(c.issues).toEqual([]);
   expect(c.effective).toEqual({
-    values: { image: "img:1", warmWindowMinutes: 70, credential: "work", runtime: "docker" },
+    values: {
+      image: "img:1",
+      warmWindowMinutes: 70,
+      credential: "work",
+      runner: {
+        name: "this-machine-docker",
+        label: "This machine (Docker)",
+        status: "ready",
+        capabilities: expect.objectContaining({ sandboxed: true, image: true }),
+      },
+    },
     sources: { warmWindowMinutes: "default", image: "default" },
   });
 });

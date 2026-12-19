@@ -235,11 +235,11 @@ export function createPrepareStart(d: {
       // no mounts, no process). Unreachable is "Runner unreachable"; this machine's unavailable runner gives its reason
       // (the Host gate off, no Docker Engine). There is no failover.
       const runner = d.runners.get(resolved.config.runner);
-      if (!runner) throw new AgentStartError(UNKNOWN_RUNNER(resolved.config.runner), "runtime");
+      if (!runner) throw new AgentStartError(UNKNOWN_RUNNER(resolved.config.runner), "runner");
       let status = d.runners.status(runner.name);
       if (status.state !== "ready") status = await d.runners.recheck(runner.name);
-      if (status.state === "unreachable") throw new AgentStartError(RUNNER_UNREACHABLE, "runtime");
-      if (status.state === "unavailable") throw new AgentStartError(status.reason, "runtime");
+      if (status.state === "unreachable") throw new AgentStartError(RUNNER_UNREACHABLE, "runner");
+      if (status.state === "unavailable") throw new AgentStartError(status.reason, "runner");
       const effective = resolved;
       const config = effective.config;
       const spawned = spawnerRow ? await deriveInheritance(d, agent, effective) : null;

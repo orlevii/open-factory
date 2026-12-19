@@ -227,7 +227,7 @@ export class AgentRuntimes {
    * on its own.
    */
   async runnerTurnedOff(ref: string): Promise<string | undefined> {
-    return runnerDisabled(this.d.runners, await this.d.configs.runnerOf(ref)).runtimeDisabled;
+    return runnerDisabled(this.d.runners, await this.d.configs.runnerOf(ref)).runnerOff;
   }
 
   /** The runner of record of the agent with this ref (agent.yaml's `runner`); undefined when unknown or not live. */
@@ -596,7 +596,7 @@ export class AgentRuntimes {
   }
 
   /**
-   * Runtime-only fields; defaults for an agent that has no runtime yet. `runtimeDisabled` comes from the row and the
+   * Runtime-only fields; defaults for an agent that has no runtime yet. `runnerOff` comes from the row and the
    * config, not the runtime: spec §8.2 sends it for every local agent while the gate is off, loaded or not (after a
    * boot nothing is loaded until it is touched). So does the registered `viewport` (viewport spec §3.1).
    */
@@ -658,7 +658,7 @@ export class AgentRuntimes {
     // An agent outside a sandboxed runner reaches its machine's own Docker: the setting adds nothing there. A runner
     // that isn't known reads as the setting and the host's Sysbox reading alone.
     const capabilities = this.capabilitiesOf(row.runner);
-    if (capabilities && !capabilities.sandboxed) return on ? "local" : "off";
+    if (capabilities && !capabilities.sandboxed) return on ? "ignored" : "off";
     if (!on) return "off";
     const reading = this.d.sysbox?.peek();
     return reading === undefined ? null : sysboxDockerInside(reading);

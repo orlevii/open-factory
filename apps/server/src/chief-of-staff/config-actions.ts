@@ -15,7 +15,7 @@ import { viewerOfActor } from "../principals/viewer.ts";
 export type ReviewSection =
   | "browser"
   | "docker"
-  | "runtime"
+  | "runner"
   | "secrets"
   | "credential"
   | "permissions";
@@ -110,7 +110,7 @@ const SECTION: Record<SensitiveChange["verb"], ReviewSection | null> = {
   browser_off: null,
   docker_on: "docker",
   docker_off: null,
-  unsandboxed: "runtime",
+  unsandboxed: "runner",
   secret_granted: "secrets",
   secret_revoked: null,
   credential_assigned: "credential",

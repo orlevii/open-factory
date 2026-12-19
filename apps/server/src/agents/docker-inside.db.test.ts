@@ -376,9 +376,9 @@ test.each([
   ["no_sysbox", { yaml: DOCKER_ON, sysbox: "absent" as const }, "no_sysbox"],
   ["on", { yaml: DOCKER_ON, sysbox: "present" as const }, "on"],
   [
-    "local",
+    "ignored",
     { yaml: LOCAL_ON, sysbox: "absent" as const, env: { BROWNIE_ALLOW_HOST_RUNNERS: "true" } },
-    "local",
+    "ignored",
   ],
   [
     "off",
@@ -537,7 +537,7 @@ test("an unknown reading that is still unknown a minute later waits another minu
 });
 
 test.each([
-  ["a local agent with the setting on", LOCAL_ON, "local"],
+  ["a Host agent with the setting on", LOCAL_ON, "ignored"],
   [
     "a local agent with the setting off",
     "harness: claude\nrunner: this-machine-host\ncredential: work\n",

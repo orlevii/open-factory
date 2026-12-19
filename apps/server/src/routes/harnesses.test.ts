@@ -54,7 +54,7 @@ test("a harness whose binary doesn't run is reported not installed", async () =>
     method: "POST",
     url: "/api/agents",
     headers: { cookie: or.cookie },
-    payload: { handle: "dev", harness: "claude", runtime: "local", reportsTo: await h.refOf("or") },
+    payload: { handle: "dev", harness: "claude", reportsTo: await h.refOf("or") },
   });
   expect(created.statusCode).toBe(409);
   expect(created.json().error.message).toBe("Claude Code isn't installed on this server.");

@@ -9,6 +9,7 @@ import { MSG } from "./messages.ts";
 import { modelSchema } from "./models.ts";
 import { hostSkillSchema, nameSchema } from "./names.ts";
 import { REF_PATTERN } from "./ref.ts";
+import { runnerViewSchema } from "./runners.ts";
 
 /** An effort's shape only: which ones a harness and model accept is the validator's (`validateConfigWrite`, spec §13.6). */
 export const effortSchema = z
@@ -160,7 +161,8 @@ export const profileSummarySchema = z.object({
   name: z.string(),
   displayName: z.string(),
   description: z.string(),
-  runtime: z.enum(["docker", "local"]).optional(),
+  /** The runner profile.yaml names, when it does: a creation seed for New agent. */
+  runner: runnerViewSchema.optional(),
   /** Absent only when profile.yaml doesn't parse: the Create form lists a harness's own profiles. */
   harness: harnessIdSchema.optional(),
   /** The credential the profile names, when it does. */

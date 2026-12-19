@@ -162,7 +162,7 @@ export interface RuntimeDeps {
    * The live runners (runners spec §5.2): a start runs on the runner `prepareStart` resolved, and every cleanup goes
    * through a runner's isolation: the one the last process ran on, else the one the journal recorded at its start,
    * else (nothing says) every runner, each idempotent. Absent: a cleanup with no process of this server does nothing.
-   * The runner of record's status says whether it is turned off (`runtimeDisabled`).
+   * The runner of record's status says whether it is turned off (`runnerOff`).
    */
   runners?: Pick<RunnerRegistry, "byId" | "all" | "get" | "status">;
   /**
@@ -2373,7 +2373,7 @@ export class AgentRuntime {
       );
       if (turnWork || hasLost) {
         // Rows 9 and 10 start a process again.
-        if (r.runnerOff) throw new RecoveryRefusedError("runtime_disabled", r.runnerOff);
+        if (r.runnerOff) throw new RecoveryRefusedError("runner_off", r.runnerOff);
         await this.beginCutRestart(by, r.changes);
         this.publishStatus();
         return { status: "restarting" as const };
@@ -2538,7 +2538,7 @@ export class AgentRuntime {
    */
   private async restartErrored(by: string, runnerOff: string | undefined) {
     this.refuseRecoveryWhileAttempting();
-    if (runnerOff) throw new RecoveryRefusedError("runtime_disabled", runnerOff);
+    if (runnerOff) throw new RecoveryRefusedError("runner_off", runnerOff);
     this.refuseWhileStopping();
     const lost = this.proc ? this.lostSnapshot() : { tasks: [], crons: [] };
     const cut = Boolean(this.proc && this.openTurnId);
@@ -3140,7 +3140,7 @@ export class AgentRuntime {
     stopCronsPending: boolean;
     rateLimitedUntil?: string;
     rateLimitExact?: boolean;
-    runtimeDisabled?: string;
+    runnerOff?: string;
     image?: { running: string | null; next: string };
     pulling?: boolean;
     turnStartedAt?: string;
@@ -3317,7 +3317,7 @@ export class AgentRuntime {
     const capabilities = this.capabilities();
     if (this.dockerOn === undefined || !capabilities) return null;
     // An agent outside a sandboxed runner reaches its machine's own Docker: the setting adds nothing there.
-    if (!capabilities.sandboxed) return this.dockerOn ? "local" : "off";
+    if (!capabilities.sandboxed) return this.dockerOn ? "ignored" : "off";
     if (!this.dockerOn) return "off";
     const reading = this.sysboxReading();
     return reading === undefined ? null : sysboxDockerInside(reading);
@@ -6380,11 +6380,11 @@ function merged(a: CleanupResult | undefined, b: StopResult): CleanupResult | un
 export function runnerDisabled(
   runners: Pick<RunnerRegistry, "get" | "status"> | undefined,
   name: string | undefined,
-): { runtimeDisabled?: string } {
+): { runnerOff?: string } {
   const runner = name === undefined ? undefined : runners?.get(name);
   if (!runner || runner.isolation.capabilities.sandboxed) return {};
   const status = runners?.status(runner.name);
-  return status?.state === "unavailable" ? { runtimeDisabled: status.reason } : {};
+  return status?.state === "unavailable" ? { runnerOff: status.reason } : {};
 }
 
 function startDockerInside(
@@ -6395,7 +6395,7 @@ function startDockerInside(
     probe?: { engine: boolean; failed: boolean };
   },
 ): DockerInsideState | null {
-  if (!sandboxed) return o.localSettingOn ? "local" : null;
+  if (!sandboxed) return o.localSettingOn ? "ignored" : null;
   switch (o.mode ?? "off") {
     case "off":
       return "off";

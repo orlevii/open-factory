@@ -121,6 +121,7 @@ import { principalsRoutes } from "./routes/principals.ts";
 import { profilesRoutes } from "./routes/profiles.ts";
 import { projectsRoutes } from "./routes/projects.ts";
 import { pushRoutes } from "./routes/push.ts";
+import { runnerRoutes } from "./routes/runners.ts";
 import { schedulesRoutes } from "./routes/schedules.ts";
 import { secretsRoutes } from "./routes/secrets.ts";
 import { settingsRoutes } from "./routes/settings.ts";
@@ -1140,6 +1141,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await app.register(onboardingRoutes);
   await app.register(principalsRoutes);
   await app.register(hostRoutes);
+  await app.register(runnerRoutes);
   await app.register(harnessRoutes, { harnesses });
   await app.register(libraryRoutes);
   // One `@fastify/websocket` for both WebSocket routes (a second registration would handle each upgrade twice). ws

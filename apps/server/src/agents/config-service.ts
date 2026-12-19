@@ -42,8 +42,8 @@ import {
 } from "../principals/principal-store.ts";
 import { SYSTEM, type Viewer, viewerOfActor } from "../principals/viewer.ts";
 import { redactOutput } from "../redact.ts";
-import { payloadRuntime } from "../runners/payload.ts";
 import type { RunnerRegistry } from "../runners/registry.ts";
+import { runnerView } from "../runners/view.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import type { RuntimeLog } from "./agent-runtime.ts";
 import type { AgentService, UpdatePlan } from "./agent-service.ts";
@@ -368,7 +368,7 @@ export class ConfigService {
               image: current.config.image,
               warmWindowMinutes: current.config.warmWindowMinutes,
               credential: current.config.credential,
-              runtime: payloadRuntime(this.sandboxedOf(current.config.runner) ?? true),
+              runner: runnerView(this.d.runners, current.config.runner),
             },
             sources: current.sources,
           }

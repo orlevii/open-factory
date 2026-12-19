@@ -610,6 +610,34 @@ describe("validateConfigWrite", () => {
     expect(profile({}).map((i) => i.message)).toEqual(["description: Add a one-line description."]);
   });
 
+  test("an agent never changes an existing profile's runner: not to another sandboxed one, nor by removing it", () => {
+    // `runner: null` stands for a profile.yaml with no runner key.
+    const yaml = (y: Record<string, unknown>) => {
+      const d = doc({ description: "D.", ...y });
+      if (d.yaml.runner === null) delete d.yaml.runner;
+      return d;
+    };
+    const profile = (before: Record<string, unknown>, after: Record<string, unknown>) =>
+      validateConfigWrite({
+        target: "profile",
+        persistent: false,
+        before: yaml(before),
+        after: yaml(after),
+        actor: agent,
+        refs: refs(),
+        localKits: new Set(),
+        runners: runners.on,
+      });
+    expect(profile({}, { model: "opus" })).toEqual([]);
+    expect(profile({ runner: null }, { runner: null, model: "opus" })).toEqual([]);
+    expect(profile({}, { runner: null })).toEqual([
+      { severity: "error", file: "profile.yaml", message: RUNNER_FIXED },
+    ]);
+    expect(profile({ runner: null }, {}).map((i) => i.message)).toEqual([RUNNER_FIXED]);
+    // Another runner name is a change all the same.
+    expect(profile({}, { runner: "gpu-docker" }).map((i) => i.message)).toContain(RUNNER_FIXED);
+  });
+
   test("kits: a missing kit is `No such kit.` at its index; known kits pass", () => {
     expect(check(doc({ kits: ["github", "ghost"] }))).toEqual([
       { severity: "error", file: "agent.yaml", path: "kits.1", message: "No such kit." },

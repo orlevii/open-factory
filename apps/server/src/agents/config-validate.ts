@@ -290,9 +290,9 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   if (i.afterPersona !== undefined && Buffer.byteLength(i.afterPersona) > CONFIG_LIMITS.bytes)
     issue("persona.md", "persona.md is over 256 KB.");
 
-  // 5. The runner (spec §7.1a, runners spec §5.3): fixed at creation for agent actors, a human may change it afterwards,
-  // and so may a Chief of Staff acting for its owner, through the human's checks below (CoS spec §3.3; its own runner
-  // is locked by ConfigService's Chief of Staff locks, before this). Unknown (no before, or agent.yaml itself
+  // 5. The runner (spec §7.1a, runners spec §5.3): an agent's or a profile's, fixed at creation for agent actors; a human
+  // may change it afterwards, and so may a Chief of Staff acting for its owner, through the human's checks below (CoS
+  // spec §3.3; its own runner is locked by ConfigService's Chief of Staff locks, before this). Unknown (no before, or agent.yaml itself
   // unreadable): a human's save sets it, since the owner hand-broke the file and the original can't be known
   // (controller ruling). An agent never saves over files that don't parse (ConfigService refuses it); its create is
   // judged below (a sandboxed runner only), so it stays fail-closed. What a runner allows is its `sandboxed` capability;
@@ -308,13 +308,14 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   const afterRunner = runnerOf(i.after);
   const beforeSandboxed = sandboxedOf(beforeRunner);
   const afterSandboxed = sandboxedOf(afterRunner);
-  const runnerKnown = i.target === "agent" && beforeRunner !== undefined;
+  // An existing profile's runner is fixed for agent actors too (I7's frozen field): no change, no removal.
+  const runnerKnown = i.target === "agent" ? beforeRunner !== undefined : i.before !== null;
   if (runnerKnown && !actsAsHuman(i.actor)) {
     const r = runnerChangeIssue(
       { ...emptyDoc(), yaml: { runner: beforeRunner } },
       { ...emptyDoc(), yaml: { runner: afterRunner } },
     );
-    if (r) out.push(r);
+    if (r) out.push({ ...r, file: yamlFile });
   }
   // Bypass mode needs a sandboxed runner (the sandbox is what makes it safe): no actor may write both.
   if (i.target === "agent" && afterSandboxed === false && yaml.permission_mode === "bypass")
@@ -358,7 +359,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
         before: i.before ?? emptyDoc(),
         after: i.after,
         frozen: {
-          // A known agent runner's rule is step 5 (not doubled here); unknown, an agent may only pick a sandboxed one.
+          // A known runner's rule is step 5 (not doubled here); unknown (a create), an agent may only pick a sandboxed one.
           runner: runnerKnown || afterSandboxed !== false ? afterRunner : beforeRunner,
           image: typeof was.image === "string" ? was.image : null,
           permission_mode: typeof was.permission_mode === "string" ? was.permission_mode : "auto",

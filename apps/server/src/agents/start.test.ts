@@ -56,6 +56,8 @@ let hostClaude: string;
 let brownieConfig: Config;
 /** The real prepareStart, as `AgentRuntimes` calls it for every start. */
 let prepareStart: PrepareStart;
+/** This machine's two runners as fakes, recording what their isolations were asked. */
+let runners: ReturnType<typeof thisMachineTestRunners>;
 /** The fixture's persistent agent: local, `secrets: { GH_TOKEN: gh-work }`, `projects: [app]`, and its own credential. */
 let agent: AgentRecord;
 let seq = 0;
@@ -164,7 +166,7 @@ beforeEach(async () => {
     LOG_LEVEL: "silent",
   });
   brownieConfig.cliBundle = cliBundle;
-  const runners = thisMachineTestRunners({
+  runners = thisMachineTestRunners({
     allowHostRunners: () => brownieConfig.allowHostRunners,
   });
   // The Host runner's base env, as its isolation hands it to every start (its allowlist is the isolation's test).
@@ -985,6 +987,32 @@ test("gate off: an agent on This machine (Docker) is never gated", async () => {
   } finally {
     brownieConfig.allowHostRunners = true;
   }
+});
+
+test("a Host start leaves the journal reap to the runtime, and removes only a sandboxed runner's leftover workload", async () => {
+  const { docker, host } = runners.fakes;
+  host.isolation.onStop = async () => {
+    throw new Error("the journal reap must not run in prepare");
+  };
+  host.isolation.onRemove = host.isolation.onStop;
+  await prepareStart(agent, { agentToken: "tok" });
+  expect(host.isolation.stopCalls).toEqual([]);
+  expect(host.isolation.removeCalls).toEqual([]);
+  expect(docker.isolation.stopCalls).toEqual([]);
+  expect(docker.isolation.removeCalls).toEqual([
+    { ownerId: agent.id, ownerRef: testRef(agent.id), agentId: agent.id },
+  ]);
+});
+
+test("a Docker start stops its own leftover workload and never reads the Host journal", async () => {
+  const { docker, host } = runners.fakes;
+  const a = await seedAgent({ yaml: "harness: claude\nrunner: this-machine-docker\n" });
+  await prepareStart(a, { agentToken: "tok" });
+  expect(docker.isolation.stopCalls).toEqual([
+    { ownerId: a.id, ownerRef: testRef(a.id), agentId: a.id },
+  ]);
+  expect(host.isolation.stopCalls).toEqual([]);
+  expect(host.isolation.removeCalls).toEqual([]);
 });
 
 test("a hand-edited agent.yaml naming a runner this server lacks fails the start by name, before prepare", async () => {

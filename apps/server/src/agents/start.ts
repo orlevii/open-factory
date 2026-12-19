@@ -411,20 +411,23 @@ export function createPrepareStart(d: {
       const held = spawned ? new Set(spawned.inherited.grants.map((g) => g.name)) : null;
       const grants = held ? ownGrants.filter((g) => held.has(g.name)) : ownGrants;
 
-      // Spec §10 step 2: a workload left running on the agent's runner (a missed reconciliation, a dropped exec; Docker:
-      // its container) is stopped before any host-side write, so nothing inside it races the checks and no leftover
-      // Claude runs beside the new one. A workload left on another runner (agent.yaml's runner hand-edited) is removed,
-      // so no Claude runs in it beside this one and no stale container stays; a runner that can't be reached runs
-      // nothing. B1: the workload is the workspace owner's, and while another process of the workspace runs in it, the
-      // isolation neither stops nor removes it (re-checked in the owner's container chain when it runs, Q72).
+      // Spec §10 step 2: a sandboxed workload outlives its harness (Docker: the container), so one left running on the
+      // agent's runner (a missed reconciliation, a dropped exec) is stopped before any host-side write, so nothing
+      // inside it races the checks and no leftover Claude runs beside the new one. One left on another sandboxed runner
+      // (agent.yaml's runner hand-edited) is removed, so no Claude runs in it beside this one and no stale container
+      // stays; a runner that can't be reached runs nothing. An unsandboxed workload (Host) is the machine itself: what a
+      // process left there is the journal's, reaped by the runtime before it launches (on the runner it recorded), so
+      // it is not touched here. B1: the workload is the workspace owner's, and while another process of the workspace
+      // runs in it, the isolation neither stops nor removes it (re-checked in the owner's container chain, Q72).
       const workloadRef = { ownerId: owner, ownerRef: workRef };
-      try {
-        await runner.isolation.stop(workloadRef, agent.id);
-      } catch (err) {
-        throw dockerStartError(err);
-      }
+      if (capabilities.sandboxed)
+        try {
+          await runner.isolation.stop(workloadRef, agent.id);
+        } catch (err) {
+          throw dockerStartError(err);
+        }
       for (const other of d.runners.all())
-        if (other.id !== runner.id)
+        if (other.id !== runner.id && other.isolation.capabilities.sandboxed)
           try {
             await other.isolation.remove(workloadRef, { agentId: agent.id });
           } catch (err) {

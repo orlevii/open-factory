@@ -154,7 +154,7 @@ fi
 
 step "The relay (TCP to host.docker.internal)"
 printf 'FROM %s\nRUN apk add --no-cache socat && adduser -D -u 10001 relay\nUSER 10001\n' "$ALPINE" | docker build -q -t $P-relay - >/dev/null || die "relay image"
-docker create --name $P-relay --network $P-relay-out "${ADDHOST[@]}" \
+docker create --name $P-relay --network $P-relay-out ${ADDHOST[@]+"${ADDHOST[@]}"} \
   --cap-drop ALL --security-opt no-new-privileges:true --read-only $P-relay \
   sh -c "socat TCP-LISTEN:7000,fork,reuseaddr TCP:host.docker.internal:$STUB_PORT & exec socat TCP-LISTEN:7070,fork,reuseaddr TCP:host.docker.internal:$DRIVE_PORT" >/dev/null
 docker network connect --alias brownie $P-net-a1 $P-relay

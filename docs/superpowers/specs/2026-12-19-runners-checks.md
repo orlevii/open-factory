@@ -71,7 +71,7 @@ Cost: 9 turns, 246k input tokens (147k cached), 1.8k output, 0.6k reasoning.
 | SIGKILL mid-turn, then `--resume` | ok; recalled the fact, and saw the tool output written before the kill |
 | `--resume <id> --fork-session` from a cut copy written through the drive API (as `snapshot` will) | ok; the fork had only the history up to the cut |
 | Two processes in two config folders of one mount at once | ok |
-| **The move:** `projects/-home-agent-proj` renamed to `projects/-tmp-tl-runners-hostcwd` through the API, then resume and fork from that cwd | ok; the JSONL's old `cwd` fields didn't stop either |
+| **The move:** `projects/-home-agent-proj` renamed to `projects/-srv-hostcwd` through the API, then resume and fork from that cwd | ok; the JSONL's old `cwd` fields didn't stop either |
 
 Cost: 26 completed turns plus one killed, about $0.036 at list price.
 

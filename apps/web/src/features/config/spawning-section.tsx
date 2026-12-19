@@ -66,10 +66,8 @@ export const refusalOf = (p: ProfileSummary, spawner: Spawner | undefined): Spaw
         profile: {
           name: p.name,
           harness: p.harness,
-          runtime: p.runtime ?? "docker",
           ...(p.credential ? { credential: p.credential } : {}),
         },
-        localRuntimeAllowed: spawner.allowLocal,
       })
     : null;
 

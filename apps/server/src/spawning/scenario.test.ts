@@ -15,7 +15,7 @@ import path from "node:path";
 import { type Db, schema } from "@brownie/db";
 import { createFakeCodex } from "@brownie/harness/testing";
 import { eq } from "drizzle-orm";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
 import { agentDoc, docAt, setAgentDoc } from "../agents/testing/config-agents.ts";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
@@ -518,7 +518,8 @@ const cliBundle = () => {
 async function crossSetup(
   leadHarness: "claude" | "codex",
   profileYaml: string,
-  runtime: "local" | "docker" = "local",
+  /** The lead's runner, which its child runs on whatever the profile names; the profile names the same. */
+  runner = "this-machine-host",
 ) {
   const childHarness = leadHarness === "claude" ? "codex" : "claude";
   const drivers = { claude: new FakeDriver(), codex: new FakeDriver() };
@@ -553,11 +554,11 @@ async function crossSetup(
   await seedCredential("lead-cred", leadHarness);
   await seedCredential("child-cred", childHarness);
   await writeProfileFiles(h.db, h.brownieHome, "lead", {
-    "profile.yaml": `description: The lead.\nharness: ${leadHarness}\nrunner: this-machine-host\n`,
+    "profile.yaml": `description: The lead.\nharness: ${leadHarness}\nrunner: ${runner}\n`,
     "AGENTS.md": "# lead\n",
   });
   await writeProfileFiles(h.db, h.brownieHome, "cross", {
-    "profile.yaml": `description: The cross.\nharness: ${childHarness}\nrunner: ${runtime === "local" ? "this-machine-host" : "this-machine-docker"}\ncredential: child-cred\n${profileYaml}`,
+    "profile.yaml": `description: The cross.\nharness: ${childHarness}\nrunner: ${runner}\ncredential: child-cred\n${profileYaml}`,
     "AGENTS.md": "# cross\n",
   });
   return { h, url, drivers, childHarness };
@@ -592,8 +593,12 @@ async function startLead(
     payload: { to: [await agentRefOf(h.app, "lead")], body: "start" },
   });
   expect(sent.statusCode).toBeLessThan(300);
-  const proc = drivers[leadHarness].startsOf("lead").at(-1);
-  if (!proc) throw new Error("lead not started");
+  // A Docker lead starts once its container is up: wait for the start.
+  const proc = await vi.waitFor(() => {
+    const p = drivers[leadHarness].startsOf("lead").at(-1);
+    if (!p) throw new Error("lead not started");
+    return p;
+  });
   proc.emit(ev.session("sess-lead"), ev.turn());
   const token = proc.spec.env.BROWNIE_AGENT_TOKEN as string;
   const spawn = async () => {
@@ -671,7 +676,7 @@ test("a Claude Code lead spawns a Codex profile and the child runs on Codex with
 });
 
 test("a Codex lead spawns a Claude Code profile in bypass and the child runs bypass", async () => {
-  const s = await crossSetup("codex", "permission_mode: bypass\n", "docker");
+  const s = await crossSetup("codex", "permission_mode: bypass\n", "this-machine-docker");
   const { h, drivers } = s;
   await writeProfileFiles(h.db, h.brownieHome, "cross", {
     "settings.json": JSON.stringify({ permissions: { deny: ["WebFetch"] } }),

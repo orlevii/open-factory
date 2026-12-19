@@ -46,7 +46,6 @@ export type HarnessMeta = {
   /** "Claude Code": plain muted text in the UI, never bare "Claude". */
   label: string;
   capabilities: HarnessCapabilities;
-  runtimes: readonly ("docker" | "local")[];
   /**
    * Set when running this harness locally widens what an agent can touch (spec §13.1): a human's write that creates or
    * switches an agent or profile to `local` must carry this id as `acknowledgedRisk`, and no agent may write it.

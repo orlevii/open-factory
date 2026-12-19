@@ -131,7 +131,6 @@ export function createCodexAdapter(o: {
     },
     harnessCapabilities: CODEX.capabilities,
     preStartCommands: CODEX_COMMANDS,
-    runtimes: CODEX.runtimes,
     credentialKinds: CODEX.credentialKinds,
     configFiles: CODEX.configFiles,
     ...codexModelHooks({ bin: o.bins.host }),

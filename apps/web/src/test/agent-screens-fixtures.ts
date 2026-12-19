@@ -36,7 +36,6 @@ export const harnessesBody = {
       installed: true,
       harnessCapabilities: allCapabilities,
       credentialKinds: ["oauth_token" as const, "api_key" as const],
-      runtimes: ["docker" as const, "local" as const],
     },
   ],
 };
@@ -51,7 +50,6 @@ export const harnessesBothBody = {
       installed: true,
       harnessCapabilities: { ...allCapabilities, slashCommands: false },
       credentialKinds: ["api_key" as const],
-      runtimes: ["docker" as const, "local" as const],
       localRisk: "codex-local",
     },
   ],

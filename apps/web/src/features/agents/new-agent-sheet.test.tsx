@@ -1498,19 +1498,6 @@ test("Local shows the risk block in place of Image", async () => {
   expect(screen.queryByRole("textbox", { name: "Image" })).toBeNull();
 });
 
-test("a harness without a local runtime shows Runtime · Docker as a line, with Image under it", async () => {
-  const noLocal = {
-    harnesses: harnessesBothBody.harnesses.map((h) =>
-      h.id === "codex" ? { ...h, runtimes: ["docker" as const] } : h,
-    ),
-  };
-  await open(bothWorld({ extra: { "GET /api/harnesses": () => json(noLocal) } }));
-  await userEvent.click(radio("Codex"));
-  expect(screen.getByText("Runtime · Docker")).toBeInTheDocument();
-  expect(screen.queryByRole("radio", { name: "Local" })).toBeNull();
-  expect(screen.getByRole("textbox", { name: "Image" })).toBeInTheDocument();
-});
-
 test("Credential lists this harness's credentials, preselects the only one, and has New credential inline", async () => {
   await open(bothWorld({ credentials: [credential("work"), codexKey()] }));
   const trigger = screen.getByRole("combobox", { name: "Credential" });

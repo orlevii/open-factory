@@ -10,7 +10,6 @@ import {
   imageRefSchema,
   MSG,
   type ProfileConfig,
-  runtimeOfRunner,
 } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef, useState } from "react";
@@ -53,6 +52,7 @@ import {
 import { inlineKey, useSheetDraft } from "@/features/sheets/drafts";
 import { useInlineAdd, usePrerequisiteGuards } from "@/features/sheets/inline-add";
 import { FORM_MSG } from "@/lib/form-messages.ts";
+import { runtimeOfRunner } from "@/lib/legacy-runtime";
 import { sessionQueryOptions } from "@/lib/session";
 
 /** The New agent copy that is this form's own. */
@@ -376,10 +376,9 @@ export function useCreateAgentState({
    */
   const pickHarness = (id: HarnessId) => {
     if (id === harnessId || lockedBy) return;
-    // Local needs the harness to offer it and the team to allow it; otherwise the switch falls back to Docker.
+    // Local needs the team to allow it; otherwise the switch falls back to Docker.
     const meta = harnessList?.find((h) => h.id === id);
-    const localOn = allowLocal && Boolean(meta?.runtimes.includes("local"));
-    const next = setHarness(latest.current, id, { localAllowed: allowLocal, localOn });
+    const next = setHarness(latest.current, id, { localAllowed: allowLocal, localOn: allowLocal });
     update(next);
     f.change("runtime");
     f.change("credential");

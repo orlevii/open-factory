@@ -443,7 +443,6 @@ const HARNESS_LIST = {
       installed: true,
       harnessCapabilities: HARNESSES.claude.capabilities,
       credentialKinds: ["oauth_token"],
-      runtimes: ["docker", "local"],
     },
     {
       id: "codex",
@@ -451,7 +450,6 @@ const HARNESS_LIST = {
       installed: true,
       harnessCapabilities: HARNESSES.codex.capabilities,
       credentialKinds: ["api_key"],
-      runtimes: ["docker", "local"],
       localRisk: "codex-local",
     },
   ],

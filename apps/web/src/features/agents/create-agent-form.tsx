@@ -472,8 +472,7 @@ function ImageField() {
 
 /**
  * Runtime: Docker | Local, with each runtime's own settings under it behind a left rule: the Image for Docker, the risk
- * block of a Local run the harness gates (§17.1a), or the refusal when local is off. A harness that runs nowhere but
- * Docker shows it as a line, with its Image under it.
+ * block of a Local run the harness gates (§17.1a), or the refusal when local is off.
  */
 function Runtime() {
   const s = useCreate();
@@ -482,15 +481,6 @@ function Runtime() {
       {s.announced.runtime}
     </span>
   );
-  if (s.harness && !s.harness.runtimes.includes("local"))
-    return (
-      <div className="grid gap-1.5">
-        <ReadOnlyLine label="Runtime">Docker</ReadOnlyLine>
-        <div className="border-l pl-3">
-          <ImageField />
-        </div>
-      </div>
-    );
   const note = s.errors.runtime;
   const refused = !s.allowLocal;
   const local = (s.d.runtime ?? "docker") === "local";

@@ -27,7 +27,7 @@ import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { agentRefOf, agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { A_HUMAN, seedTestUser } from "../test/principals.ts";
 import { grantedNames } from "../test/secrets-line.ts";
-import { agentConfigDir, agentWorkdir, hostBinDir } from "../workspace/paths.ts";
+import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
 
 /** The secret names a process's instructions name (its Claude config dir's CLAUDE.md): none is `[]`. */
 const namedIn = (p: FakeProcess): string[] => {
@@ -619,7 +619,7 @@ const listTree = (dir: string): string[] =>
     .map((e) => path.join(e.parentPath, e.name));
 
 test("a Claude Code lead spawns a Codex profile and the child runs on Codex with its profile's permissions", async () => {
-  const s = await crossSetup("claude", "");
+  const s = await crossSetup("claude", "", "this-machine-docker");
   const { h, drivers } = s;
   await writeProfileFiles(h.db, h.brownieHome, "cross", {
     "codex.toml": 'forbidden_commands = [["git", "push"], ["rm", "-rf"]]\n',
@@ -647,7 +647,8 @@ test("a Claude Code lead spawns a Codex profile and the child runs on Codex with
   expect(childProc.spec.env.CODEX_HOME).toBe(path.join(workdir, ".codex-home"));
   expect(existsSync(path.join(workdir, ".codex-home", "config.toml"))).toBe(true);
   // Each forbidden prefix also gets its `bwn run` twins (bare and absolute bwn, with and without `--`).
-  const bwn = path.join(hostBinDir(h.brownieHome), "bwn");
+  // The child runs in Docker, where bwn lives under /opt/brownie/bin.
+  const bwn = "/opt/brownie/bin/bwn";
   const rule = (...p: string[]) =>
     `prefix_rule(pattern=[${p.map((x) => JSON.stringify(x)).join(", ")}], decision="forbidden")\n`;
   const twins = (...p: string[]) =>
@@ -718,7 +719,7 @@ test("a Codex lead spawns a Claude Code profile in bypass and the child runs byp
 });
 
 test("a cross-harness child gets its spawner's projects, not its profile's kit's", async () => {
-  const s = await crossSetup("claude", "kits: [extra]\n");
+  const s = await crossSetup("claude", "kits: [extra]\n", "this-machine-docker");
   const { h } = s;
   await h.app.projects.create(
     { name: "other", hostPath: realpathSync(tmpDir("bwn-xh-")) },

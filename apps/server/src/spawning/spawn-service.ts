@@ -4,6 +4,7 @@ import {
   type AgentConfigFile,
   agentText,
   CHIEF_LOCKS,
+  HARNESSES,
   harnessIdSchema,
   refOf,
   sendMessagesBodySchema,
@@ -78,6 +79,8 @@ const missingOrInvalid = (profile: string) =>
   `Profile ${profile} is missing or invalid; ask your manager to fix it.`;
 const bypassUnsandboxed = (profile: string) =>
   `Profile ${profile} runs in bypass mode, which needs a sandboxed runner. Spawned agents run on your runner, which isn't sandboxed, so you can't spawn it.`;
+const localRiskUnsandboxed = (profile: string, label: string) =>
+  `Profile ${profile} uses ${label}, which needs a person's confirmation on a Host runner. Spawned agents run on your runner, which is a Host runner, so you can't spawn it.`;
 const fail = (message: string): Refused => ({ ok: false, message });
 /** I2 §6.2: spawning follows the running process's config; a tool call always has one, so this is a guard. */
 const notRunning = (handle: string) => fail(`@${handle} isn't running.`);
@@ -245,9 +248,13 @@ export class SpawnService {
       },
     });
     if (refused) return fail(agentText(refused));
-    // The child runs on its spawner's runner (runners spec §5.3), so a bypass profile needs that runner sandboxed.
-    if (copy.bypass && !this.d.runners.get(started.config.runner)?.isolation.capabilities.sandboxed)
-      return fail(bypassUnsandboxed(copy.profileName));
+    // The child runs on its spawner's runner (runners spec §5.3), so a bypass profile, or one whose harness has a
+    // `localRisk` (a person's confirmation outside a sandbox), needs that runner sandboxed.
+    if (!this.d.runners.get(started.config.runner)?.isolation.capabilities.sandboxed) {
+      if (copy.bypass) return fail(bypassUnsandboxed(copy.profileName));
+      if (HARNESSES[harness.data].localRisk)
+        return fail(localRiskUnsandboxed(copy.profileName, HARNESSES[harness.data].label));
+    }
     // The profile's credential must still exist, for the profile's harness: a scan only warns about a deleted one,
     // and the child would fail at its start. Judged again under the lock with the rest.
     const named = copy.child.credential;

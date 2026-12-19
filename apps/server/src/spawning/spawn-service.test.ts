@@ -396,28 +396,39 @@ test("an auto lead with deny rules spawns a bypass profile; the child's copy kee
   expect(JSON.parse(settings)).toEqual({ permissions: { deny: ["WebFetch"] } });
 });
 
-test("a local spawner may spawn a local Codex profile with no new acknowledgement (spec §13.1)", async () => {
+test("a Codex profile is refused for a spawner on a Host runner, allowed on a sandboxed one; a Claude profile spawns from Host", async () => {
   const { t, lead } = await setup();
+  await seedCredential(t, "team-key", "codex");
   await writeProfile(
     t,
-    "cx-local",
-    "display_name: Cx\ndescription: Codes.\nharness: codex\nrunner: this-machine-host\n",
+    "cx",
+    "display_name: Cx\ndescription: Codes.\nharness: codex\ncredential: team-key\nrunner: this-machine-docker\n",
   );
-  await t.app.profiles.scanOne("cx-local");
-  await writeLead(t, lead, {
-    ...LEAD,
-    may_spawn: ["cx-local"],
-    runner: "this-machine-host",
-    harness: "codex",
-  });
+  await t.app.profiles.scanOne("cx");
+  await writeLead(t, lead, { ...LEAD, may_spawn: ["cx", "dev"], runner: "this-machine-host" });
   await asRunning(t.app, lead);
-  const r = await fixed(t).spawn(lead.id, args({ profile: "cx-local" }), null);
+  const before = { folders: folders(t), agents: await agentCount(t) };
+  expect(await fixed(t).spawn(lead.id, args({ profile: "cx" }), null)).toEqual({
+    ok: false,
+    message:
+      "Profile cx uses Codex, which needs a person's confirmation on a Host runner. Spawned agents run on your runner, which is a Host runner, so you can't spawn it.",
+  });
+  expect(folders(t)).toEqual(before.folders);
+  expect(await agentCount(t)).toBe(before.agents);
+  // A Claude profile from the same Host spawner is allowed.
+  expect(await fixed(t).spawn(lead.id, args({ profile: "dev", suffix: "c" }), null)).toMatchObject({
+    ok: true,
+  });
+  // The same Codex profile from a sandboxed spawner is allowed.
+  await writeLead(t, lead, { ...LEAD, may_spawn: ["cx"], runner: "this-machine-docker" });
+  await asRunning(t.app, lead);
+  const r = await fixed(t).spawn(lead.id, args({ profile: "cx", suffix: "d" }), null);
   expect(r).toMatchObject({ ok: true });
   const child = await agentRowOf(t.app, (r as { handle: string }).handle);
   if (!child) throw new Error("no child");
   expect(await childYaml(t, child.ref)).toMatchObject({
     harness: "codex",
-    runner: "this-machine-host",
+    runner: "this-machine-docker",
   });
 });
 
@@ -473,7 +484,7 @@ test("a profile's credential is copied into the child's agent.yaml, and the chil
   await seedCredential(t, "team-key", "codex");
   await writeProfile(t, "cx-local", `${CODEX_PROFILE}credential: team-key\n`);
   await t.app.profiles.scanOne("cx-local");
-  await writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runner: "this-machine-host" });
+  await writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runner: "this-machine-docker" });
   await asRunning(t.app, lead);
   const r = await fixed(t).spawn(lead.id, args({ profile: "cx-local" }), null);
   expect(r).toMatchObject({ ok: true });
@@ -501,7 +512,7 @@ test("Review Focus 1: a profile credential deleted by hand after the spawn list 
   await seedCredential(t, "team-key", "codex");
   await writeProfile(t, "cx-local", `${CODEX_PROFILE}credential: team-key\n`);
   await t.app.profiles.scanOne("cx-local");
-  await writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runner: "this-machine-host" });
+  await writeLead(t, lead, { ...LEAD, may_spawn: ["cx-local"], runner: "this-machine-docker" });
   await asRunning(t.app, lead);
   await t.db.delete(schema.credentials).where(eq(schema.credentials.name, "team-key"));
   const foldersBefore = folders(t);

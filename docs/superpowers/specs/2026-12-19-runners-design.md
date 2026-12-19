@@ -34,13 +34,12 @@ There is no runtime interface today. `"local" | "docker"` is compared in about 4
 
 **Non-goals (Or).** Kubernetes (designed for, not built); resource limits; high availability; failover between runners; backward compatibility or data migration; restoring team-file versions (CPO, clarification 7); running Brownie itself in a container (CPO, clarification 10).
 
-**Docker on macOS (Docker Desktop): Linux-first, not designed out** (CPO provisional ruling (c), pending Or; P, 3). Docker Desktop's VM boundary breaks three parts of this design: FUSE propagation from the sidecar through a host folder, a host unix socket bound into the relay, and connecting to a container's IP. So:
-- T-22 builds Docker runners for Linux.
-- The Docker isolation keeps no Linux assumptions beyond the egress firewall and the share-folder path. On Desktop, mindmount's sidecar doc puts the share under `/var/lib/docker/…` inside the VM.
-- On a non-Linux Docker host, This machine (Docker) is unavailable with "Docker runners need Docker on Linux for now. Use This machine (Host) or an SSH runner."
-- Desktop support follows once a real-Mac check passes.
+**Docker on macOS: in T-22** (**Or**, CPO clarification 14). This machine (Docker) works on a macOS Docker host (Docker Desktop, Colima). There, Docker runs in a VM, and that VM boundary changes three things, all kept inside the Docker isolation:
+1. **No LAN block.** The firewall would live in the VM, so the runner page always shows "LAN not blocked" with the Mac fix line "Agents here can reach your local network and this Mac. Docker on macOS can't block it; use a Linux machine for that." (§9.4).
+2. **Agents reach Brownie over TCP.** Host unix sockets don't cross into the VM, so the relay forwards to `host.docker.internal:<port>` instead of the server's sockets (§9.2).
+3. **The sidecar's share folder is a path inside the VM** (`/var/lib/brownie-share/<sid6>/<ref>`, which the daemon creates there), as mindmount's sidecar doc describes (§7.5).
 
-This removes something that works today (Docker agents on a Mac), which is why the CPO took it to Or.
+A VM-backed Docker host is detected by the server's own platform (`process.platform === "darwin"` for This machine (Docker)); SSH runners are Linux only (§13.3) (TL). Evidence comes from a spike on a macOS CI runner with Colima (check 7); Docker Desktop itself is untested.
 
 **Anti-goals: these make it a failure even if it works.**
 - A sandboxed agent can reach another agent's network, the LAN, or the runner host's services (other than Brownie).
@@ -212,7 +211,7 @@ At boot the server upserts two rows with fixed names, `this-machine-docker` and 
 - Docker: the daemon answers.
 - Host: the operator set `BROWNIE_ALLOW_HOST_RUNNERS=true`.
 
-They can't be deleted. The UI labels them "This machine (Docker)" and "This machine (Host)", capitalised everywhere, running text included, because they are names (CPO clarification 11). **Both rows are always listed** on the Runners page (designer A4). An unavailable one reads "Unavailable" with its reason and fix: "Host runners are turned off on this server." (set `BROWNIE_ALLOW_HOST_RUNNERS=true`) or "This machine has no Docker Engine." (CPO). The runner field leaves an unavailable runner out of its options unless the agent already names it. Agents keep naming an unavailable runner; their start fails with the runner's reason (§6.4). On a non-Linux Docker host the Docker row reads "Docker runners need Docker on Linux for now. Use This machine (Host) or an SSH runner." (§2).
+They can't be deleted. The UI labels them "This machine (Docker)" and "This machine (Host)", capitalised everywhere, running text included, because they are names (CPO clarification 11). **Both rows are always listed** on the Runners page (designer A4). An unavailable one reads "Unavailable" with its reason and fix: "Host runners are turned off on this server." (set `BROWNIE_ALLOW_HOST_RUNNERS=true`) or "This machine has no Docker Engine." (CPO). The runner field leaves an unavailable runner out of its options unless the agent already names it. Agents keep naming an unavailable runner; their start fails with the runner's reason (§6.4). On macOS the Docker row is available, with the differences of §2.
 
 ### 6.3 Which runner an agent uses
 
@@ -346,7 +345,7 @@ One mount container per workload, `brownie-<sid6>-mount-<ref>`, from the pinned 
 - `mount /shared/fs --uid <agent uid> --gid <agent gid> --token-file /run/mm/token --config /etc/brownie-mount.toml`, where the ids are the agent's (1000) **as the host sees them**. Under Sysbox the container has its own user namespace (check 3.4: `uid_map 0 165536 65536`, so 1000 is 166536), so the start creates the agent container first, reads its `uid_map`/`gid_map` (the identity for a plain container), then starts the sidecar. The mount arrives in the running container through the parent bind;
 - network `brownie-<sid6>-drive` (§9.4), not the agent's network.
 
-The agent container binds the **share folder itself** (not its `fs`) at `/home/agent/.drive` with `rslave`. It needs no capability, no device and no token. The drive is at `/home/agent/.drive/fs`, and the start makes the link `~/brownie` → `.drive/fs` in the home. Check 3 showed why: a bind of `fs` taken after the sidecar mounted binds the FUSE mount itself, so after a sidecar restart the agent keeps the dead mount ("Transport endpoint is not connected"). With the parent bound, the new mount propagates in, and the agent never restarts. The mount is `nosuid,nodev` (mindmount's own options). This bind is the one host path an agent container sees, and what it shows is a FUSE mount.
+The agent container binds the **share folder itself** (not its `fs`) at `/home/agent/.drive` with `rslave`. It needs no capability, no device and no token. The drive is at `/home/agent/.drive/fs`, and the start makes the link `~/brownie` → `.drive/fs` in the home. Check 3 showed why: a bind of `fs` taken after the sidecar mounted binds the FUSE mount itself, so after a sidecar restart the agent keeps the dead mount ("Transport endpoint is not connected"). With the parent bound, the new mount propagates in, and the agent never restarts. The mount is `nosuid,nodev` (mindmount's own options). This bind is the one host path an agent container sees, and what it shows is a FUSE mount. On a macOS Docker host, the share folder, its propagation and the cleanup helper all live inside Docker's VM; the binds are the same, because the daemon resolves them there (check 7).
 
 **Stopping and cleanup** (check 3):
 - The sidecar is always stopped gracefully (SIGTERM, 30 s grace). A sidecar killed hard leaves a dead FUSE mount on the host, because AutoUnmount doesn't run.
@@ -498,7 +497,8 @@ One container per Docker runner, `brownie-<sid6>-relay`, from `images/relay`, a 
 - **Where it forwards, and only there:**
   - this machine: the server's agent socket (`BROWNIE_AGENT_SOCKET`, default `$XDG_RUNTIME_DIR/brownie/agent.sock`, else `/tmp/brownie-<uid>/agent.sock`), bind-mounted into the relay alone;
   - SSH with the tunnel: the reverse streamlocal socket the server forwards to on the remote (`~/.brownie/run/agent.sock`), bind-mounted into the relay;
-  - SSH with a typed address: that address, over the relay's separate `brownie-<sid6>-relay-out` network.
+  - SSH with a typed address: that address, over the relay's separate `brownie-<sid6>-relay-out` network;
+  - **this machine on macOS:** `host.docker.internal:<agentPort>` for 7000 and `host.docker.internal:<drive port>` for 7070, over TCP, because unix sockets don't cross into Docker's VM (CPO clarification 14). The relay keeps its own `relay-out` network for this. The listener binds 127.0.0.1 there as today, and the source check accepts what Docker's VM forwards from the host's loopback.
 - **It can't bridge agents:** socat forwards to one fixed endpoint and routes nothing. A test asserts that an agent can't reach another agent or the relay's other networks through it (**P**).
 - **Reachability:** the server's listener also listens on that unix socket (new), next to its TCP binds for Host runners. `bind-hosts.ts` loses the Docker bridge gateway, and the source-CIDR check covers TCP binds only (the socket is reachable only by the relay).
 
@@ -522,6 +522,7 @@ A mismatch or a failure fails the start with "This runner reaches a different Br
   - `INPUT`: `-i brn+ -j DROP`.
 
   These rules need root, so they are **untested in the checks** (TL). The hardening PR tests them on a host where the operator can add them, and the docs give the exact commands.
+- **On macOS** there are no rules to add: they would have to live in Docker's VM. The LAN check isn't run there; the row is always the warning "LAN not blocked" with the fix line "Agents here can reach your local network and this Mac. Docker on macOS can't block it; use a Linux machine for that." (CPO clarification 14). The `shared_root` and `storage_private` rows aren't run either: they describe Docker's VM, which the Mac's users can't reach, and the drive mount's health check at each start covers propagation (TL, 3).
 - **Detecting them:** the runner check starts a probe container on a `brn`-named probe network and connects to the bridge gateway on port 1. "Connection refused" means packets reach the host, and the runner page shows "LAN not blocked" (**Or**). A timeout means the rules are in.
 
 ## 10. Credentials (Or)
@@ -569,7 +570,7 @@ Delivered as env, never as a file: no file may hold it now (credentials stay in 
   - the downloads volume read-write at `/home/agent/downloads`.
 
   Files on the drive must be in the home to be uploaded; the instructions say so.
-- **The forwarder port** isn't published. The server reaches it through `connection.connectTcp(<browser container IP>, 9410)`: a loopback connect on this machine, `forwardOut` over SSH.
+- **The forwarder port** isn't published. The server reaches it through `connection.connectTcp(<browser container IP>, 9410)`: a loopback connect on this machine, `forwardOut` over SSH. On macOS a container's IP isn't reachable from the host, so there the browser publishes 9410 on `127.0.0.1` with a random host port, and the server connects to that (TL).
 - **Agents:** `AGENT_BROWSER_CDP` keeps pointing at the server's `/browser` relay (`ws://brownie:7000/browser` through the relay), so the gates stay in one place: setting off, cut, takeover, lazy start (TL). The cost is that frames cross the SSH connection twice on SSH runners; that's acceptable for v1.
 - **Humans watch and take over** through the server as today. The CDP stream is carried over the runner connection (**Or**).
 - **`browserSupport`** moves into the Isolation: `capabilities.browser`, plus a check. The "remote `DOCKER_HOST`" refusal goes.
@@ -698,7 +699,7 @@ They run on add, on demand (Check again), on reconnect, and the server-address a
 
 ## 15. Must-pass checks (Or: before feature code)
 
-**Results so far:** checks 2, 3, 5 and 6 pass, with findings folded into this spec. Checks 1 and 4 wait for credentials. See `docs/superpowers/specs/2026-12-19-runners-checks.md`.
+**Results so far:** checks 2, 3, 5 and 6 pass, with findings folded into this spec. Checks 1 and 4 wait for credentials, and check 7 (macOS Docker) is a CI spike. See `docs/superpowers/specs/2026-12-19-runners-checks.md`.
 
 Each check runs only in `tl-runners-*` containers, networks and volumes. They use Postgres on 5537, mindmount and RustFS on 9100-9119, and scratch in `/tmp/tl-runners`. Everything is removed afterwards. Evidence goes to `docs/superpowers/specs/2026-12-19-runners-checks.md`. **Any failure stops the work and goes to the CTO and the CPO.**
 
@@ -767,6 +768,16 @@ Each check runs only in `tl-runners-*` containers, networks and volumes. They us
 
 Check 5: a Docker-inside agent's files stay unreachable from the host (pass).
 
+### Check 7: Docker on macOS (spike, evidence on Colima)
+
+A GitHub Actions workflow on `macos-15-intel` with Colima runs on its own branch, which is never merged. It proves four things:
+- the drive stack, with the sidecar mount and its propagation into a running agent container;
+- the agent container on volumes;
+- the TCP relay to `host.docker.internal`;
+- one agent turn, using a stub model API and no real credentials.
+
+Colima isn't Docker Desktop, so the result is recorded as evidence on Colima. If Docker won't start on the runner, we stop and report.
+
 ### Check 6: the hardened container runs our usual stacks
 
 In §8.2's container (and §8.3's for Docker inside):
@@ -823,6 +834,12 @@ Record what fails and the fix: tmpfs flags, env, paths.
    - Docker inside per check 5 and check 6.
 7. `feat(browser)`: the browser on the runner (sibling, volumes, the stream over the Connection).
 8. `feat(web)`: Settings → Runners and the runner page, the full runner field, the move confirm, the notices, the Team files page, Export and Import (CPO clarification 15), DESIGN.md amendments, screenshots.
+
+**macOS Docker** (CPO clarification 14) spreads across Stack 1:
+- PR3 drops any Linux gate;
+- PR4a has the share folder in the VM and the relay's drive half over TCP;
+- PR6 has the relay's agent half over TCP and the LAN row's Mac line;
+- PR7 has the browser's loopback-published port.
 
 **Stack 2: SSH.**
 1. The SSH connection: `ssh2`, keys, pinning, reconnect, the add flow API and the Add SSH runner screen, the checks.

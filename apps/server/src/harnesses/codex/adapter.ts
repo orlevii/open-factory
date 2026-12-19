@@ -3,8 +3,6 @@ import {
   createCodexDriver,
   type DriverLog,
   isCodexResumeUnrecoverable,
-  localTransport,
-  type TransportFactory,
 } from "@brownie/harness";
 import { CODEX } from "@brownie/shared";
 import { codexHomeOf } from "../../workspace/paths.ts";
@@ -119,7 +117,6 @@ export function createCodexAdapter(o: {
   bins: { host: string; docker: string };
   /** `<BROWNIE_HOME>/state`: where the key file lives (spec §8.1). */
   stateDir: string;
-  dockerTransport: TransportFactory;
   log?: DriverLog;
   fetch?: typeof fetch;
 }): HarnessAdapter {
@@ -139,10 +136,7 @@ export function createCodexAdapter(o: {
     configFiles: CODEX.configFiles,
     ...codexModelHooks({ bin: o.bins.host }),
     ...codexCredentialHooks({ stateDir: o.stateDir, ...(o.fetch ? { fetch: o.fetch } : {}) }),
-    driver: createCodexDriver({
-      log: o.log ?? quiet,
-      transports: { docker: o.dockerTransport, local: localTransport },
-    }),
+    driver: createCodexDriver({ log: o.log ?? quiet }),
     prepareWorkspace: prepareCodexWorkspace,
     // The same refusal the start makes (workspace.ts), shown in Configure (spec §13.4).
     configIssues: (e) => {

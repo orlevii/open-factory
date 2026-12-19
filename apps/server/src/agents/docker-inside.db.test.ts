@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
-import { createClaudeDriver, localTransport } from "@brownie/harness";
+import { createClaudeDriver } from "@brownie/harness";
 import { createFakeClaude } from "@brownie/harness/testing";
 import type { ServerMessage } from "@brownie/shared";
 import { eq } from "drizzle-orm";
@@ -13,17 +13,17 @@ import { createClaudeAdapter } from "../harnesses/claude/index.ts";
 import { createHarnessRegistry } from "../harnesses/registry.ts";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
-import type { AgentRecord } from "../principals/principal-store.ts";
+import { type AgentRecord, principalById } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
-import { thisMachineTestRunners } from "../runners/testing/this-machine.ts";
+import { thisMachineRealRunners } from "../runners/testing/this-machine.ts";
 import {
   ContainerManager,
   containerName,
   DOCKER_ENGINE_LABEL,
 } from "../runtime/docker/containers.ts";
-import { dockerTransport } from "../runtime/docker/exec-transport.ts";
 import { sysboxPort, sysboxSupport } from "../runtime/docker/sysbox.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
+import { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary } from "../test/library.ts";
 import {
@@ -197,11 +197,16 @@ async function setup(o: {
     serverImage: IMAGE,
     warmWindowMinutes: () => 70,
   });
-  const driver = createClaudeDriver({
-    transports: {
-      local: localTransport,
-      docker: dockerTransport({ docker, containers, commOf: () => "claude" }),
-    },
+  const driver = createClaudeDriver();
+  const hosts = new WorkspaceHosts();
+  const runners = thisMachineRealRunners({
+    docker,
+    containers,
+    hosts,
+    store,
+    brownieHome: home,
+    refOf: async (id) => (await principalById(t.db, id))?.ref,
+    dockerBin: brownieConfig.harnessBins.claude.docker,
   });
   const harnesses = createHarnessRegistry([
     createClaudeAdapter({
@@ -218,8 +223,8 @@ async function setup(o: {
     workspace,
     resolver,
     lock,
-    runners: thisMachineTestRunners({ allowHostRunners: () => brownieConfig.allowHostRunners }),
-    containers,
+    runners,
+    hosts,
     neighborhood: new Neighborhood(t.db),
     dockerSetting: async (r) => (await configs.dockerOf(r)).enabled,
     sysbox: (s) => sysboxSupport({ docker }, s),
@@ -237,7 +242,9 @@ async function setup(o: {
       harnesses,
       prepareStart,
       log: silentLog,
-      docker: { containers, resolver },
+      runners,
+      hosts,
+      images: { containers, resolver },
     });
     const rt = await runtimes.byRef(await refOfHandle(t.db, handle), SYSTEM);
     if (!rt) throw new Error("no runtime");

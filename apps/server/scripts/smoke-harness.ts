@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDb, MIGRATIONS_DIR, migrate } from "@brownie/db";
 import { createTestDatabase } from "@brownie/db/testing";
-import { createClaudeDriver, localTransport } from "@brownie/harness";
+import { createClaudeDriver } from "@brownie/harness";
 import type { AnyEvent } from "@brownie/shared";
 import { AgentRuntime } from "../src/agents/agent-runtime.ts";
 import { ConfigReadModel } from "../src/agents/config-read-model.ts";
@@ -105,7 +105,7 @@ const log = {
   warn: (o: unknown) => console.warn(logLine(o)),
   error: (o: unknown) => console.error(logLine(o)),
 };
-const claudeDriver = createClaudeDriver({ log, transports: { local: localTransport } });
+const claudeDriver = createClaudeDriver({ log });
 const harnesses = createHarnessRegistry([
   createClaudeAdapter({
     bins: config.harnessBins.claude,

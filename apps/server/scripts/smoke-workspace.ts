@@ -17,7 +17,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { createDb, MIGRATIONS_DIR, migrate } from "@brownie/db";
 import { createTestDatabase } from "@brownie/db/testing";
-import { createClaudeDriver, localTransport } from "@brownie/harness";
+import { createClaudeDriver } from "@brownie/harness";
 import type { AnyEvent } from "@brownie/shared";
 import { buildApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
@@ -236,7 +236,7 @@ try {
     logger: false,
     harnesses: {
       claude: {
-        driver: createClaudeDriver({ log: captureLog, transports: { local: localTransport } }),
+        driver: createClaudeDriver({ log: captureLog }),
       },
     },
   });

@@ -202,6 +202,24 @@ export class AgentConfigStore {
   }
 
   /**
+   * The runner of record (runners spec §6.3, fixed at creation): agent.yaml's `runner` key, read from that document
+   * alone and leniently. Undefined when it can't be known (no or unreadable agent.yaml, not YAML, no or no valid
+   * `runner`): never a default.
+   */
+  async runnerOf(ref: string): Promise<string | undefined> {
+    try {
+      const text = await this.yamlText(ref);
+      if (text === null) return undefined;
+      const y = parseYaml(text);
+      const value = y.error ? undefined : y.value;
+      const r = isObj(value) ? value.runner : undefined;
+      return typeof r === "string" ? r : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * The bundled skills' names (`config/skills/<name>/`, spec §10.3), for Configure's read-only rows. A layout the start
    * would refuse (a link, a file) lists none here: the start's own error names it.
    */

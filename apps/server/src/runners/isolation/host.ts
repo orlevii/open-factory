@@ -11,6 +11,7 @@ import { agentWorkdir } from "../../workspace/paths.ts";
 import type {
   IsolationCapabilities,
   ProbeResult,
+  ProcessTree,
   RunnerCheck,
   RunnerConnection,
   RunnerIsolation,
@@ -39,18 +40,26 @@ export class HostIsolation implements RunnerIsolation {
     clock: "host",
     home: "user",
   };
-  private readonly journal: Pick<ProcessJournal, "reap">;
+  private readonly journal: Pick<ProcessJournal, "reap" | "snapshot">;
+  readonly snapshot?: (harnessPid: number) => Promise<ProcessTree>;
 
   constructor(
     private readonly d: {
       connection: RunnerConnection;
       store: Pick<EventStore, "agentByIdSystem" | "listAgents">;
       brownieHome: string;
-      /** The verified reap; by default a `ProcessJournal` whose `ps` runs over `connection`. */
-      journal?: Pick<ProcessJournal, "reap">;
+      /** The snapshots and the verified reap; by default a `ProcessJournal` whose `ps` runs over `connection`. */
+      journal?: Pick<ProcessJournal, "reap" | "snapshot">;
+      /**
+       * Whether the harness processes are snapshotted into the journal (default true). Off with a test's fake driver:
+       * a fake process's pid isn't ours, and must never be journaled or signalled.
+       */
+      trackProcesses?: boolean;
     },
   ) {
-    this.journal = d.journal ?? new ProcessJournal({ connection: d.connection });
+    const journal = d.journal ?? new ProcessJournal({ connection: d.connection });
+    this.journal = journal;
+    if (d.trackProcesses ?? true) this.snapshot = (pid) => journal.snapshot(pid);
   }
 
   /** The workspace owner's workdir (today's `agents/<ref>/workspace`, until PR4), made when missing. */
@@ -85,9 +94,16 @@ export class HostIsolation implements RunnerIsolation {
     return killedProcesses ? { killedProcesses } : undefined;
   }
 
-  /** The host user's home is never touched: removing a Host workload only stops it. */
-  async remove(owner: WorkloadRef): Promise<void> {
-    await this.stop(owner);
+  /**
+   * The host user's home is never touched: removing a Host workload only stops it (the reap). There is nothing
+   * stronger than the reap, so a forced remove (after a failed stop) removes nothing.
+   */
+  async remove(
+    owner: WorkloadRef,
+    o: { agentId?: string; force?: true } = {},
+  ): Promise<StopResult> {
+    if (o.force) return undefined;
+    return this.stop(owner, o.agentId);
   }
 
   /** The workspace owners whose agents' journals still name processes (running as far as the journal knows). */
@@ -101,6 +117,7 @@ export class HostIsolation implements RunnerIsolation {
       owners.set(owner.id, {
         ownerId: owner.id,
         ownerRef: owner.ref,
+        listedId: owner.id,
         running: true,
         complete: true,
       });

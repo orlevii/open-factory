@@ -34,10 +34,10 @@ import { credentials } from "./team.ts";
 /** Snapshot of live runtime state, taken every 10 s, used to reap leftovers and report lost work. */
 export type RuntimeJournal = {
   /**
-   * The runtime the process started with, recorded at its start: a stop or cleanup follows it, never agent.yaml (whose
-   * runtime only drives the next start). Absent: unknown, so a cleanup tries both the reap and the container.
+   * The runner the process started on (its `runners.id`), recorded at its start: a stop or cleanup follows it, never
+   * agent.yaml (whose runner only drives the next start). Absent: unknown, so a cleanup goes through every runner.
    */
-  runtime?: "docker" | "local";
+  runnerId?: string;
   proc?: { pid: number; start: string };
   descendants?: { pid: number; start: string }[];
   tasks: { taskId: string; description: string }[];

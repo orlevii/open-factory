@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
-import { localTransport } from "@brownie/harness";
 import {
   type Actor,
   type AgentConfigFile,
@@ -876,7 +875,6 @@ describe("the harness's own config issues (spec §13.4)", () => {
         createCodexAdapter({
           bins: { host: "codex", docker: "codex" },
           stateDir: home,
-          dockerTransport: localTransport,
         }),
         createClaudeAdapter({
           bins: { host: "claude", docker: "claude" },

@@ -923,6 +923,7 @@ export class AgentService {
             ...r,
             ref,
             runtime,
+            ...(yaml?.runner ? { runner: yaml.runner } : {}),
             ...(yaml ? { browserOn: yaml.browser?.enabled ?? false } : {}),
           })),
         };

@@ -14,7 +14,15 @@ export type RunResult = { code: number | null; stdout: string; stderr: string; t
 export type ServerEndpoint =
   | { kind: "unix"; path: string }
   | { kind: "tcp"; host: string; port: number };
-export type WorkloadRef = { ownerId: string; ownerRef: string };
+export type WorkloadRef = {
+  ownerId: string;
+  ownerRef: string;
+  /**
+   * A workload `list` returned: `stop` and `remove` act on exactly that one, found by its own id (Docker: the container,
+   * whatever its name), as boot's leftover pass does. Absent, the owner's workload is looked up as usual.
+   */
+  listedId?: string;
+};
 export type WorkloadSpec = WorkloadRef & {
   /** The process starting in the workload (B1: a session runs in its owner's workload). */
   agentId: string;
@@ -36,8 +44,16 @@ export type Workload = WorkloadRef & {
   /** Docker: what ensuring the container found (created or kept, its image, harness versions, Docker inside). */
   container?: EnsureResult;
 };
-export type StopResult = { killedProcesses?: number; container?: "stopped" } | undefined;
-export type WorkloadInfo = WorkloadRef & { running: boolean; complete: true };
+/** What a stop or remove did, recorded as the agent's `cleanup` event; undefined when it did nothing. */
+export type StopResult =
+  | { killedProcesses?: number; container?: "stopped" | "removed" }
+  | undefined;
+/** A harness process's tree as the journal keeps it (pids with start times, spec §12): what a later reap may signal. */
+export type ProcessTree = {
+  proc: { pid: number; start: string };
+  descendants: { pid: number; start: string }[];
+};
+export type WorkloadInfo = WorkloadRef & { listedId: string; running: boolean; complete: true };
 export type RunnerCheck = {
   id: string;
   status: "ok" | "warning" | "failed";
@@ -102,9 +118,20 @@ export interface RunnerIsolation {
    * left: Host reaps its journal; Docker counts it out of the workspace, and only the last one out stops the container.
    */
   stop(owner: WorkloadRef, agentId?: string): Promise<StopResult>;
-  /** Terminate or move: stop, then delete what Brownie made for the workload (an owned home, Docker-inside data,
-   *  browser profile, share folder, network); a "user" home is never touched. */
-  remove(owner: WorkloadRef): Promise<void>;
+  /**
+   * Terminate or move: stop, then delete what Brownie made for the workload (an owned home, Docker-inside data,
+   * browser profile, share folder, network); a "user" home is never touched. With `agentId`, that process left, and
+   * only the last one out removes it (B1), as for `stop`. `force` is the last resort after a stop that failed: Docker
+   * force-removes the container, which ends every process in it; an isolation with nothing stronger than its stop
+   * returns undefined (nothing removed).
+   */
+  remove(owner: WorkloadRef, o?: { agentId?: string; force?: true }): Promise<StopResult>;
+  /**
+   * The harness process's tree right now, for the journal, so `stop` can reap what a dead process left (Host, spec
+   * §12). Absent where stopping the workload ends every process in it (Docker), and where the processes aren't
+   * Brownie's to track (a test's fake driver).
+   */
+  readonly snapshot?: (harnessPid: number) => Promise<ProcessTree>;
   /** This server's workloads as the runner has them (boot and reconnect reconcile). */
   list(): Promise<WorkloadInfo[]>;
   /** The harness binary's version on this runner. */

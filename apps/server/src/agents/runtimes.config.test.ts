@@ -1,8 +1,7 @@
-import { tmpdir } from "node:os";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
+import { createFakeRunner } from "../runners/testing/fake-runner.ts";
 import type { SysboxPort } from "../runtime/docker/sysbox.ts";
 import { testRef } from "../test/principals.ts";
-import type { MountCheckContext } from "../workspace/mounts.ts";
 import type { Effective } from "./config-resolver.ts";
 import { AgentStartError } from "./errors.ts";
 import { EventBus } from "./event-bus.ts";
@@ -13,6 +12,8 @@ import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
 import {
+  dockerSpec,
+  hostRun,
   noForward,
   noopTokens,
   okSpec,
@@ -60,6 +61,7 @@ function world(
   const extras: { agentId: string; loaded: StartedOf }[] = [];
   const effectives = new Map<string, Effective>();
   const pulled: string[] = [];
+  const dockerRunner = createFakeRunner({ isolation: "docker" });
   const prepareStart: PrepareStart = async (a, extra) => {
     extras.push({ agentId: a.id, loaded: extra.loaded });
     if (dockerIds.has(a.id)) {
@@ -74,18 +76,9 @@ function world(
       }
       const effective = testEffective({ runtime: "docker", image });
       effectives.set(a.id, effective);
-      return {
-        ...okSpec(a),
-        runtime: "docker",
-        effective,
-        launch: {
-          image,
-          mountCheck: {} as MountCheckContext,
-          toolsDir: `${tmpdir()}/of-t12-tools`,
-        },
-      };
+      return { ...dockerSpec(a, image), runner: dockerRunner, effective };
     }
-    const spec = okSpec(a, { model: `model-of-${a.id}` });
+    const spec = { ...hostRun(a), ...okSpec(a, { model: `model-of-${a.id}` }) };
     effectives.set(a.id, spec.effective);
     return spec;
   };
@@ -108,20 +101,11 @@ function world(
       }),
     },
     ...(o.sysbox ? { sysbox: o.sysbox } : {}),
-    docker: {
+    images: {
       containers: {
-        ensure: async () => ({
-          containerId: "c1",
-          action: "created" as const,
-          imageId: "sha256:i",
-          harnessVersions: {},
-        }),
         ensureImage: async (ref: string) => {
           pulled.push(ref);
         },
-        stopIfRunning: async () => true,
-        forceRemove: async () => true,
-        remove: async () => true,
       },
       resolver: {
         effective: async (a) => {

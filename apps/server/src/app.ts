@@ -139,9 +139,7 @@ import { bootRunners } from "./runners/runners-service.ts";
 import { type DockerClient, dockerodeClient } from "./runtime/docker/client.ts";
 import { ContainerManager } from "./runtime/docker/containers.ts";
 import { DockerData } from "./runtime/docker/docker-data.ts";
-import { dockerTransport } from "./runtime/docker/exec-transport.ts";
 import { refreshSysbox, sysboxPort, sysboxSupport } from "./runtime/docker/sysbox.ts";
-import { ProcessJournal } from "./runtime/local/journal.ts";
 import { WorkspaceHosts } from "./runtime/workspace-host.ts";
 import { ScheduleService } from "./scheduling/schedule-service.ts";
 import { ScheduleStore } from "./scheduling/schedule-store.ts";
@@ -425,7 +423,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     image: config.defaultImage,
     log: app.log,
   });
-  const journal = new ProcessJournal();
   const tokens = new AgentTokens();
   const neighborhood = new Neighborhood(deps.db);
   const policy = new PolicyInputs({ db: deps.db });
@@ -440,9 +437,10 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     actions: orgActions,
   });
   await kits.ensureDefault();
-  // The Docker transport's per-harness and per-agent reads, for the harness registry and This machine (Docker).
+  // The Docker transport's per-harness and per-agent reads, for This machine (Docker).
   const dockerTransportReads = {
     commOf: (id: HarnessId) => harnesses.get(id).binary.name,
+    binOf: (id: HarnessId) => harnesses.get(id).binary.docker,
     homeScrubOf: (id: HarnessId) => harnesses.get(id).dockerHomeScrub ?? [],
     // A process's transport starts from its loaded runtime (built below), which names the agent. An unloaded one
     // (never expected) falls back to the agent itself, its own owner in B1; B2's sessions always have a runtime.
@@ -457,7 +455,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     image: { docker: deps.imageProbe ?? docker, ref: config.defaultImage },
     log: app.log,
     stateDir: path.join(config.brownieHome, "state"),
-    dockerTransport: dockerTransport({ docker, containers, ...dockerTransportReads, hosts }),
     ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
   });
   // Once, at boot: a harness whose binary doesn't run is reported not installed, and the server still starts.
@@ -494,13 +491,21 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
   });
   // Runners spec §6.2: this machine's Connection (its Docker Engine asked once here) and its two Isolations, the two
-  // this-machine rows upserted, and the registry built from every row.
+  // this-machine rows upserted, and the registry built from every row. The Docker one holds the one ContainerManager,
+  // the workspace counts and the exec transport's reads; the Host one the process journal, whose reap is real whatever
+  // the driver (it only ever signals a pid whose start time matches).
   const thisMachine = new ThisMachineConnection({ docker, agentPort: config.agentPort });
   const runners = await bootRunners({
     db: deps.db,
     connection: thisMachine,
     isolations: {
-      host: new HostIsolation({ connection: thisMachine, store, brownieHome: config.brownieHome }),
+      host: new HostIsolation({
+        connection: thisMachine,
+        store,
+        brownieHome: config.brownieHome,
+        // Only the real driver's processes are ours to journal (spec §12): a fake process's pid isn't.
+        trackProcesses: !Object.values(deps.harnesses ?? {}).some((o) => o?.driver),
+      }),
       docker: new DockerIsolation({
         connection: thisMachine,
         containers,
@@ -510,7 +515,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         transport: dockerTransportReads,
       }),
     },
-    allowHostRunners: config.allowHostRunners,
+    allowHostRunners: () => config.allowHostRunners,
   });
   app.decorate("runners", runners);
   const prepareStart = createPrepareStart({
@@ -522,7 +527,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     resolver,
     lock,
     runners,
-    containers,
     hosts,
     neighborhood,
     browserSupported: () =>
@@ -650,15 +654,10 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       ),
     // A restored ex-main that can't resume is ended again (the AgentService is built below).
     onExMainResumeFailed: (id) => agents.rearchiveExMain(id),
-    localRuntimeAllowed: () => config.allowHostRunners,
-    // The same ContainerManager the exec transport stops containers with.
-    docker: {
-      containers,
-      resolver,
-      hosts,
-    },
-    // Only the real driver's processes are ours to journal and reap (spec §12).
-    ...(Object.values(deps.harnesses ?? {}).some((o) => o?.driver) ? {} : { journal }),
+    // Every start, stop and cleanup goes through the agent's runner (runners spec §5.3).
+    runners,
+    hosts,
+    images: { containers, resolver },
     harnesses,
   });
   // Browser spec §4.1: `live.browser` follows the manager's state on the agent's status frame.
@@ -1032,7 +1031,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     terminator,
     agents,
     workspace,
-    containers,
+    runners,
     log: app.log,
     now: () => Date.now(),
   });
@@ -1228,14 +1227,13 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   }
   app.decorate("agentListener", agentListener);
   // Boot reconciliation (spec §5.7): after the migrations, before the server listens. Leftovers of the previous run
-  // are reaped (with the real journal whatever the driver: it only ever signals a pid whose start time matches).
+  // are reaped and stopped through each runner's isolation.
   try {
     // T-11 §6.6: helper containers a crash left behind, before any helper runs. Never throws.
     await dockerData.removeLeftovers();
     await reconcile({
       store,
-      journal,
-      containers,
+      runners,
       supervisor: runtimes.supervisor,
       runtimes,
       handoffs,

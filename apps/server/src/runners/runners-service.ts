@@ -48,7 +48,8 @@ export async function bootRunners(d: {
   /** This machine's one Connection, shared by its two runners. */
   connection: RunnerConnection & { checkDocker(): Promise<boolean> };
   isolations: { host: RunnerIsolation; docker: RunnerIsolation };
-  allowHostRunners: boolean;
+  /** `BROWNIE_ALLOW_HOST_RUNNERS`, read at each status (the config's, as every other reader of it). */
+  allowHostRunners: () => boolean;
   /** `process.platform` unless a test sets it. */
   platform?: NodeJS.Platform;
 }): Promise<RunnerRegistry> {
@@ -66,7 +67,7 @@ export async function bootRunners(d: {
           isolation: row.isolation,
           platform,
           dockerAnswered,
-          allowHostRunners: d.allowHostRunners,
+          allowHostRunners: d.allowHostRunners(),
         }),
       ...(row.isolation === "docker" && platform === "linux"
         ? {

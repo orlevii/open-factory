@@ -8,7 +8,13 @@ import { liveCredentialId } from "./live-credential.ts";
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
-import { noForward, noopTokens, sendAs, testEffective } from "./testing/runtime-harness.ts";
+import {
+  hostRun,
+  noForward,
+  noopTokens,
+  sendAs,
+  testEffective,
+} from "./testing/runtime-harness.ts";
 import { RecordingSlots } from "./testing/slots.ts";
 
 let t: Awaited<ReturnType<typeof createTestDb>>;
@@ -48,7 +54,7 @@ async function make(runtime: "local" | "docker" = "local") {
       cwd: "/w",
       env: {},
       bin: "claude",
-      runtime: "local",
+      ...hostRun(a),
       harness: { id: "claude", permissionMode: "auto" },
       mounts: [],
       effective: testEffective(),

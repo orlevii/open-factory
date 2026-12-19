@@ -11,6 +11,7 @@ import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
 import {
+  hostRun,
   noForward,
   noopTokens,
   replyAsAgent,
@@ -78,7 +79,7 @@ async function make(
       cwd: "/w",
       env: {},
       bin: "claude",
-      runtime: "local",
+      ...hostRun(a),
       harness: { id: "claude", permissionMode: "auto" },
       mounts: [],
       effective: testEffective(),

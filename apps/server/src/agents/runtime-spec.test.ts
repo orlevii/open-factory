@@ -268,7 +268,6 @@ test.each(["local", "docker"] as const)(
 
 test("runtime spec from the snapshot", () => {
   const config = {
-    runtime: "local" as const,
     model: "haiku",
     effort: "high" as const,
     permissionMode: "auto" as const,
@@ -290,7 +289,6 @@ test("runtime spec from the snapshot", () => {
     cwd: "/w",
     env: {},
     bin: "claude",
-    runtime: "local",
     model: "haiku",
     effort: "high",
     harness: { id: "claude", permissionMode: "auto" },
@@ -299,15 +297,14 @@ test("runtime spec from the snapshot", () => {
 });
 
 test("model and effort are omitted when the snapshot sets none", () => {
-  const config = { runtime: "local" as const, permissionMode: "auto" as const };
   const spec = buildRuntimeSpec({
     agentId: "1",
     ref: "p3dh8vcn",
     workdir: "/w",
     env: {},
     bin: "claude",
-    harness: { id: "claude", permissionMode: config.permissionMode },
-    config,
+    harness: { id: "claude", permissionMode: "auto" },
+    config: {},
     mounts: [],
   });
   expect(spec).not.toHaveProperty("model");

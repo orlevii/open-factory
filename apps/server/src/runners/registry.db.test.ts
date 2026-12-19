@@ -25,7 +25,7 @@ const boot = (o: {
     db: db.db,
     connection: new ThisMachineConnection({ docker, agentPort: 0 }),
     isolations: { host: new FakeIsolation("host"), docker: new FakeIsolation("docker") },
-    allowHostRunners: o.allowHostRunners,
+    allowHostRunners: () => o.allowHostRunners,
     ...(o.platform ? { platform: o.platform } : {}),
   });
 };
@@ -78,7 +78,7 @@ test("a Docker Engine that comes up after boot is found by the next recheck", as
     db: db.db,
     connection: new ThisMachineConnection({ docker, agentPort: 0 }),
     isolations: { host: new FakeIsolation("host"), docker: new FakeIsolation("docker") },
-    allowHostRunners: true,
+    allowHostRunners: () => true,
     platform: "linux",
   });
   const changes: string[] = [];

@@ -1,5 +1,11 @@
 import { THIS_MACHINE_DOCKER, THIS_MACHINE_HOST } from "@brownie/shared";
 import { HOST_RUNNERS_OFF } from "../../config.ts";
+import type { DockerClient } from "../../runtime/docker/client.ts";
+import type { ContainerManager } from "../../runtime/docker/containers.ts";
+import type { WorkspaceHosts } from "../../runtime/workspace-host.ts";
+import { ThisMachineConnection } from "../connection/this-machine.ts";
+import { DockerIsolation } from "../isolation/docker.ts";
+import { HostIsolation } from "../isolation/host.ts";
 import { NO_DOCKER_ENGINE, RunnerRegistry } from "../registry.ts";
 import { createFakeRunner, type FakeRunner } from "./fake-runner.ts";
 
@@ -24,4 +30,57 @@ export function thisMachineTestRunners(
     },
   ]);
   return Object.assign(registry, { fakes: { docker, host } });
+}
+
+/**
+ * This machine's two runners as `buildApp` makes them, over a test's Docker client (a fake daemon): the real Docker
+ * isolation over the given ContainerManager and workspace counts, and the real Host isolation, which journals no
+ * process (a test's harness pids aren't ours to signal).
+ */
+export function thisMachineRealRunners(o: {
+  docker: DockerClient;
+  containers: ContainerManager;
+  hosts: WorkspaceHosts;
+  store: ConstructorParameters<typeof HostIsolation>[0]["store"];
+  brownieHome: string;
+  refOf: (ownerId: string) => Promise<string | undefined>;
+  /** The harness binary inside the image. */
+  dockerBin: string;
+  ownerOf?: (agentId: string) => { id: string; ref: string } | undefined;
+}): RunnerRegistry {
+  const connection = new ThisMachineConnection({ docker: o.docker, agentPort: 0 });
+  return RunnerRegistry.fixed([
+    {
+      runner: {
+        id: "00000000-0000-4000-8000-0000000000d1",
+        name: THIS_MACHINE_DOCKER,
+        connection,
+        isolation: new DockerIsolation({
+          connection,
+          containers: o.containers,
+          hosts: o.hosts,
+          brownieHome: o.brownieHome,
+          refOf: o.refOf,
+          transport: {
+            commOf: () => "claude",
+            binOf: () => o.dockerBin,
+            ...(o.ownerOf ? { ownerOf: o.ownerOf } : {}),
+          },
+        }),
+      },
+    },
+    {
+      runner: {
+        id: "00000000-0000-4000-8000-0000000000a1",
+        name: THIS_MACHINE_HOST,
+        connection,
+        isolation: new HostIsolation({
+          connection,
+          store: o.store,
+          brownieHome: o.brownieHome,
+          trackProcesses: false,
+        }),
+      },
+    },
+  ]);
 }

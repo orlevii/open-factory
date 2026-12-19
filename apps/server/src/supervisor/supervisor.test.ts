@@ -8,6 +8,7 @@ import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.
 import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
 import {
+  hostRun,
   noForward,
   noopTokens,
   okSpec,
@@ -77,7 +78,7 @@ class World {
       store,
       bus: this.bus,
       harnesses: testHarnesses(this.driver),
-      prepareStart: async (a) => okSpec(a),
+      prepareStart: async (a) => ({ ...hostRun(a), ...okSpec(a) }),
       log: silentLog,
       slots: this.sup,
     });

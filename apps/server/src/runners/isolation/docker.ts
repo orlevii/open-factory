@@ -40,7 +40,13 @@ export class DockerIsolation implements RunnerIsolation {
       /** A workspace owner's ref by its id; undefined for an agent this database doesn't know. */
       refOf: (ownerId: string) => Promise<string | undefined>;
       /** `dockerTransport`'s per-harness and per-agent reads (the comm terminate checks, the home scrub, the owner). */
-      transport: Pick<Parameters<typeof dockerTransport>[0], "commOf" | "homeScrubOf" | "ownerOf">;
+      transport: Pick<
+        Parameters<typeof dockerTransport>[0],
+        "commOf" | "homeScrubOf" | "ownerOf"
+      > & {
+        /** The harness binary inside the container (the adapter's `binary.docker`). */
+        binOf: (harnessId: HarnessId) => string;
+      };
     },
   ) {}
 
@@ -94,16 +100,24 @@ export class DockerIsolation implements RunnerIsolation {
     };
   }
 
-  /** The harness through one hijacked exec in the workload's container (spec §11.3, §12.1). */
-  transport(_w: Workload, spec: AgentRuntimeSpec, args: string[]): Transport {
+  /**
+   * The harness through one hijacked exec in the workload's container (spec §11.3, §12.1), as the adapter's in-container
+   * binary. A workload with no container fails the start closed, with no exec.
+   */
+  transport(w: Workload, spec: AgentRuntimeSpec, args: string[]): Transport {
     const docker = this.d.connection.docker();
     if (!docker) throw new Error(NO_DOCKER_CLIENT);
+    const { binOf, ...reads } = this.d.transport;
     return dockerTransport({
       docker,
       containers: this.d.containers,
       hosts: this.d.hosts,
-      ...this.d.transport,
-    })(spec, args);
+      ...reads,
+    })(
+      spec,
+      args,
+      w.containerId ? { containerId: w.containerId, bin: binOf(spec.harness.id) } : undefined,
+    );
   }
 
   /**
@@ -111,11 +125,18 @@ export class DockerIsolation implements RunnerIsolation {
    * the owner's container (bounded `stop({t: 5})`, never removed), which kills everything in it, background shells
    * included. While another process of the workspace runs, nothing is stopped (undefined); the stop runs in the owner's
    * chain and is skipped if a sibling acquired between the release and the stop (Q72). Without `agentId` the container
-   * is stopped in the owner's chain. A Docker error throws: the caller makes the agent `stop_failed`, keeping its slot.
+   * is stopped in the owner's chain. A listed one (`listedId`) is stopped by its id. A Docker error throws: the caller
+   * makes the agent `stop_failed`, keeping its slot.
    */
   async stop(owner: WorkloadRef, agentId?: string): Promise<StopResult> {
     const { hosts, containers } = this.d;
-    const stop = () => containers.stopIfRunning(owner.ownerId, owner.ownerRef);
+    const { listedId } = owner;
+    const stop = listedId
+      ? async () => {
+          await containers.stopListed(listedId);
+          return true;
+        }
+      : () => containers.stopIfRunning(owner.ownerId, owner.ownerRef);
     let stopped: boolean | undefined;
     if (agentId === undefined) stopped = await hosts.containerOp(owner.ownerId, stop);
     else {
@@ -127,13 +148,36 @@ export class DockerIsolation implements RunnerIsolation {
   }
 
   /**
-   * Spec §9.6: force-removes the owner's container (Docker kills it first), bounded like a stop, in the owner's chain.
-   * A missing container is fine.
+   * S7 §8 step 4 (termination): stops the owner's container when it runs (bounded `stop({t: 5})`, so its processes
+   * get their graceful stop), then removes it, each step bounded; `{ container: "removed" }` when there was one. This is
+   * today's termination path, kept as it was: a remove is never a force-remove unless asked. `force` (spec §9.6, the
+   * last resort after a failed stop) force-removes it (Docker kills it first), and counts as removed even when none was
+   * left. With `agentId` that process leaves the workspace's count, and the container is removed only once no other
+   * process runs in it, re-checked in the owner's chain when it runs (Q72); undefined when it was left for them. A
+   * listed one (`listedId`, boot's leftover of a terminated agent) is force-removed by its id.
    */
-  async remove(owner: WorkloadRef): Promise<void> {
-    await this.d.hosts.containerOp(owner.ownerId, () =>
-      this.d.containers.forceRemove(owner.ownerId, owner.ownerRef),
-    );
+  async remove(
+    owner: WorkloadRef,
+    o: { agentId?: string; force?: true } = {},
+  ): Promise<StopResult> {
+    const { hosts, containers } = this.d;
+    const { listedId } = owner;
+    const remove = async () => {
+      if (listedId) {
+        await containers.removeListed(listedId);
+        return true;
+      }
+      if (!o.force) return containers.remove(owner.ownerId, owner.ownerRef);
+      await containers.forceRemove(owner.ownerId, owner.ownerRef);
+      return true;
+    };
+    let removed: boolean | undefined;
+    if (o.agentId === undefined) removed = await hosts.containerOp(owner.ownerId, remove);
+    else {
+      if (hosts.release(owner.ownerId, o.agentId) > 0) return undefined;
+      removed = await hosts.containerStop(owner.ownerId, o.agentId, remove);
+    }
+    return removed ? { container: "removed" } : undefined;
   }
 
   /**
@@ -147,7 +191,15 @@ export class DockerIsolation implements RunnerIsolation {
         const ownerRef = await this.d.refOf(c.agentId);
         return ownerRef === undefined
           ? []
-          : [{ ownerId: c.agentId, ownerRef, running: c.running, complete: true as const }];
+          : [
+              {
+                ownerId: c.agentId,
+                ownerRef,
+                listedId: c.id,
+                running: c.running,
+                complete: true as const,
+              },
+            ];
       }),
     );
     return known.flat();

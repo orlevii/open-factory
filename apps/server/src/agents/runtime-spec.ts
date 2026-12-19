@@ -91,7 +91,7 @@ export function buildRuntimeSpec(i: {
   bin: string;
   /** The harness's launch options (its id and what only it takes). */
   harness: AgentRuntimeSpec["harness"];
-  config: Pick<AgentRunConfig, "runtime" | "model" | "effort">;
+  config: Pick<AgentRunConfig, "model" | "effort">;
   mounts: Mount[];
 }): AgentRuntimeSpec {
   return {
@@ -100,7 +100,6 @@ export function buildRuntimeSpec(i: {
     cwd: i.workdir,
     env: i.env,
     bin: i.bin,
-    runtime: i.config.runtime,
     ...(i.config.model ? { model: i.config.model } : {}),
     ...(i.config.effort ? { effort: i.config.effort } : {}),
     harness: i.harness,

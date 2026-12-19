@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
-import { createClaudeDriver, localTransport } from "@brownie/harness";
+import { createClaudeDriver } from "@brownie/harness";
 import { createFakeClaude, type FakeScenario } from "@brownie/harness/testing";
 import type { AnyEvent } from "@brownie/shared";
 import { eq } from "drizzle-orm";
@@ -15,14 +15,11 @@ import { createHarnessRegistry } from "../harnesses/registry.ts";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
+import { principalById } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
-import { thisMachineTestRunners } from "../runners/testing/this-machine.ts";
+import { thisMachineRealRunners } from "../runners/testing/this-machine.ts";
 import { ContainerManager, containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
-import {
-  dockerTransport,
-  HARNESS_WRAPPER,
-  harnessPidFile,
-} from "../runtime/docker/exec-transport.ts";
+import { HARNESS_WRAPPER, harnessPidFile } from "../runtime/docker/exec-transport.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import { createTestDb } from "../test/helpers.ts";
@@ -219,19 +216,18 @@ async function setup(
   });
   // One handle for the starts, the runtimes and the transport, as in buildApp.
   const hosts = new WorkspaceHosts();
-  const driver = createClaudeDriver({
-    transports: {
-      local: localTransport,
-      docker: dockerTransport({
-        docker,
-        containers,
-        commOf: () => "claude",
-        ownerOf: (id) => {
-          const o = owners.get(id);
-          return o ? { id: o, ref: ownerRefs.get(o) ?? "" } : undefined;
-        },
-        hosts,
-      }),
+  const driver = createClaudeDriver();
+  const runners = thisMachineRealRunners({
+    docker,
+    containers,
+    hosts,
+    store,
+    brownieHome: home,
+    refOf: async (id) => (await principalById(t.db, id))?.ref,
+    dockerBin: brownieConfig.harnessBins.claude.docker,
+    ownerOf: (id) => {
+      const o = owners.get(id);
+      return o ? { id: o, ref: ownerRefs.get(o) ?? "" } : undefined;
     },
   });
   const harnesses = createHarnessRegistry([
@@ -249,8 +245,7 @@ async function setup(
     workspace,
     resolver,
     lock,
-    runners: thisMachineTestRunners({ allowHostRunners: () => brownieConfig.allowHostRunners }),
-    containers,
+    runners,
     hosts,
     neighborhood: new Neighborhood(t.db),
   });
@@ -263,11 +258,9 @@ async function setup(
     harnesses,
     prepareStart,
     log: silentLog,
-    docker: {
-      containers,
-      resolver,
-      hosts,
-    },
+    runners,
+    hosts,
+    images: { containers, resolver },
   });
   const rt = await runtimes.byRef(await refOfHandle(t.db, handle), SYSTEM);
   if (!rt) throw new Error("no runtime");

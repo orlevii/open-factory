@@ -21,6 +21,7 @@ import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import { insertAgent } from "./testing/rows.ts";
 import {
+  hostRun,
   noForward,
   noopTokens,
   okSpec,
@@ -91,7 +92,7 @@ function world(
   const driver = new FakeDriver();
   const prepareStart: PrepareStart = async (a) => {
     const effective: Effective = { ...testEffective(), doc: startedDoc, library: startedLibrary };
-    return { ...okSpec(a), effective };
+    return { ...hostRun(a), ...okSpec(a), effective };
   };
   const bus = new EventBus();
   const frames: unknown[] = [];
@@ -374,7 +375,7 @@ test("a parent's credential change restarts its idle live session, which resumes
   await vi.waitFor(() => expect(w.driver.starts).toHaveLength(2));
   const own = (await rowOf(session)).sessionId;
   expect(own).toBeTruthy();
-  expect(w.driver.last.opts).toEqual({ resumeSessionId: own });
+  expect(w.driver.last.opts).toEqual({ transport: expect.any(Function), resumeSessionId: own });
   const notices = async (id: string) =>
     (
       await h.t.sql<{ body: string }[]>`

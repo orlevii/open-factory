@@ -1368,11 +1368,11 @@ test("Codex: take over with an open turn sends turn interrupt", async () => {
   const codex = createCodexAdapter({
     bins: { host: fake.bin, docker: fake.bin },
     stateDir,
-    dockerTransport: localTransport,
   });
   try {
     await h.makeRuntime({
       harnesses: createHarnessRegistry([codex]),
+      transport: localTransport,
       spec: (a) => ({
         ...okSpec(a),
         cwd,

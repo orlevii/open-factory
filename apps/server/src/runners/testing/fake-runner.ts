@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PassThrough } from "node:stream";
-import type { AgentRuntimeSpec } from "@brownie/harness";
+import type { AgentRuntimeSpec, Transport, TransportFactory } from "@brownie/harness";
 import { FakeTransport } from "@brownie/harness/testing";
 import type { HarnessId } from "@brownie/shared";
 import type { DockerClient } from "../../runtime/docker/client.ts";
@@ -8,6 +8,7 @@ import type {
   ConnectionState,
   IsolationCapabilities,
   ProbeResult,
+  ProcessTree,
   Runner,
   RunnerCheck,
   RunnerConnection,
@@ -96,8 +97,10 @@ export class FakeConnection implements RunnerConnection {
 export class FakeIsolation implements RunnerIsolation {
   readonly capabilities: IsolationCapabilities;
   readonly ensureCalls: WorkloadSpec[] = [];
-  readonly stopCalls: WorkloadRef[] = [];
-  readonly removeCalls: WorkloadRef[] = [];
+  /** Every `stop`, with the process that left (`agentId`) when one did. */
+  readonly stopCalls: (WorkloadRef & { agentId?: string })[] = [];
+  /** Every `remove`, with its options. */
+  readonly removeCalls: (WorkloadRef & { agentId?: string; force?: true })[] = [];
   readonly transports: {
     workload: Workload;
     spec: AgentRuntimeSpec;
@@ -111,17 +114,35 @@ export class FakeIsolation implements RunnerIsolation {
   checks: RunnerCheck[] = [];
   /** The next transport's options (exit on stdin EOF, a scripted peer); applied to each `transport` call. */
   transportOptions: ConstructorParameters<typeof FakeTransport>[0] = {};
+  /** When set, the harness runs through it instead of a FakeTransport (a real fake binary over `localTransport`). */
+  transportFactory: TransportFactory | undefined;
+  /** When set, `ensure` throws it (after recording the call). */
+  ensureError: Error | undefined;
+  /**
+   * When set, `stop` answers with it instead of the default (a Docker workload: stopped if it ran; a Host one: nothing
+   * journaled); a throw is a failed stop.
+   */
+  onStop: ((owner: WorkloadRef, agentId?: string) => Promise<StopResult>) | undefined;
+  /** When set, `remove` answers with it instead of the default (removed if there was one); a throw is a failed remove. */
+  onRemove:
+    | ((owner: WorkloadRef, o: { agentId?: string; force?: true }) => Promise<StopResult>)
+    | undefined;
+  /** The process tree `snapshot` answers (the isolation tracks processes only when set, as Host does). */
+  snapshot?: (harnessPid: number) => Promise<ProcessTree>;
 
   constructor(
     readonly kind: "host" | "docker",
     capabilities?: Partial<IsolationCapabilities>,
+    o: { snapshot?: (harnessPid: number) => Promise<ProcessTree> } = {},
   ) {
     this.capabilities = { ...CAPABILITIES[kind], ...capabilities };
+    if (o.snapshot) this.snapshot = o.snapshot;
   }
 
   async ensure(w: WorkloadSpec, signal: AbortSignal) {
     signal.throwIfAborted();
     this.ensureCalls.push(w);
+    if (this.ensureError) throw this.ensureError;
     const existing = this.workloads.get(w.ownerId);
     const workload: Workload = existing?.workload ?? {
       ownerId: w.ownerId,
@@ -134,26 +155,35 @@ export class FakeIsolation implements RunnerIsolation {
     this.workloads.set(w.ownerId, { workload, running: true });
     return workload;
   }
-  transport(workload: Workload, spec: AgentRuntimeSpec, args: string[]) {
+  transport(workload: Workload, spec: AgentRuntimeSpec, args: string[]): Transport {
+    if (this.transportFactory) return this.transportFactory(spec, args);
     const transport = new FakeTransport(this.transportOptions);
     this.transports.push({ workload, spec, args, transport });
     return transport;
   }
-  async stop(owner: WorkloadRef): Promise<StopResult> {
-    this.stopCalls.push(owner);
+  async stop(owner: WorkloadRef, agentId?: string): Promise<StopResult> {
+    this.stopCalls.push({ ...owner, ...(agentId !== undefined ? { agentId } : {}) });
+    if (this.onStop) return this.onStop(owner, agentId);
     const entry = this.workloads.get(owner.ownerId);
     if (!entry) return undefined;
+    const ran = entry.running;
     entry.running = false;
-    return this.kind === "docker" ? { container: "stopped" } : { killedProcesses: 0 };
+    return this.kind === "docker" && ran ? { container: "stopped" } : undefined;
   }
-  async remove(owner: WorkloadRef) {
-    this.removeCalls.push(owner);
-    this.workloads.delete(owner.ownerId);
+  async remove(
+    owner: WorkloadRef,
+    o: { agentId?: string; force?: true } = {},
+  ): Promise<StopResult> {
+    this.removeCalls.push({ ...owner, ...o });
+    if (this.onRemove) return this.onRemove(owner, o);
+    const had = this.workloads.delete(owner.ownerId);
+    return this.kind === "docker" && had ? { container: "removed" } : undefined;
   }
   async list(): Promise<WorkloadInfo[]> {
     return [...this.workloads.values()].map(({ workload, running }) => ({
       ownerId: workload.ownerId,
       ownerRef: workload.ownerRef,
+      listedId: workload.containerId ?? workload.ownerId,
       running,
       complete: true as const,
     }));
@@ -185,11 +215,13 @@ export function createFakeRunner(o: {
   id?: string;
   name?: string;
   connection?: ConstructorParameters<typeof FakeConnection>[0];
+  /** The process tree the isolation journals (it tracks processes, as Host does, only when given). */
+  snapshot?: (harnessPid: number) => Promise<ProcessTree>;
 }): FakeRunner {
   return new FakeRunner(
     o.id ?? randomUUID(),
     o.name ?? (o.isolation === "host" ? "This machine (Host)" : "This machine (Docker)"),
     new FakeConnection(o.connection),
-    new FakeIsolation(o.isolation, o.capabilities),
+    new FakeIsolation(o.isolation, o.capabilities, o.snapshot ? { snapshot: o.snapshot } : {}),
   );
 }

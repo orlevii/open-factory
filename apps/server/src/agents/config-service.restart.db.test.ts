@@ -17,6 +17,7 @@ import {
 import { ev, FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
 import {
+  hostRun,
   noForward,
   noopTokens,
   okSpec,
@@ -77,7 +78,7 @@ beforeAll(async () => {
     prepareStart: async (a) => {
       const effective = await agents.currentEffective(a.id);
       if (!effective) throw new Error(`no effective config for ${a.handle}`);
-      return { ...okSpec(a), credentialId, effective };
+      return { ...hostRun(a), ...okSpec(a), credentialId, effective };
     },
     tokens: noopTokens,
     log: silentLog,

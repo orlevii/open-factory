@@ -1,6 +1,10 @@
+import type { TransportFactory } from "@brownie/harness";
 import type { ServerMessage, SessionEvent } from "@brownie/shared";
 import { vi } from "vitest";
 import type { Forward } from "../../messaging/forwarder.ts";
+import { RunnerRegistry } from "../../runners/registry.ts";
+import { createFakeRunner, FakeIsolation } from "../../runners/testing/fake-runner.ts";
+import type { ProcessTree, Runner, WorkloadSpec } from "../../runners/types.ts";
 import type { SlotPort } from "../../supervisor/slots.ts";
 import { createTestDb } from "../../test/helpers.ts";
 import { principalSql } from "../../test/principals.ts";
@@ -88,6 +92,24 @@ export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective =
   capabilities: ownCapabilities(),
 });
 
+/** What a test's `prepareStart` returns: the harness adds the runner (its own) and the workload unless given. */
+export type TestSpec = Omit<PreparedSpec, "runner" | "workload"> &
+  Partial<Pick<PreparedSpec, "runner" | "workload">>;
+
+/** The workload a fake start asks its runner for: the agent's own, Docker inside off, and no image unless given. */
+export const testWorkload = (
+  a: { id: string; ref?: string },
+  over: Partial<WorkloadSpec> = {},
+): WorkloadSpec => ({
+  ownerId: a.id,
+  ownerRef: a.ref ?? a.id,
+  agentId: a.id,
+  dockerInside: "off",
+  env: {},
+  driveToken: "",
+  ...over,
+});
+
 /**
  * A local spec on the credential `cred-<id>` (the one `insertAgent` creates) the fake resolves for every start;
  * `config` goes into the effective config it started with (`started`).
@@ -95,7 +117,7 @@ export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective =
 export const okSpec = (
   a: { id: string; handle: string },
   config: Partial<AgentRunConfig> = {},
-): PreparedSpec => ({
+): TestSpec => ({
   credentialId: `cred-${a.id}`,
   credentialGeneration: 0,
   agentId: a.id,
@@ -103,10 +125,28 @@ export const okSpec = (
   cwd: "/w",
   env: { TOKEN_SEEN: "yes" },
   bin: "claude",
-  runtime: "local",
   harness: { id: "claude", permissionMode: "auto" },
   mounts: [],
   effective: testEffective(config),
+});
+
+/** The runner and workload of a start built outside the harness: a fresh fake This machine (Host). */
+export const hostRun = (a: {
+  id: string;
+  ref?: string;
+}): Pick<PreparedSpec, "runner" | "workload"> => ({
+  runner: createFakeRunner({ isolation: "host" }),
+  workload: testWorkload(a),
+});
+
+/** A Docker start on `image`: the effective config says Docker, and the workload carries the image (`nextImage`). */
+export const dockerSpec = (
+  a: { id: string; handle: string },
+  image: string,
+): TestSpec & Pick<PreparedSpec, "workload"> => ({
+  ...okSpec(a),
+  effective: testEffective({ runtime: "docker", runner: "this-machine-docker", image }),
+  workload: testWorkload(a, { image }),
 });
 
 /**
@@ -149,6 +189,8 @@ export class RuntimeHarness {
   tokenCalls: ["mint" | "revoke", string, number][] = [];
   /** The `agentToken` the last `prepareStart` received. */
   lastAgentToken: string | undefined;
+  /** The runner the current runtime's starts run on (a fake by default: it records ensure, stop and remove). */
+  runner!: Runner;
   /** Everything the runtimes forwarded (S6 §9.1), in order. Not reset by `makeRuntime`. */
   forwarded: Forward[] = [];
   /** When set, `forward` rejects with it (a failed insert). Reset by `makeRuntime`. */
@@ -183,14 +225,25 @@ export class RuntimeHarness {
       slots?: SlotPort;
       /** Pins the warm window in the started config (the default spec's); omitted (the team default) by default. */
       warmWindowMinutes?: number;
-      cleanup?: RuntimeDeps["cleanup"];
-      journal?: RuntimeDeps["journal"];
+      /**
+       * The runner every start runs on (default: a fake This machine (Host) that tracks no processes). Pair a Docker one
+       * with `spec` returning a Docker spec (`dockerSpec`). The options below that shape the isolation apply to a fake.
+       */
+      runner?: Runner;
+      /** The runners the runtime knows besides `runner` (a cleanup with nothing recorded goes through all of them). */
+      otherRunners?: Runner[];
+      /** The runner isolation's `stop` (the cleanup of what a process left); a throw is a failed stop. */
+      cleanup?: FakeIsolation["onStop"];
+      /** The runner isolation's `remove` (termination); a throw is a failed remove. */
+      remove?: FakeIsolation["onRemove"];
+      /** The runner's transport (default: a FakeTransport per start; `localTransport` runs a real fake binary). */
+      transport?: TransportFactory;
+      /** The process tree the runner journals: the runner tracks processes (as Host does) only with it. */
+      journal?: { snapshot: (harnessPid: number) => Promise<ProcessTree> };
       /** The team default warm window, read live (the runtime's 70 when absent). */
       defaultWarmWindowMinutes?: () => number;
-      /** The Docker launcher; pair it with `spec` returning a Docker spec. */
-      docker?: RuntimeDeps["docker"];
-      /** What `prepareStart` returns (default: `okSpec`, a local spec). */
-      spec?: (a: { id: string; handle: string }) => PreparedSpec;
+      /** What `prepareStart` returns (default: `okSpec`, a local spec); the runner and workload are added if absent. */
+      spec?: (a: { id: string; handle: string }) => TestSpec;
       /** Runs after the agent row exists and before `init()` (rows a boot would find pending). */
       seed?: (agentId: string) => Promise<void>;
       /** The interrupt hold's fallback (200ms by default). */
@@ -232,6 +285,17 @@ export class RuntimeHarness {
       ...(opts.status ? { status: opts.status } : {}),
     });
     this.driver = new FakeDriver();
+    const runner = opts.runner ?? createFakeRunner({ isolation: "host" });
+    if (runner.isolation instanceof FakeIsolation) {
+      if (opts.cleanup) runner.isolation.onStop = opts.cleanup;
+      if (opts.remove) runner.isolation.onRemove = opts.remove;
+      if (opts.journal) runner.isolation.snapshot = opts.journal.snapshot;
+      if (opts.transport) runner.isolation.transportFactory = opts.transport;
+    }
+    this.runner = runner;
+    const runners = RunnerRegistry.fixed(
+      [runner, ...(opts.otherRunners ?? [])].map((r) => ({ runner: r })),
+    );
     this.bus = new EventBus();
     const frames: ServerMessage[] = [];
     this.frames = frames;
@@ -265,11 +329,15 @@ export class RuntimeHarness {
         this.lastAgentToken = extra.agentToken;
         if (this.prepareGate) await this.prepareGate;
         if (this.startError) throw this.startError;
-        if (opts.spec) return opts.spec(a);
-        return okSpec(
-          a,
-          opts.warmWindowMinutes !== undefined ? { warmWindowMinutes: opts.warmWindowMinutes } : {},
-        );
+        const spec = opts.spec
+          ? opts.spec(a)
+          : okSpec(
+              a,
+              opts.warmWindowMinutes !== undefined
+                ? { warmWindowMinutes: opts.warmWindowMinutes }
+                : {},
+            );
+        return { runner, workload: testWorkload(a), ...spec };
       },
       log: opts.log ?? silentLog,
       forward: async (f) => {
@@ -291,9 +359,7 @@ export class RuntimeHarness {
           } as unknown as SessionEvent,
         })),
       slots: opts.slots ?? new RecordingSlots(),
-      ...(opts.cleanup ? { cleanup: opts.cleanup } : {}),
-      ...(opts.journal ? { journal: opts.journal } : {}),
-      ...(opts.docker ? { docker: opts.docker } : {}),
+      runners,
       ...(opts.handoffs ? { handoffs: opts.handoffs } : {}),
       ...(opts.browser ? { browser: opts.browser } : {}),
       ...(opts.defaultWarmWindowMinutes

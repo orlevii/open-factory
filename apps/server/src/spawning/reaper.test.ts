@@ -74,6 +74,7 @@ async function setup() {
     terminator: app.app.terminator,
     agents: app.app.agents,
     workspace: app.app.workspace,
+    runners: app.app.runners,
     log,
     now: () => now,
   });

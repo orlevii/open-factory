@@ -1372,6 +1372,21 @@ test("Create before the installed harnesses are known says it is still checking,
   expect(posts(api)).toHaveLength(0);
 });
 
+test("Create before the runner list is known says it is still checking, and sends nothing", async () => {
+  const { api, dialog } = await open({
+    extra: {
+      "GET /api/runners": () => json({ error: { code: "internal", message: "down" } }, 500),
+      ...createdRoutes(),
+    },
+  });
+  await userEvent.type(displayName(), "dev");
+  await userEvent.click(create());
+  expect(
+    await within(dialog).findByText("Still checking the runners. Try again in a moment."),
+  ).toBeInTheDocument();
+  expect(posts(api)).toHaveLength(0);
+});
+
 test("Harness cards say each harness's credential state; the last used harness is preselected", async () => {
   localStorage.setItem("bwn-last-harness", "codex");
   await open(bothWorld({ credentials: [credential("a"), credential("b")] }));

@@ -20,6 +20,7 @@ import {
   type Choices,
   type CreateDraft,
   choicesOf,
+  dropUnusableRunner,
   edit,
   effectiveHandle,
   isFromProfile,
@@ -534,6 +535,11 @@ export function useCreateAgentState({
             ? "Pick a harness."
             : "Still checking the installed harnesses. Try again in a moment.",
       );
+      return "nothing";
+    }
+    // The runner list decides what is sent (the runner, the risk acknowledgement): not before it is in.
+    if (!runners) {
+      o.fail("Still checking the runners. Try again in a moment.");
       return "nothing";
     }
     if (!usable.some((o) => o.id === harnessId)) {

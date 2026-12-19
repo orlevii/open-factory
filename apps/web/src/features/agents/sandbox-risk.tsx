@@ -78,11 +78,25 @@ export function SandboxRiskBlock({
  * §17.1a): plain Geist, a warning icon (accessible name "Warning") and words, never colour alone and not crimson: it
  * is a standing fact, not an error.
  */
-export function FullAccessBadge({ inline }: { inline?: boolean } = {}) {
+export function FullAccessBadge({
+  inline,
+  named,
+}: {
+  inline?: boolean;
+  /** The runner's name is already beside the badge: "⚠ full access". */
+  named?: boolean;
+} = {}) {
   const icon = (
     <TriangleAlert role="img" aria-label="Warning" className="size-3.5 shrink-0 text-warning" />
   );
   // In a subtitle that already names the harness, the runner reads first: "Codex · Host ⚠ full access".
+  if (named)
+    return (
+      <span className="inline-flex items-center gap-1 text-[0.8125rem]">
+        {icon}
+        full access
+      </span>
+    );
   if (inline)
     return <span className="inline-flex items-center gap-1">Host {icon} full access</span>;
   return (

@@ -1027,7 +1027,7 @@ test("on a Host runner, Start with the box unticked shows 'Tick this to continue
   expect(
     screen.getByText(
       (_, el) =>
-        el?.tagName === "P" && el.textContent === "Runner · This machine (Host) Host · full access",
+        el?.tagName === "P" && el.textContent === "Runner · This machine (Host) full access",
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole("img", { name: "Warning" })).toBeInTheDocument();

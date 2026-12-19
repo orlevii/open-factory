@@ -430,7 +430,7 @@ export function StepMeetBody({
         {host ? (
           <div className="grid gap-1.5">
             <ReadOnlyLine label={RUNNER_COPY.label}>
-              {options.runner.label} <FullAccessBadge />
+              {options.runner.label} <FullAccessBadge named />
             </ReadOnlyLine>
             <div className="grid min-w-0 gap-2 border-l border-border pl-3">
               <p

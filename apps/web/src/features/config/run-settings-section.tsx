@@ -34,7 +34,6 @@ import {
 import { runnersQueryOptions } from "@/features/runners/api";
 import { RUNNER_COPY } from "@/features/runners/messages";
 import { RunnerField, runnerItemLabel, runnerOptions } from "@/features/runners/runner-field";
-import { agentDetailQueryOptions } from "@/features/session/api";
 import {
   credentialsQueryOptions,
   harnessesQueryOptions,
@@ -617,10 +616,7 @@ function RunnerRow({
   const [open, setOpen] = useState(false);
   const { identity } = useConfigScope();
   const note = useFieldNote("runner");
-  const ref = identity?.agentRef;
-  const spawned =
-    useQuery({ ...agentDetailQueryOptions(ref ?? ""), enabled: ref !== undefined }).data?.agent
-      .kind === "ephemeral";
+  const spawned = identity?.spawned === true;
   const text = runner
     ? runnerItemLabel(runner)
     : name !== undefined

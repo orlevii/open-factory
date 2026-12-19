@@ -337,6 +337,7 @@ function AgentConfigEditor({
   const identity = useMemo(
     (): IdentityDraft => ({
       ...draftIdentity,
+      spawned,
       busy: undoPending,
       set: (k, v) => {
         if (undoPending) return;
@@ -346,7 +347,7 @@ function AgentConfigEditor({
         draftIdentity.set(k, v);
       },
     }),
-    [draftIdentity, setOutcome, undoPending],
+    [draftIdentity, setOutcome, undoPending, spawned],
   );
   const formActions = useMemo(
     (): AgentConfigDraft["actions"] => ({

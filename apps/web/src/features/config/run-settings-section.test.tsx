@@ -276,6 +276,22 @@ test("a read-only config (a spawned agent) shows the runner and no Change", asyn
   expect(within(runnerRow()).queryByRole("button")).toBeNull();
 });
 
+test("a spawned agent's runner line says it runs on its spawner's, from the first render", async () => {
+  renderInRouter(
+    <ScopeHarness
+      yaml={{ runner: "this-machine-docker" }}
+      effective={EFFECTIVE}
+      readOnly
+      identity={{ ...identity, spawned: true }}
+    >
+      <RunSettingsSection harness="claude" />
+    </ScopeHarness>,
+  );
+  expect(
+    await within(await waitFor(runnerRow)).findByText("Runs on its spawner's runner."),
+  ).toBeInTheDocument();
+});
+
 test("an unparseable agent.yaml (a hand edit) shows the warm window with no Override, and never throws", async () => {
   show({ files: { "agent.yaml": "model: [\n" }, effective: null });
   await screen.findByRole("heading", { level: 2, name: "Run settings" });

@@ -67,7 +67,6 @@ function setup(fakeEnv: Record<string, string> = {}) {
   const config = {
     harness: "claude",
     runner: "this-machine-host",
-    runtime: "local",
     permissionMode: "auto",
     projects: ["app"],
     maySpawn: [],
@@ -130,6 +129,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
     reports: [],
     humans: [],
     mcpUrl: "http://127.0.0.1:3001/mcp",
+    fromImage: false,
     kind: "persistent" as const,
     spawner: null,
     spawning: false,
@@ -144,8 +144,9 @@ const asDocker = (prep: ReturnType<typeof setup>["prep"]) => ({
   ...prep,
   effective: {
     ...prep.effective,
-    config: { ...prep.effective.config, runtime: "docker" as const },
+    config: { ...prep.effective.config, runner: "this-machine-docker" },
   },
+  fromImage: true,
 });
 
 test("seedWorkspace then prepare: the full layout", async () => {
@@ -452,9 +453,10 @@ function withKit(gh: "bundled" | "library-wins") {
     ...t.prep,
     effective: {
       ...t.prep.effective,
-      config: { ...t.prep.effective.config, kits: ["github"], runtime: "docker" as const },
+      config: { ...t.prep.effective.config, kits: ["github"], runner: "this-machine-docker" },
       capabilities,
     },
+    fromImage: true,
   };
   return { ...t, prep, kitSkill };
 }

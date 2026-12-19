@@ -109,6 +109,8 @@ export class FakeIsolation implements RunnerIsolation {
   }[] = [];
   /** The live workloads by owner id: `ensure` adds, `remove` deletes, `stop` marks stopped. */
   readonly workloads = new Map<string, { workload: Workload; running: boolean }>();
+  /** What `baseEnv` answers (a copy each time); none by default. */
+  base: Record<string, string> = {};
   /** What `probeHarness` answers; a version by default. */
   probe: ProbeResult = { ok: true, version: "0.0.0-fake" };
   checks: RunnerCheck[] = [];
@@ -187,6 +189,9 @@ export class FakeIsolation implements RunnerIsolation {
       running,
       complete: true as const,
     }));
+  }
+  baseEnv() {
+    return { ...this.base };
   }
   async probeHarness(_h: HarnessId, _image?: string) {
     return this.probe;

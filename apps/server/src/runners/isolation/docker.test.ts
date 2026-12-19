@@ -48,6 +48,10 @@ beforeEach(() => {
 
 const running = () => docker.containers.get(containerName(OWNER.ownerRef))?.running;
 
+test("a Docker base env is empty: the image supplies PATH and HOME, and nothing of the server's reaches it", () => {
+  expect(isolation.baseEnv()).toEqual({});
+});
+
 test("a Docker stop leaves the container while another process of the workspace runs", async () => {
   hosts.acquire(OWNER.ownerId, OWNER.ownerId);
   hosts.acquire(OWNER.ownerId, SESSION);

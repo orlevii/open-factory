@@ -205,6 +205,11 @@ export class DockerIsolation implements RunnerIsolation {
     return known.flat();
   }
 
+  /** None: the image supplies its own PATH and HOME, where the bundle's `bwn` is already first. */
+  baseEnv(): Record<string, string> {
+    return {};
+  }
+
   /** The per-runner harness probe is spec §12.3's (PR5): not answered here yet. */
   async probeHarness(_h: HarnessId, _image?: string): Promise<ProbeResult> {
     return { ok: false, reason: "The harness isn't probed on this runner yet." };

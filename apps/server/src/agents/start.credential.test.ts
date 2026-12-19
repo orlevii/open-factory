@@ -21,7 +21,7 @@ import type { Workspace } from "../workspace/workspace.ts";
 import { ConfigResolver } from "./config-resolver.ts";
 import type { AgentConfigStore } from "./config-store.ts";
 import { AgentStartError } from "./errors.ts";
-import { createPrepareStart, type StartPreparer } from "./start.ts";
+import { createPrepareStart, type PrepareStart } from "./start.ts";
 import { testConfigStore } from "./testing/config-agents.ts";
 import { FakeDriver } from "./testing/fake-driver.ts";
 import { testHarnesses } from "./testing/harnesses.ts";
@@ -30,7 +30,7 @@ const KEY = "k".repeat(40);
 const vault = new Vault(KEY);
 let t: Awaited<ReturnType<typeof createTestDb>>;
 let configs: AgentConfigStore;
-let prepareStart: StartPreparer;
+let prepareStart: PrepareStart;
 let seq = 0;
 
 beforeAll(async () => {
@@ -119,10 +119,13 @@ beforeEach(async () => {
     BROWNIE_ALLOW_HOST_RUNNERS: "true",
     LOG_LEVEL: "silent",
   });
-  const prepare = createPrepareStart({
+  const runners = thisMachineTestRunners({ allowHostRunners: () => config.allowHostRunners });
+  // The Host runner's base env (the server's allowlisted names, as `HostIsolation.baseEnv` gives them).
+  runners.fakes.host.isolation.base = { PATH: "/usr/bin", HOME: "/home/u" };
+  prepareStart = createPrepareStart({
     db: t.db,
     config,
-    runners: thisMachineTestRunners({ allowHostRunners: () => config.allowHostRunners }),
+    runners,
     harnesses: registry,
     vault,
     workspace: stubWorkspace,
@@ -135,9 +138,7 @@ beforeEach(async () => {
     }),
     lock,
     neighborhood: new Neighborhood(t.db),
-    serverEnv: { PATH: "/usr/bin", HOME: "/home/u" },
   });
-  prepareStart = (a, extra) => prepare(a, { ...extra, loaded: () => undefined });
 });
 
 async function seedAgent(

@@ -136,6 +136,12 @@ export interface RunnerIsolation {
   list(): Promise<WorkloadInfo[]>;
   /** The harness binary's version on this runner. */
   probeHarness(h: HarnessId, image?: string): Promise<ProbeResult>;
+  /**
+   * The env a harness process starts from, before what Brownie sets for the agent (`buildAgentEnv` keeps only the
+   * allowlisted names): Host, the server's own allowlisted names with the `bwn` folder first on PATH; Docker, none
+   * (the image supplies its own).
+   */
+  baseEnv(): Record<string, string>;
   /** The built-in browser for an agent of this runner; present iff capabilities.browser. */
   readonly browser?: RunnerBrowser;
   /** The add/check list for the runner page. */

@@ -74,7 +74,6 @@ beforeEach(async () => {
   const config = {
     harness: "claude",
     runner: "this-machine-host",
-    runtime: "local",
     permissionMode: "auto",
     projects: ["app"],
     maySpawn: [],
@@ -115,6 +114,7 @@ beforeEach(async () => {
     reports: [],
     humans: [],
     mcpUrl: "http://127.0.0.1:3001/mcp",
+    fromImage: false,
     kind: "persistent" as const,
     spawner: null,
     spawning: false,
@@ -206,7 +206,11 @@ test("create's rollback never follows a link inside the workdir", async () => {
 const asDocker = () => {
   prep = {
     ...prep,
-    effective: { ...prep.effective, config: { ...prep.effective.config, runtime: "docker" } },
+    effective: {
+      ...prep.effective,
+      config: { ...prep.effective.config, runner: "this-machine-docker" },
+    },
+    fromImage: true,
   };
 };
 

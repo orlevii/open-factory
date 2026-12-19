@@ -72,7 +72,9 @@ const library = new LibraryIndex({
   brownieHome: config.brownieHome,
   profiles: () => profiles,
 });
-const policy = new PolicyInputs({ db });
+// This machine's two runners, ready (the start reads the agent's runner and its status).
+const runners = thisMachineTestRunners();
+const policy = new PolicyInputs({ runners });
 const kits = new KitIndex({
   db,
   brownieHome: config.brownieHome,
@@ -86,6 +88,7 @@ const profiles: ProfileIndex = new ProfileIndex({
   config,
   library,
   policy,
+  runners,
   configs,
   kits,
 });
@@ -126,8 +129,7 @@ const prepareStart = createPrepareStart({
   harnesses,
   vault,
   workspace,
-  // This machine's two runners, ready (the start reads the agent's runner and its status).
-  runners: thisMachineTestRunners(),
+  runners,
   resolver: new ConfigResolver({
     configs,
     library,
@@ -163,7 +165,7 @@ const make = () =>
     bus,
     harnesses,
     // A lone agent: no spawner, so no running config to read (I2 §6.2).
-    prepareStart: (a, extra) => prepareStart(a, { ...extra, loaded: () => undefined }),
+    prepareStart,
     tokens: new AgentTokens(),
     log,
     slots: new RecordingSlots(),

@@ -4,6 +4,7 @@ import { insertAgent } from "../../agents/testing/rows.ts";
 import { ProcessJournal } from "../../runtime/local/journal.ts";
 import { createTestDb } from "../../test/helpers.ts";
 import { principalSql } from "../../test/principals.ts";
+import { hostBinDir } from "../../workspace/paths.ts";
 import { FakeConnection } from "../testing/fake-runner.ts";
 import { HostIsolation } from "./host.ts";
 
@@ -87,4 +88,36 @@ test("a Host stop names the database when the journal can't be read, and signals
     "Reading the runtime journal from the database failed; nothing was reaped",
   );
   expect(kills).toEqual([]);
+});
+
+test("a Host base env is the server's allowlisted names only, with the bwn folder first on PATH", () => {
+  const host = new HostIsolation({
+    connection: new FakeConnection(),
+    store,
+    brownieHome: "/bh",
+    serverEnv: {
+      PATH: "/usr/bin",
+      HOME: "/home/u",
+      LANG: "en_US.UTF-8",
+      DATABASE_URL: "postgres://server-only",
+      BROWNIE_SECRET_KEY: "s".repeat(40),
+      SSH_AUTH_SOCK: "/tmp/ssh",
+      ANTHROPIC_API_KEY: "server-own",
+      CLAUDE_CODE_OAUTH_TOKEN: "server-own",
+      RANDOM_NEW_VAR: "x",
+    },
+  });
+  expect(host.baseEnv()).toEqual({
+    PATH: `${hostBinDir("/bh")}:/usr/bin`,
+    HOME: "/home/u",
+    LANG: "en_US.UTF-8",
+  });
+  // With no PATH of the server's own, PATH is the bwn folder alone.
+  const bare = new HostIsolation({
+    connection: new FakeConnection(),
+    store,
+    brownieHome: "/bh",
+    serverEnv: {},
+  });
+  expect(bare.baseEnv()).toEqual({ PATH: hostBinDir("/bh") });
 });

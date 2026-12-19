@@ -228,7 +228,6 @@ async function setup(o: {
     neighborhood: new Neighborhood(t.db),
     dockerSetting: async (r) => (await configs.dockerOf(r)).enabled,
     sysbox: (s) => sysboxSupport({ docker }, s),
-    serverEnv: {},
   });
   const bus = o.bus ?? new EventBus();
   const load = async () => {

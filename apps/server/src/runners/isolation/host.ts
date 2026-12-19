@@ -3,11 +3,12 @@ import os from "node:os";
 import type { AgentRuntimeSpec, Transport } from "@brownie/harness";
 import type { HarnessId } from "@brownie/shared";
 import type { EventStore } from "../../agents/event-store.ts";
+import { ENV_ALLOWLIST } from "../../agents/runtime-spec.ts";
 import { workspaceOwner } from "../../agents/workspace-owner.ts";
 import type { AgentRecord } from "../../principals/principal-store.ts";
 import { SYSTEM } from "../../principals/viewer.ts";
 import { ProcessJournal } from "../../runtime/local/journal.ts";
-import { agentWorkdir } from "../../workspace/paths.ts";
+import { agentWorkdir, hostBinDir } from "../../workspace/paths.ts";
 import type {
   IsolationCapabilities,
   ProbeResult,
@@ -50,6 +51,8 @@ export class HostIsolation implements RunnerIsolation {
       brownieHome: string;
       /** The snapshots and the verified reap; by default a `ProcessJournal` whose `ps` runs over `connection`. */
       journal?: Pick<ProcessJournal, "reap" | "snapshot">;
+      /** The server's env, whose allowlisted names start every harness process (`baseEnv`); default `process.env`. */
+      serverEnv?: NodeJS.ProcessEnv;
       /**
        * Whether the harness processes are snapshotted into the journal (default true). Off with a test's fake driver:
        * a fake process's pid isn't ours, and must never be journaled or signalled.
@@ -68,6 +71,19 @@ export class HostIsolation implements RunnerIsolation {
     const cwd = agentWorkdir(this.d.brownieHome, w.ownerRef);
     await mkdir(cwd, { recursive: true });
     return { ownerId: w.ownerId, ownerRef: w.ownerRef, cwd, driveRoot: cwd, home: os.homedir() };
+  }
+
+  /** The server's allowlisted names, with the folder holding the host `bwn` link first on PATH. */
+  baseEnv(): Record<string, string> {
+    const serverEnv = this.d.serverEnv ?? process.env;
+    const env: Record<string, string> = {};
+    for (const k of ENV_ALLOWLIST) {
+      const v = serverEnv[k];
+      if (v) env[k] = v;
+    }
+    const bin = hostBinDir(this.d.brownieHome);
+    env.PATH = env.PATH ? `${bin}:${env.PATH}` : bin;
+    return env;
   }
 
   /** The harness spawned on the Connection (today's `localTransport`): detached, with exactly the spec's env. */

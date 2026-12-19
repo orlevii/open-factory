@@ -160,3 +160,34 @@ test("a listed container is stopped, or force-removed, by its own id whatever it
   expect(docker.containers.has("odd-name")).toBe(false);
   expect(docker.containers.has(containerName(OWNER.ownerRef))).toBe(true);
 });
+
+test("a workload stop (a reconcile's, no process leaving) leaves a container a process of the workspace runs in", async () => {
+  const listed = (await isolation.list()).find((w) => w.listedId === "c-owner");
+  if (!listed) throw new Error("not listed");
+  // The owner is hibernated, but a session of its workspace is starting in its container.
+  hosts.acquire(OWNER.ownerId, SESSION);
+  expect(await isolation.stop(listed)).toBeUndefined();
+  expect(running()).toBe(true);
+  expect(docker.ops()).not.toContain("stop");
+  // Re-checked when it runs in the owner's chain: a process that joins while the stop waits keeps it too.
+  hosts.release(OWNER.ownerId, SESSION);
+  let openEarlier!: () => void;
+  const earlier = hosts.containerOp(
+    OWNER.ownerId,
+    () =>
+      new Promise<void>((r) => {
+        openEarlier = r;
+      }),
+  );
+  const stopping = isolation.stop(listed);
+  hosts.acquire(OWNER.ownerId, SESSION);
+  await new Promise((r) => setImmediate(r));
+  openEarlier();
+  await earlier;
+  expect(await stopping).toBeUndefined();
+  expect(running()).toBe(true);
+  // With nothing live, it stops.
+  hosts.release(OWNER.ownerId, SESSION);
+  expect(await isolation.stop(listed)).toEqual({ container: "stopped" });
+  expect(running()).toBe(false);
+});

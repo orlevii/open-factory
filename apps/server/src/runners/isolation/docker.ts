@@ -124,9 +124,10 @@ export class DockerIsolation implements RunnerIsolation {
    * Spec §9.2 step 1, §9.6, §11.3: with `agentId`, that process leaves its workspace's count, and the last one out stops
    * the owner's container (bounded `stop({t: 5})`, never removed), which kills everything in it, background shells
    * included. While another process of the workspace runs, nothing is stopped (undefined); the stop runs in the owner's
-   * chain and is skipped if a sibling acquired between the release and the stop (Q72). Without `agentId` the container
-   * is stopped in the owner's chain. A listed one (`listedId`) is stopped by its id. A Docker error throws: the caller
-   * makes the agent `stop_failed`, keeping its slot.
+   * chain and is skipped if a sibling acquired between the release and the stop (Q72). Without `agentId` (a
+   * reconcile's stop, no process leaving) the container is stopped in the owner's chain only if no process of the
+   * workspace is live when it runs (a hibernated owner's session may run in it). A listed one (`listedId`) is stopped
+   * by its id. A Docker error throws: the caller makes the agent `stop_failed`, keeping its slot.
    */
   async stop(owner: WorkloadRef, agentId?: string): Promise<StopResult> {
     const { hosts, containers } = this.d;
@@ -138,7 +139,10 @@ export class DockerIsolation implements RunnerIsolation {
         }
       : () => containers.stopIfRunning(owner.ownerId, owner.ownerRef);
     let stopped: boolean | undefined;
-    if (agentId === undefined) stopped = await hosts.containerOp(owner.ownerId, stop);
+    if (agentId === undefined)
+      stopped = await hosts.containerOp(owner.ownerId, async () =>
+        hosts.live(owner.ownerId).size > 0 ? false : stop(),
+      );
     else {
       if (hosts.release(owner.ownerId, agentId) > 0) return undefined;
       // Outside the workspace lock: the stop re-checks the count when it runs, so a sibling's start in between keeps it.

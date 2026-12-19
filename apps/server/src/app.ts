@@ -1263,7 +1263,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       db: deps.db,
       serverId: () => settings.serverId(),
       store,
+      // The owner's own process, or any process of its workspace (a hibernated owner's session runs in its workload).
       live: (id) => {
+        if (hosts.live(id).size > 0) return true;
         const status = runtimes.byId(id)?.statusFrame().status;
         return status !== undefined && status !== "hibernated" && status !== "errored";
       },

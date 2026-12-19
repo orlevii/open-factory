@@ -36,9 +36,10 @@ export interface DockerClient {
   stop(id: string, t: number): Promise<void>;
   /** `force` kills a running container first (the last resort of spec §9.6). */
   remove(id: string, opts?: { force?: boolean }): Promise<void>;
+  /** A short exec, collected. `stdin` is written to the exec's stdin, which is then closed (a token into a sidecar). */
   execRun(
     id: string,
-    o: { cmd: string[]; user: string; env?: string[] },
+    o: { cmd: string[]; user: string; env?: string[]; stdin?: string },
   ): Promise<{ code: number; stdout: string }>;
   execStream(
     id: string,
@@ -59,6 +60,28 @@ export interface DockerClient {
   hostPort(containerId: string, containerPort: "9410/tcp"): Promise<number | undefined>;
   /** Whether the daemon is rootless (`SecurityOptions` contains `name=rootless`), and the runtimes it lists (`Runtimes`). */
   info(): Promise<{ rootless: boolean; runtimes: string[] }>;
+  /**
+   * A container's main pid (as the daemon reports it) and its user namespace maps (`uid_map`, `gid_map`), read with a
+   * root exec inside it: the maps of its pid 1 as its own namespace shows them, which is relative to the host's ids.
+   * The identity map (`0 0 4294967295`) for a container with no user namespace of its own.
+   */
+  inspectContainer(id: string): Promise<{ uidMap: string; gidMap: string; pid: number }>;
+  /** Creates a volume with these labels; an existing volume of that name is left as it is. */
+  volumeCreate(name: string, labels: Record<string, string>): Promise<void>;
+  /** Removes a volume; a missing one is fine. */
+  volumeRemove(name: string): Promise<void>;
+  /** The volume's labels, or undefined when there is none of that name. */
+  volumeInspect(
+    name: string,
+  ): Promise<{ name: string; labels: Record<string, string> } | undefined>;
+  /** Every volume carrying the label (any value). */
+  listVolumesByLabel(label: string): Promise<{ name: string; labels: Record<string, string> }[]>;
+  /** Each volume's size in bytes, from the daemon's disk usage (`GET /system/df?type=volume`). */
+  volumeSizes(): Promise<Map<string, number>>;
+  /** Creates a bridge network with these labels; an existing one of that name is left as it is. */
+  networkCreate(name: string, opts: { labels: Record<string, string> }): Promise<void>;
+  /** Removes a network; a missing one is fine. */
+  networkRemove(name: string): Promise<void>;
   /** Waits for the container to exit, or gives up after `timeoutMs`. */
   wait(containerId: string, timeoutMs: number): Promise<"exited" | "timeout">;
   /**
@@ -193,14 +216,17 @@ export function dockerodeClient(docker: Docker = new Docker()): DockerClient {
     },
 
     async execRun(id, o) {
+      const withStdin = o.stdin !== undefined;
       const exec = await docker.getContainer(id).exec({
         Cmd: o.cmd,
         User: o.user,
         Env: o.env,
+        AttachStdin: withStdin,
         AttachStdout: true,
         AttachStderr: true,
       });
-      const stream = await exec.start({ hijack: true, stdin: false });
+      const stream = await exec.start({ hijack: true, stdin: withStdin });
+      if (withStdin) stream.end(o.stdin);
       const chunks: Buffer[] = [];
       const stdout = new PassThrough();
       const stderr = new PassThrough();
@@ -326,6 +352,97 @@ export function dockerodeClient(docker: Docker = new Docker()): DockerClient {
         await container.remove({ force: true }).catch((err: unknown) => {
           if (statusOf(err) !== 404) o?.onRemoveError?.(err); // 404: already gone
         });
+      }
+    },
+
+    async inspectContainer(id) {
+      const info = await docker.getContainer(id).inspect();
+      const read = async (file: string) => {
+        const r = await this.execRun(id, {
+          cmd: ["/bin/cat", file],
+          user: "0",
+          env: ["PATH=/usr/sbin:/usr/bin:/sbin:/bin"],
+        });
+        if (r.code !== 0) throw new Error(`Reading ${file} in container ${id} failed.`);
+        return r.stdout;
+      };
+      return {
+        uidMap: await read("/proc/1/uid_map"),
+        gidMap: await read("/proc/1/gid_map"),
+        pid: info.State?.Pid ?? 0,
+      };
+    },
+
+    async volumeCreate(name, labels) {
+      // Creating a volume that exists returns it unchanged (Docker's own idempotence).
+      await docker.createVolume({ Name: name, Labels: labels });
+    },
+
+    async volumeRemove(name) {
+      try {
+        await docker.getVolume(name).remove();
+      } catch (err) {
+        if (statusOf(err) !== 404) throw err;
+      }
+    },
+
+    async volumeInspect(name) {
+      try {
+        const v = await docker.getVolume(name).inspect();
+        return { name: v.Name, labels: v.Labels ?? {} };
+      } catch (err) {
+        if (statusOf(err) === 404) return undefined;
+        throw err;
+      }
+    },
+
+    async listVolumesByLabel(label) {
+      const r = await docker.listVolumes({ filters: { label: [label] } });
+      return (r.Volumes ?? []).map((v) => ({ name: v.Name, labels: v.Labels ?? {} }));
+    },
+
+    async volumeSizes() {
+      // Only the volumes' usage: dockerode's `df` takes no query, and the whole disk usage walks every image layer.
+      const df = await new Promise<{
+        Volumes?: { Name: string; UsageData?: { Size?: number } | null }[];
+      }>((resolve, reject) =>
+        docker.modem.dial(
+          { path: "/system/df?type=volume", method: "GET", statusCodes: { 200: true } },
+          (err: unknown, data: unknown) => (err ? reject(err) : resolve(data as never)),
+        ),
+      );
+      const sizes = new Map<string, number>();
+      for (const v of df.Volumes ?? []) {
+        const size = v.UsageData?.Size;
+        if (typeof size === "number" && size >= 0) sizes.set(v.Name, size);
+      }
+      return sizes;
+    },
+
+    async networkCreate(name, opts) {
+      try {
+        await docker.getNetwork(name).inspect();
+        return;
+      } catch (err) {
+        if (statusOf(err) !== 404) throw err;
+      }
+      try {
+        await docker.createNetwork({
+          Name: name,
+          Driver: "bridge",
+          CheckDuplicate: true,
+          Labels: opts.labels,
+        });
+      } catch (err) {
+        if (statusOf(err) !== 409) throw err; // created concurrently
+      }
+    },
+
+    async networkRemove(name) {
+      try {
+        await docker.getNetwork(name).remove();
+      } catch (err) {
+        if (statusOf(err) !== 404) throw err;
       }
     },
 

@@ -2,6 +2,8 @@ import os from "node:os";
 import path from "node:path";
 import { DRIVE_REJECTED_NAMES } from "./names.ts";
 
+/** The mount image a Docker runner's sidecar and share cleanup run (spec §7.5), pinned. */
+export const MOUNT_IMAGE = "ghcr.io/mindmount-ai/mindmount:0.0.1-rc.1";
 /** The start failure when the drive's mount doesn't come up (spec §7.4, §7.5). */
 export const MOUNT_FAILED = "The drive couldn't be mounted.";
 /** The start failure when `fusermount3` refuses `allow_other` (rc.1 always mounts with it): one root step. */

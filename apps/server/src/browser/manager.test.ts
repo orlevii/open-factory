@@ -14,7 +14,7 @@ import path from "node:path";
 import type { Duplex } from "node:stream";
 import type { FastifyBaseLogger } from "fastify";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { LABEL_SPEC_HASH } from "../runtime/docker/containers.ts";
+import { LABEL_SPEC_HASH } from "../runners/isolation/docker/container-spec.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { browserProfileDir, browserRunDir } from "../workspace/paths.ts";
 import {

@@ -49,6 +49,7 @@ import { Vault } from "./crypto/vault.ts";
 import { AclSync, type SkillCarrier } from "./drive/acl-sync.ts";
 import { type DriveClient, httpDriveClient } from "./drive/client.ts";
 import { checkDriveIssuer, driveIssuer } from "./drive/issuer.ts";
+import { MOUNT_IMAGE } from "./drive/mount-config.ts";
 import { skillCarriers } from "./drive/skill-carriers.ts";
 import { DriveTokens } from "./drive/tokens.ts";
 import { registerErrorHandlers } from "./errors.ts";
@@ -134,13 +135,13 @@ import { uploadsRoutes } from "./routes/uploads.ts";
 import { usageRoutes } from "./routes/usage.ts";
 import { signUpStateRoutes, usersRoutes } from "./routes/users.ts";
 import { ThisMachineConnection } from "./runners/connection/this-machine.ts";
+import { ContainerManager } from "./runners/isolation/docker/agent-container.ts";
+import { type VolumeUsage, volumeUsage } from "./runners/isolation/docker/volumes.ts";
 import { DockerIsolation } from "./runners/isolation/docker.ts";
 import { HostIsolation } from "./runners/isolation/host.ts";
 import type { RunnerRegistry } from "./runners/registry.ts";
 import { bootRunners } from "./runners/runners-service.ts";
 import { type DockerClient, dockerodeClient } from "./runtime/docker/client.ts";
-import { ContainerManager } from "./runtime/docker/containers.ts";
-import { DockerData } from "./runtime/docker/docker-data.ts";
 import { refreshSysbox, sysboxPort, sysboxSupport } from "./runtime/docker/sysbox.ts";
 import { WorkspaceHosts } from "./runtime/workspace-host.ts";
 import { ScheduleService } from "./scheduling/schedule-service.ts";
@@ -194,7 +195,11 @@ declare module "fastify" {
     chat: ChatStore;
     vault: Vault;
     workspace: Workspace;
-    dockerData: DockerData;
+    /** The Docker agents' volumes, measured for the Docker data and tools usage routes. */
+    dockerVolumes: {
+      usage: (ref: string) => Promise<VolumeUsage>;
+      homeUsage: (ref: string) => Promise<VolumeUsage>;
+    };
     /** The agents' containers: `index.ts` refreshes the `:main` images through it at boot. */
     containers: ContainerManager;
     /** Named workspaceLock because `lock` is a Fastify (websocket plugin) route method. */
@@ -413,6 +418,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const containers = new ContainerManager({
     docker,
     log: app.log,
+    serverId: () => settings.serverId(),
     imageLabels: () =>
       Object.fromEntries(harnesses.all().map((a) => [a.id, a.binary.imageLabel])) as Record<
         HarnessId,
@@ -422,14 +428,13 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // B1 (ADR 0049): the live processes of each workspace, one handle for the starts, the runtimes and the exec transport.
   // In memory only: boot's reconcile stops every leftover container before any start, so the counts start empty.
   const hosts = new WorkspaceHosts();
-  // T-11 spec §6.6: an agent's Docker data folder is measured and emptied by a helper container, never by Brownie.
-  const dockerData = new DockerData({
-    docker,
-    containers,
-    brownieHome: config.brownieHome,
-    image: config.defaultImage,
-    log: app.log,
-  });
+  // Spec §8.1: an agent's volumes are measured through the Docker API.
+  const dockerVolumes = {
+    usage: async (ref: string) =>
+      volumeUsage(docker, (await containers.names(ref)).docker, app.log),
+    homeUsage: async (ref: string) =>
+      volumeUsage(docker, (await containers.names(ref)).home, app.log),
+  };
   const tokens = new AgentTokens();
   const neighborhood = new Neighborhood(deps.db);
   // The Docker transport's per-harness and per-agent reads, for This machine (Docker).
@@ -475,9 +480,27 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
         connection: thisMachine,
         containers,
         hosts,
-        brownieHome: config.brownieHome,
         refOf: async (id) => (await principalById(deps.db, id))?.ref,
         transport: dockerTransportReads,
+        log: app.log,
+        // As for Host: an injected drive (a test's fake) has no server to mount, so the workload has no sidecar.
+        ...(deps.drive
+          ? {}
+          : {
+              drive: {
+                tokens: driveTokens,
+                generationOf: async (id: string) =>
+                  (await store.agentByIdSystem(id))?.driveGeneration ?? 0,
+                mountImage: MOUNT_IMAGE,
+                relay: {
+                  image: config.relayImage,
+                  driveSocket: config.driveSocket,
+                  drivePort: Number(new URL(config.driveUrl).port) || 80,
+                  serverUid: process.getuid?.() ?? 0,
+                  serverGid: process.getgid?.() ?? 0,
+                },
+              },
+            }),
       }),
     },
     allowHostRunners: () => config.allowHostRunners,
@@ -534,7 +557,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     library,
     harnesses,
     cliBundle: config.cliBundle,
-    dockerData,
     lock,
     log: app.log,
   });
@@ -955,7 +977,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   );
   app.decorate("workspaceLock", lock);
   app.decorate("workspace", workspace);
-  app.decorate("dockerData", dockerData);
+  app.decorate("dockerVolumes", dockerVolumes);
   app.decorate("containers", containers);
   app.decorate("store", store);
   app.decorate("inbox", inbox);
@@ -1245,8 +1267,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // Boot reconciliation (spec §5.7): after the migrations, before the server listens. Leftovers of the previous run
   // are reaped and stopped through each runner's isolation.
   try {
-    // T-11 §6.6: helper containers a crash left behind, before any helper runs. Never throws.
-    await dockerData.removeLeftovers();
     await reconcile({
       store,
       runners,

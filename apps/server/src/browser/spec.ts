@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import {
+  LABEL_IMAGE_ID,
+  LABEL_SPEC_HASH,
+  stableJson,
+} from "../runners/isolation/docker/container-spec.ts";
 import type { ContainerCreateOptions } from "../runtime/docker/client.ts";
-import { LABEL_IMAGE_ID, LABEL_SPEC_HASH } from "../runtime/docker/containers.ts";
-import { stableJson } from "../runtime/docker/spec-hash.ts";
 import { SECCOMP_PROFILE, seccompHash } from "./seccomp.ts";
 
 export const BROWSER_NETWORK = "brownie-browser";

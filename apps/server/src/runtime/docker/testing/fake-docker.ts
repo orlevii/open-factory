@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { DOCKER_FAILED_MARKER } from "../../../runners/isolation/docker/agent-container.ts";
+import { MOUNT_STATUS_FILE, MOUNT_TOKEN_FILE } from "../../../runners/isolation/docker/sidecar.ts";
 import type { ContainerCreateOptions, ContainerInfo, DockerClient, ExecStream } from "../client.ts";
-import { DOCKER_FAILED_MARKER } from "../containers.ts";
 
 export type Call = { op: string; args: unknown[] };
 
@@ -52,7 +53,20 @@ export class FakeDockerClient implements DockerClient {
   pidFile: string | undefined;
   logs = "";
   /** Networks by name, with the options they were created with. */
-  networks = new Map<string, { iccOff: boolean }>();
+  networks = new Map<string, { iccOff: boolean; labels?: Record<string, string> }>();
+  /** Volumes by name, with their labels. */
+  volumes = new Map<string, Record<string, string>>();
+  /** What `volumeSizes` reports, by volume name. */
+  volumeBytes = new Map<string, number>();
+  /** Each container's `uid_map` and `gid_map` (`inspectContainer`); the identity map by default. */
+  idMap: (c: FakeContainer) => string = () => "0 0 4294967295";
+  /** The tokens written into each container's mount token file since its last start, by container id. */
+  readonly tokens = new Map<string, string[]>();
+  /**
+   * Whether a sidecar's mount answers its status check. By default: once a token was written since the container's
+   * last start (a restarted sidecar's tmpfs is empty again).
+   */
+  mountReady: (c: FakeContainer) => boolean = (c) => (this.tokens.get(c.id)?.length ?? 0) > 0;
   /** What `info` answers. */
   rootless = false;
   /** The runtimes `info` lists (`Runtimes` keys): a stock daemon has runc. */
@@ -136,7 +150,7 @@ export class FakeDockerClient implements DockerClient {
   async listByLabel(label: string) {
     this.rec("listByLabel", label);
     return [...this.containers.values()]
-      .filter((c) => label in c.labels)
+      .filter((c) => hasLabel(c.labels, label))
       .map((c) => this.toInfo(c));
   }
   async create(opts: ContainerCreateOptions) {
@@ -156,6 +170,7 @@ export class FakeDockerClient implements DockerClient {
   async start(id: string) {
     this.rec("start", id);
     const c = this.byId(id);
+    if (!c.running) this.tokens.delete(id); // a new start: its tmpfs is empty
     c.running = true;
     // A new random host port per start, for every port the create options publish.
     c.ports = {};
@@ -167,6 +182,12 @@ export class FakeDockerClient implements DockerClient {
     this.rec("stop", id, t);
     if (this.stopError) throw this.stopError;
     this.exit(id);
+  }
+  /** `docker restart` from outside (not recorded as a call): the tmpfs is empty again, the container runs. */
+  restart(id: string) {
+    this.exit(id);
+    this.tokens.delete(id);
+    this.byId(id).running = true;
   }
   /** The container's main process exits by itself (not recorded as a call): `wait` resolves. */
   exit(id: string) {
@@ -183,11 +204,17 @@ export class FakeDockerClient implements DockerClient {
     for (const p of this.procs.get(id) ?? []) p.kill("SIGKILL");
     this.containers.delete(c.name);
   }
-  async execRun(id: string, o: { cmd: string[]; user: string; env?: string[] }) {
+  async execRun(id: string, o: { cmd: string[]; user: string; env?: string[]; stdin?: string }) {
     this.rec("execRun", id, o);
     const c = this.byId(id);
     if (!c.running) throw Object.assign(new Error("container is not running"), { statusCode: 409 });
     const [bin, arg, arg2] = o.cmd;
+    if (bin === "/bin/sh" && arg === "-c" && arg2 === `/bin/cat > ${MOUNT_TOKEN_FILE}`) {
+      this.tokens.set(id, [...(this.tokens.get(id) ?? []), o.stdin ?? ""]);
+      return { code: 0, stdout: "" };
+    }
+    if (bin === "/usr/bin/grep" && o.cmd.at(-1) === MOUNT_STATUS_FILE)
+      return { code: this.mountReady(c) ? 0 : 1, stdout: "" };
     if (bin === "/usr/bin/test" && arg === "-f" && arg2 === DOCKER_FAILED_MARKER)
       return { code: this.dockerFailed(c) ? 0 : 1, stdout: "" };
     if (bin === "/bin/cat" && arg && /^\/tmp\/brownie-harness-[^/]+\.pid$/.test(arg)) {
@@ -257,6 +284,42 @@ export class FakeDockerClient implements DockerClient {
     this.rec("hostPort", containerId, containerPort);
     return this.byId(containerId).ports?.[containerPort];
   }
+  async inspectContainer(id: string) {
+    this.rec("inspectContainer", id);
+    const c = this.byId(id);
+    return { uidMap: this.idMap(c), gidMap: this.idMap(c), pid: 4242 };
+  }
+  async volumeCreate(name: string, labels: Record<string, string>) {
+    this.rec("volumeCreate", name, labels);
+    if (!this.volumes.has(name)) this.volumes.set(name, labels);
+  }
+  async volumeRemove(name: string) {
+    this.rec("volumeRemove", name);
+    this.volumes.delete(name);
+  }
+  async volumeInspect(name: string) {
+    this.rec("volumeInspect", name);
+    const labels = this.volumes.get(name);
+    return labels ? { name, labels } : undefined;
+  }
+  async listVolumesByLabel(label: string) {
+    this.rec("listVolumesByLabel", label);
+    return [...this.volumes.entries()]
+      .filter(([, labels]) => hasLabel(labels, label))
+      .map(([name, labels]) => ({ name, labels }));
+  }
+  async volumeSizes() {
+    this.rec("volumeSizes");
+    return new Map(this.volumeBytes);
+  }
+  async networkCreate(name: string, opts: { labels: Record<string, string> }) {
+    this.rec("networkCreate", name, opts);
+    if (!this.networks.has(name)) this.networks.set(name, { iccOff: false, labels: opts.labels });
+  }
+  async networkRemove(name: string) {
+    this.rec("networkRemove", name);
+    this.networks.delete(name);
+  }
   async info() {
     this.rec("info");
     return { rootless: this.rootless, runtimes: this.runtimes };
@@ -299,6 +362,23 @@ export class FakeDockerClient implements DockerClient {
     this.rec("bridgeNetwork");
     return this.bridge;
   }
+}
+
+/** The server id a test's `ContainerManager` names and labels its workloads with (sid6 `abc123`). */
+export const TEST_SERVER_ID = "abc12300-0000-4000-8000-000000000001";
+export const testServerId = async () => TEST_SERVER_ID;
+/** The agent container's name for `ref` under `TEST_SERVER_ID`. */
+export const testContainerName = (ref: string) => `brownie-abc123-${ref}`;
+/** The labels an agent container of `TEST_SERVER_ID` carries for `agentId`, as `listOurs` finds them. */
+export const testAgentLabels = (agentId: string) => ({
+  "io.brownie.server": TEST_SERVER_ID,
+  "io.brownie.agent-id": agentId,
+});
+
+/** A Docker label filter: `key` (any value) or `key=value`. */
+function hasLabel(labels: Record<string, string>, filter: string): boolean {
+  const eq = filter.indexOf("=");
+  return eq < 0 ? filter in labels : labels[filter.slice(0, eq)] === filter.slice(eq + 1);
 }
 
 /** The adapters' image labels a `ContainerManager` under test reads (as in the real registry). */

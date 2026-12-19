@@ -61,6 +61,8 @@ import { type FactDetail, type Forward, factFor } from "../messaging/forwarder.t
 import { peerLeftOf } from "../messaging/peer-body.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { redactOutput } from "../redact.ts";
+import { ImageMissingError } from "../runners/isolation/docker/agent-container.ts";
+import type { DockerInsideMode } from "../runners/isolation/docker/container-spec.ts";
 import type { RunnerRegistry } from "../runners/registry.ts";
 import type {
   IsolationCapabilities,
@@ -69,9 +71,7 @@ import type {
   Workload,
   WorkloadRef,
 } from "../runners/types.ts";
-import { ImageMissingError } from "../runtime/docker/containers.ts";
 import { dockerStartError } from "../runtime/docker/errors.ts";
-import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
 import { TTL_MS as SYSBOX_TTL_MS, type SysboxPort } from "../runtime/docker/sysbox.ts";
 import { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import type { SlotPort, WakeReason } from "../supervisor/slots.ts";

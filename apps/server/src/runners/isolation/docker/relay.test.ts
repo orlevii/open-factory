@@ -64,7 +64,10 @@ describe("ensureRelay", () => {
     });
     expect(o.NetworkingConfig.EndpointsConfig["brownie-abc123-drive"]?.Aliases).toEqual(["drive"]);
     expect(docker.containers.get("brownie-abc123-relay")?.running).toBe(true);
-    expect(docker.networks.get("brownie-abc123-drive")).toEqual({ iccOff: false });
+    expect(docker.networks.get("brownie-abc123-drive")).toEqual({
+      iccOff: false,
+      labels: { "io.brownie.server": "srv-1" },
+    });
   });
 
   test("a stopped relay of the same spec is started, not recreated", async () => {

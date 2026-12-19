@@ -17,10 +17,16 @@ import { Neighborhood } from "../messaging/neighborhood.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { principalById } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
+import { ContainerManager } from "../runners/isolation/docker/agent-container.ts";
 import { thisMachineRealRunners } from "../runners/testing/this-machine.ts";
-import { ContainerManager, containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import { HARNESS_WRAPPER, harnessPidFile } from "../runtime/docker/exec-transport.ts";
-import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
+import {
+  FakeDockerClient,
+  testAgentLabels,
+  testContainerName,
+  testImageLabels,
+  testServerId,
+} from "../runtime/docker/testing/fake-docker.ts";
 import { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { localLibrary } from "../test/library.ts";
@@ -198,8 +204,7 @@ async function setup(
   const containers = new ContainerManager({
     docker,
     log: silentLog,
-    uid: 501,
-    gid: 20,
+    serverId: testServerId,
     imageLabels: testImageLabels,
   });
   const realPrepare = workspace.prepare.bind(workspace);
@@ -306,7 +311,7 @@ const execRuns = (w: World) =>
   w.docker.calls
     .filter((c) => c.op === "execRun")
     .map((c) => (c.args[1] as { cmd: string[]; user: string }).cmd);
-const container = (w: World) => w.docker.containers.get(containerName(w.ref));
+const container = (w: World) => w.docker.containers.get(testContainerName(w.ref));
 
 /** A started agent whose turn ended. */
 async function idleAgent(w: World) {
@@ -318,8 +323,8 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   const w = await setup();
   // A container left running (a missed reconciliation): it must be stopped before anything is prepared.
   const left = await w.docker.create({
-    name: containerName(w.ref),
-    Labels: { [LABEL_AGENT_ID]: w.agent.id },
+    name: testContainerName(w.ref),
+    Labels: testAgentLabels(w.agent.id),
   });
   await w.docker.start(left);
   w.docker.calls = [];
@@ -338,7 +343,7 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   const [exec] = execs(w);
   const o = exec?.args[1] as { cmd: string[]; user: string; workdir: string; env: string[] };
   expect(exec?.args[0]).toBe(container(w)?.id);
-  expect(o.user).toBe("501:20");
+  expect(o.user).toBe("1000:1000");
   expect(o.workdir).toBe(w.workdir);
   expect(o.cmd.slice(0, 4)).toEqual([
     "/bin/sh",
@@ -354,12 +359,11 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
   expect(env.HOME).toBe("/home/agent");
   for (const k of ["PATH", "DATABASE_URL", "BROWNIE_SECRET_KEY"]) expect(env).not.toHaveProperty(k);
 
-  // Only checkMounts' mounts, and the Brownie-owned tools folder, reach the container.
-  const mounts = (container(w)?.opts.HostConfig?.Mounts ?? []).map((m) => m.Source);
-  expect(mounts).toContain(w.workdir);
-  expect(mounts).toContain(w.cliBundle);
-  expect(mounts).toContain(path.join(w.home, "state", "agents", w.ref, "tools"));
-  expect(mounts).toHaveLength(3); // workdir, CLI bundle, tools
+  // No host folder reaches the container: only its own home and downloads volumes.
+  const mounts = container(w)?.opts.HostConfig?.Mounts ?? [];
+  expect(mounts.every((m) => m.Type === "volume")).toBe(true);
+  expect(mounts.map((m) => m.Target)).toEqual(["/home/agent", "/home/agent/downloads"]);
+  expect(container(w)?.opts.HostConfig?.Binds ?? []).toEqual([]);
 });
 
 test("an agent.yaml hand-edited from Docker to local: its next start removes the old container and runs Claude on the host", async () => {
@@ -515,8 +519,8 @@ test("the closing latch aborts an in-flight pull; nothing starts", async () => {
 /** What `docker pull` and an upgrade leave: a container created from an older tag of Brownie's default image. */
 async function leaveContainerFrom(w: World, image: string) {
   await w.docker.create({
-    name: containerName(w.ref),
-    Labels: { [LABEL_AGENT_ID]: w.agent.id, "io.brownie.image": image },
+    name: testContainerName(w.ref),
+    Labels: { ...testAgentLabels(w.agent.id), "io.brownie.image": image },
   });
 }
 const imageNotices = (w: World) =>

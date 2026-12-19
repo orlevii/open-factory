@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import type { ContainerCreateOptions, DockerClient } from "../../../runtime/docker/client.ts";
-import { stableJson } from "../../../runtime/docker/spec-hash.ts";
+import { stableJson } from "./container-spec.ts";
 
 /** The label that names the server a relay belongs to. */
 export const LABEL_RELAY_SERVER = "io.brownie.server";
@@ -12,9 +12,11 @@ export const DRIVE_RELAY_PORT = 7070;
 /** Where the server's drive socket appears inside the relay. */
 const SOCKET_TARGET = "/run/brownie/drive.sock";
 
-export const relayName = (sid6: string) => `brownie-${sid6}-relay`;
-export const driveNetworkName = (sid6: string) => `brownie-${sid6}-drive`;
-export const relayOutNetworkName = (sid6: string) => `brownie-${sid6}-relay-out`;
+// `prefix` is `brownie` in production; a test passes its own.
+export const relayName = (sid6: string, prefix = "brownie") => `${prefix}-${sid6}-relay`;
+export const driveNetworkName = (sid6: string, prefix = "brownie") => `${prefix}-${sid6}-drive`;
+export const relayOutNetworkName = (sid6: string, prefix = "brownie") =>
+  `${prefix}-${sid6}-relay-out`;
 
 export interface RelayInputs {
   sid6: string;
@@ -27,6 +29,8 @@ export interface RelayInputs {
   drivePort: number;
   /** `BROWNIE_RELAY_IMAGE`. */
   image: string;
+  /** The name prefix, `brownie` by default. */
+  prefix?: string;
   /** Defaults to `process.platform`. */
   platform?: NodeJS.Platform;
   signal?: AbortSignal;
@@ -52,8 +56,8 @@ function socketIdentity(file: string): string {
  */
 export async function ensureRelay(docker: DockerClient, i: RelayInputs): Promise<string> {
   const darwin = (i.platform ?? process.platform) === "darwin";
-  const name = relayName(i.sid6);
-  const driveNet = driveNetworkName(i.sid6);
+  const name = relayName(i.sid6, i.prefix);
+  const driveNet = driveNetworkName(i.sid6, i.prefix);
   const imageId = await resolveImage(docker, i);
 
   const spec = {
@@ -98,14 +102,15 @@ export async function ensureRelay(docker: DockerClient, i: RelayInputs): Promise
     await docker.remove(existing.id, { force: true });
   }
 
-  await docker.ensureNetwork(driveNet, { iccOff: false });
-  if (darwin) await docker.ensureNetwork(relayOutNetworkName(i.sid6), { iccOff: false });
+  const labels = { [LABEL_RELAY_SERVER]: i.serverId };
+  await docker.networkCreate(driveNet, { labels });
+  if (darwin) await docker.networkCreate(relayOutNetworkName(i.sid6, i.prefix), { labels });
   const id = await docker.create({
     name,
     ...spec,
     Labels: { [LABEL_RELAY_SERVER]: i.serverId, [LABEL_RELAY_SPEC]: hash },
   });
-  if (darwin) await docker.networkConnect(id, relayOutNetworkName(i.sid6));
+  if (darwin) await docker.networkConnect(id, relayOutNetworkName(i.sid6, i.prefix));
   await docker.start(id);
   return id;
 }

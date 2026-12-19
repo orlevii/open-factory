@@ -391,7 +391,6 @@ test("a Docker start runs on the Docker runner with an image and the mise line; 
   const localSpec = await prepareStart(local, { agentToken: "tok" });
   expect(localSpec.runner.name).toBe("this-machine-host");
   expect(localSpec.workload.image).toBeUndefined();
-  expect(localSpec.workload.mounts).toBeUndefined();
   expect(md(local)).not.toContain("mise use");
 });
 

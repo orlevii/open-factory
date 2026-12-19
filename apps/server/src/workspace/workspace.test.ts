@@ -1,5 +1,4 @@
 import {
-  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -23,9 +22,6 @@ import { ownCapabilities } from "../agents/testing/capabilities.ts";
 import { FakeDriver } from "../agents/testing/fake-driver.ts";
 import { testHarnesses } from "../agents/testing/harnesses.ts";
 import { FieldError } from "../errors.ts";
-import { ContainerManager } from "../runtime/docker/containers.ts";
-import { DockerData } from "../runtime/docker/docker-data.ts";
-import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { localLibrary, writeHostSkill } from "../test/library.ts";
 import { mirrorClaudeRules } from "./bwn-rules.ts";
 import { KeyedMutex } from "./lock.ts";
@@ -33,9 +29,7 @@ import {
   agentStateDir,
   agentWorkdir,
   claudeConfigDir,
-  dockerDataDir,
   hostBinDir,
-  toolsDir,
   workspaceKeysDir,
 } from "./paths.ts";
 import { Workspace } from "./workspace.ts";
@@ -524,86 +518,33 @@ test.each([
   },
 );
 
-/** A workspace whose Docker helper is a fake that empties the folders it binds, as the real helper would. */
+/** A workspace with an agent's workdir and state folder. */
 function deletionSetup() {
   const home = realpathSync(mkdtempSync(path.join(tmpdir(), "bwn-delete-")));
   const claude = mkdtempSync(path.join(tmpdir(), "claude-delete-"));
-  const docker = new FakeDockerClient();
-  docker.helperRun = (opts) => {
-    for (const bind of opts.HostConfig?.Binds ?? []) {
-      const source = bind.split(":")[0] as string;
-      for (const entry of readdirSync(source))
-        rmSync(path.join(source, entry), { recursive: true });
-    }
-    return {};
-  };
-  const log = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
-  const dockerData = new DockerData({
-    docker,
-    containers: new ContainerManager({ docker, log, imageLabels: testImageLabels }),
-    brownieHome: home,
-    image: "img",
-    log,
-  });
   const ws = new Workspace({
     brownieHome: home,
     library: localLibrary(claude),
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle: path.join(home, "bwn.js"),
     lock: new KeyedMutex(),
-    dockerData,
   });
   /** An agent's workdir and state folder, with a file in each. */
-  const agent = (ref: string, withDockerData: boolean) => {
+  const agent = (ref: string) => {
     const wd = agentWorkdir(home, ref);
     const state = agentStateDir(home, ref);
     mkdirSync(wd, { recursive: true });
     writeFileSync(path.join(wd, "a.txt"), "a");
     mkdirSync(path.join(state, "browser-profile"), { recursive: true });
     writeFileSync(path.join(state, "browser-profile", "b.txt"), "b");
-    if (withDockerData) mkdirSync(dockerDataDir(home, ref), { recursive: true });
     return { wd, state };
   };
-  return { ws, docker, agent, home };
+  return { ws, agent, home };
 }
-
-test("an agent with a docker data folder has its workdir and state folder removed by the helper; one without keeps SafeFs", async () => {
-  const { ws, docker, agent } = deletionSetup();
-  const withData = agent("withdata", true);
-  const without = agent("nodata", false);
-  const marked: string[] = [];
-
-  expect(
-    await ws.deleteWorkspace(
-      "withdata",
-      async () => true,
-      async () => {
-        marked.push("withdata");
-      },
-    ),
-  ).toBe(true);
-  expect(
-    await ws.deleteWorkspace(
-      "nodata",
-      async () => true,
-      async () => {
-        marked.push("nodata");
-      },
-    ),
-  ).toBe(true);
-
-  const helperRuns = docker.calls.filter((c) => c.op === "runToExit");
-  expect(helperRuns).toHaveLength(1);
-  const run = helperRuns[0]?.args[0] as { HostConfig?: { Binds?: string[] } } | undefined;
-  expect(run?.HostConfig?.Binds).toEqual([`${withData.wd}:/w`, `${withData.state}:/s`]);
-  for (const p of [withData.wd, withData.state, without.wd, without.state])
-    expect(existsSync(p)).toBe(false);
-  expect(marked).toEqual(["withdata", "nodata"]);
-});
 
 test("deleting a workspace removes its Codex keys/ folder under state/workspaces too", async () => {
   const { ws, agent, home } = deletionSetup();
-  agent("keyed", false);
+  agent("keyed");
   const keys = workspaceKeysDir(home, "keyed");
   mkdirSync(keys, { recursive: true });
   writeFileSync(path.join(keys, "keyed.json"), "");
@@ -616,100 +557,3 @@ test("deleting a workspace removes its Codex keys/ folder under state/workspaces
   ).toBe(true);
   expect(existsSync(path.dirname(keys))).toBe(false);
 });
-
-test("a helper that fails leaves the agent's folders and its deletion unrecorded", async () => {
-  const { ws, docker, agent } = deletionSetup();
-  const { wd, state } = agent("stuck", true);
-  docker.helperRun = () => ({ code: 1 });
-  const marked: string[] = [];
-
-  await expect(
-    ws.deleteWorkspace(
-      "stuck",
-      async () => true,
-      async () => {
-        marked.push("stuck");
-      },
-    ),
-  ).rejects.toThrow(/failed/);
-
-  expect(existsSync(path.join(wd, "a.txt"))).toBe(true);
-  expect(existsSync(path.join(state, "browser-profile", "b.txt"))).toBe(true);
-  expect(marked).toEqual([]);
-});
-
-test.skipIf(process.getuid?.() === 0)(
-  "root-owned leftovers with the Docker data folder already deleted: SafeFs fails with EACCES, the helper removes them, the workspace is marked deleted",
-  async () => {
-    const { ws, docker, agent } = deletionSetup();
-    const { wd, state } = agent("leftover", false);
-    // What inner root left in the workdir: a subfolder the server user can't empty.
-    const stuck = path.join(wd, "root-owned");
-    mkdirSync(stuck);
-    writeFileSync(path.join(stuck, "f"), "x");
-    chmodSync(stuck, 0o500);
-    docker.helperRun = (opts) => {
-      for (const bind of opts.HostConfig?.Binds ?? []) {
-        const source = bind.split(":")[0] as string;
-        if (existsSync(stuck)) chmodSync(stuck, 0o700);
-        for (const entry of readdirSync(source))
-          rmSync(path.join(source, entry), { recursive: true });
-      }
-      return {};
-    };
-    const marked: string[] = [];
-
-    expect(
-      await ws.deleteWorkspace(
-        "leftover",
-        async () => true,
-        async () => {
-          marked.push("leftover");
-        },
-      ),
-    ).toBe(true);
-
-    expect(docker.calls.filter((c) => c.op === "runToExit")).toHaveLength(1);
-    expect(existsSync(wd)).toBe(false);
-    expect(existsSync(state)).toBe(false);
-    expect(marked).toEqual(["leftover"]);
-  },
-);
-
-test.skipIf(process.getuid?.() === 0)(
-  "a terminated agent's tools folder goes with its state, root-owned installs included",
-  async () => {
-    const { ws, docker, agent } = deletionSetup();
-    const { wd, state } = agent("tooled", false);
-    const tools = toolsDir(path.dirname(path.dirname(path.dirname(state))), "tooled");
-    const installs = path.join(tools, "installs", "node");
-    mkdirSync(installs, { recursive: true });
-    writeFileSync(path.join(installs, "node"), "x");
-    // What a Sysbox-mapped install leaves: a subfolder the server user can't empty.
-    chmodSync(installs, 0o500);
-    docker.helperRun = (opts) => {
-      for (const bind of opts.HostConfig?.Binds ?? []) {
-        const source = bind.split(":")[0] as string;
-        if (existsSync(installs)) chmodSync(installs, 0o700);
-        for (const entry of readdirSync(source))
-          rmSync(path.join(source, entry), { recursive: true });
-      }
-      return {};
-    };
-    const marked: string[] = [];
-
-    expect(
-      await ws.deleteWorkspace(
-        "tooled",
-        async () => true,
-        async () => {
-          marked.push("tooled");
-        },
-      ),
-    ).toBe(true);
-
-    expect(existsSync(tools)).toBe(false);
-    expect(existsSync(wd)).toBe(false);
-    expect(marked).toEqual(["tooled"]);
-  },
-);

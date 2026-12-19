@@ -9,7 +9,6 @@ import { FIELD_MSG } from "../field-messages.ts";
 import type { CredentialFile, HarnessRegistry } from "../harnesses/types.ts";
 import { canon } from "../library/forbidden.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
-import type { DockerData } from "../runtime/docker/docker-data.ts";
 import { profileTargets, writeTargets } from "./files.ts";
 import {
   buildInstructions,
@@ -137,8 +136,6 @@ export class Workspace {
       harnesses: HarnessRegistry;
       /** The CLI bundle mounted read-only into Docker agents (spec §11.6). */
       cliBundle: string;
-      /** Docker inside agents' folders are emptied through the helper container (T-11 spec §6.6). */
-      dockerData?: Pick<DockerData, "hasFolder" | "emptyAgentFolders">;
       serverEnv?: NodeJS.ProcessEnv;
       lock: KeyedMutex;
       log?: { warn: (o: object, msg: string) => void };
@@ -217,10 +214,8 @@ export class Workspace {
    * itself: under `lock.run(ref)` it re-reads the pin (`stillUnpinned`; the pin route takes the same lock, so a pin
    * that returned success always keeps the workspace), then removes the workdir (`.claude-config` and its session
    * JSONL included) and Brownie's state for it, each through `SafeFs.removeAll` (a link is removed as a link,
-   * never followed), then records the deletion (`markDeleted`) before the lock is released. False when pinned. An agent
-   * with a Docker data folder has its folders emptied by the helper container first (T-11 spec §6.6: inner root's
-   * subfolders); a failed helper throws, and nothing is marked deleted. A removal that fails with EACCES/EPERM (root-owned leftovers
-   * when the Docker data folder is already gone) falls back to the same helper.
+   * never followed), then records the deletion (`markDeleted`) before the lock is released. False when pinned. Docker
+   * agents no longer write here (their home and Docker data are volumes), so nothing in it is another uid's.
    */
   async deleteWorkspace(
     ref: string,
@@ -229,26 +224,10 @@ export class Workspace {
   ): Promise<boolean> {
     return this.lock.run(ref, async () => {
       if (!(await stillUnpinned())) return false;
-      if (this.d.dockerData && (await this.d.dockerData.hasFolder(ref)))
-        await this.d.dockerData.emptyAgentFolders(ref);
       // B1: the workspace's own state folder (its Codex `keys/`) goes with it.
       const workspaceState = path.dirname(workspaceKeysDir(this.d.brownieHome, ref));
-      for (const dir of [
-        this.workdir(ref),
-        agentStateDir(this.d.brownieHome, ref),
-        workspaceState,
-      ]) {
-        try {
-          await new SafeFs(dir).removeAll();
-        } catch (err) {
-          // Root-owned leftovers (the operator already deleted the Docker data folder, spec §6.7 Q5, so no folder
-          // triggered the helper above): the helper empties them, then the folder itself goes.
-          const code = (err as NodeJS.ErrnoException).code;
-          if (!this.d.dockerData || (code !== "EACCES" && code !== "EPERM")) throw err;
-          await this.d.dockerData.emptyAgentFolders(ref);
-          await new SafeFs(dir).removeAll();
-        }
-      }
+      for (const dir of [this.workdir(ref), agentStateDir(this.d.brownieHome, ref), workspaceState])
+        await new SafeFs(dir).removeAll();
       await markDeleted();
       return true;
     });

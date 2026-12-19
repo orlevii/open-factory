@@ -23,10 +23,10 @@ import {
 } from "../principals/principal-store.ts";
 import { mentionLookupFor } from "../principals/principal-text.ts";
 import { SYSTEM, viewerOfAgent } from "../principals/viewer.ts";
+import type { DockerInsideMode } from "../runners/isolation/docker/container-spec.ts";
 import { RUNNER_UNREACHABLE, type RunnerRegistry, UNKNOWN_RUNNER } from "../runners/registry.ts";
 import type { Runner, WorkloadSpec } from "../runners/types.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
-import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
 import type { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import { MAX_AGENT_SCHEDULES, MIN_AGENT_GAP_MINUTES } from "../scheduling/limits.ts";
 import { openGrantedSecrets } from "../secrets/granted.ts";
@@ -496,10 +496,6 @@ export function createPrepareStart(d: {
         throw err;
       }
 
-      // Docker: the checked mounts and the very context they were checked with go to the isolation's ensure
-      // (`ContainerManager.ensure`), which re-checks them right before the container create or start.
-      if (capabilities.image && !prepared.mountCheck)
-        throw new Error("prepare returned no mount check context for a workload from an image");
       // Docker inside is a sandboxed workload's; outside a sandbox the agent reaches its machine's own Docker.
       const dockerInside: DockerInsideMode = capabilities.sandboxed
         ? await dockerInsideMode(d, workRef)
@@ -559,9 +555,6 @@ export function createPrepareStart(d: {
         env: {},
         driveToken: "",
         ...(runner.isolation.capabilities.image && config.image ? { image: config.image } : {}),
-        ...(prepared.mountCheck
-          ? { mounts: { mounts: prepared.mounts, check: prepared.mountCheck } }
-          : {}),
       };
       return {
         ...spec,

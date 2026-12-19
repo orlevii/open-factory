@@ -4,6 +4,7 @@ import {
   blankDraft,
   type CreateDraft,
   choicesOf,
+  dropUnusableRunner,
   edit,
   effectiveHandle,
   moreSummary,
@@ -256,6 +257,21 @@ describe("toCreateBody", () => {
     expect(toCreateBody(blank, { ...c, runner: hostRunner }).runner).toBe(HOST);
     const fromProfile = pickProfile(blank, { ...designer, runner: HOST }, ALLOW);
     expect(toCreateBody(fromProfile, { ...c, runner: hostRunner })).not.toHaveProperty("runner");
+  });
+
+  test("a profile's runner filled before the runner list loaded, found unusable once it is in, sends the form's own runner", () => {
+    const c = { harness: "claude" as const, handle: "dev", defaultRunner: DOCKER };
+    const filled = pickProfile(
+      { ...base, displayName: "Dev" },
+      { ...designer, runner: HOST },
+      ALLOW,
+    );
+    expect(filled.runner).toBe(HOST);
+    const loaded = dropUnusableRunner(filled, DOCKER_ONLY.usable);
+    expect(loaded.runner).toBeUndefined();
+    expect(toCreateBody(loaded, { ...c, runner: dockerRunner }).runner).toBe(DOCKER);
+    // A runner that is usable is left alone.
+    expect(dropUnusableRunner(filled, () => true)).toBe(filled);
   });
 
   test("the risk acknowledgement is sent only for a runner that isn't sandboxed", () => {

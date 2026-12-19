@@ -295,7 +295,7 @@ export function useCreateAgentState({
   const credentialFromProfile = isFromProfile(d, "credential");
   /** What the form shows and submits: the signed-in human manages it unless another manager was picked. */
   const eff: CreateDraft = {
-    ...d,
+    ...dropUnusableRunner(d, usableRunner),
     handle: effectiveHandle(d, taken ?? new Set<string>()).handle,
     managerRef: notes.reportsTo ? (me ?? "") : d.managerRef || me || "",
     ...(harnessId ? { choices: { ...d.choices, [harnessId]: { ...stored, credential } } } : {}),

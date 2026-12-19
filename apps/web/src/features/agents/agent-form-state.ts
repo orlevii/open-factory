@@ -120,6 +120,24 @@ export function setHarness(d: CreateDraft, to: HarnessId): CreateDraft {
   return { ...d, harness: to, switchedTo: to, acknowledged: false };
 }
 
+/**
+ * Once the runner list is in, a draft runner that can't be used (a profile filled it before the list loaded, or a
+ * restored draft names one that became unavailable) reads as unset, and the profile's fill is marked refused: the
+ * form's own runner is shown and sent.
+ */
+export function dropUnusableRunner(
+  d: CreateDraft,
+  usable: ((name: string) => boolean) | undefined,
+): CreateDraft {
+  if (!usable || d.runner === undefined || usable(d.runner)) return d;
+  const { runner: _, ...rest } = d;
+  const { runner: filler, ...filledBy } = d.filledBy;
+  return {
+    ...rest,
+    filledBy: filler !== undefined ? { ...filledBy, runnerRefused: filler } : filledBy,
+  };
+}
+
 /** The profile that filled the field, while the user hasn't edited it. */
 export function isFromProfile(d: CreateDraft, field: FilledField): string | undefined {
   return d.filledBy[field];

@@ -499,15 +499,13 @@ function Runner() {
               />
             )}
             {s.riskOpen ? (
-              <div className="border-l pl-3">
-                <SandboxRiskBlock
-                  label={s.harnessLabel ?? ""}
-                  checked={s.d.acknowledged === true}
-                  onChange={s.set.acknowledged}
-                  invalid={Boolean(note)}
-                  describedBy={note ? "field-runner-error" : undefined}
-                />
-              </div>
+              <SandboxRiskBlock
+                label={s.harnessLabel ?? ""}
+                checked={s.d.acknowledged === true}
+                onChange={s.set.acknowledged}
+                invalid={Boolean(note)}
+                describedBy={note ? "field-runner-error" : undefined}
+              />
             ) : null}
             {s.takesImage ? (
               <div className="border-l pl-3">

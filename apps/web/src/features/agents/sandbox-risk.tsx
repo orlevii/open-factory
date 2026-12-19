@@ -11,7 +11,7 @@ import { harnessesQueryOptions } from "@/features/settings/api";
  * submit error name the act.
  */
 export const sandboxRiskCopy = (label: string) => ({
-  paragraph: `${label} will run directly on this machine with full access. It has no approval prompts and no sandbox. Forbidden commands are a guard against mistakes, not a boundary. Choose Docker unless you trust everything this agent will read and run.`,
+  paragraph: `${label} will run directly on this machine with full access. It has no approval prompts and no sandbox. Forbidden commands are a guard against mistakes, not a boundary. Choose a sandboxed runner, such as This machine (Docker), unless you trust everything this agent will read and run.`,
   /** Create and Configure. */
   checkbox:
     "I understand this agent can read and change anything on this machine that the user running Brownie can.",

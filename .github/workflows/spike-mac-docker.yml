@@ -1,0 +1,57 @@
+# Runners spike (check 7): Docker on macOS, evidence on Colima. Lives only on the
+# spike/runners-mac-docker branch, which is never merged; it runs on no other branch or PR.
+name: spike-mac-docker
+
+on:
+  push:
+    branches: [spike/runners-mac-docker]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spike-mac-docker
+  cancel-in-progress: true
+
+jobs:
+  spike:
+    if: github.ref == 'refs/heads/spike/runners-mac-docker'
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Machine
+        run: |
+          sw_vers
+          uname -m
+          sysctl -n machdep.cpu.brand_string
+          sysctl kern.hv_support || true
+
+      - name: Colima
+        run: |
+          brew install colima docker
+          colima version
+          colima start --cpu 3 --memory 8 --disk 60 2>&1 | tail -40
+          colima status
+          docker context ls
+          docker info --format 'os={{.OperatingSystem}} kernel={{.KernelVersion}}'
+
+      - name: Spike
+        env:
+          P: spike
+          SHARE_ROOT: /var/lib/brownie-share/spike
+          STUB_BIND: 127.0.0.1
+          STUB_PORT: "18080"
+          DRIVE_BIND: 127.0.0.1
+          DRIVE_PORT: "17070"
+          HOST_GW: auto
+        run: bash spike/mac-docker/spike.sh
+
+      - name: Colima logs on failure
+        if: failure()
+        run: |
+          colima status || true
+          ls ~/.colima/_lima/colima/ 2>/dev/null || true
+          tail -50 ~/.colima/_lima/colima/ha.stderr.log 2>/dev/null || true

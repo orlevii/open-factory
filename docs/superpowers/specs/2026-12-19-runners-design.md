@@ -336,7 +336,7 @@ Links are relative inside the root mount, so they resolve, and nothing is copied
 Details:
 - The token file is 0600 in `$XDG_RUNTIME_DIR/brownie/` (or `~/.brownie/run/`). Agents on a Host runner share one user, so they can read each other's token files. That's the same trust Host already carries, and it's accepted.
 - **The root step:** rc.1 always mounts with `allow_other`, so a non-root `fusermount3` needs `user_allow_other` in /etc/fuse.conf. The runner check shows "To mount the drive, this machine needs `user_allow_other` in /etc/fuse.conf (one root step)." (CPO, clarification 1). This is a mindmount ask: make `allow_other` optional.
-- **macOS** (this machine Host) uses mindmount's NFS backend: same command, no sudo.
+- **macOS** (This machine (Host) only) uses mindmount's NFS backend: same command, no sudo. SSH runners are Linux only (§13.3).
 
 ### 7.5 Docker mounts: the sidecar (Or)
 
@@ -635,8 +635,11 @@ The isolation is Docker (the default) or Host, chosen at add time and fixed afte
 
 Each check is a row with ok, warning or failed status and the fix's copy. The rows are written in the plan and checked by the designer.
 
+**SSH runners are Linux only**, in both isolations (**Or**, CPO clarification 18). The first row after the connection reads `uname -s`; anything but `Linux` fails it with "SSH runners need a Linux machine." and the runner can't be used. There's no SSH to a Mac, so SSH Host has no NFS mount and no Mac builds.
+
 **Docker isolation:**
 - the connection and host key;
+- a Linux machine;
 - Docker reachable as this user (the `docker.sock` access);
 - streamlocal forwarding allowed (`AllowStreamLocalForwarding`) (**P**);
 - `/dev/fuse` present;
@@ -649,6 +652,7 @@ Each check is a row with ok, warning or failed status and the fix's copy. The ro
 
 **Host isolation:**
 - the connection and host key;
+- a Linux machine;
 - fusermount3 and `user_allow_other` (CPO clarification 1);
 - `mindmount` at the pinned version;
 - `bwn` at the server's version;

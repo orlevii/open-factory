@@ -628,7 +628,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "create_agent",
-      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the team has exactly one. Pass profile to copy one in. The runtime is docker by default (or the profile's), or local (full access to the host) while the server allows it; ask your owner first before local. When the runtime resolves to local on a harness that asks for an acknowledgement, pass its risk id as acknowledged_risk, as a human would.",
+      "Create a persistent agent. Only handle and harness are required; reports_to defaults to your owner; the credential is optional when the team has exactly one. Pass profile to copy one in. Pass runner (a runner's name) to choose where it runs; left out, it runs on the team's default runner (or the profile's). A Host runner means full access to that machine and needs a person's confirmation; ask your owner first before using one. When the runner is a Host runner and the harness asks for an acknowledgement, pass its risk id as acknowledged_risk, as a human would.",
       createAgentToolSchema,
       async (a, actor) => {
         const handle = a.handle.trim().replace(/^@/, "");

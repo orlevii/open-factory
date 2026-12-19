@@ -402,6 +402,8 @@ Each generated file gets a read-only file carrier, so an agent can't loosen its 
 - **File trees go to the drive:** skills, profile `files/` and avatars. Creating an agent from a profile copies `/profiles/<p>/files/*` → `/agents/<ref>/` and `/profiles/<p>/skills/*` → `/agents/<ref>/skills/`, by server-side copy per file. Saving an agent as a profile copies the other way.
 - **Library sources:** a GitHub source is fetched by the server and written to `/library/<source id>/…`. A folder source (a path on the server's machine, including `~/.claude/skills`) is synced to the drive on each scan. The library sweep deletes drive folders, not `state/library`.
 - **Kits and profiles move between servers by export** (**Or**). Export and import are a zip of the documents plus the drive trees; the format is pinned in the plan.
+  - **What an export carries:** a profile carries its `files/`, its own skills and its avatar; a kit carries its own skills. Library skills stay references, and secrets go by name, never by value (CPO clarification 17).
+  - **A missing reference:** an import that names something this server lacks is refused, with one message naming every missing item, grouped as secrets, kits, then Library skills: "This profile needs the secret GITHUB_TOKEN and the kit research, which this server doesn't have. Add them first." Kits use the same wording (CPO clarification 17).
 
 ### 7.9 The data folder and Projects are removed (Or)
 

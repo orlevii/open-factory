@@ -542,14 +542,18 @@ Delivered as env, never as a file: no file may hold it now (credentials stay in 
 - **Storage:** one live `auth.json` per account at `/accounts/chatgpt/<account key>/auth.json`. Only the agents using that account can read or write it; no managers (CPO). History is off.
 - **How Codex finds it:** each such agent's `CODEX_HOME/auth.json` is a server link to the account file, so Codex reads and writes it in place.
 - **Sign-in:** a device code on this machine (§12.3). The result is written to the drive with the admin token. Brownie never copies a human's `~/.codex` (**Or**).
-- **`codex logout` is forbidden** by `rules/brownie.rules` (`prefix_rule(["codex","logout"], forbidden)`) and named in the instructions (**Or**). Check 4 checks the rule bites.
-- **Accepted race:** refresh tokens are one-time use, and Codex holds `auth.json.lock` only while saving. Two agents can still race on a refresh (**Or**).
+- **`codex logout` is forbidden** by `rules/brownie.rules` (`prefix_rule(["codex","logout"], forbidden)`) and named in the instructions (**Or**). The rule is tested by parsing the rule file.
+- **The server owns the refresh** (check 4, CPO clarification 28). Codex keeps a link when it saves, but it saves by renaming a new file over the account file, and the drive then deletes every link to it. So:
+  - The server refreshes each sign-in early: when its access token expires within 1 hour, or its last refresh is older than 7 days. Codex's own triggers are 5 minutes and 8 days.
+  - It refreshes under a Postgres advisory lock per account, running Codex on a private copy, so Codex stays the OAuth client.
+  - It writes the result into the account file in place with `If-Match`, which keeps the links. Agents pick up the new tokens from the file, because Codex re-reads it before any refresh of its own.
+  - A missing link is re-created at each start and by the server's sweep, and each one is logged: it means an agent refreshed on its own.
+  - People see nothing of this unless the sign-in fails.
+- **The race that's left:** an agent can still refresh on its own (a 401 mid-turn). If it races another agent, the loser adopts the winner's tokens from the file, unless OpenAI revokes the token family on reuse. That can't be checked without a live account; it would show as a lost sign-in (CPO clarification 28).
 - **A lost race** shows as the agent's notice and an Inbox item (**Or**). It's detected as a 401/`refresh_token_reused` in the Codex stream, or as an unparseable or emptied file.
   - **The Inbox item is one per account**, updated in place, never one per agent (designer A7, CPO clarification 11). It reads "ChatGPT sign-in for X expired" over "3 agents can't run Codex until you sign in again.", where X is the account as Settings shows it. Its action, "Sign in again", links to Settings → Credentials.
   - Each affected agent gets a quiet notice row with the same link.
   - The push reads "ChatGPT sign-in expired", with no account name.
-- **Fallback, only if check 4 shows races hurt:** the server refreshes each sign-in early, under a Postgres advisory lock (**Or**).
-- **If check 4 shows Codex replaces `auth.json` by rename**, which would turn the link into a private file, stop and report.
 
 ### 10.4 The `bwn` git credential helper (P, 4)
 
@@ -701,7 +705,7 @@ They run on add, on demand (Check again), on reconnect, and the server-address a
 
 ## 15. Must-pass checks (Or: before feature code)
 
-**Results so far:** checks 2, 3, 5 and 6 pass, with findings folded into this spec. Check 1 passes with two Codex changes (§7.6, §10.2). Check 4 waits for a ChatGPT sign-in. Check 7 (macOS Docker) passes, as evidence on Colima. See `docs/superpowers/specs/2026-12-19-runners-checks.md`.
+**Results so far:** checks 2, 3, 5 and 6 pass, with findings folded into this spec. Check 1 passes with two Codex changes (§7.6, §10.2). Check 4 fails on the drive, so the server owns the ChatGPT refresh (§10.3). Check 7 (macOS Docker) passes, as evidence on Colima. See `docs/superpowers/specs/2026-12-19-runners-checks.md`.
 
 Each check runs only in `tl-runners-*` containers, networks and volumes. They use Postgres on 5537, mindmount and RustFS on 9100-9119, and scratch in `/tmp/tl-runners`. Everything is removed afterwards. Evidence goes to `docs/superpowers/specs/2026-12-19-runners-checks.md`. **Any failure stops the work and goes to the CTO and the CPO.**
 
@@ -767,6 +771,7 @@ Each check runs only in `tl-runners-*` containers, networks and volumes. They us
   - whether any agent's `auth.json` stopped being the link (rename);
   - whether `codex logout` is refused by the rules.
 - **Pass:** the sign-in survives every round and no link is replaced. A survivable but lossy result is reported with numbers, and the server-side refresh fallback (§10.3) is decided on them.
+- **Result:** fail on the drive (checks file). The server owns the refresh (§10.3).
 
 Check 5: a Docker-inside agent's files stay unreachable from the host (pass).
 

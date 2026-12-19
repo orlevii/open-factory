@@ -538,6 +538,18 @@ test("an unchecked box refused by Save shows its error in the Runner row's note 
   ).toBeInTheDocument();
 });
 
+test("a yaml naming no runner is judged on the team's default runner: a Host default carries the Host · full access badge", async () => {
+  mockApi({
+    "GET /api/settings/team": () => json(teamSettings),
+    "GET /api/runners": () => json(runnersBody({ defaultRunner: "this-machine-host" })),
+    "GET /api/credentials": () => json({ credentials: [] }),
+    "GET /api/harnesses": () => json(HARNESS_LIST),
+    "GET /api/harnesses/codex/models": () => json({ models: [] }),
+  });
+  show({ harness: "codex", yaml: { harness: "codex" }, effective: null });
+  expect(await screen.findByText("Host · full access")).toBeInTheDocument();
+});
+
 test("a Codex agent saved on a Host runner shows the Host · full access badge and its note; picking it again asks nothing", async () => {
   withHarnesses();
   show({ harness: "codex", yaml: { harness: "codex", runner: "this-machine-host" } });

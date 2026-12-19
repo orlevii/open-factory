@@ -327,11 +327,22 @@ export const ProfileConfigTab = memo(function ProfileConfigTab({
     const list =
       harnesses.data ?? (await qc.fetchQuery(harnessesQueryOptions).catch(() => undefined));
     const localRisk = list?.find((h) => h.id === (data ? harnessOf(data) : null))?.localRisk;
-    const runners = (await qc.fetchQuery(runnersQueryOptions).catch(() => undefined))?.runners;
+    const runnerData = await qc.fetchQuery(runnersQueryOptions).catch(() => undefined);
+    const runners = runnerData?.runners;
     const needsAck = runnerNeedsAck(
       localRisk,
-      runnerNamed(runners, runnerIn(state.saved?.["agent.yaml"])),
-      runnerNamed(runners, runnerIn(state.files["agent.yaml"])),
+      runnerNamed(
+        runners,
+        runnerIn(state.saved?.["agent.yaml"]),
+        undefined,
+        runnerData?.defaultRunner,
+      ),
+      runnerNamed(
+        runners,
+        runnerIn(state.files["agent.yaml"]),
+        undefined,
+        runnerData?.defaultRunner,
+      ),
     );
     if (needsAck && !risk.checked) {
       risk.refuse();

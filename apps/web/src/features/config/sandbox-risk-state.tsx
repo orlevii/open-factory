@@ -45,21 +45,38 @@ export const runnerNeedsAck = (
   pending: Caps,
 ): boolean => Boolean(localRisk) && unsandboxed(pending) && !unsandboxed(saved);
 
-/** The runner a yaml value names, from the runner list, else the fallback (the payload's) when it names the same. */
+/**
+ * The runner a yaml value names, from the runner list, else the fallback (the payload's) when it names the same. A
+ * yaml that names none (`undefined`) runs on the team's default runner: `defaultRunner` is the one it resolves to.
+ */
 export function runnerNamed(
   runners: readonly RunnerView[] | undefined,
   name: unknown,
   fallback?: RunnerView | null,
+  defaultRunner?: string,
 ): RunnerView | undefined {
+  if (name === undefined) {
+    if (defaultRunner === undefined) return undefined;
+    return runners?.find((r) => r.name === defaultRunner);
+  }
   if (typeof name !== "string") return undefined;
   return runners?.find((r) => r.name === name) ?? (fallback?.name === name ? fallback : undefined);
 }
 
-/** `runnerNamed` over `GET /api/runners`. */
+/**
+ * `runnerNamed` over `GET /api/runners`. A yaml that names no runner takes the agent's own (the fallback, as the
+ * payload has it), else the team's default.
+ */
 export function useRunnerNamed(): (
   name: unknown,
   fallback?: RunnerView | null,
 ) => RunnerView | undefined {
-  const list = useQuery(runnersQueryOptions).data?.runners;
-  return useCallback((name, fallback) => runnerNamed(list, name, fallback), [list]);
+  const data = useQuery(runnersQueryOptions).data;
+  return useCallback(
+    (name, fallback) =>
+      name === undefined && fallback
+        ? fallback
+        : runnerNamed(data?.runners, name, fallback, data?.defaultRunner),
+    [data],
+  );
 }

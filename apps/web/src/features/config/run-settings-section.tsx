@@ -207,7 +207,7 @@ function RunSettings({
   const savedName =
     typeof s.state.savedYaml?.runner === "string" ? s.state.savedYaml.runner : undefined;
   const named = (name: string | undefined) =>
-    runnerNamed(runnerList?.runners, name, effective?.values.runner);
+    runnerNamed(runnerList?.runners, name, effective?.values.runner, runnerList?.defaultRunner);
   const runner = named(runnerName);
   const savedRunner = named(savedName);
   // A Chief of Staff's runner, image and warm window are built in (CoS spec §3.4); its owner may still move it to a

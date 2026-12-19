@@ -4,12 +4,13 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
 import { createFakeClaude, createFakeCodex } from "@brownie/harness/testing";
-import { type Actor, RUNTIME_FIXED } from "@brownie/shared";
+import { type Actor, RUNNER_FIXED } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { parse, stringify } from "yaml";
 import { agentDoc, docAt, setAgentDoc } from "../../agents/testing/config-agents.ts";
 import { insertAgent } from "../../agents/testing/rows.ts";
+import { HOST_RUNNERS_OFF } from "../../config.ts";
 import { CONFIG_STALE } from "../../config-docs/documents.ts";
 import { agentRecords } from "../../principals/principal-store.ts";
 import { SYSTEM, viewerOfAgent } from "../../principals/viewer.ts";
@@ -372,7 +373,7 @@ test.each([
     try {
       const a = args();
       const r = await call("chief-ok", "create_agent", a);
-      expect(r).toMatchObject({ err: true, text: "runtime: Local is off on this server." });
+      expect(r).toMatchObject({ err: true, text: `runtime: ${HOST_RUNNERS_OFF}` });
       expect(await exists(a.handle.slice(1))).toBe(false);
     } finally {
       config.allowHostRunners = true;
@@ -674,7 +675,7 @@ test.each([
       isCodex ? { acknowledged_risk: "codex-local" } : {},
     );
     expect(r.err).toBe(true);
-    expect(r.text).toContain(RUNTIME_FIXED);
+    expect(r.text).toContain(RUNNER_FIXED);
     expect(await after()).toEqual(before);
   },
 );
@@ -688,11 +689,12 @@ test("a Chief of Staff's own runner is built in, acknowledged or not", async () 
   expect(await after()).toEqual(before);
 });
 
-// may_spawn naming a local profile makes no agent local itself: a human may name one, so a Chief of Staff may too.
+// may_spawn naming a Host profile makes no agent run on Host: a spawned agent runs on its spawner's runner, whatever
+// its profile names, so any actor that may edit may_spawn may name one.
 test.each([
-  ["a Chief of Staff acting for its owner", "chief-ok", true],
-  ["a Chief of Staff of a disabled owner", "hr-bot", false],
-])("%s naming a local profile in may_spawn", async (_n, who, allowed) => {
+  ["a Chief of Staff acting for its owner", "chief-ok"],
+  ["a Chief of Staff of a disabled owner", "hr-bot"],
+])("%s naming a Host profile in may_spawn", async (_n, who) => {
   await localProfile("loc-spawn", "claude");
   await t.app.profiles.scan();
   const handle = `spawner-${who}`;
@@ -704,13 +706,8 @@ test.each([
     content: `${before.content ?? ""}may_spawn:\n  - loc-spawn\n`,
     base_hash: before.hash,
   });
-  if (allowed) {
-    expect(r.err, r.text).toBe(false);
-    expect((await filesOf(handle)).files["agent.yaml"].content).toContain("loc-spawn");
-  } else {
-    expect(r.err).toBe(true);
-    expect(await filesOf(handle).then((f) => f.files["agent.yaml"])).toEqual(before);
-  }
+  expect(r.err, r.text).toBe(false);
+  expect((await filesOf(handle)).files["agent.yaml"].content).toContain("loc-spawn");
 });
 
 test("update_agent and write_agent_file refuse an archived agent and write nothing", async () => {

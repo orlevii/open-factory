@@ -3,11 +3,13 @@ import { schema } from "@brownie/db";
 import { createFakeCodex } from "@brownie/harness/testing";
 import { refOf } from "@brownie/shared";
 import { eq } from "drizzle-orm";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { parse } from "yaml";
 import { agentDoc, docAt } from "../agents/testing/config-agents.ts";
 import { chiefHandle, chiefOfStaffId } from "../chief-of-staff/chief-of-staff-service.ts";
 import { welcomeText } from "../chief-of-staff/welcome.ts";
+import { HOST_RUNNERS_OFF } from "../config.ts";
+import { NO_DOCKER_ENGINE } from "../runners/registry.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp } from "../test/helpers.ts";
 
@@ -19,13 +21,14 @@ afterEach(async () => {
 });
 
 /** An app with a Docker that answers (or not) and one credential named "work". */
-async function setup(o: { docker?: boolean; allowLocal?: boolean } = {}) {
+async function setup(o: { docker?: boolean; allowLocal?: boolean; defaultRunner?: string } = {}) {
   const docker = new FakeDockerClient();
   if (o.docker === false) docker.down = new Error("Cannot connect to the Docker daemon");
   t = await makeTestApp({
     docker,
     env: { BROWNIE_ALLOW_HOST_RUNNERS: String(o.allowLocal ?? true) },
   });
+  if (o.defaultRunner) useDefaultRunner(t, o.defaultRunner);
   const credId = randomUUID();
   await t.db.insert(schema.credentials).values({
     id: credId,
@@ -35,6 +38,13 @@ async function setup(o: { docker?: boolean; allowLocal?: boolean } = {}) {
     valueEnc: t.app.vault.seal("tok", `credentials:${credId}`),
   });
   return t;
+}
+
+/** The team's default runner, as the settings read it live: the Chief of Staff starts on it. */
+function useDefaultRunner(app: T, name: string) {
+  const settings = app.app.teamSettings;
+  const read = settings.get.bind(settings);
+  vi.spyOn(settings, "get").mockImplementation(() => ({ ...read(), defaultRunner: name }));
 }
 
 const start = (app: T, cookie: string, body: Record<string, unknown> = {}) =>
@@ -216,20 +226,19 @@ describe("a credential and harness that disagree", () => {
   });
 });
 
-describe("the runtime", () => {
-  test("Docker down and Local off is 409 with nothing created", async () => {
-    const app = await setup({ docker: false, allowLocal: false });
+describe("the runner", () => {
+  test("the team's default runner not ready is 409 with its reason and nothing created", async () => {
+    const app = await setup({ docker: false });
     const { cookie } = await app.signUpUser({ handle: "or" });
     const res = await start(app, cookie);
     expect(res.statusCode).toBe(409);
-    expect(res.json().error.message).toBe(
-      "Docker isn't available on this server and local runtimes are turned off.",
-    );
+    expect(res.json().error.code).toBe("docker_unavailable");
+    expect(res.json().error.message).toBe(NO_DOCKER_ENGINE);
     expect(await chiefRows(app)).toHaveLength(0);
   });
 
-  test("Docker down and Local allowed needs the risk acknowledgement, then creates on Local", async () => {
-    const app = await setup({ docker: false, allowLocal: true });
+  test("a team default runner that isn't sandboxed needs the risk acknowledgement, then creates on it", async () => {
+    const app = await setup({ docker: false, defaultRunner: "this-machine-host" });
     const { cookie } = await app.signUpUser({ handle: "or" });
     const refused = await start(app, cookie);
     expect(refused.statusCode).toBe(400);
@@ -240,15 +249,22 @@ describe("the runtime", () => {
     expect(ok.json().agent.runtime).toBe("local");
   });
 
-  test("a Codex credential on Local needs Codex's own risk id: 'accepted' is refused with nothing created, 'codex-local' creates", async () => {
+  test("a team default Host runner that is turned off is 409 with its reason and nothing created", async () => {
+    const app = await setup({ allowLocal: false, defaultRunner: "this-machine-host" });
+    const { cookie } = await app.signUpUser({ handle: "or" });
+    const res = await start(app, cookie, { acknowledgedRisk: "accepted" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.message).toBe(HOST_RUNNERS_OFF);
+    expect(await chiefRows(app)).toHaveLength(0);
+  });
+
+  test("a Codex credential on a Host runner needs Codex's own risk id: 'accepted' is refused with nothing created, 'codex-local' creates", async () => {
     const codex = createFakeCodex({ scenario: { onTurn: [] } });
     try {
-      const docker = new FakeDockerClient();
-      docker.down = new Error("Cannot connect to the Docker daemon");
       t = await makeTestApp({
-        docker,
         env: { BROWNIE_ALLOW_HOST_RUNNERS: "true", BROWNIE_CODEX_BIN: codex.bin },
       });
+      useDefaultRunner(t, "this-machine-host");
       const credId = randomUUID();
       await t.db.insert(schema.credentials).values({
         id: credId,
@@ -266,7 +282,7 @@ describe("the runtime", () => {
         issues: [
           {
             file: "agent.yaml",
-            path: "runtime",
+            path: "runner",
             message: "Running Codex locally needs your explicit acknowledgement.",
           },
         ],
@@ -281,7 +297,7 @@ describe("the runtime", () => {
     }
   });
 
-  test("Docker up creates on Docker without any acknowledgement, even with Local allowed", async () => {
+  test("a sandboxed default runner creates without any acknowledgement, even with Host runners on", async () => {
     const app = await setup({ docker: true, allowLocal: true });
     const { cookie } = await app.signUpUser({ handle: "or" });
     const ok = await start(app, cookie);

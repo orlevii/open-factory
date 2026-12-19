@@ -18,15 +18,13 @@ import {
   handleSchema,
   type IdentityChanges,
   kitLocalRefusal,
-  LOCAL_RUNTIME_REFUSAL,
   type ProfileIssue,
   type ReportsTo,
-  runtimeOfRunner,
   type SessionEndedHow,
   type SessionList,
   type SessionListQuery,
   type SessionRow,
-  touchesLocalRuntime,
+  touchesUnsandboxed,
   treeOrder,
 } from "@brownie/shared";
 import { agentMentionOf, unknownRefError } from "@brownie/shared/mentions";
@@ -61,6 +59,7 @@ import {
 import { resolveField } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfActor, visibleAgents } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
+import { payloadRuntime } from "../runners/payload.ts";
 import { type RunnerRegistry, resolveRunnerAtCreate, UNKNOWN_RUNNER } from "../runners/registry.ts";
 import { afterStartOver } from "../sessions/conversation-window.ts";
 import { firstLine } from "../sessions/first-line.ts";
@@ -386,15 +385,15 @@ export class AgentService {
         | "read"
         | "avatarVersion"
         | "avatar"
-        | "runtimeOf"
+        | "runnerOf"
         | "harnessOf"
       >;
       runtimes: AgentRuntimes;
       log: RuntimeLog;
       /** Peer events (spec §10.2): the router snapshots the neighborhood and writes the rows. */
       router: Pick<Router, "peerEvents" | "snapshot">;
-      /** The profile-runtime reads the local-runtime rule needs. */
-      policy: Pick<PolicyInputs, "profileRuntimes">;
+      /** Whether a named runner is sandboxed, for rule 8. */
+      policy: Pick<PolicyInputs, "sandboxedOf">;
       bus: Pick<EventBus, "publishAll" | "publishToUser">;
       /** Records an org write once it has committed (spec §6.2): the `org_action` frame and a Chief of Staff's row. */
       actions?: OrgActionsPort;
@@ -405,10 +404,11 @@ export class AgentService {
       created?: Pick<ConfigChanges, "agentCreated">;
       /** Tells the browsers a principal was created or changed; called after the change committed. */
       publishPrincipal: PublishPrincipal;
-      /** Brownie's local-runtime gate (`config.allowHostRunners`), read live. */
-      localRuntimeAllowed: () => boolean;
-      /** The live runners: a create's runner must be one of them (runners spec §6.3). */
-      runners: Pick<RunnerRegistry, "get">;
+      /**
+       * The live runners: a create's runner must be one of them (runners spec §6.3), and one that isn't sandboxed must
+       * be on (its status).
+       */
+      runners: Pick<RunnerRegistry, "get" | "status">;
       /** The team's default runner (`settings.defaultRunner`), read live: a create's last seed before This machine (Docker). */
       teamDefaultRunner: () => string | undefined;
       /** Create refuses a harness the boot probe didn't find (spec §6.2). */
@@ -712,10 +712,13 @@ export class AgentService {
     return names.map((n) => byName.get(n));
   }
 
-  /** The runtime of record (agent.yaml's `runtime`, read leniently from that file alone); null when unknown. */
-  private async storedRuntimeOf(ref: string): Promise<"docker" | "local" | null> {
-    const r = await this.d.configs.runtimeOf(ref);
-    return r === "unknown" ? null : r;
+  /**
+   * The runner of record (agent.yaml's `runner`, read leniently from that file alone), with its `sandboxed` capability:
+   * false when it can't be read or isn't a live runner (rule 8 fails closed).
+   */
+  private async storedSandboxed(ref: string): Promise<boolean> {
+    const name = await this.d.configs.runnerOf(ref);
+    return name !== undefined && this.d.policy.sandboxedOf(name);
   }
 
   /**
@@ -860,10 +863,12 @@ export class AgentService {
               : // A session has no config: its spawned agents run on its parent's (I3).
                 await yamlOf(configOwners.get(r.reportsTo) ?? spawner?.ref ?? "")
             : yaml;
-        // A file that doesn't parse: the runtime read leniently, else the creation default (display only).
-        // TASK5: delete (the runtime from the runner).
-        const runtime =
-          runtimeOfRunner(yaml?.runner) ?? (await this.storedRuntimeOf(configRef)) ?? "docker";
+        // A file that doesn't parse: the runner read leniently (display only; unknown shows as sandboxed).
+        const runnerName = yaml?.runner ?? (await this.d.configs.runnerOf(configRef));
+        const runtime = payloadRuntime(
+          runnerName === undefined ||
+            (this.d.runners.get(runnerName)?.isolation.capabilities.sandboxed ?? true),
+        );
         // The harness is the file's alone: an unreadable file, or one naming none, leaves it unknown (never guessed).
         const harness = yaml?.harness ?? null;
         return {
@@ -922,8 +927,7 @@ export class AgentService {
           ...(await this.d.runtimes.liveFields(r.id, {
             ...r,
             ref,
-            runtime,
-            ...(yaml?.runner ? { runner: yaml.runner } : {}),
+            ...(runnerName !== undefined ? { runner: runnerName } : {}),
             ...(yaml ? { browserOn: yaml.browser?.enabled ?? false } : {}),
           })),
         };
@@ -1226,46 +1230,39 @@ export class AgentService {
       .where(inArray(schema.projects.name, unique(names)));
   }
 
-  /** Rule 8 for an agent actor: it never reaches a local runtime. A human is never judged by it. */
-  private assertNotLocal(
+  /** Rule 8 for an agent actor: it never reaches a runner that isn't sandboxed. A human is never judged by it. */
+  private assertSandboxed(
     actor: Actor,
-    touched: Parameters<typeof touchesLocalRuntime>[0],
+    touched: Parameters<typeof touchesUnsandboxed>[0],
     harness?: HarnessId,
   ) {
-    if (!actsAsHuman(actor) && touchesLocalRuntime(touched))
-      throw new OrgRefusedError(
-        // A harness with a `localRisk` has its own sentence (spec §13.1); other writes keep today's.
-        touched.maySpawnRuntimes?.includes("local") &&
-          touched.agentRuntime !== "local" &&
-          touched.profileRuntime !== "local"
-          ? LOCAL_RUNTIME_REFUSAL
-          : localRefusalFor(harness),
-      );
+    // A harness with a `localRisk` has its own sentence (spec §13.1); other writes keep today's.
+    if (!actsAsHuman(actor) && touchesUnsandboxed(touched))
+      throw new OrgRefusedError(localRefusalFor(harness));
   }
 
-  /** Rule 8 for an existing agent: its runtime from agent.yaml; one that can't be read counts as local (fail closed). */
-  private async assertAgentNotLocal(actor: Actor, ref: string) {
+  /** Rule 8 for an existing agent: its runner from agent.yaml; one that can't be read counts as not sandboxed. */
+  private async assertAgentSandboxed(actor: Actor, ref: string) {
     if (actsAsHuman(actor)) return;
-    this.assertNotLocal(
+    this.assertSandboxed(
       actor,
-      { agentRuntime: (await this.storedRuntimeOf(ref)) ?? "local" },
+      { agentSandboxed: await this.storedSandboxed(ref) },
       await this.d.configs.harnessOf(ref),
     );
   }
 
-  /** Rule 8 for create: the runtime it resolves to (when known yet) and every may_spawn name. */
-  private async assertCreateNotLocal(
+  /** Rule 8 for create: the runner it resolves to (`sandboxed`, when known yet; else the body's pick). */
+  private assertCreateSandboxed(
     b: CreateAgentBody,
     actor: Actor,
-    runtime?: string,
+    sandboxed?: boolean,
     harness: HarnessId | undefined = b.harness,
   ) {
-    this.assertNotLocal(
+    this.assertSandboxed(
       actor,
       {
-        // TASK5: delete (the runtime from the runner).
-        agentRuntime: runtime ?? runtimeOfRunner(b.runner),
-        maySpawnRuntimes: await this.d.policy.profileRuntimes(unique(b.maySpawn ?? [])),
+        agentSandboxed:
+          sandboxed ?? (b.runner !== undefined ? this.d.policy.sandboxedOf(b.runner) : undefined),
       },
       harness,
     );
@@ -1295,7 +1292,7 @@ export class AgentService {
     if (!handleOk.success)
       throw new FieldError("handle", handleOk.error.issues[0]?.message ?? FIELD_MSG.handleInvalid);
     if (!actsAsHuman(actor))
-      await this.assertCreateNotLocal(
+      this.assertCreateSandboxed(
         b,
         actor,
         undefined,
@@ -1348,23 +1345,22 @@ export class AgentService {
     });
     const runner = this.d.runners.get(runnerName);
     if (!runner) throw new FieldError("runner", UNKNOWN_RUNNER(runnerName));
-    // TASK5: delete. The old runtime, from the runner's isolation, for the rules below that still compare it.
-    const runtime = runner.isolation.kind === "host" ? "local" : "docker";
-    const named = runtimeOfRunner(profile?.config.runner);
-    if (runtime === "local" && b.image) throw new FieldError("image", "Only Docker uses an image.");
+    const { sandboxed, image } = runner.isolation.capabilities;
+    if (!image && b.image) throw new FieldError("image", FIELD_MSG.noImage);
     // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
     if (!actsAsHuman(actor))
-      await this.assertCreateNotLocal(b, actor, runtime, profile?.config.harness ?? b.harness);
-    // Judged on the runtime written, however it resolved. A human's create from a profile that itself names local is
-    // exempt from the gate (it warns instead) unless the body picked local; an agent actor's never is, a Chief of Staff
-    // included (CoS spec §3.3). Bypass needs Docker always.
-    if (runtime === "local") {
-      const profileNamedLocal =
-        actor.kind === "human" && named === "local" && b.runner === undefined;
-      if (!profileNamedLocal && !this.d.localRuntimeAllowed())
-        throw new FieldError("runtime", FIELD_MSG.localDisabled);
+      this.assertCreateSandboxed(b, actor, sandboxed, profile?.config.harness ?? b.harness);
+    // Judged on the runner written, however it resolved, by its capabilities (runners spec §5.3). A human's create from
+    // a profile that itself names this runner is exempt from its being turned off (the profile warns instead) unless the
+    // body picked it; an agent actor's never is, a Chief of Staff included (CoS spec §3.3). Bypass needs a sandbox always.
+    if (!sandboxed) {
+      const profileNamedIt =
+        actor.kind === "human" && profile?.config.runner === runnerName && b.runner === undefined;
+      const status = this.d.runners.status(runnerName);
+      if (!profileNamedIt && status.state === "unavailable")
+        throw new FieldError("runtime", status.reason);
       if (profile?.config.permissionMode === "bypass")
-        throw new FieldError("runtime", FIELD_MSG.bypassNeedsDocker);
+        throw new FieldError("runtime", FIELD_MSG.bypassNeedsSandbox);
     }
     // Spec §16: a profile's harness is the agent's, copied verbatim; a blank agent names its own.
     const profileHarness = profile?.config.harness;
@@ -1417,16 +1413,15 @@ export class AgentService {
       actor: PROFILE_AUTHOR,
       handle: b.handle,
       refs: await configRefs(db, this.d.kits, "write"),
-      local: false,
       // Read only for an agent actor: an agent's create is judged on its additions below.
       localKits: new Set(),
-      localRuntimeAllowed: this.d.localRuntimeAllowed(),
+      runners: this.d.runners,
       acknowledgedRisk: b.acknowledgedRisk,
     }).filter((i) => i.severity === "error");
     if (!actsAsHuman(actor)) {
       // The agent is judged on what it changed from the profile's copy (the human-written baseline): its own
-      // projects, credential and may_spawn are on its allowlist. The runtime is its pick at creation (spec §10.1;
-      // local was already refused by assertCreateNotLocal), so the baseline carries the resolved runtime.
+      // projects, credential and may_spawn are on its allowlist. The runner is its pick at creation (spec §10.1;
+      // one outside a sandbox was already refused by assertCreateSandboxed), so the baseline carries the resolved runner.
       const baseline = configs.parse(
         contents({
           ...files,
@@ -1449,7 +1444,7 @@ export class AgentService {
           },
         }),
       );
-      // Nor a kit a local-runtime agent or profile carries (Or §18a item 3, as in Configure): the profile's kits are a
+      // Nor a kit an agent or profile outside a sandbox carries (Or §18a item 3, as in Configure): the profile's kits are a
       // human's, so only a kit the body adds beyond them counts. The schema passed, so each entry is a kit name.
       const kits = strs(parsed.doc.yaml.kits);
       const had = new Set(strs(was.kits));
@@ -1605,7 +1600,7 @@ export class AgentService {
     const viewer = await viewerOfActor(db, actor);
     const row = await this.rowByRef(ref, viewer);
     this.assertPersistent(row);
-    await this.assertAgentNotLocal(actor, ref);
+    await this.assertAgentSandboxed(actor, ref);
     /** `self`: restarts the agent; `reports`: restarts its live direct reports too. */
     const changed = { self: false, reports: false };
     let moved: { to: string } | undefined;
@@ -1797,10 +1792,10 @@ export class AgentService {
           `You can archive only your own sessions, or yourself if you are a session. Ask a human to archive @${await this.handleOfId(row.id)}.`,
         );
     }
-    // A session has no config of its own: the local-runtime rule reads its parent's. Its own end, or its parent's, is not
-    // that rule's (an agent managing a local agent).
+    // A session has no config of its own: rule 8 reads its parent's. Its own end, or its parent's, is not that rule's
+    // (an agent managing an agent outside a sandbox).
     if (!own)
-      await this.assertAgentNotLocal(
+      await this.assertAgentSandboxed(
         actor,
         row.kind === "session" ? await this.refOfId(row.reportsTo) : ref,
       );
@@ -2231,7 +2226,7 @@ export class AgentService {
     // As for the archive: a session's local-runtime rule reads its parent's config, and its parent's own act isn't that
     // rule's.
     if (!own)
-      await this.assertAgentNotLocal(actor, isSession ? await this.refOfId(row.reportsTo) : ref);
+      await this.assertAgentSandboxed(actor, isSession ? await this.refOfId(row.reportsTo) : ref);
     this.assertPersistent(row);
     if (!row.archivedAt) return this.summary(ref, viewer);
     // S9 §10.1: the agent row `FOR NO KEY UPDATE` first, then its schedules (agents before schedules). The manager

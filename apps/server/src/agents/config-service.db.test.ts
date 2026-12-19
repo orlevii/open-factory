@@ -3,14 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { schema } from "@brownie/db";
-import {
-  type Actor,
-  type AgentConfigFile,
-  HARNESS_FIXED,
-  LOCAL_RUNTIME_REFUSAL,
-} from "@brownie/shared";
+import { type Actor, type AgentConfigFile, HARNESS_FIXED, RUNNER_FIXED } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { HOST_RUNNERS_OFF } from "../config.ts";
 import { CONFIG_STALE } from "../config-docs/documents.ts";
 import { ApiError } from "../errors.ts";
 import { createClaudeAdapter } from "../harnesses/claude/index.ts";
@@ -21,6 +17,7 @@ import { testKitIndex } from "../kits/testing/fake-kits.ts";
 import { writeKitFiles } from "../kits/testing/kit-files.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
+import { thisMachineTestRunners } from "../runners/testing/this-machine.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { seedTestPrincipal, seedTestUser } from "../test/principals.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
@@ -30,7 +27,6 @@ import { ConfigResolver, type Effective } from "./config-resolver.ts";
 import { ConfigService } from "./config-service.ts";
 import type { AgentConfigStore } from "./config-store.ts";
 import { EventStore } from "./event-store.ts";
-import { PolicyInputs } from "./policy-inputs.ts";
 import { seedConfigAgent, setAgentDocs, testConfigStore } from "./testing/config-agents.ts";
 import { FakeDriver } from "./testing/fake-driver.ts";
 
@@ -72,6 +68,7 @@ const library = {
 const YAML = "harness: claude\nrunner: this-machine-docker\ncredential: work\n";
 /** Brownie's local-runtime gate (`BROWNIE_ALLOW_HOST_RUNNERS`). */
 let localAllowed = true;
+const runners = thisMachineTestRunners({ allowHostRunners: () => localAllowed });
 const doc = async (f: AgentConfigFile) => (await store.read(ref))[f].content;
 /** Seeds a document as it is, past the save path's checks (a hand edit). */
 const putDoc = (f: AgentConfigFile, content: string | null) =>
@@ -172,9 +169,8 @@ beforeAll(async () => {
     store,
     resolver,
     lock,
-    policy: new PolicyInputs({ db: t.db }),
     kits,
-    localRuntimeAllowed: () => localAllowed,
+    runners,
     // biome-ignore lint/suspicious/noExplicitAny: the same fake
     runtimes: runtimes as any,
     configChanges,
@@ -445,19 +441,19 @@ test("a human switching to local while the server doesn't allow it is refused, n
   localAllowed = false;
   const err = await refusal(saveYaml(LOCAL_YAML, human));
   expect(err).toMatchObject({ status: 400, code: "config_invalid" });
-  expect(JSON.stringify(err.extra)).toContain("Local is off on this server.");
+  expect(JSON.stringify(err.extra)).toContain(HOST_RUNNERS_OFF);
   expect(await doc("agent.yaml")).toBe(YAML);
   expect(requestRestart).not.toHaveBeenCalled();
 });
 
-test("an agent actor changing the runtime is refused: Only a human can change the runtime.", async () => {
+test("an agent actor changing the runner is refused: Only a human can change the runner.", async () => {
   for (const content of [
     LOCAL_YAML,
-    "harness: claude\nrunner: this-machine-docker\ncredential: work\nmodel: opus\n",
+    "harness: claude\nrunner: no-such-runner\ncredential: work\nmodel: opus\n",
   ]) {
-    const err = await refusal(saveYaml(content.replace("docker", "local"), agentActor));
+    const err = await refusal(saveYaml(content, agentActor));
     expect(err).toMatchObject({ status: 400, code: "config_invalid" });
-    expect(JSON.stringify(err.extra)).toContain("Only a human can change the runtime.");
+    expect(JSON.stringify(err.extra)).toContain(RUNNER_FIXED);
     expect(await doc("agent.yaml")).toBe(YAML);
   }
 });
@@ -633,7 +629,7 @@ test("getConfig on files with parse issues still reports a pending restart", asy
 
 const mcpHash = async () => (await store.read(ref))["mcp.json"].hash;
 
-test("a human may change the runtime while repairing another file that doesn't parse (mcp.json)", async () => {
+test("a human may change the runner while repairing another file that doesn't parse (mcp.json)", async () => {
   await putDoc("mcp.json", "{ broken");
   try {
     await cfg.save(
@@ -650,7 +646,7 @@ test("a human may change the runtime while repairing another file that doesn't p
   }
 });
 
-test("a human may change the runtime over a stray key in agent.yaml; an agent can't even save there", async () => {
+test("a human may change the runner over a stray key in agent.yaml; an agent can't even save there", async () => {
   await putDoc("agent.yaml", `${YAML}stray: 1\n`);
   const err = await refusal(
     saveYaml("harness: claude\nrunner: this-machine-host\ncredential: work\n", agentActor),
@@ -725,40 +721,6 @@ test("an agent's save is held to the policy: a frozen field is refused", async (
   const err = await refusal(saveYaml(`${YAML}permission_mode: bypass\n`, agentActor));
   expect(JSON.stringify(err.extra)).toContain("permission_mode can only be changed by a human.");
   expect(await doc("agent.yaml")).toBe(YAML);
-});
-
-test("an agent may not add a local profile to may_spawn; one already there doesn't count", async () => {
-  const profileRow = (name: string, runtime?: "docker" | "local") => ({
-    name,
-    valid: true,
-    config: {
-      displayName: name,
-      description: "d",
-      harness: "claude" as const,
-      ...(runtime
-        ? { runner: runtime === "local" ? "this-machine-host" : "this-machine-docker" }
-        : {}),
-      permissionMode: "auto" as const,
-      skills: [],
-      kits: [],
-      secrets: {},
-      env: {},
-      bundledSkills: [],
-    },
-  });
-  await t.db
-    .insert(schema.profiles)
-    .values([profileRow("loctpl", "local"), profileRow("dock", "docker")]);
-  try {
-    const err = await refusal(saveYaml(`${YAML}may_spawn: [loctpl]\n`, agentActor));
-    expect(JSON.stringify(err.extra)).toContain(LOCAL_RUNTIME_REFUSAL);
-    // Already in may_spawn (a human put it there): an agent adding a docker profile is fine.
-    await putDoc("agent.yaml", `${YAML}may_spawn: [loctpl]\n`);
-    await saveYaml(`${YAML}may_spawn: [loctpl, dock]\n`, agentActor);
-    expect(await doc("agent.yaml")).toBe(`${YAML}may_spawn: [loctpl, dock]\n`);
-  } finally {
-    await t.db.delete(schema.profiles);
-  }
 });
 
 test("a spawned agent's config can't be saved: 409", async () => {

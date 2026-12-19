@@ -12,6 +12,7 @@ import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { agentDoc, docAt, setAgentDoc } from "../agents/testing/config-agents.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
+import { FIELD_MSG } from "../field-messages.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { writeProfileFiles } from "../profiles/testing/profile-files.ts";
@@ -523,7 +524,7 @@ test("create refuses a malformed image on the image field", async () => {
   expect((await principalsByHandles(t.db, ["imgbad"], SYSTEM)).size).toBe(0);
 });
 
-test("create refuses an image with the local runtime", async () => {
+test("create refuses an image on a runner that takes none", async () => {
   const credential = await addClaudeCredential("local-image-key");
   const bad = await req("POST", "/api/agents", {
     harness: "claude",
@@ -534,7 +535,7 @@ test("create refuses an image with the local runtime", async () => {
     image: "ghcr.io/a/b:1",
   });
   expect(bad.statusCode).toBe(400);
-  expect(bad.json().error.fields.image).toBe("Only Docker uses an image.");
+  expect(bad.json().error.fields.image).toBe(FIELD_MSG.noImage);
 });
 
 test("null model, effort and image remove a profile's own", async () => {
@@ -1008,7 +1009,6 @@ describe("S7: the ended list is bounded", () => {
       router: s.app.router,
       bus: s.app.bus,
       configs: s.app.configStore,
-      localRuntimeAllowed: () => true,
       runners: s.app.runners,
       teamDefaultRunner: () => undefined,
       harnesses: {
@@ -1016,7 +1016,7 @@ describe("S7: the ended list is bounded", () => {
           ({ label: "Claude Code", harnessCapabilities: HARNESSES.claude.capabilities }) as never,
         installed: () => true,
       },
-      policy: new PolicyInputs({ db }),
+      policy: new PolicyInputs({ runners: s.app.runners }),
       publishPrincipal: s.app.publishPrincipal,
     });
     for (const ended of ["exclude", "only"] as const) {

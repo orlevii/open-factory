@@ -26,6 +26,7 @@ import {
   type ProfileHarness,
   seedAgentActors,
 } from "./testing/profile-harness.ts";
+import { BYPASS_NEEDS_SANDBOX } from "./validate.ts";
 
 let h: ProfileHarness;
 let idx: ProfileIndex;
@@ -388,7 +389,7 @@ test("Save as profile copies permission_mode: bypass and a custom image faithful
   });
 });
 
-test("local + bypass can't result: an agent is refused (rule 7), a human gets a 400 and nothing is written", async () => {
+test("Host + bypass can't result: an agent is refused (rule 7), a human gets a 400 and nothing is written", async () => {
   // A hand-written agent.yaml: agent writes refuse this pair, so only the file itself can hold it.
   const a = await sourceAgent(
     "local-bypass",
@@ -408,7 +409,7 @@ test("local + bypass can't result: an agent is refused (rule 7), a human gets a 
         expect.objectContaining({
           severity: "error",
           path: "profile.permission_mode",
-          message: "permission_mode: bypass needs runner: this-machine-docker.",
+          message: BYPASS_NEEDS_SANDBOX,
         }),
       ],
     },

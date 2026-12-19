@@ -20,6 +20,7 @@ import {
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
+import { HOST_RUNNERS_OFF } from "../config.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { writeKitFiles } from "../kits/testing/kit-files.ts";
@@ -373,7 +374,7 @@ test("the runner: the body's, else the profile's; projects and may_spawn from th
   });
 });
 
-test("picking This machine (Host) needs the server's gate, and Docker for a bypass profile", async () => {
+test("picking This machine (Host) needs the server's gate, and a sandboxed runner for a bypass profile", async () => {
   await h.writeProfile(
     "bypass",
     "harness: claude\ndescription: Bypass.\npermission_mode: bypass\n",
@@ -381,12 +382,12 @@ test("picking This machine (Host) needs the server's gate, and Docker for a bypa
   await h.profiles.scan();
   await expect(
     h.svc.create(body("byp-1", { profile: "bypass", runner: "this-machine-host" }), human),
-  ).rejects.toMatchObject({ extra: { fields: { runtime: FIELD_MSG.bypassNeedsDocker } } });
+  ).rejects.toMatchObject({ extra: { fields: { runtime: FIELD_MSG.bypassNeedsSandbox } } });
   h.defaults.allowLocal = false;
   try {
     await expect(
       h.svc.create(body("gate-1", { profile: "plain", runner: "this-machine-host" }), human),
-    ).rejects.toMatchObject({ extra: { fields: { runtime: FIELD_MSG.localDisabled } } });
+    ).rejects.toMatchObject({ extra: { fields: { runtime: HOST_RUNNERS_OFF } } });
   } finally {
     h.defaults.allowLocal = true;
   }

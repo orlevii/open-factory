@@ -18,16 +18,18 @@ import {
   type ProfileIssue,
   planMcpSecrets,
   profileYamlSchema,
-  runtimeOfRunner,
   schemaIssueMessage,
   settingsEnvRefused,
   tier1EnvIssues,
 } from "@brownie/shared";
 import { credentialHarnessIssue } from "../agents/config-validate.ts";
-import { HOST_RUNNERS_OFF } from "../config.ts";
 import { type LibraryIndex, skillProblem } from "../library/library-index.ts";
 import { redactOutput } from "../redact.ts";
+import type { RunnerRegistry } from "../runners/registry.ts";
 import { parseCodexToml, parseJson, parseYaml } from "./parse.ts";
+
+/** A profile's bypass mode on a runner that isn't sandboxed (runners spec §5.3). */
+export const BYPASS_NEEDS_SANDBOX = "permission_mode: bypass needs a sandboxed runner.";
 
 export interface ValidationContext {
   secrets: Set<string>;
@@ -37,8 +39,8 @@ export interface ValidationContext {
   kits: Set<string>;
   /** Where every listed skill is resolved (spec §6.6). */
   library: Pick<LibraryIndex, "resolveSkill">;
-  /** `config.allowHostRunners`: the one gate rule. */
-  localRuntimeAllowed: boolean;
+  /** The live runners: the named runner's status (a warning when it is off) and its `sandboxed` capability (bypass). */
+  runners: Pick<RunnerRegistry, "get" | "status">;
 }
 
 /**
@@ -152,11 +154,16 @@ export async function validateEffective(
       const found = await ctx.library.resolveSkill(n);
       if (!found.ok) t("error", ["skills", i], skillProblem(n, found));
     }
-    // TASK5: delete (the runtime from the runner).
-    const runtime = runtimeOfRunner(config.runner);
-    if (runtime === "local" && !ctx.localRuntimeAllowed) t("warning", ["runner"], HOST_RUNNERS_OFF);
-    if (config.permissionMode === "bypass" && runtime === "local")
-      t("error", ["permission_mode"], "permission_mode: bypass needs runner: this-machine-docker.");
+    // A runner that isn't sandboxed (runners spec §5.3; a name that isn't a live runner counts as one): a warning
+    // while it is unavailable (the Host gate off, no such runner), and no bypass on it.
+    if (
+      config.runner !== undefined &&
+      !(ctx.runners.get(config.runner)?.isolation.capabilities.sandboxed ?? false)
+    ) {
+      const status = ctx.runners.status(config.runner);
+      if (status.state === "unavailable") t("warning", ["runner"], status.reason);
+      if (config.permissionMode === "bypass") t("error", ["permission_mode"], BYPASS_NEEDS_SANDBOX);
+    }
 
     // `secrets:` (ENV: key, spec §6): past env tier 1 (below; tier 2 is the agent policy's), the key must name a
     // secret. Constant messages only: a pasted token could stand in for the name or the key.

@@ -13,6 +13,7 @@ import { testConfigStore } from "../agents/testing/config-agents.ts";
 import { Vault } from "../crypto/vault.ts";
 import { KitIndex } from "../kits/kit-index.ts";
 import { writeKitFiles } from "../kits/testing/kit-files.ts";
+import { thisMachineTestRunners } from "../runners/testing/this-machine.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { hostOnlyLibrary } from "../test/library.ts";
 import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principals.ts";
@@ -72,7 +73,7 @@ beforeEach(async () => {
     brownieHome: home,
     library,
     readModel: new ConfigReadModel({ db: t.db, configs }),
-    policy: new PolicyInputs({ db: t.db }),
+    policy: new PolicyInputs({ runners: thisMachineTestRunners() }),
   });
   await kits.ensureDefault();
   const resolver = new ConfigResolver({

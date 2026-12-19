@@ -44,20 +44,8 @@ export async function makeAgentServiceHarness() {
   });
   const library = hostOnlyLibrary(hostClaude, home);
   const lock = new KeyedMutex();
-  const policy = new PolicyInputs({ db: t.db });
-  const configs = testConfigStore(t.db, home, lock);
-  const kits = testKitIndex({ db: t.db, brownieHome: home, library, configs, policy });
-  const profiles = new ProfileIndex({ db: t.db, config, library, policy, configs, kits });
-  const claude = testHarnesses(new FakeDriver());
-  const workspace = new Workspace({
-    brownieHome: home,
-    library,
-    harnesses: claude,
-    cliBundle: home,
-    lock,
-  });
   const defaults = {
-    /** Brownie's local-runtime gate. */
+    /** Brownie's Host runner gate. */
     allowLocal: true,
     /** Whether the boot probe found Claude Code. */
     claudeInstalled: true,
@@ -67,6 +55,18 @@ export async function makeAgentServiceHarness() {
     defaultRunner: undefined as string | undefined,
   };
   const runners = thisMachineTestRunners({ allowHostRunners: () => defaults.allowLocal });
+  const policy = new PolicyInputs({ runners });
+  const configs = testConfigStore(t.db, home, lock);
+  const kits = testKitIndex({ db: t.db, brownieHome: home, library, configs, policy });
+  const profiles = new ProfileIndex({ db: t.db, config, library, policy, runners, configs, kits });
+  const claude = testHarnesses(new FakeDriver());
+  const workspace = new Workspace({
+    brownieHome: home,
+    library,
+    harnesses: claude,
+    cliBundle: home,
+    lock,
+  });
   const runtimes = {
     get: vi.fn(async (_id: string) => undefined),
     refresh: vi.fn(async (_id: string) => {}),
@@ -105,7 +105,6 @@ export async function makeAgentServiceHarness() {
     bus,
     actions: new OrgActions({ db: t.db, bus, log: silent }),
     publishPrincipal,
-    localRuntimeAllowed: () => defaults.allowLocal,
     runners,
     teamDefaultRunner: () => defaults.defaultRunner,
     harnesses: {

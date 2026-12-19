@@ -1,4 +1,5 @@
-import { type CreateAgentBody, type HarnessId, runnerOfRuntime } from "@brownie/shared";
+import type { CreateAgentBody, HarnessId } from "@brownie/shared";
+import { runnerOfRuntime } from "@/lib/legacy-runtime";
 import { deriveHandle } from "./derive-handle";
 
 /** The model, effort and credential the user picked for one harness. Each harness keeps its own (the memory). */

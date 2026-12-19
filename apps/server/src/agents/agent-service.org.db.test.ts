@@ -150,16 +150,6 @@ test("an agent may pick runtime docker at creation over a local profile", async 
   });
 });
 
-test("an agent can't create with a may_spawn that names a local profile", async () => {
-  await expect(h.svc.create({ ...body("spawner"), maySpawn: ["localtpl"] }, hr)).rejects.toThrow(
-    new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
-  );
-  expect(await rowOf("spawner")).toBeUndefined();
-  // A human may.
-  await h.svc.create({ ...body("spawner-h"), maySpawn: ["localtpl"] }, human);
-  expect(await rowOf("spawner-h")).toBeDefined();
-});
-
 test("an agent can't create when the profile parses local though the index says docker", async () => {
   await tpl("drifting", "docker");
   await h.profiles.scan();

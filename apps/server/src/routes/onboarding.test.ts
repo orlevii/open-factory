@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { schema } from "@brownie/db";
 import { HARNESSES, refOf } from "@brownie/shared";
 import { eq } from "drizzle-orm";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { chiefOfStaffId } from "../chief-of-staff/chief-of-staff-service.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp } from "../test/helpers.ts";
@@ -210,14 +210,20 @@ describe("GET /api/onboarding", () => {
     expect(listed.agents.find((a) => a.ref === ref)).toMatchObject({ model: null, effort: null });
   });
 
-  test("the runtime is local when Docker doesn't answer and local is allowed", async () => {
+  test("the runtime is local when the team's default runner is a Host runner that is on", async () => {
     const app = await setup({ docker: false });
+    const settings = app.app.teamSettings;
+    const read = settings.get.bind(settings);
+    vi.spyOn(settings, "get").mockImplementation(() => ({
+      ...read(),
+      defaultRunner: "this-machine-host",
+    }));
     const { cookie } = await app.signUpUser({ handle: "or" });
     expect((await onboarding(app, cookie)).json().options.runtime).toBe("local");
   });
 
-  test("with Docker down and local off the preview is 200 'unavailable', and create is still 409 with nothing created", async () => {
-    const app = await setup({ docker: false, allowLocal: false });
+  test("with the default runner not ready the preview is 200 'unavailable', and create is still 409 with nothing created", async () => {
+    const app = await setup({ docker: false });
     const { cookie } = await app.signUpUser({ handle: "or" });
     const res = await onboarding(app, cookie);
     expect(res.statusCode).toBe(200);

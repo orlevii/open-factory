@@ -1,4 +1,4 @@
-import { THIS_MACHINE_DOCKER, THIS_MACHINE_HOST } from "./runners.ts";
+import { THIS_MACHINE_DOCKER, THIS_MACHINE_HOST } from "@brownie/shared";
 
 // TASK5: delete. The old `runtime` read from a runner name, for the callers that still compare "local" and "docker"
 // until they read the runner's capabilities. Only this machine's two runners exist before SSH runners, so the name

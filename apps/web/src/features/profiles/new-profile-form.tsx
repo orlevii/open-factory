@@ -7,7 +7,6 @@ import {
   profileDescriptionSchema,
   type profilesListSchema,
   RESERVED_PROFILE_NAMES,
-  runtimeOfRunner,
 } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -38,6 +37,7 @@ import {
 import type { BodyProps } from "@/features/sheets/sheet-bodies";
 import { closeSheet, getSheetState, openSheet } from "@/features/sheets/sheet-store";
 import { FORM_MSG } from "@/lib/form-messages.ts";
+import { runtimeOfRunner } from "@/lib/legacy-runtime";
 import { createProfile, profilesQueryOptions } from "./api";
 import { FOLDER_NAME_HELP, renderProfileOption } from "./profile-name";
 

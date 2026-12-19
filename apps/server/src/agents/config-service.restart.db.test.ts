@@ -83,7 +83,7 @@ beforeAll(async () => {
     tokens: noopTokens,
     log: silentLog,
     forward: noForward,
-    configs: { runtimeOf: async () => "local" },
+    configs: { runnerOf: async () => "this-machine-host" },
     browser,
   });
   // The identity half's runtime port, through the same runtimes.
@@ -107,9 +107,8 @@ beforeAll(async () => {
     store: h.configs,
     resolver,
     lock: h.lock,
-    policy: h.policy,
     kits: h.kits,
-    localRuntimeAllowed: () => true,
+    runners: h.runners,
     runtimes,
     configChanges,
     agents: h.svc,

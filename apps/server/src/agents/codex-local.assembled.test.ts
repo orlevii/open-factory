@@ -12,6 +12,7 @@ import path from "node:path";
 import { createFakeCodex, type FakeCodexLogEntry } from "@brownie/harness/testing";
 import type { Actor } from "@brownie/shared";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { HOST_RUNNERS_OFF } from "../config.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { makeTestApp, runtimeOf } from "../test/helpers.ts";
@@ -294,7 +295,7 @@ describe("the acknowledgement (spec §13.1)", () => {
     ).toContain(HUMAN_ONLY);
   });
 
-  test("local turned off on the server is refused as today", async () => {
+  test("Host runners turned off on the server are refused with their reason", async () => {
     const off = await makeTestApp({
       env: { BROWNIE_CODEX_BIN: fake.bin, BROWNIE_ALLOW_HOST_RUNNERS: "false" },
     });
@@ -317,7 +318,7 @@ describe("the acknowledgement (spec §13.1)", () => {
         },
       });
       expect(res.statusCode).toBe(400);
-      expect(res.body).toContain("Local is off on this server.");
+      expect(res.body).toContain(HOST_RUNNERS_OFF);
     } finally {
       await off.close();
     }

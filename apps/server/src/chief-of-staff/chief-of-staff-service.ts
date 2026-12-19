@@ -8,7 +8,6 @@ import {
   type HarnessId,
   type Onboarding,
   refOf,
-  runnerOfRuntime,
 } from "@brownie/shared";
 import { and, eq, ne } from "drizzle-orm";
 import { type AgentService, chiefExists } from "../agents/agent-service.ts";
@@ -16,6 +15,8 @@ import { ApiError, FieldError } from "../errors.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
+import { payloadRuntime } from "../runners/payload.ts";
+import { type RunnerRegistry, resolveRunnerAtCreate } from "../runners/registry.ts";
 import type { KeyedMutex } from "../workspace/lock.ts";
 import { otherAgents } from "./other-agents.ts";
 import { welcomeText } from "./welcome.ts";
@@ -66,9 +67,6 @@ export async function chiefHandle(
   }
 }
 
-const DOCKER_AND_LOCAL_OFF =
-  "Docker isn't available on this server and local runtimes are turned off.";
-
 const CREDENTIAL_REJECTED = "That AI account was rejected. Choose another account.";
 
 export type ChiefOfStaffDeps = {
@@ -76,10 +74,10 @@ export type ChiefOfStaffDeps = {
   db: Db;
   lock: KeyedMutex;
   harnesses: Pick<HarnessRegistry, "installed" | "get">;
-  /** Whether the Docker daemon answers right now. */
-  dockerAvailable(): Promise<boolean>;
-  /** The server's local-runtime gate (`config.allowHostRunners`), read live. */
-  localRuntimeAllowed(): boolean;
+  /** The live runners: the Chief of Staff's runner, its status (asked again) and its `sandboxed` capability. */
+  runners: Pick<RunnerRegistry, "get" | "recheck">;
+  /** The team's default runner (`settings.defaultRunner`), read live: where the Chief of Staff starts. */
+  teamDefaultRunner(): string | undefined;
 };
 
 export class ChiefOfStaffService {
@@ -106,10 +104,11 @@ export class ChiefOfStaffService {
         .from(schema.credentials)
         .where(eq(schema.credentials.name, body.credential));
       if (cred?.rejectedAt) throw new ApiError(422, "credential_rejected", CREDENTIAL_REJECTED);
-      const runtime = await this.runtime();
-      if (runtime === undefined)
-        throw new ApiError(409, "docker_unavailable", DOCKER_AND_LOCAL_OFF);
-      if (runtime === "local" && body.acknowledgedRisk === undefined)
+      // Runners spec §6.3: the team's default runner, which must be ready; one that isn't sandboxed needs the
+      // acknowledgement.
+      const runner = await this.runner();
+      if (!runner.ready) throw new ApiError(409, "docker_unavailable", runner.reason);
+      if (!runner.sandboxed && body.acknowledgedRisk === undefined)
         throw new FieldError("acknowledgedRisk", "Tick this to continue.");
       const handle = await this.handleFor(owner.handle, body.displayName);
       return this.d.agents.create(
@@ -119,8 +118,7 @@ export class ChiefOfStaffService {
           reportsTo: owner.handle,
           credential: body.credential,
           harness: body.harness ?? (await this.credentialHarness(body.credential)),
-          // TASK5: delete (the runner from the runtime; Task 6 starts it on the team's default runner).
-          runner: runnerOfRuntime(runtime),
+          runner: runner.name,
           kits: [],
           ...(body.model !== undefined ? { model: body.model } : {}),
           ...(body.effort !== undefined ? { effort: body.effort } : {}),
@@ -168,8 +166,10 @@ export class ChiefOfStaffService {
         harnesses,
         models,
         efforts: installed ? [...adapter.efforts()] : [],
-        // Never a refusal: only create refuses when no runtime is available.
-        runtime: (await this.runtime()) ?? "unavailable",
+        // Never a refusal: only create refuses when the runner isn't ready.
+        runtime: await this.runner().then((r) =>
+          r.ready ? payloadRuntime(r.sandboxed) : "unavailable",
+        ),
       },
     };
   }
@@ -189,10 +189,20 @@ export class ChiefOfStaffService {
     );
   }
 
-  /** Docker when it answers, else Local when the server allows it, else none. */
-  private async runtime(): Promise<"docker" | "local" | undefined> {
-    if (await this.d.dockerAvailable()) return "docker";
-    return this.d.localRuntimeAllowed() ? "local" : undefined;
+  /**
+   * The runner the Chief of Staff starts on (runners spec §6.3): the team's default runner, else This machine
+   * (Docker); with its status, asked again (a Docker Engine started after boot is found), and its `sandboxed`
+   * capability.
+   */
+  private async runner(): Promise<
+    { name: string; sandboxed: boolean } & ({ ready: true } | { ready: false; reason: string })
+  > {
+    const teamDefault = this.d.teamDefaultRunner();
+    const name = resolveRunnerAtCreate({ kits: [], ...(teamDefault ? { teamDefault } : {}) });
+    const status = await this.d.runners.recheck(name);
+    const sandboxed = this.d.runners.get(name)?.isolation.capabilities.sandboxed ?? false;
+    if (status.state === "ready") return { name, sandboxed, ready: true };
+    return { name, sandboxed, ready: false, reason: status.reason };
   }
 
   /**

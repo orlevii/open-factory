@@ -5,7 +5,6 @@ import {
   type ProfileDetail,
   type ProfileFile,
   type ProfileIssue,
-  runtimeOfRunner,
 } from "@brownie/shared";
 import type { EditorState } from "@codemirror/state";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -50,6 +49,7 @@ import { CONFIG_PAGE_COPY, PROFILE_TAB_COPY } from "@/features/config/messages";
 import { teamSettingsQueryOptions } from "@/features/settings/api";
 import { sheetIntent } from "@/features/sheets/sheet-bodies";
 import { openSheet } from "@/features/sheets/sheet-store";
+import { runtimeOfRunner } from "@/lib/legacy-runtime";
 import {
   deletedState,
   forgetProfile,

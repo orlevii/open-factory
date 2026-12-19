@@ -425,18 +425,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   });
   const tokens = new AgentTokens();
   const neighborhood = new Neighborhood(deps.db);
-  const policy = new PolicyInputs({ db: deps.db });
-  // Spec §5.1: `default` exists from the first boot; a missing one is re-created, an invalid one left as is.
-  const kits = new KitIndex({
-    db: deps.db,
-    brownieHome: config.brownieHome,
-    library,
-    readModel,
-    policy,
-    changes: () => configChanges,
-    actions: orgActions,
-  });
-  await kits.ensureDefault();
   // The Docker transport's per-harness and per-agent reads, for This machine (Docker).
   const dockerTransportReads = {
     commOf: (id: HarnessId) => harnesses.get(id).binary.name,
@@ -450,46 +438,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       return o ? { id: o.id, ref: o.ref } : undefined;
     },
   };
-  const harnesses = buildHarnessRegistry({
-    bins: config.harnessBins,
-    image: { docker: deps.imageProbe ?? docker, ref: config.defaultImage },
-    log: app.log,
-    stateDir: path.join(config.brownieHome, "state"),
-    ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
-  });
-  // Once, at boot: a harness whose binary doesn't run is reported not installed, and the server still starts.
-  await harnesses.probe();
-  const profiles: ProfileIndex = new ProfileIndex({
-    db: deps.db,
-    config,
-    library,
-    policy,
-    configs: configStore,
-    kits,
-    log: app.log,
-    harnesses,
-    secretValue: (key) => secretValue(deps.db, vault, key),
-    actions: orgActions,
-  });
-  const resolver = new ConfigResolver({
-    configs: configStore,
-    library,
-    kits,
-    serverImage: config.defaultImage,
-    warmWindowMinutes: () => settings.get().warmWindowMinutes,
-    // A session runs its parent's config. The system's read of an id the session row holds.
-    parentOf: async (session) =>
-      (await agentRecords(deps.db, SYSTEM, eq(schema.agents.id, session.reportsTo)))[0],
-  });
-  const workspace = new Workspace({
-    brownieHome: config.brownieHome,
-    library,
-    harnesses,
-    cliBundle: config.cliBundle,
-    dockerData,
-    lock,
-    log: app.log,
-  });
   // Runners spec §6.2: this machine's Connection (its Docker Engine asked once here) and its two Isolations, the two
   // this-machine rows upserted, and the registry built from every row. The Docker one holds the one ContainerManager,
   // the workspace counts and the exec transport's reads; the Host one the process journal, whose reap is real whatever
@@ -518,6 +466,59 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     allowHostRunners: () => config.allowHostRunners,
   });
   app.decorate("runners", runners);
+  const policy = new PolicyInputs({ runners });
+  // Spec §5.1: `default` exists from the first boot; a missing one is re-created, an invalid one left as is.
+  const kits = new KitIndex({
+    db: deps.db,
+    brownieHome: config.brownieHome,
+    library,
+    readModel,
+    policy,
+    changes: () => configChanges,
+    actions: orgActions,
+  });
+  await kits.ensureDefault();
+  const harnesses = buildHarnessRegistry({
+    bins: config.harnessBins,
+    image: { docker: deps.imageProbe ?? docker, ref: config.defaultImage },
+    log: app.log,
+    stateDir: path.join(config.brownieHome, "state"),
+    ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
+  });
+  // Once, at boot: a harness whose binary doesn't run is reported not installed, and the server still starts.
+  await harnesses.probe();
+  const profiles: ProfileIndex = new ProfileIndex({
+    db: deps.db,
+    config,
+    library,
+    policy,
+    runners,
+    configs: configStore,
+    kits,
+    log: app.log,
+    harnesses,
+    secretValue: (key) => secretValue(deps.db, vault, key),
+    actions: orgActions,
+  });
+  const resolver = new ConfigResolver({
+    configs: configStore,
+    library,
+    kits,
+    serverImage: config.defaultImage,
+    warmWindowMinutes: () => settings.get().warmWindowMinutes,
+    // A session runs its parent's config. The system's read of an id the session row holds.
+    parentOf: async (session) =>
+      (await agentRecords(deps.db, SYSTEM, eq(schema.agents.id, session.reportsTo)))[0],
+  });
+  const workspace = new Workspace({
+    brownieHome: config.brownieHome,
+    library,
+    harnesses,
+    cliBundle: config.cliBundle,
+    dockerData,
+    lock,
+    log: app.log,
+  });
   const prepareStart = createPrepareStart({
     db: deps.db,
     config,
@@ -577,9 +578,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       browserSupport: () =>
         browserSupport({ docker, env: process.env, uid: process.getuid?.() ?? -1 }),
       sysbox: () => sysboxSupport({ docker }),
-      runtimeOf: async (ref) => {
-        const r = await configStore.runtimeOf(ref);
-        return r === "unknown" ? undefined : r;
+      sandboxedOf: async (ref) => {
+        const name = await configStore.runnerOf(ref);
+        return name === undefined ? undefined : runners.get(name)?.isolation.capabilities.sandboxed;
       },
     }),
   });
@@ -694,6 +695,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     resolver,
     profiles,
     actions: orgActions,
+    runners,
     secretNames: dbSecretNames(deps.db),
     hiddenCarriers: dbHiddenCarriers(deps.db),
     // Docker inside spec §5.4: a capability turned on resolves the agent's open request for it.
@@ -757,7 +759,6 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     bus,
     actions: orgActions,
     created: configChanges,
-    localRuntimeAllowed: () => config.allowHostRunners,
     runners,
     teamDefaultRunner: () => settings.get().defaultRunner,
     harnesses,
@@ -803,9 +804,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     store: configStore,
     resolver,
     lock,
-    policy,
     kits,
-    localRuntimeAllowed: () => config.allowHostRunners,
+    runners,
     runtimes,
     configChanges,
     agents,
@@ -927,12 +927,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       db: deps.db,
       lock,
       harnesses,
-      dockerAvailable: () =>
-        docker.info().then(
-          () => true,
-          () => false,
-        ),
-      localRuntimeAllowed: () => config.allowHostRunners,
+      runners,
+      teamDefaultRunner: () => settings.get().defaultRunner,
     }),
   );
   app.decorate("workspaceLock", lock);
@@ -976,8 +972,8 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     configs: configStore,
     router,
     runtimes,
+    runners,
     resolver,
-    config,
     log: app.log,
     closing: () => runtimes.supervisor.closing(),
     publishPrincipal: publishPrincipalFrame,
@@ -1376,7 +1372,6 @@ async function listenForAgents(
                 resolver: d.resolver,
                 router: d.router,
                 db: d.db,
-                localRuntimeAllowed: () => config.allowHostRunners,
                 actions: d.org.actions,
                 sessions: d.sessions,
               }),

@@ -2,8 +2,8 @@ import { describe, expect, test } from "vitest";
 import {
   type AgentPolicyInput,
   agentPolicyIssues,
-  runtimeChangeIssue,
-  touchesLocalRuntime,
+  runnerChangeIssue,
+  touchesUnsandboxed,
 } from "./agent-policy.ts";
 import type { ConfigDoc } from "./config.ts";
 import { CONFIG_MSG } from "./config-base.ts";
@@ -11,7 +11,7 @@ import { isRefusedEnv, isReservedEnvName } from "./env-names.ts";
 import { RESERVED_SETTINGS_KEYS } from "./harnesses/claude-settings-keys.ts";
 
 const base: ConfigDoc = {
-  yaml: { name: "dev", display_name: "Dev", model: "sonnet" },
+  yaml: { name: "dev", display_name: "Dev", model: "sonnet", runner: "this-machine-docker" },
   settings: {
     includeCoAuthoredBy: true,
     permissions: { deny: ["Bash(rm:*)"], ask: ["Bash(git push:*)"] },
@@ -182,7 +182,7 @@ describe("rule 3: frozen boundary fields", () => {
     ]),
   );
 
-  test("restating the frozen values, or leaving the defaults implicit, passes", () =>
+  test("restating the frozen values, or leaving the permission mode's default implicit, passes", () =>
     expect(
       messages(
         edited((d) =>
@@ -399,14 +399,14 @@ describe("agent target (agent.yaml)", () => {
       "profile.may_spawn can only be changed by a human.",
     ]));
 
-  test("runtimeChangeIssue is the agent actor's refusal of any change of runtime (Task 27)", () => {
+  test("runnerChangeIssue is the agent actor's refusal of any change of runner (Task 27)", () => {
     const after = { ...agentBase, yaml: { ...agentBase.yaml, runner: "this-machine-host" } };
-    expect(runtimeChangeIssue(agentBase, after)).toEqual({
+    expect(runnerChangeIssue(agentBase, after)).toEqual({
       severity: "error",
       file: "agent.yaml",
-      message: "Only a human can change the runtime.",
+      message: "Only a human can change the runner.",
     });
-    expect(runtimeChangeIssue(agentBase, structuredClone(agentBase))).toBeUndefined();
+    expect(runnerChangeIssue(agentBase, structuredClone(agentBase))).toBeUndefined();
   });
 });
 
@@ -458,28 +458,21 @@ describe("rule 6: reserved settings keys", () => {
   });
 });
 
-describe("rule 7: no local runtime", () => {
-  test.each([
-    { profileRuntime: "local" as const },
-    { agentRuntime: "local" as const },
-    { maySpawnRuntimes: ["docker", "local"] },
-  ])("%j touches the local runtime", (input) => expect(touchesLocalRuntime(input)).toBe(true));
+describe("rule 7: no runner outside a sandbox", () => {
+  test.each([{ profileSandboxed: false }, { agentSandboxed: false }])(
+    "%j touches a runner outside a sandbox",
+    (input) => expect(touchesUnsandboxed(input)).toBe(true),
+  );
 
-  test("an all-docker input does not", () =>
-    expect(
-      touchesLocalRuntime({
-        profileRuntime: "docker",
-        agentRuntime: "docker",
-        maySpawnRuntimes: ["docker"],
-      }),
-    ).toBe(false));
+  test("an all-sandboxed input does not", () =>
+    expect(touchesUnsandboxed({ profileSandboxed: true, agentSandboxed: true })).toBe(false));
 
-  test("an empty input does not", () => expect(touchesLocalRuntime({})).toBe(false));
+  test("an empty input does not", () => expect(touchesUnsandboxed({})).toBe(false));
 });
 
 describe("a Codex profile's policy issues name its real file", () => {
   const codexDoc = (forbidden: string[][]): ConfigDoc => ({
-    yaml: { name: "dev", display_name: "Dev", harness: "codex" },
+    yaml: { name: "dev", display_name: "Dev", harness: "codex", runner: "this-machine-docker" },
     settings: { web_search: "live", forbidden_commands: forbidden },
     mcp: { mcpServers: {} },
   });

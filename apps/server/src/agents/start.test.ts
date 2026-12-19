@@ -991,10 +991,11 @@ test("gate off: an agent on This machine (Docker) is never gated", async () => {
 
 test("a Host start leaves the journal reap to the runtime, and removes only a sandboxed runner's leftover workload", async () => {
   const { docker, host } = runners.fakes;
-  host.isolation.onStop = async () => {
+  const reap = async (): Promise<undefined> => {
     throw new Error("the journal reap must not run in prepare");
   };
-  host.isolation.onRemove = host.isolation.onStop;
+  host.isolation.onStop = reap;
+  host.isolation.onRemove = reap;
   await prepareStart(agent, { agentToken: "tok" });
   expect(host.isolation.stopCalls).toEqual([]);
   expect(host.isolation.removeCalls).toEqual([]);

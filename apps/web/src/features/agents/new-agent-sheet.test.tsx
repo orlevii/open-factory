@@ -1566,9 +1566,10 @@ test("with no usable runner the field says to add one first", async () => {
   });
   expect(screen.getByText("Add a runner first")).toBeInTheDocument();
   expect(screen.queryByRole("combobox", { name: "Runner" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Image" })).toBeNull();
 });
 
-test("with no usable runner Create is refused with the runner note and sends nothing", async () => {
+test("with no usable runner Create is refused by the field's own line, once, and sends nothing", async () => {
   const { api } = await open({
     runners: runnersBody({
       docker: { status: "unavailable", reason: "This machine has no Docker Engine." },
@@ -1578,9 +1579,16 @@ test("with no usable runner Create is refused with the runner note and sends not
   });
   await userEvent.type(displayName(), "dev");
   await userEvent.click(create());
+  // A role query walks the whole sheet's accessibility tree; the field's own element is the one to read.
   await waitFor(() =>
-    expect(document.getElementById("field-runner-error")).toHaveTextContent("Add a runner first"),
+    expect(document.getElementById("field-runner")).toHaveAttribute("role", "alert"),
   );
+  const alert = document.getElementById("field-runner") as HTMLElement;
+  expect(alert).toHaveTextContent("Add a runner first");
+  expect(alert).toHaveAttribute("aria-invalid", "true");
+  await waitFor(() => expect(alert).toHaveFocus());
+  expect(screen.getAllByText("Add a runner first")).toHaveLength(1);
+  expect(screen.queryByRole("textbox", { name: "Image" })).toBeNull();
   expect(posts(api)).toHaveLength(0);
 });
 

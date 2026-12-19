@@ -35,10 +35,7 @@ import { HarnessPicker } from "@/features/harnesses/harness-picker";
 import { profilesQueryOptions } from "@/features/profiles/api";
 import { RUNNER_COPY } from "@/features/runners/messages";
 import { RunnerField } from "@/features/runners/runner-field";
-import {
-  credentialsQueryOptions,
-  secretsQueryOptions,
-} from "@/features/settings/api";
+import { credentialsQueryOptions, secretsQueryOptions } from "@/features/settings/api";
 import { AddCredentialForm } from "@/features/settings/forms/add-credential-form";
 import { AddSecretForm } from "@/features/settings/forms/add-secret-form";
 import { withItem, withSecret } from "@/features/sheets/add-to-list";
@@ -473,6 +470,8 @@ function Runner() {
   const options = s.runners;
   // One runner, or none, is a line, not a control: the line names the field itself.
   const line = options !== undefined && options.length <= 1;
+  // With no runner the field's own line says so (and is the error when Create is refused): no note, no settings under it.
+  const none = options?.length === 0;
   return (
     <>
       <FieldShell
@@ -480,8 +479,7 @@ function Runner() {
         label={RUNNER_COPY.label}
         plainLabel={options === undefined || line}
         hideLabel={options?.length === 1}
-        help={RUNNER_NOTE}
-        error={note}
+        {...(none ? {} : { help: RUNNER_NOTE, ...(note ? { error: note } : {}) })}
       >
         {(a) => (
           <>
@@ -492,12 +490,13 @@ function Runner() {
                 options={options}
                 value={s.runner?.name}
                 onChange={s.set.runner}
-                id={line ? undefined : a.id}
+                id={line && !none ? undefined : a.id}
                 describedBy={a.describedBy}
                 invalid={a.invalid}
+                refused={none && Boolean(note)}
               />
             )}
-            {s.riskOpen ? (
+            {!none && s.riskOpen ? (
               <SandboxRiskBlock
                 label={s.harnessLabel ?? ""}
                 checked={s.d.acknowledged === true}
@@ -506,7 +505,7 @@ function Runner() {
                 describedBy={note ? "field-runner-error" : undefined}
               />
             ) : null}
-            {s.takesImage ? (
+            {!none && s.takesImage ? (
               <div className="border-l pl-3">
                 <ImageField />
               </div>

@@ -1,4 +1,5 @@
 import type { RunnerStatus, RunnerSummary } from "@brownie/shared";
+import { CircleAlert } from "lucide-react";
 import { ReadOnlyLine } from "@/components/read-only-line";
 import {
   Select,
@@ -35,6 +36,7 @@ export function RunnerField({
   id,
   describedBy,
   invalid,
+  refused,
 }: {
   options: readonly RunnerSummary[];
   value: string | undefined;
@@ -42,8 +44,23 @@ export function RunnerField({
   id?: string | undefined;
   describedBy?: string | undefined;
   invalid?: boolean | undefined;
+  /** With no runner: a refused Create makes the line itself the error (one message, focusable). */
+  refused?: boolean | undefined;
 }) {
   const only = options.length === 1 ? options[0] : undefined;
+  if (options.length === 0 && refused)
+    return (
+      <p
+        id={id}
+        role="alert"
+        tabIndex={-1}
+        aria-invalid="true"
+        className="flex min-h-7 items-start gap-1.5 py-1 text-sm leading-5 text-destructive outline-none"
+      >
+        <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        <span>{RUNNER_COPY.none}</span>
+      </p>
+    );
   if (options.length === 0)
     return (
       <p id={id} aria-describedby={describedBy} className="min-h-7 py-1 text-sm leading-5">

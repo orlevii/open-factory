@@ -446,7 +446,7 @@ test("a human switching to local while the server doesn't allow it is refused, n
   expect(requestRestart).not.toHaveBeenCalled();
 });
 
-test("an agent actor changing the runner is refused: Only a human can change the runner.", async () => {
+test("an agent actor changing the runner is refused: Only people can change an agent's runner.", async () => {
   for (const content of [
     LOCAL_YAML,
     "harness: claude\nrunner: no-such-runner\ncredential: work\nmodel: opus\n",

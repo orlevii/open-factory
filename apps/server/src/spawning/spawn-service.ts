@@ -77,7 +77,7 @@ const cantSpawn = (profile: string) => `You can't spawn profile ${profile}.`;
 const missingOrInvalid = (profile: string) =>
   `Profile ${profile} is missing or invalid; ask your manager to fix it.`;
 const bypassUnsandboxed = (profile: string) =>
-  `Profile ${profile} runs in bypass mode, which needs a sandboxed runner, and you don't run on one, so you can't spawn it.`;
+  `Profile ${profile} runs in bypass mode, which needs a sandboxed runner. Spawned agents run on your runner, which isn't sandboxed, so you can't spawn it.`;
 const fail = (message: string): Refused => ({ ok: false, message });
 /** I2 §6.2: spawning follows the running process's config; a tool call always has one, so this is a guard. */
 const notRunning = (handle: string) => fail(`@${handle} isn't running.`);

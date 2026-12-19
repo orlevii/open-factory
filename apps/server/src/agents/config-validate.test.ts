@@ -479,7 +479,7 @@ describe("validateConfigWrite", () => {
     ).toEqual([]);
   });
 
-  test("an agent actor changing the runner gets: Only a human can change the runner.", () => {
+  test("an agent actor changing the runner gets: Only people can change an agent's runner.", () => {
     expect(
       messages(doc({ runner: "this-machine-docker" }), {
         actor: agent,

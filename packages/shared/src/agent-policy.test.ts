@@ -404,7 +404,7 @@ describe("agent target (agent.yaml)", () => {
     expect(runnerChangeIssue(agentBase, after)).toEqual({
       severity: "error",
       file: "agent.yaml",
-      message: "Only a human can change the runner.",
+      message: "Only people can change an agent's runner.",
     });
     expect(runnerChangeIssue(agentBase, structuredClone(agentBase))).toBeUndefined();
   });

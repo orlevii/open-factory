@@ -246,7 +246,7 @@ test("a bypass profile is refused for a spawner whose runner isn't sandboxed, an
   expect(await fixed(t).spawn(lead.id, args({ profile: "free" }), null)).toEqual({
     ok: false,
     message:
-      "Profile free runs in bypass mode, which needs a sandboxed runner, and you don't run on one, so you can't spawn it.",
+      "Profile free runs in bypass mode, which needs a sandboxed runner. Spawned agents run on your runner, which isn't sandboxed, so you can't spawn it.",
   });
   expect(folders(t)).toEqual(before.folders);
   expect(await agentCount(t)).toBe(before.agents);

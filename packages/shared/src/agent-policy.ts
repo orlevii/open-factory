@@ -277,7 +277,7 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
  * The refusal of a plain agent's runner change. A Chief of Staff acting for its owner changes another agent's runner as
  * a human can (CoS spec §3.3); its own is built in.
  */
-export const RUNNER_FIXED = "Only a human can change the runner.";
+export const RUNNER_FIXED = "Only people can change an agent's runner.";
 
 /**
  * An agent actor may never change an agent's runner (spec §7.1a): it is I7's frozen field, so there is no escape from

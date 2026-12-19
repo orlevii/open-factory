@@ -12,7 +12,6 @@ import { PolicyInputs } from "../agents/policy-inputs.ts";
 import { agentDoc, docAt, setAgentDoc } from "../agents/testing/config-agents.ts";
 import { ev, FakeDriver } from "../agents/testing/fake-driver.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
-import { FIELD_MSG } from "../field-messages.ts";
 import { principalsByHandles } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { writeProfileFiles } from "../profiles/testing/profile-files.ts";
@@ -535,7 +534,9 @@ test("create refuses an image on a runner that takes none", async () => {
     image: "ghcr.io/a/b:1",
   });
   expect(bad.statusCode).toBe(400);
-  expect(bad.json().error.fields.image).toBe(FIELD_MSG.noImage);
+  expect(bad.json().error.fields.image).toBe(
+    "Host runners don't use an image: agents there run on the machine itself.",
+  );
 });
 
 test("null model, effort and image remove a profile's own", async () => {

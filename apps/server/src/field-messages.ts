@@ -15,5 +15,10 @@ export const FIELD_MSG = {
   apiKeyRejected: "Claude rejected this API key.",
   claudeUnreachable: "Couldn't reach Claude. Try again.",
   bypassNeedsSandbox: "Bypass mode needs a sandboxed runner.",
-  noImage: "This runner takes no image.",
 } as const;
+
+const RUNNER_KIND_LABEL: Record<string, string> = { host: "Host" };
+
+/** An image on a runner whose isolation takes none; names the runner kind. */
+export const noImageMessage = (kind: string): string =>
+  `${RUNNER_KIND_LABEL[kind] ?? kind} runners don't use an image: agents there run on the machine itself.`;

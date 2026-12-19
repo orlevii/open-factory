@@ -33,7 +33,7 @@ import type { OrgAction, OrgActionsPort } from "../chief-of-staff/org-actions.ts
 import { withDeadlockRetry } from "../db-errors.ts";
 import { type AclSync, syncAfterOrgChange } from "../drive/acl-sync.ts";
 import { ApiError, FieldError } from "../errors.ts";
-import { FIELD_MSG } from "../field-messages.ts";
+import { FIELD_MSG, noImageMessage } from "../field-messages.ts";
 import type { FormService } from "../forms/form-service.ts";
 import { effortLookupFor } from "../harnesses/efforts.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
@@ -1346,7 +1346,7 @@ export class AgentService {
     const runner = this.d.runners.get(runnerName);
     if (!runner) throw new FieldError("runner", UNKNOWN_RUNNER(runnerName));
     const { sandboxed, image } = runner.isolation.capabilities;
-    if (!image && b.image) throw new FieldError("image", FIELD_MSG.noImage);
+    if (!image && b.image) throw new FieldError("image", noImageMessage(runner.isolation.kind));
     // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
     if (!actsAsHuman(actor))
       this.assertCreateSandboxed(b, actor, sandboxed, profile?.config.harness ?? b.harness);

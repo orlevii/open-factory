@@ -107,12 +107,15 @@ export const HARNESS_POLICIES: Record<HarnessId, PermissionPolicy<unknown>> = {
   codex: codexPermissions,
 };
 
-/** The refusal of a human's `local` write without the acknowledgement (spec §13.1): "Running Codex locally needs …". */
+/**
+ * The refusal of a human's Host runner write without the acknowledgement (spec §13.1): "Running Codex on a Host runner
+ * needs …".
+ */
 export const localRiskUnacknowledged = (label: string): string =>
-  `Running ${label} locally needs your explicit acknowledgement.`;
-/** The refusal of an agent actor's `local` write for a harness with a `localRisk`. */
+  `Running ${label} on a Host runner needs your explicit acknowledgement.`;
+/** The refusal of an agent actor's Host runner write for a harness with a `localRisk`. */
 export const localRiskHumanOnly = (label: string): string =>
-  `Only a human can run ${label} locally.`;
+  `Only a human can run ${label} on a Host runner.`;
 
 /** `send_command` to an agent whose harness has no slash commands (spec §15): only its capability commands run. */
 export const noSlashCommands = (label: string): string =>

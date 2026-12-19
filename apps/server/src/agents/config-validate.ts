@@ -11,8 +11,8 @@ import {
   type HarnessId,
   harnessIdSchema,
   isReservedEnvName,
+  KIT_LOCAL_REFUSAL,
   KIT_MSG,
-  kitLocalRefusal,
   LOCAL_RUNTIME_REFUSAL,
   localRiskHumanOnly,
   localRiskUnacknowledged,
@@ -376,7 +376,7 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
     // entry is a kit name (never a value).
     const had = new Set(strs(i.before?.yaml.kits));
     for (const [n, k] of kits.entries())
-      if (!had.has(k) && i.localKits.has(k)) issue(yamlFile, kitLocalRefusal(k), `kits.${n}`);
+      if (!had.has(k) && i.localKits.has(k)) issue(yamlFile, KIT_LOCAL_REFUSAL, `kits.${n}`);
   }
   return out;
 }

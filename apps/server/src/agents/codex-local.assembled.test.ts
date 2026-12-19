@@ -38,8 +38,8 @@ const issuesOf = async (p: Promise<unknown>): Promise<string[]> => {
   )) as { message: string; extra?: { issues?: { message: string }[] } } | null;
   return err?.extra?.issues?.map((i) => i.message) ?? [];
 };
-const ACK = "Running Codex locally needs your explicit acknowledgement.";
-const HUMAN_ONLY = "Only a human can run Codex locally.";
+const ACK = "Running Codex on a Host runner needs your explicit acknowledgement.";
+const HUMAN_ONLY = "Only a human can run Codex on a Host runner.";
 const bot: Actor = { kind: "agent", id: "a1", ref: "a1a1a1a1", handle: "bot" };
 
 let t: Awaited<ReturnType<typeof makeTestApp>>;

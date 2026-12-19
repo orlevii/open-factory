@@ -5,8 +5,8 @@ import { profileDoc, writeProfileFiles } from "../profiles/testing/profile-files
 import { makeTestApp } from "../test/helpers.ts";
 
 /** Spec §13.1: a Codex profile's `runner: this-machine-host` needs the human's acknowledgement, and it is never stored. */
-const ACK = "Running Codex locally needs your explicit acknowledgement.";
-const HUMAN_ONLY = "Only a human can run Codex locally.";
+const ACK = "Running Codex on a Host runner needs your explicit acknowledgement.";
+const HUMAN_ONLY = "Only a human can run Codex on a Host runner.";
 const yaml = (runtime: string) =>
   `display_name: Cx\ndescription: d\nharness: codex\nrunner: ${runtime === "local" ? "this-machine-host" : "this-machine-docker"}\n`;
 

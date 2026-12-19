@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { schema } from "@brownie/db";
-import { type Actor, kitLocalRefusal, LOCAL_RUNTIME_REFUSAL } from "@brownie/shared";
+import { type Actor, KIT_LOCAL_REFUSAL, LOCAL_RUNTIME_REFUSAL } from "@brownie/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
@@ -634,7 +634,7 @@ test("an agent's create_agent can't add a kit a local-runtime profile carries: C
           expect.objectContaining({
             file: "agent.yaml",
             path: `kits.${b.kits.indexOf("lockit")}`,
-            message: kitLocalRefusal("lockit"),
+            message: KIT_LOCAL_REFUSAL,
           }),
         ],
       },

@@ -283,7 +283,7 @@ describe("the runner", () => {
           {
             file: "agent.yaml",
             path: "runner",
-            message: "Running Codex locally needs your explicit acknowledgement.",
+            message: "Running Codex on a Host runner needs your explicit acknowledgement.",
           },
         ],
       });

@@ -78,7 +78,7 @@ export const BROWSER_HUMANS_ONLY = "The Browser setting is for humans.";
 export const DOCKER_HUMANS_ONLY = "The Docker inside setting is for humans.";
 
 export const LOCAL_RUNTIME_REFUSAL =
-  "Local-runtime agents and profiles can only be changed by a human.";
+  "Only people can change agents and profiles that run on a Host runner.";
 
 export type AgentPolicyInput = {
   /** A human, or an agent acting for one (`actsAsHuman`): it has a human's powers, so no agent rule applies. */

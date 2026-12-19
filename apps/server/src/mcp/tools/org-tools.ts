@@ -550,7 +550,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
     ),
     tool(
       "write_kit_file",
-      `Replace one of a kit's two files (kit.yaml, mcp.json) with the whole new content. base_hash is the hash get_kit gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole. A kit carried by a local-runtime agent or profile (every agent carries default) is for humans, unless your owner is enabled and you act with their powers. The change reaches every agent carrying the kit: they restart when idle. ${KIT_SECRET_GRANT} Returns the new hash and the kit's issues.`,
+      `Replace one of a kit's two files (kit.yaml, mcp.json) with the whole new content. base_hash is the hash get_kit gave you for it; null only for a file that doesn't exist yet. A write that causes an error is refused whole. A kit carried by an agent or profile on a Host runner (every agent carries default) is for humans, unless your owner is enabled and you act with their powers. The change reaches every agent carrying the kit: they restart when idle. ${KIT_SECRET_GRANT} Returns the new hash and the kit's issues.`,
       writeKitFileToolSchema,
       async (a, actor) => {
         try {

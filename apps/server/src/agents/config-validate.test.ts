@@ -489,7 +489,7 @@ describe("validateConfigWrite", () => {
     const after = doc({ runner: "this-machine-host" });
     expect(messages(after, { actor: agent })).toEqual([
       RUNNER_FIXED,
-      "Local-runtime agents and profiles can only be changed by a human.",
+      "Only people can change agents and profiles that run on a Host runner.",
     ]);
   });
 
@@ -505,7 +505,10 @@ describe("validateConfigWrite", () => {
     expect(messages(after, { before: null, beforeRunner: "this-machine-docker" })).toEqual([]);
     expect(
       messages(after, { actor: agent, before: null, beforeRunner: "this-machine-docker" }),
-    ).toEqual([RUNNER_FIXED, "Local-runtime agents and profiles can only be changed by a human."]);
+    ).toEqual([
+      RUNNER_FIXED,
+      "Only people can change agents and profiles that run on a Host runner.",
+    ]);
   });
 
   // ConfigService reads a stored agent.yaml with no `runner:` key as none (storedRunner); an after doc with no key reads
@@ -536,7 +539,7 @@ describe("validateConfigWrite", () => {
     expect(check(after, { before: null, beforeRunner: null })).toEqual([]);
     expect(messages(after, { actor: agent, before: null, beforeRunner: null })).toEqual([
       "runner can only be changed by a human.",
-      "Local-runtime agents and profiles can only be changed by a human.",
+      "Only people can change agents and profiles that run on a Host runner.",
     ]);
   });
 
@@ -587,7 +590,7 @@ describe("validateConfigWrite", () => {
     const after = doc({ runner: "this-machine-host", model: "opus" });
     expect(check(after, { before })).toEqual([]);
     expect(messages(after, { actor: agent, before })).toEqual([
-      "Local-runtime agents and profiles can only be changed by a human.",
+      "Only people can change agents and profiles that run on a Host runner.",
     ]);
   });
 
@@ -649,7 +652,7 @@ describe("validateConfigWrite", () => {
   });
 
   test("an agent actor adding a kit a local-runtime agent carries gets the local copy; a human doesn't", () => {
-    const local = "Kit acme is carried by a local-runtime agent; only a human can change it.";
+    const local = "Only people can change a kit whose profiles run on a Host runner.";
     expect(check(doc({ kits: ["github", "acme"] }), { actor: agent, localKits: ["acme"] })).toEqual(
       [{ severity: "error", file: "agent.yaml", path: "kits.1", message: local }],
     );
@@ -753,7 +756,7 @@ describe("effort per model (spec §13.6)", () => {
 describe("local Codex (spec §13.1)", () => {
   const codex = (yaml: Record<string, unknown> = {}) =>
     doc({ harness: "codex", credential: "openai-key", ...yaml });
-  const ACK = "Running Codex locally needs your explicit acknowledgement.";
+  const ACK = "Running Codex on a Host runner needs your explicit acknowledgement.";
 
   test("a human's create or change to local needs the acknowledgement", () => {
     expect(messages(codex({ runner: "this-machine-host" }), { before: null })).toEqual([ACK]);
@@ -812,7 +815,7 @@ describe("local Codex (spec §13.1)", () => {
         before: codex({ runner: "this-machine-host" }),
         beforeRunner: "this-machine-host",
       }),
-    ).toContain("Only a human can run Codex locally.");
+    ).toContain("Only a human can run Codex on a Host runner.");
   });
   test("Host turned off on the server is refused with its reason, with no second sentence", () => {
     expect(
@@ -844,7 +847,7 @@ describe("local Codex (spec §13.1)", () => {
       expect(write()).toEqual([ACK]);
       expect(write("codex-local")).toEqual([]);
     } else {
-      expect(write("codex-local")).toContain("Only a human can run Codex locally.");
+      expect(write("codex-local")).toContain("Only a human can run Codex on a Host runner.");
       expect(write("codex-local")).not.toContain(ACK);
     }
   });
@@ -867,7 +870,7 @@ describe("local Codex (spec §13.1)", () => {
         hostOn: false,
       });
       if (asHuman) expect(out).toEqual([HOST_RUNNERS_OFF]);
-      else expect(out).toEqual([RUNNER_FIXED, "Only a human can run Codex locally."]);
+      else expect(out).toEqual([RUNNER_FIXED, "Only a human can run Codex on a Host runner."]);
     },
   );
 });

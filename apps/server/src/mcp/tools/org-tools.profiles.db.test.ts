@@ -430,7 +430,7 @@ test("write_profile_file can't make a profile run locally; the refusal names the
     base_hash: await hashOf("hr-bot", "dev", "profile.yaml"),
   });
   expect(r.err).toBe(true);
-  expect(r.text).toContain("runtime");
+  expect(r.text).toContain("runner");
   expect(await read("dev", "profile.yaml")).toBe(before);
 });
 
@@ -652,7 +652,7 @@ test.each(
 
 // Spec §3.3 (CTO ruling): a Chief of Staff acting for its owner changes a profile's runtime as a human can, through the
 // human's checks (Codex's local needs its risk id; Claude Code's needs none); a plain agent never changes a runtime.
-const CODEX_RISK = "Running Codex locally needs your explicit acknowledgement.";
+const CODEX_RISK = "Running Codex on a Host runner needs your explicit acknowledgement.";
 test.each(
   (
     [

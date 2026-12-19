@@ -189,7 +189,7 @@ test("an unparseable current profile.yaml refuses every agent write", async () =
 
 test("rule 7: an agent cannot write a profile whose own runtime is local; a human can", async () => {
   expect(LOCAL_RUNTIME_REFUSAL).toBe(
-    "Local-runtime agents and profiles can only be changed by a human.",
+    "Only people can change agents and profiles that run on a Host runner.",
   );
   await h.write("ownlocal", {
     "profile.yaml": yamlOf("ownlocal", "runner: this-machine-host\n"),
@@ -468,7 +468,7 @@ test("kits: a missing kit refuses an agent's write; adding a kit a local-runtime
       issues: [
         expect.objectContaining({
           path: "kits.0",
-          message: "Kit acme is carried by a local-runtime agent; only a human can change it.",
+          message: "Only people can change a kit whose profiles run on a Host runner.",
         }),
       ],
     },

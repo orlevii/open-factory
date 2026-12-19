@@ -529,7 +529,7 @@ test.each(kinds)("save as profile of a local Codex agent: %s", async (_n, who, a
     extra: {
       issues: [
         expect.objectContaining({
-          message: "Running Codex locally needs your explicit acknowledgement.",
+          message: "Running Codex on a Host runner needs your explicit acknowledgement.",
         }),
       ],
     },

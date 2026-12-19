@@ -8,12 +8,12 @@ import {
   DEFAULT_KIT_DESCRIPTION,
   isReservedKitName,
   KIT_FILES,
+  KIT_LOCAL_REFUSAL,
   KIT_MSG,
   type KitDetail,
   type KitFile,
   type KitYaml,
   kitDescriptionSchema,
-  kitLocalRefusal,
   type Layer,
   MSG,
   NAME_PATTERN,
@@ -423,7 +423,7 @@ export class KitIndex {
 
   private async refuseLocal(name: string, actor: Actor) {
     if (!actsAsHuman(actor) && (await this.carriedLocally(name)))
-      throw new OrgRefusedError(kitLocalRefusal(name));
+      throw new OrgRefusedError(KIT_LOCAL_REFUSAL);
   }
 
   /** The editor's view: documents with hashes, issues, the parsed kit.yaml, bundled skills and carriers. */
@@ -552,7 +552,7 @@ export class KitIndex {
 
   /**
    * Validate-first (spec §10.2), for every actor, under the kit's lock. A hash miss is a 409. An agent actor is refused
-   * outright for a kit a local-runtime agent or profile carries. The kit is validated as it is and as it would be
+   * outright for a kit an agent or profile on a Host runner carries. The kit is validated as it is and as it would be
    * written; the errors the write causes (absent before) refuse it, so a fix that leaves an older issue in place still
    * saves. Then the documents and the row (`save`). The carriers it changes
    * restart when idle (`ConfigChanges.kitSaved`, which holds the kit's lock around the write).
@@ -667,7 +667,7 @@ export class KitIndex {
    * identity, mcp.json, and `skills/` on disk, every entry `lstat`ed: a link refuses the copy). `new` is a 400,
    * `default` or a taken name a 409. The tree is built in a hidden staging folder and the kit validated with it (an
    * error is a 400 and nothing is written), then the folder is renamed into place and the documents written. An agent
-   * can't create a kit a local-runtime agent or profile already names. It restarts nobody (no `kitSaved`): a valid
+   * can't create a kit an agent or profile on a Host runner already names. It restarts nobody (no `kitSaved`): a valid
    * config can't name a kit that doesn't exist yet, so no running agent carries it, and `default` can't be created.
    */
   async create(

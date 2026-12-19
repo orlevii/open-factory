@@ -17,7 +17,7 @@ import {
   type HarnessId,
   handleSchema,
   type IdentityChanges,
-  kitLocalRefusal,
+  KIT_LOCAL_REFUSAL,
   type ProfileIssue,
   type ReportsTo,
   type SessionEndedHow,
@@ -1451,7 +1451,7 @@ export class AgentService {
             severity: "error",
             file: "agent.yaml",
             path: `kits.${n}`,
-            message: kitLocalRefusal(k),
+            message: KIT_LOCAL_REFUSAL,
           });
       });
     }

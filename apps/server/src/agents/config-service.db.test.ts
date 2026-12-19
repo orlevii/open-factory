@@ -794,7 +794,7 @@ describe("kits: through the one validator", () => {
         severity: "error",
         file: "agent.yaml",
         path: "kits.0",
-        message: "Kit acme is carried by a local-runtime agent; only a human can change it.",
+        message: "Only people can change a kit whose profiles run on a Host runner.",
       },
     ]);
     expect(await doc("agent.yaml")).toBe(YAML);

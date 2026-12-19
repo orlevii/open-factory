@@ -278,7 +278,7 @@ test("create_agent without harness is refused and creates nothing", async () => 
 // Spec §3.3: a Chief of Staff picks the runtime at create as a human can, through the human's checks: a harness that
 // declares a localRisk (Codex) needs that id in acknowledged_risk; Claude goes local with no argument. A plain agent
 // never reaches local. The runtime it resolves to is what's judged: asked for, or the profile's.
-const CODEX_RISK = "Running Codex locally needs your explicit acknowledgement.";
+const CODEX_RISK = "Running Codex on a Host runner needs your explicit acknowledgement.";
 const exists = async (handle: string) =>
   (
     await t.sql`select 1 from agents where id = (select id from principals where handle = ${handle})`
@@ -421,7 +421,9 @@ test.each([
   const a = args();
   const r = await call("hr-bot", "create_agent", a);
   expect(r.err).toBe(true);
-  expect(r.text).toMatch(/can only be changed by a human|Only a human can run Codex locally/);
+  expect(r.text).toMatch(
+    /Only people can change agents and profiles that run on a Host runner|Only a human can run Codex on a Host runner/,
+  );
   expect(await exists(a.handle.slice(1))).toBe(false);
 });
 

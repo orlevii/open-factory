@@ -1,5 +1,5 @@
 ---
-title: Local runtime
+title: Host runners
 ---
 
 `runner: this-machine-host` (This machine (Host)) runs Claude Code directly on your machine as you, with no sandbox, in auto permission mode. It is an opt-in: set `BROWNIE_ALLOW_HOST_RUNNERS=true`. While it is off, This machine (Host) is unavailable ("Host runners are turned off on this server."), its agents show why instead of starting, and the profile validator warns about `runner: this-machine-host`. Only the person who runs the server can change it; no API or UI session can.

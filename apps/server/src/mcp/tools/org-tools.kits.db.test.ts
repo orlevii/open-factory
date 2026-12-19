@@ -248,7 +248,7 @@ test("delete_kit default is refused; a carried kit names its carriers; a free ki
   const local = await call("hr-bot", "delete_kit", { name: "acme" });
   expect(local).toMatchObject({
     err: true,
-    text: "Kit acme is carried by a local-runtime agent; only a human can change it.",
+    text: "Only people can change a kit whose profiles run on a Host runner.",
   });
 
   // A kit a docker profile carries: refused, naming the profile.
@@ -281,7 +281,7 @@ test("Review Focus 5: with a local agent present, an agent's write_kit_file to d
   });
   expect(r).toMatchObject({
     err: true,
-    text: "Kit default is carried by a local-runtime agent; only a human can change it.",
+    text: "Only people can change a kit whose profiles run on a Host runner.",
   });
   expect(await kitText("default")).toBe(before);
 
@@ -388,7 +388,7 @@ test.each(kitWriters)(
     } else {
       expect(r).toMatchObject({
         err: true,
-        text: "Kit default is carried by a local-runtime agent; only a human can change it.",
+        text: "Only people can change a kit whose profiles run on a Host runner.",
       });
       expect(await kitText("default")).toBe(before);
     }

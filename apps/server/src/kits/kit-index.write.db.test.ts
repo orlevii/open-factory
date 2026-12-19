@@ -3,8 +3,7 @@ import { OrgRefusedError } from "../agents/errors.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { agent, human, type KitHarness, makeKitHarness } from "./testing/kit-harness.ts";
 
-const LOCAL = (name: string) =>
-  `Kit ${name} is carried by a local-runtime agent; only a human can change it.`;
+const LOCAL = "Only people can change a kit whose profiles run on a Host runner.";
 
 let h: KitHarness;
 beforeEach(async () => {
@@ -26,7 +25,7 @@ test("Review Focus 5: with a local agent carrying only default, an agent's write
     .writeFile("default", "kit.yaml", next, await h.hashOf("default", "kit.yaml"), agent)
     .catch((e) => e);
   expect(err).toBeInstanceOf(OrgRefusedError);
-  expect(err.message).toBe(LOCAL("default"));
+  expect(err.message).toBe(LOCAL);
   expect(await h.read("default", "kit.yaml")).toBe(before);
   const ok = await h.idx.writeFile(
     "default",
@@ -71,11 +70,11 @@ test("an agent can't write, create or delete a kit carried by an archived local 
         await h.hashOf(name, "kit.yaml"),
         agent,
       ),
-    ).rejects.toMatchObject({ status: 403, message: LOCAL(name) });
+    ).rejects.toMatchObject({ status: 403, message: LOCAL });
   // `ghost` doesn't exist yet, but a local profile names it: creating it would reach that profile's children.
   await expect(h.idx.create({ name: "ghost" }, agent)).rejects.toMatchObject({
     status: 403,
-    message: LOCAL("ghost"),
+    message: LOCAL,
   });
   await expect(h.idx.remove("github", agent)).rejects.toMatchObject({ status: 403 });
   // A human may.
@@ -101,7 +100,7 @@ test("an agent whose agent.yaml doesn't parse counts as a local carrier of every
       await h.hashOf("github", "kit.yaml"),
       agent,
     ),
-  ).rejects.toMatchObject({ status: 403, message: LOCAL("github") });
+  ).rejects.toMatchObject({ status: 403, message: LOCAL });
   expect((await h.idx.carriedBy("github", SYSTEM)).agents).toEqual([]);
   await h.idx.writeFile(
     "github",
@@ -125,7 +124,7 @@ test("a profile whose config doesn't parse counts as a local carrier of every ki
       await h.hashOf("github", "kit.yaml"),
       agent,
     ),
-  ).rejects.toMatchObject({ status: 403, message: LOCAL("github") });
+  ).rejects.toMatchObject({ status: 403, message: LOCAL });
   expect((await h.idx.carriedBy("github", SYSTEM)).profiles).toEqual([]);
 });
 

@@ -151,6 +151,13 @@ export async function activeSpawnerOf(db: Db, agent: AgentRecord): Promise<Agent
 }
 
 /**
+ * Runners spec §5.3: a spawned agent's runner is fixed at its spawn (its spawner's then), so a start refuses one whose
+ * spawner is on another runner now: the child's home is where it was spawned.
+ */
+export const SPAWNER_MOVED =
+  "This agent's spawner moved to another runner, so it can't start here. Its spawner can spawn it again.";
+
+/**
  * S7 §6.3: a spawned agent's inheritance, derived from its spawner at every start (no snapshot): the spawner's current
  * projects, all of them. Permissions and secrets aren't inherited: a child's are its own config's (the profile's copy,
  * spec §9.3). A spawner whose config can't be read fails the start closed.
@@ -171,6 +178,7 @@ export async function deriveInheritance(
     if (err instanceof AgentStartError) throw spawnerUnreadable(spawner, agent);
     throw err;
   }
+  if (current.config.runner !== effective.config.runner) throw new AgentStartError(SPAWNER_MOVED);
   const inherited = inheritFrom(
     { grants: await projectsNamed(d.db, effectiveProjects(current)) },
     effective.config,

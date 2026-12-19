@@ -1051,6 +1051,21 @@ async function seedChild(yaml = CHILD_YAML) {
   });
 }
 
+test("a child whose spawner moved to another runner can't start; one whose spawner is unchanged starts", async () => {
+  const child = await seedChild();
+  await prepareStart(child, { agentToken: "tok" });
+  await writeConfig(
+    agent,
+    "agent.yaml",
+    "harness: claude\nrunner: this-machine-docker\nsecrets:\n  GH_TOKEN: gh-work\nprojects: [app]\n",
+  );
+  const err = await prepareStart(child, { agentToken: "tok" }).catch((e) => e);
+  expect(err).toBeInstanceOf(AgentStartError);
+  expect(err.message).toBe(
+    "This agent's spawner moved to another runner, so it can't start here. Its spawner can spawn it again.",
+  );
+});
+
 test("a child's start: its own secrets (the spawner holds only GH_TOKEN), only its own rules in settings.json, projects = spawner's current", async () => {
   const child = await seedChild();
   const spec = await prepareStart(child, { agentToken: "tok" });
@@ -1108,7 +1123,12 @@ test("a child without a credential of its own starts on its spawner's current on
 });
 
 test("an auto lead with deny rules spawns a bypass profile and the child runs bypass with only its profile's rules", async () => {
-  // permission_mode: bypass needs a sandboxed runner.
+  // permission_mode: bypass needs a sandboxed runner, and the child runs on its spawner's.
+  await writeConfig(
+    agent,
+    "agent.yaml",
+    LEAD_YAML.replace("runner: this-machine-host", "runner: this-machine-docker"),
+  );
   const child = await seedChild(
     "harness: claude\nrunner: this-machine-docker\npermission_mode: bypass\n",
   );

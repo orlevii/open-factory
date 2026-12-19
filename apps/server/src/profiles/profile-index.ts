@@ -52,6 +52,7 @@ import { proxyPasswordProblem } from "../browser/proxy-conf.ts";
 import type { OrgActionsPort } from "../chief-of-staff/org-actions.ts";
 import type { Config } from "../config.ts";
 import { ConfigDocuments, type DocOwner, type DocsTx } from "../config-docs/documents.ts";
+import { EXPORT_MSG } from "../config-docs/export.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import { FIELD_MSG } from "../field-messages.ts";
 import { effortLookupFor } from "../harnesses/efforts.ts";
@@ -109,6 +110,8 @@ function checkNew(b: { name: string; description: string }) {
   return d.data;
 }
 
+const importExists = (name: string) =>
+  new FieldError("name", EXPORT_MSG.exists("profile", name), "folder_exists");
 const exists = () => new FieldError("name", FIELD_MSG.profileExists, "folder_exists");
 
 const changedOnDisk = (extra: Record<string, unknown>) =>
@@ -995,6 +998,46 @@ export class ProfileIndex {
       return { issues: (await this.saveNew(b.name, texts, ctx)).row.issues };
     });
     await this.emit(actor, "profile_created", b.name);
+    return done;
+  }
+
+  /** A profile's stored documents by name, for an export; 404 for no profile. */
+  async exportDocuments(name: string): Promise<Record<string, string>> {
+    this.folder(name);
+    const docs = await this.stored(name);
+    if (!docs.has("profile.yaml")) throw notFound(name);
+    return Object.fromEntries([...docs].map(([f, d]) => [f, d.content]));
+  }
+
+  /**
+   * An import: a new profile from an export's documents, written like a create (parse on write). A reserved name, a
+   * document that isn't a profile file or one with errors is refused and nothing is written; a taken name is a 409.
+   */
+  async importDocuments(
+    name: string,
+    documents: Record<string, string>,
+    actor: Actor,
+  ): Promise<{ issues: ProfileIssue[] }> {
+    if (!NAME_PATTERN.test(name)) throw new FieldError("name", MSG.nameChars);
+    if (isReservedProfileName(name)) throw new FieldError("name", MSG.nameReserved);
+    const known = PROFILE_FILES as readonly string[];
+    const stray = Object.keys(documents).find((f) => !known.includes(f));
+    if (stray !== undefined) throw new ApiError(422, "bad_export", EXPORT_MSG.unknownEntry(stray));
+    const texts = textsOf(new Map(Object.entries(documents)));
+    const done = await this.locks.run(name, async () => {
+      const ctx = await this.context("write");
+      if (await this.taken(name)) throw importExists(name);
+      const v = await validateProfile(texts, this.folder(name), name, { ...ctx, mode: "write" });
+      const errors = v.issues.filter((i) => i.severity === "error");
+      if (errors.length) throw invalidConfig(errors);
+      try {
+        return { issues: (await this.saveNew(name, texts, ctx)).row.issues };
+      } catch (e) {
+        if (e instanceof FieldError && e.code === "folder_exists") throw importExists(name);
+        throw e;
+      }
+    });
+    await this.emit(actor, "profile_created", name);
     return done;
   }
 

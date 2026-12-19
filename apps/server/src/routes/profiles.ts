@@ -18,6 +18,13 @@ import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { signedInUser } from "../auth/scope.ts";
+import {
+  EXPORT_MSG,
+  expectKind,
+  exportBundle,
+  importBundle,
+  MAX_EXPORT_ZIP_BYTES,
+} from "../config-docs/export.ts";
 import { ApiError } from "../errors.ts";
 import type { Viewer } from "../principals/viewer.ts";
 import { readAvatar } from "../profiles/avatar.ts";
@@ -179,6 +186,30 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
       issues: await app.profiles.validate(req.params.name, req.body.file, req.body.content),
     }),
   );
+
+  // The export zip arrives as a raw body; the import's size is capped here, then again when it is unpacked.
+  app.addContentTypeParser(
+    "application/zip",
+    { parseAs: "buffer", bodyLimit: MAX_EXPORT_ZIP_BYTES },
+    (_req, body, done) => done(null, body),
+  );
+
+  app.get("/api/profiles/:name/export", { schema: { params } }, async (req, reply) => {
+    const docs = await app.profiles.exportDocuments(req.params.name);
+    return reply
+      .header("Content-Type", "application/zip")
+      .header("Content-Disposition", `attachment; filename="profile-${req.params.name}.zip"`)
+      .send(Buffer.from(exportBundle("profile", req.params.name, docs)));
+  });
+
+  app.post("/api/profiles/import", {}, async (req, reply) => {
+    if (!String(req.headers["content-type"] ?? "").startsWith("application/zip"))
+      throw new ApiError(415, "unsupported_media_type", EXPORT_MSG.noZipBody);
+    const bundle = importBundle(new Uint8Array(req.body as Buffer));
+    expectKind(bundle, "profile");
+    await app.profiles.importDocuments(bundle.name, bundle.documents, humanOf(req));
+    return reply.code(201).send({ profile: await detailOf(bundle.name, req.viewer) });
+  });
 
   app.delete("/api/profiles/:name", { schema: { params } }, async (req, reply) => {
     await app.profiles.remove(req.params.name, humanOf(req));

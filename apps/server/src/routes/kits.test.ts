@@ -81,7 +81,7 @@ test("every route requires a signed-in user (401 before validation)", async () =
     expect((await t.app.inject({ method, url, payload: {} })).statusCode).toBe(401);
 });
 
-test("the route table has exactly the five kit routes: no rename, no PATCH, no single-file PUT", async () => {
+test("the route table has exactly the seven kit routes: no rename, no PATCH, no single-file PUT", async () => {
   // printRoutes draws a tree: the /api/kits node and the indented nodes under it, as "METHOD path" pairs.
   const lines = t.app.printRoutes({ commonPrefix: false }).split("\n");
   const start = lines.findIndex((l) => /── \/api\/kits\b/.test(l));
@@ -110,6 +110,8 @@ test("the route table has exactly the five kit routes: no rename, no PATCH, no s
       "GET /api/kits/:name",
       "PUT /api/kits/:name/files",
       "DELETE /api/kits/:name",
+      "GET /api/kits/:name/export",
+      "POST /api/kits/import",
     ].sort(),
   );
   expect((await call("PATCH", "/api/kits/default", { name: "x" })).statusCode).toBe(404);

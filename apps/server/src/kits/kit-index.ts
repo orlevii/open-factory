@@ -33,6 +33,7 @@ import {
   type DocOwner,
   type DocsTx,
 } from "../config-docs/documents.ts";
+import { EXPORT_MSG } from "../config-docs/export.ts";
 import { ApiError, FieldError } from "../errors.ts";
 import type { LibraryIndex } from "../library/library-index.ts";
 import { hiddenOwnerLabels, labelsOf } from "../principals/hidden-agents.ts";
@@ -56,6 +57,8 @@ export { carriesAny, DEFAULT_KIT };
 const notFound = (name: string) => new ApiError(404, "kit_not_found", `Kit ${name} not found.`);
 const invalidConfig = (issues: ProfileIssue[]) =>
   new ApiError(400, "invalid_config", "The configuration has errors.", { issues });
+const importExists = (name: string) =>
+  new FieldError("name", EXPORT_MSG.exists("kit", name), "folder_exists");
 const exists = () => new FieldError("name", KIT_MSG.kitExists, "folder_exists");
 const linkInCopy = (rel: string) =>
   new ApiError(400, "invalid_kit", `${rel} must be a file or folder, not a link.`);
@@ -772,6 +775,59 @@ export class KitIndex {
       }
     });
     await this.emit(actor, "kit_created", b.name);
+    return done;
+  }
+
+  /** A kit's stored documents by name, for an export; 404 for no kit. */
+  async exportDocuments(name: string): Promise<Record<string, string>> {
+    this.folder(name);
+    const docs = await this.stored(name);
+    if (!docs.has("kit.yaml")) throw notFound(name);
+    return Object.fromEntries([...docs].map(([f, d]) => [f, d.content]));
+  }
+
+  /**
+   * An import: a new kit from an export's documents, written like a create (parse on write). `default`, a reserved
+   * name or a taken one is a 409 or 400 as in create; a document that isn't a kit file or one with errors is refused
+   * and nothing is written.
+   */
+  async importDocuments(
+    name: string,
+    documents: Record<string, string>,
+    actor: Actor,
+  ): Promise<{ issues: ProfileIssue[] }> {
+    if (!NAME_PATTERN.test(name)) throw new FieldError("name", MSG.nameChars);
+    if (name === DEFAULT_KIT) throw importExists(name);
+    if (isReservedKitName(name)) throw new FieldError("name", MSG.nameReserved);
+    const known = KIT_FILES as readonly string[];
+    const stray = Object.keys(documents).find((f) => !known.includes(f));
+    if (stray !== undefined) throw new ApiError(422, "bad_export", EXPORT_MSG.unknownEntry(stray));
+    await this.refuseLocal(name, actor);
+    const texts = textsOf(new Map(Object.entries(documents)));
+    const done = await this.locks.run(name, async () => {
+      if (await this.taken(name)) throw importExists(name);
+      const refs = await this.refs();
+      const v = await validateKit({
+        before: null,
+        after: await readKit(texts, this.folder(name)),
+        actor,
+        refs,
+        mode: "write",
+      });
+      const errors = v.issues.filter((i) => i.severity === "error");
+      if (errors.length) throw invalidConfig(dedupe(errors));
+      try {
+        return {
+          issues: (
+            await this.save(name, texts, Object.fromEntries(KIT_FILES.map((f) => [f, null])), refs)
+          ).row.issues,
+        };
+      } catch (e) {
+        if (e instanceof ApiError && e.code === "config_stale") throw importExists(name);
+        throw e;
+      }
+    });
+    await this.emit(actor, "kit_created", name);
     return done;
   }
 

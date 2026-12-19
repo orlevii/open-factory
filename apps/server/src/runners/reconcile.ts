@@ -80,8 +80,8 @@ export async function reconcileRunner(d: {
       const movedAway = a.workloadRunnerId !== null && a.workloadRunnerId !== runner.id;
       if (a.terminatedAt || movedAway) {
         try {
-          await runner.isolation.remove(w, { force: true });
-          result.removed++;
+          // Counted only when the isolation removed something (a forced Host remove has nothing to remove).
+          if (await runner.isolation.remove(w, { force: true })) result.removed++;
         } catch (err) {
           log.error(
             { err, agent: a.id, runner: runner.name, server: d.serverId },

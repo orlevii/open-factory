@@ -126,3 +126,13 @@ test("a removal that fails is reported for its agent and the rest go on", async 
   expect(result).toMatchObject({ removed: 1, removalFailed: [bad] });
   expect(runner.isolation.workloads.has(good)).toBe(false);
 });
+
+test("a forced remove that removes nothing (Host has nothing stronger than its reap) isn't counted", async () => {
+  const runner = createFakeRunner({
+    isolation: "host",
+    id: runnerIds["this-machine-host"] as string,
+  });
+  await agentWith(runner, { terminated: true });
+  expect(await run(runner)).toMatchObject({ removed: 0, removalFailed: [] });
+  expect(runner.isolation.removeCalls).toHaveLength(1);
+});

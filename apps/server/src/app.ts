@@ -45,6 +45,7 @@ import { SignInAttempts } from "./credentials/sign-in/attempts.ts";
 import { probePython, startHostPty, sweepStaleDirs } from "./credentials/sign-in/host-pty.ts";
 import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { Vault } from "./crypto/vault.ts";
+import { AclSync } from "./drive/acl-sync.ts";
 import { type DriveClient, httpDriveClient } from "./drive/client.ts";
 import { checkDriveIssuer, driveIssuer } from "./drive/issuer.ts";
 import { DriveTokens } from "./drive/tokens.ts";
@@ -341,6 +342,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const drive =
     deps.drive ?? httpDriveClient({ url: config.driveUrl, token: () => driveTokens.admin() });
   await checkDriveIssuer(drive, config.driveUrl);
+  // Spec §7.3: the full reconcile, once: every carrier's ACL from the org chart as it is now.
+  const acl = new AclSync({ db: deps.db, drive });
+  await acl.syncAll();
 
   await mkdir(config.brownieHome, { recursive: true });
   config.brownieHome = await realpath(config.brownieHome);
@@ -710,6 +714,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const agents = new AgentService({
     publishPrincipal: publishPrincipalFrame,
     db: deps.db,
+    acl,
     profiles,
     kits,
     workspace,
@@ -943,6 +948,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: app.log,
     closing: () => runtimes.supervisor.closing(),
     publishPrincipal: publishPrincipalFrame,
+    acl,
   });
   app.decorate("spawner", spawner);
   const sessions = new SessionService({
@@ -969,6 +975,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     publishPrincipal: publishPrincipalFrame,
     forms,
     inbox,
+    acl,
   });
   app.decorate("terminator", terminator);
   const tasks = new TaskService({

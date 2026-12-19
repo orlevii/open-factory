@@ -45,6 +45,9 @@ import { SignInAttempts } from "./credentials/sign-in/attempts.ts";
 import { probePython, startHostPty, sweepStaleDirs } from "./credentials/sign-in/host-pty.ts";
 import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { Vault } from "./crypto/vault.ts";
+import { type DriveClient, httpDriveClient } from "./drive/client.ts";
+import { checkDriveIssuer, driveIssuer } from "./drive/issuer.ts";
+import { DriveTokens } from "./drive/tokens.ts";
 import { registerErrorHandlers } from "./errors.ts";
 import { FormService } from "./forms/form-service.ts";
 import { ChatgptAccounts } from "./harnesses/codex/sign-in/accounts.ts";
@@ -271,6 +274,9 @@ export interface AppDeps {
   passwordHasher?: PasswordHasher;
   /** Delivers Web Push messages; the real `web-push` sender unless a test injects a fake. */
   pushSender?: PushSender;
+  /** The drive (mindmount) with the server's admin token; the HTTP client at `BROWNIE_DRIVE_URL` unless a test
+   *  injects a fake. */
+  drive?: DriveClient;
 }
 
 export function loggerOptions(config: Config) {
@@ -329,6 +335,12 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   corsHook(app);
   // C2: every route registered from here on needs a signed-in human, except the public allow-list.
   authScope(app);
+
+  // Spec §7.2: the drive must accept this server's tokens before anything else boots.
+  const driveTokens = new DriveTokens(driveIssuer(config.secretKey));
+  const drive =
+    deps.drive ?? httpDriveClient({ url: config.driveUrl, token: () => driveTokens.admin() });
+  await checkDriveIssuer(drive);
 
   await mkdir(config.brownieHome, { recursive: true });
   config.brownieHome = await realpath(config.brownieHome);

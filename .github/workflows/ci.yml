@@ -152,6 +152,8 @@ jobs:
     env:
       BROWNIE_SECRET_KEY: drive-int-test-key-0123456789abcdef0123
       BROWNIE_DRIVE_ISSUER_PUB: ${{ github.workspace }}/.drive-issuer.pub
+      # The server's config requires it; `drive-issuer-key` prints before touching the database.
+      DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/brownie
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -167,6 +169,7 @@ jobs:
       - run: pnpm vitest run apps/server/src/drive/*.int.test.ts
         env:
           BROWNIE_DRIVE_TESTS: "1"
+          BROWNIE_DRIVE_URL: http://127.0.0.1:7070
       - if: failure()
         run: docker compose -f docker-compose.dev.yml logs --no-color mindmount-migrate mindmount-server rustfs
 

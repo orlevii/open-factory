@@ -12,6 +12,7 @@ import { type AppDeps, buildApp, loggerOptions } from "../app.ts";
 import type { PasswordHasher } from "../auth/options.ts";
 import { type Config, hostSkillsDirOf, loadConfig } from "../config.ts";
 import type { Vault } from "../crypto/vault.ts";
+import { createFakeDrive } from "../drive/testing/fake-drive.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
 import { FakePushSender } from "../push/sender.ts";
@@ -58,6 +59,8 @@ export interface TestAppOptions {
   teamSettings?: Partial<TeamSettingsValues>;
   /** Stands in for the Web Push service; a recording `FakePushSender` answering 201 when absent. */
   pushSender?: AppDeps["pushSender"];
+  /** The drive; a fresh `createFakeDrive()` when absent, so no test reaches a real mindmount. */
+  drive?: AppDeps["drive"];
 }
 
 /**
@@ -119,6 +122,7 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
       passwordHasher: testPasswordHasher,
       pushSender: o.pushSender ?? new FakePushSender(),
       imageProbe: noImageInfo,
+      drive: o.drive ?? createFakeDrive(),
       ...(o.docker ? { docker: o.docker } : {}),
       ...(o.signInSpawn ? { signInSpawn: o.signInSpawn } : {}),
       ...(o.codexReadAuth ? { codexReadAuth: o.codexReadAuth } : {}),

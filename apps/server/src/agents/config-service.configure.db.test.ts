@@ -68,7 +68,7 @@ const create = (handle: string, reportsTo = "or") =>
 beforeAll(async () => {
   h = await makeAgentServiceHarness();
   await h.addCredential("work");
-  await h.writeProfile("tpl", "description: tpl.\nharness: claude\nruntime: docker\n");
+  await h.writeProfile("tpl", "description: tpl.\nharness: claude\nrunner: this-machine-docker\n");
   await h.profiles.scan();
   const resolver = new ConfigResolver({
     configs: h.configs,
@@ -443,14 +443,23 @@ test.each(
   const target = `t-runtime-${++runtimeTargets}`;
   await create(target);
   const file = h.docAt(await refOf(target), "agent.yaml");
-  await h.setDoc(file, (await h.doc(file)).replace("runtime: docker", `runtime: ${from}`));
+  await h.setDoc(
+    file,
+    (await h.doc(file)).replace(
+      "runner: this-machine-docker",
+      `runner: ${from === "local" ? "this-machine-host" : "this-machine-docker"}`,
+    ),
+  );
   const before = await yamlOf(target);
   const call = configure(
     target,
     {
       files: {
         "agent.yaml": {
-          content: before.replace(`runtime: ${from}`, `runtime: ${to}`),
+          content: before.replace(
+            `runner: ${from === "local" ? "this-machine-host" : "this-machine-docker"}`,
+            `runner: ${to === "local" ? "this-machine-host" : "this-machine-docker"}`,
+          ),
           baseHash: await yamlHash(target),
         },
       },
@@ -459,7 +468,9 @@ test.each(
   );
   if (allowed) {
     await call;
-    expect(await yamlOf(target)).toContain(`runtime: ${to}`);
+    expect(await yamlOf(target)).toContain(
+      `runner: ${to === "local" ? "this-machine-host" : "this-machine-docker"}`,
+    );
   } else {
     const err = await refusal(call);
     expect(err).toMatchObject({ status: 400, code: "config_invalid" });
@@ -484,7 +495,7 @@ test("a Chief of Staff's switch to local is refused while the server turns local
           {
             files: {
               "agent.yaml": {
-                content: before.replace("runtime: docker", "runtime: local"),
+                content: before.replace("runner: this-machine-docker", "runner: this-machine-host"),
                 baseHash: await yamlHash(target),
               },
             },
@@ -516,15 +527,17 @@ test("a Chief of Staff repairing an agent.yaml that doesn't parse sets its runti
   // Local off: the human's gate, nothing written.
   localAllowed = false;
   try {
-    const err = await refusal(repair(good.replace("runtime: docker", "runtime: local")));
+    const err = await refusal(
+      repair(good.replace("runner: this-machine-docker", "runner: this-machine-host")),
+    );
     expect(err).toMatchObject({ status: 400, code: "config_invalid" });
     expect(JSON.stringify(err.extra)).toContain("Local is off on this server.");
     expect(await h.doc(file)).toBe("runtime: [docker\n");
   } finally {
     localAllowed = true;
   }
-  await repair(good.replace("runtime: docker", "runtime: local"));
-  expect(await yamlOf(target)).toContain("runtime: local");
+  await repair(good.replace("runner: this-machine-docker", "runner: this-machine-host"));
+  expect(await yamlOf(target)).toContain("runner: this-machine-host");
 });
 
 test.each(actors)("remove a deny rule: %s", async (_n, who, allowed) => {
@@ -589,7 +602,10 @@ const makeChief = async (local = false): Promise<Chief> => {
   await h.sql`update agents set chief_of_staff = true where id = (select id from principals where handle = ${handle})`;
   if (local) {
     const file = h.docAt(await refOf(handle), "agent.yaml");
-    await h.setDoc(file, (await h.doc(file)).replace("runtime: docker", "runtime: local"));
+    await h.setDoc(
+      file,
+      (await h.doc(file)).replace("runner: this-machine-docker", "runner: this-machine-host"),
+    );
   }
   return { handle, owner };
 };
@@ -745,18 +761,22 @@ describe.each(chiefActors)("a Chief of Staff's locked config, written by %s", (_
     const err = await refusal(
       writeYaml(
         chief,
-        (y) => y.replace("runtime: docker", "runtime: local"),
+        (y) => y.replace("runner: this-machine-docker", "runner: this-machine-host"),
         await actorFor(chief),
       ),
     );
-    expect(err).toMatchObject({ status: 409, message: BUILT_IN("runtime") });
+    expect(err).toMatchObject({ status: 409, message: BUILT_IN("runner") });
   });
 });
 
 test.each([
   ["a locked file", (y: string) => `${y}permission_mode: bypass\n`, false],
   ["a free key", (y: string) => `${y.trimEnd()}\nmodel: opus\n`, false],
-  ["local to docker", (y: string) => y.replace("runtime: local", "runtime: docker"), true],
+  [
+    "local to docker",
+    (y: string) => y.replace("runner: this-machine-host", "runner: this-machine-docker"),
+    true,
+  ],
 ] as const)(
   "another human writing %s to a Chief of Staff gets not found, and nothing is written",
   async (_n, change, local) => {
@@ -803,12 +823,16 @@ test.each(chiefActors)("runtime local to docker by %s", async (n, actorFor) => {
   const saved = n === "its owner";
   const chief = await makeChief(true);
   const who = await actorFor(chief);
-  const call = writeYaml(chief, (y) => y.replace("runtime: local", "runtime: docker"), who);
+  const call = writeYaml(
+    chief,
+    (y) => y.replace("runner: this-machine-host", "runner: this-machine-docker"),
+    who,
+  );
   if (saved) {
     await call;
-    expect(await yamlOf(chief.handle)).toContain("runtime: docker");
+    expect(await yamlOf(chief.handle)).toContain("runner: this-machine-docker");
   } else {
-    expect(await refusal(call)).toMatchObject({ status: 409, message: BUILT_IN("runtime") });
+    expect(await refusal(call)).toMatchObject({ status: 409, message: BUILT_IN("runner") });
   }
 });
 

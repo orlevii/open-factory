@@ -70,8 +70,8 @@ const library = {
   resolveSkill: async () => ({ ok: false as const, reason: "not_added" as const }),
 };
 
-const YAML = "harness: claude\nruntime: docker\ncredential: work\n";
-/** Brownie's local-runtime gate (`BROWNIE_ALLOW_LOCAL_RUNTIME`). */
+const YAML = "harness: claude\nrunner: this-machine-docker\ncredential: work\n";
+/** Brownie's local-runtime gate (`BROWNIE_ALLOW_HOST_RUNNERS`). */
 let localAllowed = true;
 const doc = async (f: AgentConfigFile) => (await store.read(ref))[f].content;
 /** Seeds a document as it is, past the save path's checks (a hand edit). */
@@ -242,7 +242,9 @@ test("an invalid save is a 400 config_invalid with issues, and nothing is writte
 });
 
 test("a human's raw agent.yaml with a YAML syntax error gets the parse error, not HARNESS_FIXED; the file is untouched", async () => {
-  const err = await refusal(saveYaml("harness: codex\nruntime: docker\ncredential: [\n", human));
+  const err = await refusal(
+    saveYaml("harness: codex\nrunner: this-machine-docker\ncredential: [\n", human),
+  );
   expect(err).toMatchObject({ status: 400, code: "config_invalid" });
   const issues = (err.extra as { issues: { file: string; line?: number; message: string }[] })
     .issues;
@@ -257,8 +259,8 @@ const agentActor: Actor = { kind: "agent", id: "hr-id", ref: "h7r7h7r7", handle:
 const saveYaml = async (content: string, actor: Actor) =>
   cfg.save(ref, { "agent.yaml": { content, baseHash: await hashOf("agent.yaml") } }, actor);
 test.each([
-  ["edited", "harness: codex\nruntime: docker\ncredential: work\n"],
-  ["removed", "runtime: docker\ncredential: work\n"],
+  ["edited", "harness: codex\nrunner: this-machine-docker\ncredential: work\n"],
+  ["removed", "runner: this-machine-docker\ncredential: work\n"],
 ])(
   "a human saving Configure's raw agent.yaml with harness %s is refused with HARNESS_FIXED, and the file is untouched",
   async (_n, content) => {
@@ -271,7 +273,7 @@ test.each([
   },
 );
 
-const LOCAL_YAML = "harness: claude\nruntime: local\ncredential: work\n";
+const LOCAL_YAML = "harness: claude\nrunner: this-machine-host\ncredential: work\n";
 
 describe("secrets: ENV: key assignments through the one validator", () => {
   beforeAll(async () => {
@@ -426,12 +428,12 @@ test("a human changing the runtime (docker → local) writes it, records the cha
   const r = await saveYaml(LOCAL_YAML, human);
   expect(await doc("agent.yaml")).toBe(LOCAL_YAML);
   expect(r).toMatchObject({
-    changes: ["runtime: docker → local"],
+    changes: ["runner: this-machine-docker → this-machine-host"],
     restartChecked: true,
   });
   expect((await events()).at(-1)?.payload).toEqual({
     by: "<@k7x2m9qd>",
-    changes: ["runtime: docker → local"],
+    changes: ["runner: this-machine-docker → this-machine-host"],
   });
   expect((await events()).length).toBe(before + 1);
   expect(requestRestart).toHaveBeenCalledTimes(1);
@@ -452,7 +454,7 @@ test("a human switching to local while the server doesn't allow it is refused, n
 test("an agent actor changing the runtime is refused: Only a human can change the runtime.", async () => {
   for (const content of [
     LOCAL_YAML,
-    "harness: claude\nruntime: docker\ncredential: work\nmodel: opus\n",
+    "harness: claude\nrunner: this-machine-docker\ncredential: work\nmodel: opus\n",
   ]) {
     const err = await refusal(saveYaml(content.replace("docker", "local"), agentActor));
     expect(err).toMatchObject({ status: 400, code: "config_invalid" });
@@ -521,7 +523,7 @@ test("getConfig on a hand-broken agent.yaml returns its issues and effective nul
 });
 
 test("getConfig on a hand-written persistent agent.yaml without a credential shows the credential issue", async () => {
-  await putDoc("agent.yaml", "harness: claude\nruntime: docker\n");
+  await putDoc("agent.yaml", "harness: claude\nrunner: this-machine-docker\n");
   const c = await cfg.getConfig(ref, SYSTEM);
   expect(c.issues).toContainEqual({
     severity: "error",
@@ -652,17 +654,19 @@ test("a human may change the runtime while repairing another file that doesn't p
 test("a human may change the runtime over a stray key in agent.yaml; an agent can't even save there", async () => {
   await putDoc("agent.yaml", `${YAML}stray: 1\n`);
   const err = await refusal(
-    saveYaml("harness: claude\nruntime: local\ncredential: work\n", agentActor),
+    saveYaml("harness: claude\nrunner: this-machine-host\ncredential: work\n", agentActor),
   );
   expect(err).toMatchObject({ status: 409, code: "config_needs_human" });
-  await saveYaml("harness: claude\nruntime: local\ncredential: work\n", human);
+  await saveYaml("harness: claude\nrunner: this-machine-host\ncredential: work\n", human);
   expect(await doc("agent.yaml")).toBe(LOCAL_YAML);
 });
 
 test("agent.yaml syntactically broken: a human save that sets the runtime is allowed", async () => {
   await putDoc("agent.yaml", "runtime: [docker\n");
-  await saveYaml("harness: claude\nruntime: local\ncredential: work\n", human);
-  expect(await doc("agent.yaml")).toBe("harness: claude\nruntime: local\ncredential: work\n");
+  await saveYaml("harness: claude\nrunner: this-machine-host\ncredential: work\n", human);
+  expect(await doc("agent.yaml")).toBe(
+    "harness: claude\nrunner: this-machine-host\ncredential: work\n",
+  );
 });
 
 const HUMAN_ONLY = "The configuration of @dev is invalid. Only a human can repair it.";
@@ -670,7 +674,7 @@ const HUMAN_ONLY = "The configuration of @dev is invalid. Only a human can repai
 test("agent.yaml syntactically broken: an agent's save is refused, only a human can repair it", async () => {
   await putDoc("agent.yaml", "runtime: [docker\n");
   const err = await refusal(
-    saveYaml("harness: claude\nruntime: docker\ncredential: work\n", agentActor),
+    saveYaml("harness: claude\nrunner: this-machine-docker\ncredential: work\n", agentActor),
   );
   expect(err).toMatchObject({ status: 409, code: "config_needs_human", message: HUMAN_ONLY });
   expect(await doc("agent.yaml")).toBe("runtime: [docker\n");
@@ -732,7 +736,9 @@ test("an agent may not add a local profile to may_spawn; one already there doesn
       displayName: name,
       description: "d",
       harness: "claude" as const,
-      ...(runtime ? { runtime } : {}),
+      ...(runtime
+        ? { runner: runtime === "local" ? "this-machine-host" : "this-machine-docker" }
+        : {}),
       permissionMode: "auto" as const,
       skills: [],
       kits: [],
@@ -809,7 +815,7 @@ describe("kits: through the one validator", () => {
     await kit("acme");
     await seedConfigAgent(t.db, home, {
       handle: "loc",
-      yaml: "harness: claude\nruntime: local\nkits: [acme]\n",
+      yaml: "harness: claude\nrunner: this-machine-host\nkits: [acme]\n",
     });
     const err = await refusal(saveYaml(`${YAML}kits: [acme]\n`, agentActor));
     expect(err.extra.issues).toEqual([
@@ -880,7 +886,10 @@ describe("the harness's own config issues (spec §13.4)", () => {
       ]),
     });
   const asHarness = async (harness: string) => {
-    await putDoc("agent.yaml", `harness: ${harness}\nruntime: docker\ncredential: work\n`);
+    await putDoc(
+      "agent.yaml",
+      `harness: ${harness}\nrunner: this-machine-docker\ncredential: work\n`,
+    );
     await putDoc("mcp.json", MCP);
   };
   afterAll(() => putDoc("mcp.json", null));

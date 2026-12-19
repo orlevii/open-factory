@@ -148,7 +148,7 @@ test("a runtime change (local → docker) waits for idle; the old process is cle
             // As a real resolve: the doc carries the file's runtime key.
             effective: {
               ...testEffective({ runtime: "local" }),
-              doc: { yaml: { runtime: "local" }, settings: {}, mcp: { mcpServers: {} } },
+              doc: { yaml: { runner: "this-machine-host" }, settings: {}, mcp: { mcpServers: {} } },
             },
           },
   });
@@ -158,17 +158,17 @@ test("a runtime change (local → docker) waits for idle; the old process is cle
   h.driver.last.emit(ev.turn()); // the turn holds
   await h.rt.settled();
 
-  // The human saves runtime: docker. The file now says docker; the process still runs as local.
+  // The human saves runner: this-machine-docker. The file now says docker; the process still runs as local.
   runtime = "docker";
   const toDocker: ConfigSnapshot = {
-    doc: { yaml: { runtime: "docker" }, settings: {}, mcp: { mcpServers: {} } },
+    doc: { yaml: { runner: "this-machine-docker" }, settings: {}, mcp: { mcpServers: {} } },
     library: { skills: {} },
     persona: null,
   };
   const started = h.rt.started;
   if (!started) throw new Error("not started");
   const changes = describeChanges(started, toDocker);
-  expect(changes).toContain("runtime: local → docker");
+  expect(changes).toContain("runner: this-machine-host → this-machine-docker");
   await h.rt.recordConfigNotice(changes);
   await h.rt.requestRestart({ current: async () => toDocker });
   await h.rt.settled();

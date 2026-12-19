@@ -21,6 +21,7 @@ import {
   LOCAL_RUNTIME_REFUSAL,
   type ProfileIssue,
   type ReportsTo,
+  runtimeOfRunner,
   type SessionEndedHow,
   type SessionList,
   type SessionListQuery,
@@ -60,6 +61,7 @@ import {
 import { resolveField } from "../principals/principal-text.ts";
 import { SYSTEM, type Viewer, viewerOfActor, visibleAgents } from "../principals/viewer.ts";
 import type { ProfileIndex } from "../profiles/profile-index.ts";
+import { type RunnerRegistry, resolveRunnerAtCreate, UNKNOWN_RUNNER } from "../runners/registry.ts";
 import { afterStartOver } from "../sessions/conversation-window.ts";
 import { firstLine } from "../sessions/first-line.ts";
 import { firstMessagesOf } from "../sessions/first-message.ts";
@@ -78,7 +80,7 @@ import { chiefLocked, OrgRefusedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { Exec, Tx } from "./event-store.ts";
 import { notices } from "./notices.ts";
-import { type PolicyInputs, resolveProfileRuntime } from "./policy-inputs.ts";
+import type { PolicyInputs } from "./policy-inputs.ts";
 import { agentYamlText, copyFiles, NO_PROFILE_COPY, readProfileCopy } from "./profile-copy.ts";
 import type { AgentRuntimes } from "./runtimes.ts";
 import { ownerRef } from "./workspace-owner.ts";
@@ -371,7 +373,7 @@ export class AgentService {
       db: Db;
       profiles: ProfileIndex;
       /** The kits a create's copied `kits:` must name (spec §10.2). */
-      kits: Pick<KitIndex, "validNames" | "indexedValidNames" | "locallyCarried">;
+      kits: Pick<KitIndex, "validNames" | "indexedValidNames" | "locallyCarried" | "indexed">;
       workspace: Workspace;
       lock: KeyedMutex;
       /** The agents' `config/` folders: create writes them, the summaries read them. */
@@ -403,8 +405,12 @@ export class AgentService {
       created?: Pick<ConfigChanges, "agentCreated">;
       /** Tells the browsers a principal was created or changed; called after the change committed. */
       publishPrincipal: PublishPrincipal;
-      /** Brownie's local-runtime gate (`config.allowLocalRuntime`), read live. */
+      /** Brownie's local-runtime gate (`config.allowHostRunners`), read live. */
       localRuntimeAllowed: () => boolean;
+      /** The live runners: a create's runner must be one of them (runners spec §6.3). */
+      runners: Pick<RunnerRegistry, "get">;
+      /** The team's default runner (`settings.defaultRunner`), read live: a create's last seed before This machine (Docker). */
+      teamDefaultRunner: () => string | undefined;
       /** Create refuses a harness the boot probe didn't find (spec §6.2). */
       harnesses: Pick<HarnessRegistry, "get" | "installed">;
       /** S9 §10.1: unarchive recomputes every schedule targeting the agent in its transaction (no catch-up). */
@@ -699,6 +705,13 @@ export class AgentService {
     };
   }
 
+  /** Each kit's `runner`, in order (undefined for a kit that sets none, or isn't indexed): a create's seeds. */
+  private async kitRunners(names: string[]): Promise<(string | undefined)[]> {
+    if (!names.length) return [];
+    const byName = new Map((await this.d.kits.indexed()).map((k) => [k.name, k.config.runner]));
+    return names.map((n) => byName.get(n));
+  }
+
   /** The runtime of record (agent.yaml's `runtime`, read leniently from that file alone); null when unknown. */
   private async storedRuntimeOf(ref: string): Promise<"docker" | "local" | null> {
     const r = await this.d.configs.runtimeOf(ref);
@@ -848,7 +861,9 @@ export class AgentService {
                 await yamlOf(configOwners.get(r.reportsTo) ?? spawner?.ref ?? "")
             : yaml;
         // A file that doesn't parse: the runtime read leniently, else the creation default (display only).
-        const runtime = yaml?.runtime ?? (await this.storedRuntimeOf(configRef)) ?? "docker";
+        // TASK5: delete (the runtime from the runner).
+        const runtime =
+          runtimeOfRunner(yaml?.runner) ?? (await this.storedRuntimeOf(configRef)) ?? "docker";
         // The harness is the file's alone: an unreadable file, or one naming none, leaves it unknown (never guessed).
         const harness = yaml?.harness ?? null;
         return {
@@ -1247,7 +1262,8 @@ export class AgentService {
     this.assertNotLocal(
       actor,
       {
-        agentRuntime: runtime ?? b.runtime,
+        // TASK5: delete (the runtime from the runner).
+        agentRuntime: runtime ?? runtimeOfRunner(b.runner),
         maySpawnRuntimes: await this.d.policy.profileRuntimes(unique(b.maySpawn ?? [])),
       },
       harness,
@@ -1318,12 +1334,22 @@ export class AgentService {
     // handle (a profile's display name labels the profile, not each agent made from it).
     const description = given ?? profile?.config.description ?? "";
     const displayName = b.displayName ?? b.handle;
-    // Spec §7.1: the body's, else the profile's, else docker.
-    const named = profile?.doc.yaml.runtime;
-    // The rule the policy reads too. A valid profile names docker, local or nothing, so this resolves.
-    const profileRuntime = resolveProfileRuntime(named);
-    if (!profileRuntime) throw new Error(`profile ${b.profile} names an unknown runtime`);
-    const runtime = b.runtime ?? profileRuntime;
+    // Runners spec §6.3: the runner is resolved once, here, and written into agent.yaml: the body's, else the
+    // profile's, else the first of its kits that sets one, else the team's default. An unknown name is refused by name,
+    // never replaced by a fallback.
+    const runnerName = resolveRunnerAtCreate({
+      ...(b.runner !== undefined ? { chosen: b.runner } : {}),
+      ...(profile?.config.runner !== undefined ? { profile: profile.config.runner } : {}),
+      kits: await this.kitRunners(b.kits ?? profile?.config.kits ?? []),
+      ...(this.d.teamDefaultRunner() !== undefined
+        ? { teamDefault: this.d.teamDefaultRunner() }
+        : {}),
+    });
+    const runner = this.d.runners.get(runnerName);
+    if (!runner) throw new FieldError("runner", UNKNOWN_RUNNER(runnerName));
+    // TASK5: delete. The old runtime, from the runner's isolation, for the rules below that still compare it.
+    const runtime = runner.isolation.kind === "host" ? "local" : "docker";
+    const named = runtimeOfRunner(profile?.config.runner);
     if (runtime === "local" && b.image) throw new FieldError("image", "Only Docker uses an image.");
     // Re-check under the lock against the profile as just parsed: the index may have moved since the pre-check.
     if (!actsAsHuman(actor))
@@ -1333,7 +1359,7 @@ export class AgentService {
     // included (CoS spec §3.3). Bypass needs Docker always.
     if (runtime === "local") {
       const profileNamedLocal =
-        actor.kind === "human" && named === "local" && b.runtime === undefined;
+        actor.kind === "human" && named === "local" && b.runner === undefined;
       if (!profileNamedLocal && !this.d.localRuntimeAllowed())
         throw new FieldError("runtime", FIELD_MSG.localDisabled);
       if (profile?.config.permissionMode === "bypass")
@@ -1361,7 +1387,7 @@ export class AgentService {
       copy,
       agentYamlText(profileYaml, {
         harness,
-        runtime,
+        runner: runnerName,
         ...(b.projects ? { projects: b.projects } : {}),
         credential,
         ...(b.image !== undefined ? { image: b.image } : {}),
@@ -1403,7 +1429,7 @@ export class AgentService {
       const baseline = configs.parse(
         contents({
           ...files,
-          "agent.yaml": agentYamlText(profileYaml, { harness, runtime }),
+          "agent.yaml": agentYamlText(profileYaml, { harness, runner: runnerName }),
         }),
       );
       if ("issues" in baseline) throw configInvalid(baseline.issues);
@@ -1416,7 +1442,7 @@ export class AgentService {
           before: baseline.doc,
           after: parsed.doc,
           frozen: {
-            runtime,
+            runner: runnerName,
             image: typeof was.image === "string" ? was.image : null,
             permission_mode: typeof was.permission_mode === "string" ? was.permission_mode : "auto",
           },

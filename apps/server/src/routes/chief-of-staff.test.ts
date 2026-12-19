@@ -24,7 +24,7 @@ async function setup(o: { docker?: boolean; allowLocal?: boolean } = {}) {
   if (o.docker === false) docker.down = new Error("Cannot connect to the Docker daemon");
   t = await makeTestApp({
     docker,
-    env: { BROWNIE_ALLOW_LOCAL_RUNTIME: String(o.allowLocal ?? true) },
+    env: { BROWNIE_ALLOW_HOST_RUNNERS: String(o.allowLocal ?? true) },
   });
   const credId = randomUUID();
   await t.db.insert(schema.credentials).values({
@@ -68,9 +68,9 @@ describe("create", () => {
     expect(agent.ref).toBe(refOf(chiefOfStaffId(or.user.id)));
     const [row] = await chiefRows(app);
     expect(row).toMatchObject({ id: chiefOfStaffId(or.user.id), reportsTo: or.user.id });
-    // Its config is built in: the runtime chosen at create, no kits, no profile.
+    // Its config is built in: the runner chosen at create, no kits, no profile.
     const yaml = parse(await agentDoc(docAt(app.db, agent.ref, "agent.yaml")));
-    expect(yaml).toMatchObject({ credential: "work", runtime: "docker", kits: [] });
+    expect(yaml).toMatchObject({ credential: "work", runner: "this-machine-docker", kits: [] });
     // Onboarding is done for the owner who started it, and for nobody else.
     const onboarding = async (id: string) =>
       (await app.db.select().from(schema.users).where(eq(schema.users.id, id)))[0]?.onboarding;
@@ -247,7 +247,7 @@ describe("the runtime", () => {
       docker.down = new Error("Cannot connect to the Docker daemon");
       t = await makeTestApp({
         docker,
-        env: { BROWNIE_ALLOW_LOCAL_RUNTIME: "true", BROWNIE_CODEX_BIN: codex.bin },
+        env: { BROWNIE_ALLOW_HOST_RUNNERS: "true", BROWNIE_CODEX_BIN: codex.bin },
       });
       const credId = randomUUID();
       await t.db.insert(schema.credentials).values({

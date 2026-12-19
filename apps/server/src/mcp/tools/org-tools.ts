@@ -650,7 +650,7 @@ export function orgTools(d: OrgToolDeps): ToolRegistration[] {
             ...(a.projects ? { projects: a.projects } : {}),
             ...(a.kits ? { kits: a.kits } : {}),
             ...(a.may_spawn ? { maySpawn: a.may_spawn } : {}),
-            ...(a.runtime !== undefined ? { runtime: a.runtime } : {}),
+            ...(a.runner !== undefined ? { runner: a.runner.trim() } : {}),
             // The human path's acknowledgement, as given: judged by the harness's own localRisk (spec §13.1).
             ...(a.acknowledged_risk !== undefined ? { acknowledgedRisk: a.acknowledged_risk } : {}),
           },

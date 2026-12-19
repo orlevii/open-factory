@@ -89,7 +89,7 @@ import { Router } from "./messaging/router.ts";
 import { agentActor } from "./principals/agent-actor.ts";
 import { managerChain } from "./principals/manager-chain.ts";
 import { type PublishPrincipal, publishPrincipal } from "./principals/principal-events.ts";
-import { agentRecords } from "./principals/principal-store.ts";
+import { agentRecords, principalById } from "./principals/principal-store.ts";
 import { SYSTEM, viewerOfAgent } from "./principals/viewer.ts";
 import { ProfileIndex } from "./profiles/profile-index.ts";
 import { ProjectService } from "./projects/project-service.ts";
@@ -131,6 +131,11 @@ import { teamIconRoutes } from "./routes/team-icon.ts";
 import { uploadsRoutes } from "./routes/uploads.ts";
 import { usageRoutes } from "./routes/usage.ts";
 import { signUpStateRoutes, usersRoutes } from "./routes/users.ts";
+import { ThisMachineConnection } from "./runners/connection/this-machine.ts";
+import { DockerIsolation } from "./runners/isolation/docker.ts";
+import { HostIsolation } from "./runners/isolation/host.ts";
+import type { RunnerRegistry } from "./runners/registry.ts";
+import { bootRunners } from "./runners/runners-service.ts";
 import { type DockerClient, dockerodeClient } from "./runtime/docker/client.ts";
 import { ContainerManager } from "./runtime/docker/containers.ts";
 import { DockerData } from "./runtime/docker/docker-data.ts";
@@ -233,6 +238,8 @@ declare module "fastify" {
     /** Publishes `principal_updated` for a principal; call after the change committed. */
     publishPrincipal: PublishPrincipal;
     teamSettings: TeamSettings;
+    /** The live runners (runners spec §5.2): this machine's two, built at boot from the `runners` rows. */
+    runners: RunnerRegistry;
     reaper: Reaper;
     schedules: ScheduleService;
     scheduler: Scheduler;
@@ -352,7 +359,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await mkdir(path.join(config.brownieHome, "agents"), { recursive: true });
   await mkdir(path.join(config.brownieHome, "profiles"), { recursive: true });
   // A host agent finds `bwn` on its PATH through this link (Docker's image has its own).
-  if (config.allowLocalRuntime) await ensureHostBin(config.brownieHome, config.cliBundle);
+  if (config.allowHostRunners) await ensureHostBin(config.brownieHome, config.cliBundle);
 
   const lock = new KeyedMutex();
   const configStore = new AgentConfigStore({
@@ -433,25 +440,24 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     actions: orgActions,
   });
   await kits.ensureDefault();
+  // The Docker transport's per-harness and per-agent reads, for the harness registry and This machine (Docker).
+  const dockerTransportReads = {
+    commOf: (id: HarnessId) => harnesses.get(id).binary.name,
+    homeScrubOf: (id: HarnessId) => harnesses.get(id).dockerHomeScrub ?? [],
+    // A process's transport starts from its loaded runtime (built below), which names the agent. An unloaded one
+    // (never expected) falls back to the agent itself, its own owner in B1; B2's sessions always have a runtime.
+    ownerOf: (id: string) => {
+      const a = runtimes.byId(id)?.agent;
+      const o = a && runtimes.byId(workspaceOwner(a))?.agent;
+      return o ? { id: o.id, ref: o.ref } : undefined;
+    },
+  };
   const harnesses = buildHarnessRegistry({
     bins: config.harnessBins,
     image: { docker: deps.imageProbe ?? docker, ref: config.defaultImage },
     log: app.log,
     stateDir: path.join(config.brownieHome, "state"),
-    dockerTransport: dockerTransport({
-      docker,
-      containers,
-      commOf: (id) => harnesses.get(id).binary.name,
-      homeScrubOf: (id) => harnesses.get(id).dockerHomeScrub ?? [],
-      // A process's transport starts from its loaded runtime (built below), which names the agent. An unloaded one
-      // (never expected) falls back to the agent itself, its own owner in B1; B2's sessions always have a runtime.
-      ownerOf: (id) => {
-        const a = runtimes.byId(id)?.agent;
-        const o = a && runtimes.byId(workspaceOwner(a))?.agent;
-        return o ? { id: o.id, ref: o.ref } : undefined;
-      },
-      hosts,
-    }),
+    dockerTransport: dockerTransport({ docker, containers, ...dockerTransportReads, hosts }),
     ...(deps.harnesses ? { overrides: deps.harnesses } : {}),
   });
   // Once, at boot: a harness whose binary doesn't run is reported not installed, and the server still starts.
@@ -487,6 +493,26 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     lock,
     log: app.log,
   });
+  // Runners spec §6.2: this machine's Connection (its Docker Engine asked once here) and its two Isolations, the two
+  // this-machine rows upserted, and the registry built from every row.
+  const thisMachine = new ThisMachineConnection({ docker, agentPort: config.agentPort });
+  const runners = await bootRunners({
+    db: deps.db,
+    connection: thisMachine,
+    isolations: {
+      host: new HostIsolation({ connection: thisMachine, store, brownieHome: config.brownieHome }),
+      docker: new DockerIsolation({
+        connection: thisMachine,
+        containers,
+        hosts,
+        brownieHome: config.brownieHome,
+        refOf: async (id) => (await principalById(deps.db, id))?.ref,
+        transport: dockerTransportReads,
+      }),
+    },
+    allowHostRunners: config.allowHostRunners,
+  });
+  app.decorate("runners", runners);
   const prepareStart = createPrepareStart({
     db: deps.db,
     config,
@@ -495,6 +521,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     workspace,
     resolver,
     lock,
+    runners,
     containers,
     hosts,
     neighborhood,
@@ -623,7 +650,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
       ),
     // A restored ex-main that can't resume is ended again (the AgentService is built below).
     onExMainResumeFailed: (id) => agents.rearchiveExMain(id),
-    localRuntimeAllowed: () => config.allowLocalRuntime,
+    localRuntimeAllowed: () => config.allowHostRunners,
     // The same ContainerManager the exec transport stops containers with.
     docker: {
       containers,
@@ -731,7 +758,9 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     bus,
     actions: orgActions,
     created: configChanges,
-    localRuntimeAllowed: () => config.allowLocalRuntime,
+    localRuntimeAllowed: () => config.allowHostRunners,
+    runners,
+    teamDefaultRunner: () => settings.get().defaultRunner,
     harnesses,
     policy,
     scheduling: schedules,
@@ -777,7 +806,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     lock,
     policy,
     kits,
-    localRuntimeAllowed: () => config.allowLocalRuntime,
+    localRuntimeAllowed: () => config.allowHostRunners,
     runtimes,
     configChanges,
     agents,
@@ -904,7 +933,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
           () => true,
           () => false,
         ),
-      localRuntimeAllowed: () => config.allowLocalRuntime,
+      localRuntimeAllowed: () => config.allowHostRunners,
     }),
   );
   app.decorate("workspaceLock", lock);
@@ -1296,7 +1325,7 @@ async function listenForAgents(
       ? { bridge: await bridgeInfo(d.docker) }
       : {}),
     interfaces: os.networkInterfaces(),
-    localAllowed: config.allowLocalRuntime,
+    localAllowed: config.allowHostRunners,
     warn: (msg) => d.log.warn(msg),
   });
   const mcp = createBrownieMcp({
@@ -1349,7 +1378,7 @@ async function listenForAgents(
                 resolver: d.resolver,
                 router: d.router,
                 db: d.db,
-                localRuntimeAllowed: () => config.allowLocalRuntime,
+                localRuntimeAllowed: () => config.allowHostRunners,
                 actions: d.org.actions,
                 sessions: d.sessions,
               }),

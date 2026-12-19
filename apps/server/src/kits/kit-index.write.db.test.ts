@@ -19,7 +19,7 @@ const issuesOf = async (p: Promise<unknown>) => {
 };
 
 test("Review Focus 5: with a local agent carrying only default, an agent's write to default gets the local copy, a human's succeeds", async () => {
-  await h.agentWith({ handle: "local-dev", yaml: "harness: claude\nruntime: local\n" });
+  await h.agentWith({ handle: "local-dev", yaml: "harness: claude\nrunner: this-machine-host\n" });
   const before = await h.read("default", "kit.yaml");
   const next = "description: Every agent carries this kit first.\nenv:\n  LOG_LEVEL: debug\n";
   const err = await h.idx
@@ -40,7 +40,10 @@ test("Review Focus 5: with a local agent carrying only default, an agent's write
 });
 
 test("an agent may write default while every agent runs on docker", async () => {
-  await h.agentWith({ handle: "docker-dev", yaml: "harness: claude\nruntime: docker\n" });
+  await h.agentWith({
+    handle: "docker-dev",
+    yaml: "harness: claude\nrunner: this-machine-docker\n",
+  });
   const next = "description: Every agent carries this kit first.\nenv:\n  LOG_LEVEL: debug\n";
   await h.idx.writeFile("default", "kit.yaml", next, await h.hashOf("default", "kit.yaml"), agent);
   expect(await h.read("default", "kit.yaml")).toBe(next);
@@ -53,11 +56,11 @@ test("an agent can't write, create or delete a kit carried by an archived local 
   await h.agentWith({
     handle: "old",
     archived: true,
-    yaml: "harness: claude\nruntime: local\nkits: [github]\n",
+    yaml: "harness: claude\nrunner: this-machine-host\nkits: [github]\n",
   });
   await h.profile(
     "designer",
-    "description: Designs.\nharness: claude\nruntime: local\nkits: [design, ghost]\n",
+    "description: Designs.\nharness: claude\nrunner: this-machine-host\nkits: [design, ghost]\n",
   );
   for (const name of ["github", "design"])
     await expect(

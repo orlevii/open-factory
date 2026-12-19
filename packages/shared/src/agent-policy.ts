@@ -5,13 +5,14 @@ import { ENV_REFERENCE, isRefusedEnv, isReservedEnvName } from "./env-names.ts";
 import { HARNESS_POLICIES, HARNESSES, type HarnessId } from "./harnesses/index.ts";
 import { MSG } from "./messages.ts";
 import type { ProfileFile, ProfileIssue } from "./profiles.ts";
+import { THIS_MACHINE_DOCKER } from "./runners.ts";
 
 /**
  * What an agent may change (spec §6.3): dotted paths, `*` for any one key. Everything else in a file may be there,
  * but its value must be canonical-JSON-equal before and after (rule 1).
  */
 export const AGENT_EDITABLE = {
-  /** `profile.yaml`. Frozen: `runtime`, `image`, `permission_mode`; `browser` and `docker` are on no list, so they are human-only too. */
+  /** `profile.yaml`. Frozen: `runner`, `image`, `permission_mode`; `browser` and `docker` are on no list, so they are human-only too. */
   profileYaml: [
     "display_name",
     "description",
@@ -40,7 +41,7 @@ export const AGENT_EDITABLE = {
   /** `kit.yaml`: every key a kit holds (a kit has no frozen fields and no settings.json). */
   kitYaml: ["display_name", "description", "skills", "env", "secrets", "projects"],
   /** Judged against `frozen` (rule 3), not byte-equality. */
-  frozen: ["runtime", "image", "permission_mode"],
+  frozen: ["runner", "image", "permission_mode"],
   // The harness-owned file's editable paths are the harness's own (`HarnessMeta.agentEditable`).
   mcp: ["mcpServers.*"],
 } as const satisfies Record<string, readonly string[]>;
@@ -88,7 +89,7 @@ export type AgentPolicyInput = {
   actsAsHuman: boolean;
   before: ConfigDoc;
   after: ConfigDoc;
-  frozen?: { runtime: string; image: string | null; permission_mode: string };
+  frozen?: { runner: string; image: string | null; permission_mode: string };
   /** The harness whose permission policy judges the loosening (rules 2 and the frozen mode); a kit has none. */
   harness: HarnessId | null;
   target: "profile" | "agent" | "kit";
@@ -223,7 +224,8 @@ export function agentPolicyIssues(i: AgentPolicyInput): ProfileIssue[] {
   if (i.frozen) {
     const y = after.yaml;
     const now: Record<string, unknown> = {
-      runtime: y.runtime ?? "docker",
+      // TASK5: delete (the default). An unset runner reads as This machine (Docker), as the runtime read as docker.
+      runner: y.runner ?? THIS_MACHINE_DOCKER,
       image: y.image ?? null,
     };
     for (const field of AGENT_EDITABLE.frozen)
@@ -287,7 +289,7 @@ export const RUNTIME_FIXED = "Only a human can change the runtime.";
  * local escape. A human may (the caller applies this to agent actors only).
  */
 export function runtimeChangeIssue(before: ConfigDoc, after: ConfigDoc): ProfileIssue | undefined {
-  return same(before.yaml.runtime, after.yaml.runtime)
+  return same(before.yaml.runner, after.yaml.runner)
     ? undefined
     : { severity: "error", file: "agent.yaml", message: RUNTIME_FIXED };
 }

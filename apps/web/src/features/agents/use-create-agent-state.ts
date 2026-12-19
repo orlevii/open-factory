@@ -10,6 +10,7 @@ import {
   imageRefSchema,
   MSG,
   type ProfileConfig,
+  runtimeOfRunner,
 } from "@brownie/shared";
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef, useState } from "react";
@@ -219,7 +220,8 @@ export function useCreateAgentState({
       displayName: config.displayName,
       description: config.description,
       kits: config.kits,
-      ...(config.runtime ? { runtime: config.runtime } : {}),
+      // TASK5: delete (the runtime read from the profile's runner).
+      ...(runtimeOfRunner(config.runner) ? { runtime: runtimeOfRunner(config.runner) } : {}),
       ...(config.image ? { image: config.image } : {}),
       ...(config.model ? { model: config.model } : {}),
       ...(config.effort ? { effort: config.effort } : {}),

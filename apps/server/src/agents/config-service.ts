@@ -22,6 +22,7 @@ import {
   PROXY_PASSWORD_REFUSED,
   type ProfileIssue,
   planMcpSecrets,
+  runtimeOfRunner,
   type SysboxSupport,
   touchesLocalRuntime,
 } from "@brownie/shared";
@@ -338,7 +339,8 @@ export class ConfigService {
     const dockerIssue = this.dockerSupportIssue(
       parsed.doc,
       sysbox,
-      current?.config.runtime ?? (parsed.doc.yaml.runtime as string | undefined),
+      // TASK5: delete (the runtime read from the runner).
+      current?.config.runtime ?? runtimeOfRunner(parsed.doc.yaml.runner),
     );
     const config: AgentConfigResponse = {
       files,
@@ -994,7 +996,7 @@ const CHIEF_LOCKED_FILES = ["settings.json", "codex.toml", "mcp.json", "persona.
 /**
  * A Chief of Staff's config locks, whoever the actor is. Refuses a changed locked file or `agent.yaml` key with
  * "A Chief of Staff's <file or key> is built in." Allowed: the unlocked keys, a `secrets` grant from the form path
- * (`formGrant`), `runtime` local to docker when the actor is the owner (`ownerMoves`), and a repair of a config that
+ * (`formGrant`), `runner` from Host to Docker when the actor is the owner (`ownerMoves`), and a repair of a config that
  * doesn't parse by the owner.
  */
 function assertChiefUnlocked(
@@ -1018,7 +1020,13 @@ function assertChiefUnlocked(
     if (canonicalJson(was[key] ?? null) === canonicalJson(now[key] ?? null)) continue;
     if (CHIEF_YAML_KEYS.has(key)) continue;
     if (key === "secrets" && o.formGrant) continue;
-    if (key === "runtime" && o.ownerMoves && was[key] === "local" && now[key] === "docker")
+    // TASK5: delete (the runtimes read from the runners).
+    if (
+      key === "runner" &&
+      o.ownerMoves &&
+      runtimeOfRunner(was[key]) === "local" &&
+      runtimeOfRunner(now[key]) === "docker"
+    )
       continue;
     throw builtIn(key);
   }

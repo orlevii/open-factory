@@ -57,7 +57,7 @@ beforeEach(async () => {
     harness: "claude",
     display_name: "Lead",
     description: "Leads.",
-    runtime: "local",
+    runner: "this-machine-host",
     skills: ["grilling"],
   });
   _fake = createFakeClaude({ scenario: "reply" });
@@ -73,6 +73,7 @@ beforeEach(async () => {
   tpl = { dir: tdir };
   const config = {
     harness: "claude",
+    runner: "this-machine-host",
     runtime: "local",
     permissionMode: "auto",
     projects: ["app"],

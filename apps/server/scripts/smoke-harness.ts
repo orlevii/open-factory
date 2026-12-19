@@ -28,6 +28,7 @@ import { LibraryIndex } from "../src/library/library-index.ts";
 import { AgentTokens } from "../src/mcp/tokens.ts";
 import { Neighborhood } from "../src/messaging/neighborhood.ts";
 import { ProfileIndex } from "../src/profiles/profile-index.ts";
+import { thisMachineTestRunners } from "../src/runners/testing/this-machine.ts";
 import { seedTestAgent } from "../src/test/helpers.ts";
 import { principalSql } from "../src/test/principals.ts";
 import { KeyedMutex } from "../src/workspace/lock.ts";
@@ -125,6 +126,8 @@ const prepareStart = createPrepareStart({
   harnesses,
   vault,
   workspace,
+  // This machine's two runners, ready (the start reads the agent's runner and its status).
+  runners: thisMachineTestRunners(),
   resolver: new ConfigResolver({
     configs,
     library,

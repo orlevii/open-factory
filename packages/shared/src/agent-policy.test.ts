@@ -21,7 +21,7 @@ const base: ConfigDoc = {
 };
 
 const clone = (d: ConfigDoc): ConfigDoc => structuredClone(d);
-const frozen = { runtime: "docker", image: null, permission_mode: "auto" };
+const frozen = { runner: "this-machine-docker", image: null, permission_mode: "auto" };
 
 type Over = Partial<AgentPolicyInput>;
 
@@ -173,7 +173,7 @@ describe("rule 2: restrictions are add-only", () => {
 
 describe("rule 3: frozen boundary fields", () => {
   test.each([
-    ["runtime", { runtime: "local" }],
+    ["runner", { runner: "this-machine-host" }],
     ["image", { image: "x" }],
     ["permission_mode", { permission_mode: "bypass" }],
   ])("changing %s is refused with its name", (field, change) =>
@@ -185,17 +185,19 @@ describe("rule 3: frozen boundary fields", () => {
   test("restating the frozen values, or leaving the defaults implicit, passes", () =>
     expect(
       messages(
-        edited((d) => Object.assign(d.yaml, { runtime: "docker", permission_mode: "auto" })),
+        edited((d) =>
+          Object.assign(d.yaml, { runner: "this-machine-docker", permission_mode: "auto" }),
+        ),
       ),
     ).toEqual([]));
 
   test("a frozen field is held byte-equal when the caller gives no frozen values", () =>
     expect(
       messages(
-        edited((d) => (d.yaml.runtime = "local")),
+        edited((d) => (d.yaml.runner = "this-machine-host")),
         { frozen: undefined },
       ),
-    ).toEqual(["profile.runtime can only be changed by a human."]));
+    ).toEqual(["profile.runner can only be changed by a human."]));
 });
 
 describe("rule 4: env names and references", () => {
@@ -331,7 +333,7 @@ describe("rule 4: env names and references", () => {
 
 describe("agent target (agent.yaml)", () => {
   const agentBase: ConfigDoc = {
-    yaml: { runtime: "docker", model: "sonnet", may_spawn: ["a"] },
+    yaml: { runner: "this-machine-docker", model: "sonnet", may_spawn: ["a"] },
     settings: { permissions: { deny: ["Bash(rm:*)"] } },
     mcp: { mcpServers: {} },
   };
@@ -344,7 +346,7 @@ describe("agent target (agent.yaml)", () => {
       harness: "claude",
       before: agentBase,
       after,
-      frozen: { runtime: "docker", image: null, permission_mode: "auto" },
+      frozen: { runner: "this-machine-docker", image: null, permission_mode: "auto" },
       ...over,
     });
   };
@@ -398,7 +400,7 @@ describe("agent target (agent.yaml)", () => {
     ]));
 
   test("runtimeChangeIssue is the agent actor's refusal of any change of runtime (Task 27)", () => {
-    const after = { ...agentBase, yaml: { ...agentBase.yaml, runtime: "local" } };
+    const after = { ...agentBase, yaml: { ...agentBase.yaml, runner: "this-machine-host" } };
     expect(runtimeChangeIssue(agentBase, after)).toEqual({
       severity: "error",
       file: "agent.yaml",
@@ -513,9 +515,9 @@ describe("an agent acting for a human", () => {
       "permission_mode",
     ],
     [
-      "a frozen runtime",
-      edited((d) => (d.yaml.runtime = "local")),
-      "runtime can only be changed by a human.",
+      "a frozen runner",
+      edited((d) => (d.yaml.runner = "this-machine-host")),
+      "runner can only be changed by a human.",
     ],
     ["a tier-2 secret name", withEnv("HTTPS_PROXY"), "can only be set by a human."],
   ];

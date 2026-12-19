@@ -23,7 +23,7 @@ const SECRET = "ghp_TOPSECRETvalue1234567890";
 const MCP_URL = `https://user:${SECRET}@mcp.example.com/sse`;
 
 const doc = (yaml: Record<string, unknown> = {}, more: Partial<ConfigDoc> = {}): ConfigDoc => ({
-  yaml: { runtime: "local", ...yaml },
+  yaml: { runner: "this-machine-host", ...yaml },
   settings: {},
   mcp: { mcpServers: {} },
   ...more,

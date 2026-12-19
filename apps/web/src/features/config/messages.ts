@@ -194,7 +194,7 @@ export const fileHasEdits = (file: string) =>
 
 /** The runtime and permission-mode notes (spec §2.3). The wording of the local-runtime reason matches Agent details. */
 export const RUNTIME_COPY = {
-  localDisabled: "Disabled on this server: set `BROWNIE_ALLOW_LOCAL_RUNTIME` to allow it",
+  localDisabled: "Disabled on this server: set `BROWNIE_ALLOW_HOST_RUNNERS` to allow it",
   permissionNote: "Applies at each agent's next start",
   bypassNeedsDocker: "Bypass needs Docker",
 } as const;

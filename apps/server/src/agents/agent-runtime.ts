@@ -55,7 +55,7 @@ import {
   type BrowserState,
   browserErrorCode,
 } from "../browser/manager.ts";
-import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
+import { HOST_RUNNERS_OFF } from "../config.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
 import { type FactDetail, type Forward, factFor } from "../messaging/forwarder.ts";
@@ -172,7 +172,7 @@ export interface RuntimeDeps {
    * the cleanup can reap what a dead process left. Absent with a fake driver: a fake pid is not ours to journal.
    */
   journal?: { snapshot(harnessPid: number): Promise<ProcessPart> };
-  /** The local gate (`config.allowLocalRuntime`), read live because it can change; defaults to allowed. */
+  /** The local gate (`config.allowHostRunners`), read live because it can change; defaults to allowed. */
   localRuntimeAllowed?: () => boolean;
   /** The Docker launcher (spec §10 step 4, §11): the one ContainerManager and the in-container Claude path. */
   docker?: DockerDeps;
@@ -2387,8 +2387,7 @@ export class AgentRuntime {
       );
       if (turnWork || hasLost) {
         // Rows 9 and 10 start a process again.
-        if (!r.runtimeAllowed)
-          throw new RecoveryRefusedError("runtime_disabled", LOCAL_RUNTIME_DISABLED);
+        if (!r.runtimeAllowed) throw new RecoveryRefusedError("runtime_disabled", HOST_RUNNERS_OFF);
         await this.beginCutRestart(by, r.changes);
         this.publishStatus();
         return { status: "restarting" as const };
@@ -2553,7 +2552,7 @@ export class AgentRuntime {
    */
   private async restartErrored(by: string, runtimeAllowed: boolean) {
     this.refuseRecoveryWhileAttempting();
-    if (!runtimeAllowed) throw new RecoveryRefusedError("runtime_disabled", LOCAL_RUNTIME_DISABLED);
+    if (!runtimeAllowed) throw new RecoveryRefusedError("runtime_disabled", HOST_RUNNERS_OFF);
     this.refuseWhileStopping();
     const lost = this.proc ? this.lostSnapshot() : { tasks: [], crons: [] };
     const cut = Boolean(this.proc && this.openTurnId);
@@ -3204,7 +3203,7 @@ export class AgentRuntime {
       ...(this.lastError && this.errored ? { lastError: this.lastError } : {}),
       ...(this.errorKind && this.errored ? { errorKind: this.errorKind } : {}),
       ...(this.runtime === "local" && !(this.d.localRuntimeAllowed?.() ?? true)
-        ? { runtimeDisabled: LOCAL_RUNTIME_DISABLED }
+        ? { runtimeDisabled: HOST_RUNNERS_OFF }
         : {}),
       ...(this.runtime === "docker" && (this.nextImage ?? this.runningImage)
         ? {

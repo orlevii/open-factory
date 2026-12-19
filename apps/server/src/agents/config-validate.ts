@@ -21,9 +21,12 @@ import {
   type ProfileIssue,
   planMcpSecrets,
   profileYamlSchema,
+  runnerOfRuntime,
   runtimeChangeIssue,
+  runtimeOfRunner,
   schemaIssueMessage,
   settingsEnvRefused,
+  THIS_MACHINE_DOCKER,
   tier1EnvIssues,
   touchesLocalRuntime,
 } from "@brownie/shared";
@@ -69,7 +72,7 @@ export type ConfigWrite = {
    * (Or §18a item 3, `KitIndex.carriedLocally`). The caller computes it for an agent actor; an agent may not add one.
    */
   localKits: Set<string>;
-  /** Brownie's local-runtime gate (`config.allowLocalRuntime`), read live: a human may not switch an agent to local while it is off. */
+  /** Brownie's local-runtime gate (`config.allowHostRunners`), read live: a human may not switch an agent to local while it is off. */
   localRuntimeAllowed: boolean;
   /** The `acknowledgedRisk` the write carries (spec §13.1); never stored. */
   acknowledgedRisk?: string | undefined;
@@ -86,12 +89,12 @@ type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
 const strs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-const RUNTIMES = ["docker", "local"];
-/** The runtime a doc names; undefined when it names none we know (a hand-broken file). */
-const runtimeOf = (d: ConfigDoc | null): string | undefined => {
-  const r = d?.yaml.runtime;
-  return typeof r === "string" && RUNTIMES.includes(r) ? r : undefined;
-};
+// TASK5: delete
+/** The runtime from the runner a doc names; undefined when it names none we know (a hand-broken file). */
+const runtimeOf = (d: ConfigDoc | null): string | undefined => runtimeOfRunner(d?.yaml.runner);
+/** The runner a doc names, as written. */
+const runnerOf = (d: ConfigDoc | null): string | undefined =>
+  typeof d?.yaml.runner === "string" ? d.yaml.runner : undefined;
 
 /** The harness a doc names; undefined when it names none we know (a hand-broken file). */
 const harnessIdOf = (d: ConfigDoc | null): HarnessId | undefined => {
@@ -305,9 +308,10 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
   const afterRuntime = runtimeOf(i.after);
   const runtimeKnown = i.target === "agent" && beforeRuntime !== undefined;
   if (runtimeKnown && !actsAsHuman(i.actor)) {
+    // TASK5: delete (compared as runtimes: the stored before is read as one).
     const r = runtimeChangeIssue(
-      { ...emptyDoc(), yaml: { runtime: beforeRuntime } },
-      { ...emptyDoc(), yaml: { runtime: afterRuntime } },
+      { ...emptyDoc(), yaml: { runner: beforeRuntime } },
+      { ...emptyDoc(), yaml: { runner: afterRuntime } },
     );
     if (r) out.push(r);
   }
@@ -352,7 +356,10 @@ export function validateConfigWrite(i: ConfigWrite): ProfileIssue[] {
         after: i.after,
         frozen: {
           // A known agent runtime's rule is step 5 (not doubled here); unknown, an agent may only pick docker.
-          runtime: runtimeKnown ? (afterRuntime ?? "docker") : (beforeRuntime ?? "docker"),
+          // TASK5: delete (the runtime-to-runner mapping).
+          runner: runtimeKnown
+            ? (runnerOf(i.after) ?? THIS_MACHINE_DOCKER)
+            : runnerOfRuntime(beforeRuntime === "local" ? "local" : "docker"),
           image: typeof was.image === "string" ? was.image : null,
           permission_mode: typeof was.permission_mode === "string" ? was.permission_mode : "auto",
         },

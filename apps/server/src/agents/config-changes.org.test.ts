@@ -11,7 +11,7 @@ import { ownCapabilities } from "./testing/capabilities.ts";
 /** I7 §8.2: who is told when an agent actor changes an agent's config (fake ports, no database). */
 
 const doc = (yaml: Record<string, unknown> = {}): ConfigDoc => ({
-  yaml: { runtime: "local", ...yaml },
+  yaml: { runner: "this-machine-host", ...yaml },
   settings: {},
   mcp: { mcpServers: {} },
 });

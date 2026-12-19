@@ -49,7 +49,10 @@ const asAgent = async (handle: string): Promise<Actor> => {
   return { kind: "agent", id: r.id, ref: testRef(r.id), handle };
 };
 const tpl = (name: string, runtime: "docker" | "local", extra = "") =>
-  h.writeProfile(name, `harness: claude\ndescription: ${name}.\nruntime: ${runtime}\n${extra}`);
+  h.writeProfile(
+    name,
+    `harness: claude\ndescription: ${name}.\nrunner: ${runtime === "local" ? "this-machine-host" : "this-machine-docker"}\n${extra}`,
+  );
 
 beforeAll(async () => {
   h = await makeAgentServiceHarness();
@@ -126,7 +129,7 @@ test("an agent can't create a local agent: from a local profile, or by picking r
   await expect(h.svc.create(body("loc-2", "localtpl"), hr)).rejects.toThrow(
     new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
   );
-  await expect(h.svc.create({ ...body("loc-3"), runtime: "local" }, hr)).rejects.toThrow(
+  await expect(h.svc.create({ ...body("loc-3"), runner: "this-machine-host" }, hr)).rejects.toThrow(
     new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
   );
   expect(await rowOf("loc-2")).toBeUndefined();
@@ -138,9 +141,11 @@ test("an agent may pick runtime docker at creation over a local profile", async 
   await h.writeProfile("bare", "harness: claude\ndescription: Bare.\n");
   await h.profiles.scan();
   expect(
-    await h.svc.create({ ...body("dock-1", "localtpl"), runtime: "docker" }, hr),
+    await h.svc.create({ ...body("dock-1", "localtpl"), runner: "this-machine-docker" }, hr),
   ).toMatchObject({ runtime: "docker" });
-  expect(await h.svc.create({ ...body("dock-2", "bare"), runtime: "docker" }, hr)).toMatchObject({
+  expect(
+    await h.svc.create({ ...body("dock-2", "bare"), runner: "this-machine-docker" }, hr),
+  ).toMatchObject({
     runtime: "docker",
   });
 });
@@ -193,16 +198,18 @@ test.each(actors)("create a local-runtime agent: %s", async (_n, who, allowed) =
   if (allowed) {
     // CoS spec §3.3: as its human, so a Claude local create needs no acknowledgement (Claude Code declares no localRisk).
     expect(await h.svc.create(body(handle, "localtpl"), actor)).toMatchObject({ runtime: "local" });
-    expect(await h.svc.create({ ...body(`${handle}-2`), runtime: "local" }, actor)).toMatchObject({
+    expect(
+      await h.svc.create({ ...body(`${handle}-2`), runner: "this-machine-host" }, actor),
+    ).toMatchObject({
       runtime: "local",
     });
   } else {
     await expect(h.svc.create(body(handle, "localtpl"), actor)).rejects.toThrow(
       new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
     );
-    await expect(h.svc.create({ ...body(`${handle}-2`), runtime: "local" }, actor)).rejects.toThrow(
-      new OrgRefusedError(LOCAL_RUNTIME_REFUSAL),
-    );
+    await expect(
+      h.svc.create({ ...body(`${handle}-2`), runner: "this-machine-host" }, actor),
+    ).rejects.toThrow(new OrgRefusedError(LOCAL_RUNTIME_REFUSAL));
     expect(await rowOf(handle)).toBeUndefined();
     expect(await rowOf(`${handle}-2`)).toBeUndefined();
   }

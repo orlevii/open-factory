@@ -16,6 +16,7 @@ import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
+import { thisMachineTestRunners } from "../runners/testing/this-machine.ts";
 import { ContainerManager, containerName, LABEL_AGENT_ID } from "../runtime/docker/containers.ts";
 import {
   dockerTransport,
@@ -175,7 +176,7 @@ async function setup(
   await configs.create(
     { id: agent.id, ref },
     {
-      "agent.yaml": `harness: claude\nruntime: docker\ncredential: work\n${image ? `image: ${image}\n` : ""}`,
+      "agent.yaml": `harness: claude\nrunner: this-machine-docker\ncredential: work\n${image ? `image: ${image}\n` : ""}`,
       "persona.md": "# Dock\n",
     },
   );
@@ -248,6 +249,7 @@ async function setup(
     workspace,
     resolver,
     lock,
+    runners: thisMachineTestRunners({ allowHostRunners: () => brownieConfig.allowHostRunners }),
     containers,
     hosts,
     neighborhood: new Neighborhood(t.db),
@@ -296,7 +298,7 @@ async function setup(
 const handEditRuntime = async (w: World, runtime: "docker" | "local") => {
   await setAgentDoc(
     docAt(t.db, w.ref, "agent.yaml"),
-    `harness: claude\nruntime: ${runtime}\ncredential: work\n`,
+    `harness: claude\nrunner: ${runtime === "local" ? "this-machine-host" : "this-machine-docker"}\ncredential: work\n`,
   );
   w.runtimes.setNextImage(w.agent.id, w.runtimes.imageRef({ runtime, image: IMAGE }));
 };
@@ -368,7 +370,7 @@ test("a Docker wake stops a running container, prepares, ensures, then execs", a
 });
 
 test("an agent.yaml hand-edited from Docker to local: its next start removes the old container and runs Claude on the host", async () => {
-  const w = await setup("reply", undefined, { BROWNIE_ALLOW_LOCAL_RUNTIME: "true" });
+  const w = await setup("reply", undefined, { BROWNIE_ALLOW_HOST_RUNNERS: "true" });
   await idleAgent(w);
   expect(container(w)).toBeDefined();
   const execsBefore = execs(w).length;
@@ -387,7 +389,7 @@ test("an agent.yaml hand-edited from Docker to local: its next start removes the
 });
 
 test("a local start with Docker unreachable still starts: nothing can run in a daemon that is down", async () => {
-  const w = await setup("reply", undefined, { BROWNIE_ALLOW_LOCAL_RUNTIME: "true" });
+  const w = await setup("reply", undefined, { BROWNIE_ALLOW_HOST_RUNNERS: "true" });
   await handEditRuntime(w, "local");
   w.docker.down = Object.assign(new Error("connect ENOENT /var/run/docker.sock"), {
     code: "ENOENT",
@@ -880,7 +882,7 @@ async function secondProcess(w: World): Promise<{ id: string; rt: AgentRuntime }
   await w.configs.create(
     { id, ref },
     {
-      "agent.yaml": "harness: claude\nruntime: docker\ncredential: work\n",
+      "agent.yaml": "harness: claude\nrunner: this-machine-docker\ncredential: work\n",
       "persona.md": "# Dock B\n",
     },
   );

@@ -17,6 +17,7 @@ import {
   type HarnessId,
   harnessIdSchema,
   type ProfileIssue,
+  runtimeOfRunner,
   schemaIssueMessage,
   settingsEnvRefused,
   toBrowserConfig,
@@ -71,9 +72,10 @@ function runtimeKey(yamlText: string | null): "docker" | "local" | undefined | n
   if (y.error) return null;
   const value = y.value ?? {};
   if (!isObj(value)) return null;
-  const r = value.runtime;
+  // TASK5: delete. The runtime read from the runner agent.yaml names.
+  const r = value.runner;
   if (r === undefined) return undefined;
-  return r === "docker" || r === "local" ? r : null;
+  return runtimeOfRunner(r) ?? null;
 }
 
 /**

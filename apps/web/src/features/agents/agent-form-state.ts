@@ -1,4 +1,4 @@
-import type { CreateAgentBody, HarnessId } from "@brownie/shared";
+import { type CreateAgentBody, type HarnessId, runnerOfRuntime } from "@brownie/shared";
 import { deriveHandle } from "./derive-handle";
 
 /** The model, effort and credential the user picked for one harness. Each harness keeps its own (the memory). */
@@ -373,7 +373,8 @@ export function toCreateBody(
   // The server never reads a profile's credential, so the effective pick (profile fill or sole credential) is sent.
   if (choices.credential) body.credential = choices.credential;
   if (d.maySpawn.length > 0) body.maySpawn = d.maySpawn;
-  if (runtime) body.runtime = runtime;
+  // TASK5: delete (the runner from the runtime pick; Task 7 gives the form the runner field).
+  if (runtime) body.runner = runnerOfRuntime(runtime);
   if (ctx.localRisk && d.runtime === "local" && d.acknowledged)
     body.acknowledgedRisk = ctx.localRisk;
   return body;

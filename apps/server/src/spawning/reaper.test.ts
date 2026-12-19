@@ -59,7 +59,7 @@ async function setup() {
   await writeProfile(
     app,
     "dev",
-    "display_name: Dev\ndescription: Builds.\nharness: claude\nruntime: local\n",
+    "display_name: Dev\ndescription: Builds.\nharness: claude\nrunner: this-machine-host\n",
   );
   const lead = await app.seedAgent({ handle: "lead", yaml: { may_spawn: ["dev"] } });
   // I2 §6.2: spawning follows the spawner's running process.

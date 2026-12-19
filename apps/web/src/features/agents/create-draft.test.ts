@@ -267,9 +267,9 @@ describe("toCreateBody", () => {
   test("a profile's local the team disallows is sent as docker, so the server can't make it local", () => {
     const local: PickableProfile = { ...dev, runtime: "local" };
     const d = pickProfile({ ...base, displayName: "Dev" }, local, { allowLocal: false });
-    expect(toCreateBody(d, { harness: "codex", handle: "dev" }).runtime).toBe("docker");
+    expect(toCreateBody(d, { harness: "codex", handle: "dev" }).runner).toBe("this-machine-docker");
     expect(
-      toCreateBody(pickProfile(base, local, ALLOW), { harness: "codex", handle: "dev" }).runtime,
+      toCreateBody(pickProfile(base, local, ALLOW), { harness: "codex", handle: "dev" }).runner,
     ).toBeUndefined();
   });
 

@@ -1,15 +1,18 @@
 import { type Db, schema } from "@brownie/db";
+import { runtimeOfRunner } from "@brownie/shared";
 import { inArray } from "drizzle-orm";
 
 export type RuntimeName = "docker" | "local";
 
+// TASK5: delete
 /**
- * A profile's runtime: the one it names, else docker (spec §7.1). Null when it names something that isn't a runtime.
- * The one rule spawn, create and the agent policy share, so the policy judges the runtime a spawn gets.
+ * A profile's runtime, from the `runner` it names: none is docker (spec §7.1). Null when it names a
+ * runner that isn't one of this machine's. The one rule spawn, create and the agent policy share, so the policy
+ * judges the runtime a spawn gets.
  */
 export function resolveProfileRuntime(named: unknown): RuntimeName | null {
   if (named === undefined || named === null) return "docker";
-  return named === "docker" || named === "local" ? named : null;
+  return runtimeOfRunner(named) ?? null;
 }
 
 /** What the agent policy and the local-runtime rule read from the database (spec §6.1, §6.2 rule 7). */
@@ -39,7 +42,7 @@ export class PolicyInputs {
     const runtimeOf = new Map(
       found.map((r) => [
         r.name,
-        (r.valid && r.config && resolveProfileRuntime(r.config.runtime)) || "local",
+        (r.valid && r.config && resolveProfileRuntime(r.config.runner)) || "local",
       ]),
     );
     return names.map((n) => runtimeOf.get(n) ?? "local");

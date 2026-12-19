@@ -42,7 +42,7 @@ afterEach(async () => {
 const SECRET = "ghp_TOPSECRETvalue1234567890";
 
 const doc = (yaml: Record<string, unknown> = {}, more: Partial<ConfigDoc> = {}): ConfigDoc => ({
-  yaml: { runtime: "local", ...yaml },
+  yaml: { runner: "this-machine-host", ...yaml },
   settings: {},
   mcp: { mcpServers: {} },
   ...more,
@@ -192,8 +192,8 @@ test("liveChildren followingCredential keeps the children without their own cred
   const follower = await agent({ kind: "ephemeral", reportsTo: lead });
   const unreadable = await agent({ kind: "ephemeral", reportsTo: lead });
   const byRef = new Map([
-    [(await rowOf(own)).ref, { yaml: { runtime: "local", credential: "mine" } }],
-    [(await rowOf(follower)).ref, { yaml: { runtime: "local" } }],
+    [(await rowOf(own)).ref, { yaml: { runner: "this-machine-host", credential: "mine" } }],
+    [(await rowOf(follower)).ref, { yaml: { runner: "this-machine-host" } }],
   ]);
   const configs = {
     parsed: async (ref: string) => byRef.get(ref) ?? { issues: [] },

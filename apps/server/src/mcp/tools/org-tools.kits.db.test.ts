@@ -82,7 +82,7 @@ beforeAll(async () => {
   ] as const)
     await t.app.secrets.create({ key, displayName, value }, SYSTEM);
   await writeProfileFiles(t.db, t.brownieHome, "dev", {
-    "profile.yaml": "description: Dev\nharness: claude\nruntime: docker\n",
+    "profile.yaml": "description: Dev\nharness: claude\nrunner: this-machine-docker\n",
     "AGENTS.md": "# dev\n",
   });
   await t.app.profiles.scan();
@@ -253,7 +253,8 @@ test("delete_kit default is refused; a carried kit names its carriers; a free ki
 
   // A kit a docker profile carries: refused, naming the profile.
   await writeProfileFiles(t.db, t.brownieHome, "designer", {
-    "profile.yaml": "description: Designs\nharness: claude\nruntime: docker\nkits: [design-2]\n",
+    "profile.yaml":
+      "description: Designs\nharness: claude\nrunner: this-machine-docker\nkits: [design-2]\n",
     "AGENTS.md": "# designer\n",
   });
   await t.app.profiles.scan();

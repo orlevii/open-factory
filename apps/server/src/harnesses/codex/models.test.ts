@@ -112,7 +112,7 @@ test("the validator's lookup loads the list first, so the check reaches Codex's 
   const doc = {
     yaml: {
       harness: "codex",
-      runtime: "docker",
+      runner: "this-machine-docker",
       credential: "openai-key",
       model: "gpt-6-luna",
       effort: "ultra",

@@ -68,6 +68,7 @@ export const noopTokens = {
 export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective => ({
   doc: { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
   config: {
+    runner: "this-machine-host",
     runtime: "local",
     permissionMode: "auto",
     projects: [],

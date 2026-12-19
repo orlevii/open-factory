@@ -189,7 +189,7 @@ test("timeline: a runtime error has no fix link but explains the gate in its Why
     within(row).getByRole("button", { name: "Why is the local runtime disabled?" }),
   );
   expect(await screen.findByText(/An operator has to allow unsandboxed agents/)).toHaveTextContent(
-    "BROWNIE_ALLOW_LOCAL_RUNTIME=true",
+    "BROWNIE_ALLOW_HOST_RUNNERS=true",
   );
 });
 

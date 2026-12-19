@@ -17,9 +17,12 @@ beforeAll(async () => {
   t = await makeTestApp();
   await seedTestUser(t.db, "or");
   policy = new PolicyInputs({ db: t.db });
-  await writeProfile("dockertpl", "description: D.\nharness: claude\nruntime: docker\n");
+  await writeProfile(
+    "dockertpl",
+    "description: D.\nharness: claude\nrunner: this-machine-docker\n",
+  );
   await writeProfile("defaulted", "harness: claude\ndescription: D.\n");
-  await writeProfile("localtpl", "description: L.\nharness: claude\nruntime: local\n");
+  await writeProfile("localtpl", "description: L.\nharness: claude\nrunner: this-machine-host\n");
   await t.app.profiles.scan();
 });
 afterAll(() => t.close());

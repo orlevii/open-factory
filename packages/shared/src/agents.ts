@@ -410,7 +410,8 @@ export const terminateAgentToolSchema = z.strictObject({ target: z.string().min(
  * Create copies the profile into the agent's `config/` (spec §8.1). Profile stays required until fast create (PR 5).
  * `displayName` unset: the handle (spec §5.2: a profile's display name labels the profile, not its agents).
  * `description` unset or empty: the profile's. `credential` unset: the pick, else the only credential, else refused.
- * `runtime` unset: the body's, else the profile's, else docker; fixed from then on. `null` on `image`, `model` or
+ * `runner` unset: the profile's, else a kit's, else the team's default runner (runners spec §6.3); written into
+ * agent.yaml, fixed from then on. `null` on `image`, `model` or
  * `effort` removes the profile's own; `description: ""` is an explicit empty description over the profile's.
  */
 export const createAgentBodySchema = z.object({
@@ -429,7 +430,7 @@ export const createAgentBodySchema = z.object({
   projects: z.array(nameSchema).optional(),
   kits: z.array(nameSchema).optional(),
   maySpawn: z.array(nameSchema).optional(),
-  runtime: z.enum(["docker", "local"]).optional(),
+  runner: nameSchema.optional(),
   acknowledgedRisk: acknowledgedRiskSchema.optional(),
 });
 export type CreateAgentBody = z.infer<typeof createAgentBodySchema>;
@@ -536,7 +537,7 @@ export const configureAgentBodySchema = z
       .strictObject({ ...identityChangesSchema.shape, version: z.string().min(1) })
       .optional(),
     files: agentConfigChangesSchema.optional(),
-    /** Required with a human's `runtime: local` change of an agent whose harness has a `localRisk` (spec §13.1). */
+    /** Required with a human's `runner: this-machine-host` change of an agent whose harness has a `localRisk` (spec §13.1). */
     acknowledgedRisk: acknowledgedRiskSchema.optional(),
   })
   .refine((b) => b.identity !== undefined || (b.files && Object.keys(b.files).length > 0), {

@@ -5,6 +5,7 @@ import {
   type ProfileDetail,
   type ProfileFile,
   type ProfileIssue,
+  runtimeOfRunner,
 } from "@brownie/shared";
 import type { EditorState } from "@codemirror/state";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -847,7 +848,10 @@ const ProfileHeader = memo(function ProfileHeader({
         }
       />
       <div className="flex min-h-8 flex-wrap items-center gap-x-2 border-b px-4 py-1 text-[0.8125rem] text-muted-foreground md:px-6">
-        {profile.config && <span>{profile.config.runtime === "docker" ? "Docker" : "Local"}</span>}
+        {/* TASK5: delete (the runtime read from the profile's runner) */}
+        {profile.config && (
+          <span>{runtimeOfRunner(profile.config.runner) === "docker" ? "Docker" : "Local"}</span>
+        )}
         {profile.config && <span aria-hidden="true">·</span>}
         <span className="flex min-w-0 max-w-full font-mono">
           <MiddleTruncate text={profile.path} />

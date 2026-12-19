@@ -22,7 +22,7 @@ async function setup(o: { docker?: boolean; allowLocal?: boolean; fake?: FakeDoc
   if (o.docker === false) docker.down = new Error("Cannot connect to the Docker daemon");
   t = await makeTestApp({
     docker,
-    env: { BROWNIE_ALLOW_LOCAL_RUNTIME: String(o.allowLocal ?? true) },
+    env: { BROWNIE_ALLOW_HOST_RUNNERS: String(o.allowLocal ?? true) },
   });
   const credId = randomUUID();
   await t.db.insert(schema.credentials).values({

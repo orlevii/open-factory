@@ -65,7 +65,7 @@ const row = async (handle: string) => {
 };
 const writeProfile = (name: string, extra = "") =>
   writeProfileFiles(t.db, t.brownieHome, name, {
-    "profile.yaml": `description: The ${name} profile\nharness: claude\nruntime: docker\n${extra}`,
+    "profile.yaml": `description: The ${name} profile\nharness: claude\nrunner: this-machine-docker\n${extra}`,
     "AGENTS.md": `# ${name}\n`,
   });
 const body = (handle: string) => ({
@@ -282,16 +282,16 @@ const exists = async (handle: string) =>
   (
     await t.sql`select 1 from agents where id = (select id from principals where handle = ${handle})`
   ).length > 0;
-const runtimeOf = async (handle: string) =>
+const runnerOf = async (handle: string) =>
   (
     parse(
       (await t.app.configs.getConfig(await t.refOf(handle), SYSTEM)).files["agent.yaml"].content ??
         "",
-    ) as { runtime?: string }
-  ).runtime;
+    ) as { runner?: string }
+  ).runner;
 const localProfile = (name: string, harness: string) =>
   writeProfileFiles(t.db, t.brownieHome, name, {
-    "profile.yaml": `description: The ${name} profile\nharness: ${harness}\nruntime: local\n`,
+    "profile.yaml": `description: The ${name} profile\nharness: ${harness}\nrunner: this-machine-host\n`,
     "AGENTS.md": `# ${name}\n`,
   });
 const codexArgs = (handle: string, extra: object = {}) =>
@@ -299,10 +299,10 @@ const codexArgs = (handle: string, extra: object = {}) =>
 let n = 0;
 
 test.each([
-  ["runtime local", () => codexArgs(`cx-${++n}`, { runtime: "local" })],
+  ["runner this-machine-host", () => codexArgs(`cx-${++n}`, { runner: "this-machine-host" })],
   [
-    "runtime local with another risk id",
-    () => codexArgs(`cx-${++n}`, { runtime: "local", acknowledged_risk: "local" }),
+    "runner this-machine-host with another risk id",
+    () => codexArgs(`cx-${++n}`, { runner: "this-machine-host", acknowledged_risk: "local" }),
   ],
   ["a Codex profile that names local", () => codexArgs(`cx-${++n}`, { profile: "cx-loc" })],
 ])(
@@ -319,7 +319,7 @@ test.each([
 );
 
 test.each([
-  ["runtime local", () => codexArgs(`cx-${++n}`, { runtime: "local" })],
+  ["runner this-machine-host", () => codexArgs(`cx-${++n}`, { runner: "this-machine-host" })],
   ["a Codex profile that names local", () => codexArgs(`cx-${++n}`, { profile: "cx-loc" })],
 ])(
   "a Chief of Staff's Codex create_agent with %s and the risk id is created local",
@@ -329,12 +329,12 @@ test.each([
     const a = { ...args(), acknowledged_risk: "codex-local" };
     const r = await call("chief-ok", "create_agent", a);
     expect(r.err, r.text).toBe(false);
-    expect(await runtimeOf(a.handle.slice(1))).toBe("local");
+    expect(await runnerOf(a.handle.slice(1))).toBe("this-machine-host");
   },
 );
 
 test.each([
-  ["runtime local", { runtime: "local" }],
+  ["runner this-machine-host", { runner: "this-machine-host" }],
   ["a profile that names local", { profile: "loc" }],
 ])(
   "a Chief of Staff's Claude create_agent with %s goes local with no argument",
@@ -344,15 +344,16 @@ test.each([
     const handle = `cl-${n.length}`;
     const r = await call("chief-ok", "create_agent", createArgs(handle, extra));
     expect(r.err, r.text).toBe(false);
-    expect(await runtimeOf(handle)).toBe("local");
+    expect(await runnerOf(handle)).toBe("this-machine-host");
   },
 );
 
 test.each([
-  ["Claude", () => createArgs(`off-${++n}`, { runtime: "local" })],
+  ["Claude", () => createArgs(`off-${++n}`, { runner: "this-machine-host" })],
   [
     "Codex, with the risk id",
-    () => codexArgs(`off-${++n}`, { runtime: "local", acknowledged_risk: "codex-local" }),
+    () =>
+      codexArgs(`off-${++n}`, { runner: "this-machine-host", acknowledged_risk: "codex-local" }),
   ],
   // A human's create from a profile that itself names local is exempt from the gate (it warns); an agent actor's isn't.
   ["Claude, from a profile that names local", () => createArgs(`off-${++n}`, { profile: "loc" })],
@@ -366,15 +367,15 @@ test.each([
     await localProfile("loc", "claude");
     await localProfile("cx-loc", "codex");
     await t.app.profiles.scan();
-    const config = t.app.config as { allowLocalRuntime: boolean };
-    config.allowLocalRuntime = false;
+    const config = t.app.config as { allowHostRunners: boolean };
+    config.allowHostRunners = false;
     try {
       const a = args();
       const r = await call("chief-ok", "create_agent", a);
       expect(r).toMatchObject({ err: true, text: "runtime: Local is off on this server." });
       expect(await exists(a.handle.slice(1))).toBe(false);
     } finally {
-      config.allowLocalRuntime = true;
+      config.allowHostRunners = true;
     }
   },
 );
@@ -382,35 +383,35 @@ test.each([
 test("a human's create from a profile that names local stays exempt while the server turns local off", async () => {
   await localProfile("loc", "claude");
   await t.app.profiles.scan();
-  const config = t.app.config as { allowLocalRuntime: boolean };
-  config.allowLocalRuntime = false;
+  const config = t.app.config as { allowHostRunners: boolean };
+  config.allowHostRunners = false;
   try {
     expect(await t.app.agents.create({ ...body("h-off"), profile: "loc" }, human)).toMatchObject({
       runtime: "local",
     });
   } finally {
-    config.allowLocalRuntime = true;
+    config.allowHostRunners = true;
   }
 });
 
 test.each([
-  ["no runtime", {}],
-  ["runtime docker", { runtime: "docker" }],
+  ["no runner", {}],
+  ["runner this-machine-docker", { runner: "this-machine-docker" }],
 ])("a Chief of Staff's create_agent with %s is docker", async (n, extra) => {
   const handle = `dock-${n.length}`;
   const r = await call("chief-ok", "create_agent", createArgs(handle, extra));
   expect(r.err, r.text).toBe(false);
-  expect(await runtimeOf(handle)).toBe("docker");
+  expect(await runnerOf(handle)).toBe("this-machine-docker");
 });
 
 test.each([
-  ["Claude", () => createArgs(`pl-${++n}`, { reports_to: "@or", runtime: "local" })],
+  ["Claude", () => createArgs(`pl-${++n}`, { reports_to: "@or", runner: "this-machine-host" })],
   [
     "Codex, with the risk id",
     () =>
       codexArgs(`pl-${++n}`, {
         reports_to: "@or",
-        runtime: "local",
+        runner: "this-machine-host",
         acknowledged_risk: "codex-local",
       }),
   ],
@@ -426,7 +427,7 @@ test.each([
 test("a regular agent has no create_agent", async () => {
   const call2 = await mcpCall(url, tok.plain as string, "tools/call", {
     name: "create_agent",
-    arguments: createArgs("plain-made", { runtime: "local" }),
+    arguments: createArgs("plain-made", { runner: "this-machine-host" }),
   });
   expect(call2.json.error).toMatchObject({ message: "Tool create_agent not found" });
   expect(await exists("plain-made")).toBe(false);
@@ -586,7 +587,7 @@ const DENY = JSON.stringify({ permissions: { deny: ["Bash(rm:*)"] } });
 test("write_agent_file writes one file through the config save and returns its hash, changes and restart", async () => {
   const g = await call("hr-bot", "get_agent", { target: "dev-1" });
   const yaml = g.json.files["agent.yaml"];
-  expect(yaml.content).toContain("harness: claude\nruntime: docker");
+  expect(yaml.content).toContain("harness: claude\nrunner: this-machine-docker");
   const r = await call("hr-bot", "write_agent_file", {
     target: "dev-1",
     file: "agent.yaml",
@@ -617,7 +618,10 @@ const toLocal = async (who: string, handle: string, extra: object = {}) => {
   const r = await call(who, "write_agent_file", {
     target: handle,
     file: "agent.yaml",
-    content: (before.content ?? "").replace("runtime: docker", "runtime: local"),
+    content: (before.content ?? "").replace(
+      "runner: this-machine-docker",
+      "runner: this-machine-host",
+    ),
     base_hash: before.hash,
     ...extra,
   });
@@ -646,14 +650,14 @@ test("a Chief of Staff switching a Codex agent to local needs the risk id; nothi
   }
   const ok = await toLocal("chief-ok", "cx-switch", { acknowledged_risk: "codex-local" });
   expect(ok.r.err, ok.r.text).toBe(false);
-  expect(await runtimeOf("cx-switch")).toBe("local");
+  expect(await runnerOf("cx-switch")).toBe("this-machine-host");
 });
 
 test("a Chief of Staff switches a Claude agent to local with no argument", async () => {
   await t.app.agents.create(body("cl-switch"), human);
   const { r } = await toLocal("chief-ok", "cl-switch");
   expect(r.err, r.text).toBe(false);
-  expect(await runtimeOf("cl-switch")).toBe("local");
+  expect(await runnerOf("cl-switch")).toBe("this-machine-host");
 });
 
 test.each([
@@ -675,12 +679,12 @@ test.each([
   },
 );
 
-test("a Chief of Staff's own runtime is built in, acknowledged or not", async () => {
+test("a Chief of Staff's own runner is built in, acknowledged or not", async () => {
   const { r, before, after } = await toLocal("chief-ok", "chief-ok", {
     acknowledged_risk: "codex-local",
   });
   expect(r.err).toBe(true);
-  expect(r.text).toContain("A Chief of Staff's runtime is built in.");
+  expect(r.text).toContain("A Chief of Staff's runner is built in.");
   expect(await after()).toEqual(before);
 });
 
@@ -907,7 +911,7 @@ test("create_agent with only handle and reports_to creates a blank agent on dock
   const cfg = await filesOf("bare");
   expect(parse(cfg.files["agent.yaml"].content ?? "")).toEqual({
     harness: "claude",
-    runtime: "docker",
+    runner: "this-machine-docker",
     credential: "work",
   });
   expect(cfg.files["persona.md"].content).toBeNull();

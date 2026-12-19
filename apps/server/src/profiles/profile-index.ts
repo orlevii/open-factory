@@ -33,6 +33,7 @@ import {
   profileDescriptionSchema,
   profileYamlShape,
   resolveCapabilities,
+  runnerOfRuntime,
   touchesLocalRuntime,
 } from "@brownie/shared";
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
@@ -305,7 +306,7 @@ export class ProfileIndex {
       credentials: new Map(credentials.map((c) => [c.name, c.harness])),
       kits: use === "write" ? await this.kits.validNames() : await this.kits.indexedValidNames(),
       library: this.library,
-      localRuntimeAllowed: this.serverConfig.allowLocalRuntime,
+      localRuntimeAllowed: this.serverConfig.allowHostRunners,
     };
   }
 
@@ -678,8 +679,9 @@ export class ProfileIndex {
           this.refuseUnacknowledgedLocal({
             harness: now.harness,
             beforeHarness: isRecord(was) ? was.harness : undefined,
-            before: isRecord(was) ? was.runtime : undefined,
-            after: now.runtime,
+            // TASK5: delete (the runtimes read from the runners).
+            before: isRecord(was) ? was.runner : undefined,
+            after: now.runner,
             acknowledgedRisk,
           });
       }
@@ -761,12 +763,13 @@ export class ProfileIndex {
     actor: Actor,
     name: string,
   ) {
-    const runtime = this.policy.runtimeOf(before.yaml.runtime);
+    // TASK5: delete (the runtimes read from the runners, and written back as runners below).
+    const runtime = this.policy.runtimeOf(before.yaml.runner);
     if (touchesLocalRuntime({ profileRuntime: runtime })) {
       const harness = harnessIdSchema.safeParse(before.yaml.harness);
       throw new OrgRefusedError(localRefusalFor(harness.success ? harness.data : undefined));
     }
-    const afterRuntime = this.policy.runtimeOf(after.yaml.runtime);
+    const afterRuntime = this.policy.runtimeOf(after.yaml.runner);
     const had = new Set(strs(before.yaml.kits));
     const localKits = await this.kits.locallyCarried(
       strs(after.yaml.kits).filter((k) => !had.has(k)),
@@ -778,8 +781,8 @@ export class ProfileIndex {
       target: "profile",
       name,
       persistent: false,
-      before: { ...before, yaml: { ...before.yaml, runtime } },
-      after: { ...after, yaml: { ...after.yaml, runtime: afterRuntime } },
+      before: { ...before, yaml: { ...before.yaml, runner: runnerOfRuntime(runtime) } },
+      after: { ...after, yaml: { ...after.yaml, runner: runnerOfRuntime(afterRuntime) } },
       actor,
       refs: {
         projects: new Set(),
@@ -875,8 +878,9 @@ export class ProfileIndex {
       this.refuseUnacknowledgedLocal({
         harness: doc.yaml.harness,
         beforeHarness: isRecord(parsed.value) ? parsed.value.harness : undefined,
-        before: isRecord(parsed.value) ? parsed.value.runtime : undefined,
-        after: doc.yaml.runtime,
+        // TASK5: delete (the runtimes read from the runners).
+        before: isRecord(parsed.value) ? parsed.value.runner : undefined,
+        after: doc.yaml.runner,
         acknowledgedRisk,
       });
       const next: Partial<Record<ProfileFile, string>> = {};
@@ -1036,7 +1040,7 @@ export class ProfileIndex {
       this.refuseUnacknowledgedLocal({
         harness: yaml.harness,
         before: undefined,
-        after: yaml.runtime,
+        after: yaml.runner, // TASK5: delete (the runtime read from the runner)
         acknowledgedRisk,
       });
     const done = await this.locks.run(name, async () => {
@@ -1114,7 +1118,7 @@ export class ProfileIndex {
       this.refuseUnacknowledgedLocal({
         harness: src.row.config.harness,
         before: undefined,
-        after: src.row.config.runtime,
+        after: src.row.config.runner, // TASK5: delete (a runner name where a runtime was)
         acknowledgedRisk: b.acknowledgedRisk,
       });
     }
@@ -1254,7 +1258,8 @@ export class ProfileIndex {
       throw new FieldError("harness", HARNESS_FIXED);
     if (
       !actsAsHuman(actor) &&
-      touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(value.runtime) })
+      // TASK5: delete (the runtime read from the runner).
+      touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(value.runner) })
     ) {
       const harness = harnessIdSchema.safeParse(value.harness);
       throw new OrgRefusedError(localRefusalFor(harness.success ? harness.data : undefined));
@@ -1263,7 +1268,7 @@ export class ProfileIndex {
       this.refuseUnacknowledgedLocal({
         harness: value.harness,
         before: undefined,
-        after: value.runtime,
+        after: value.runner, // TASK5: delete (the runtime read from the runner)
         acknowledgedRisk: b.acknowledgedRisk,
       });
     const texts: ProfileTexts = {

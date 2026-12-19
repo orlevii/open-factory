@@ -8,6 +8,7 @@ import {
   type HarnessId,
   type Onboarding,
   refOf,
+  runnerOfRuntime,
 } from "@brownie/shared";
 import { and, eq, ne } from "drizzle-orm";
 import { type AgentService, chiefExists } from "../agents/agent-service.ts";
@@ -77,7 +78,7 @@ export type ChiefOfStaffDeps = {
   harnesses: Pick<HarnessRegistry, "installed" | "get">;
   /** Whether the Docker daemon answers right now. */
   dockerAvailable(): Promise<boolean>;
-  /** The server's local-runtime gate (`config.allowLocalRuntime`), read live. */
+  /** The server's local-runtime gate (`config.allowHostRunners`), read live. */
   localRuntimeAllowed(): boolean;
 };
 
@@ -118,7 +119,8 @@ export class ChiefOfStaffService {
           reportsTo: owner.handle,
           credential: body.credential,
           harness: body.harness ?? (await this.credentialHarness(body.credential)),
-          runtime,
+          // TASK5: delete (the runner from the runtime; Task 6 starts it on the team's default runner).
+          runner: runnerOfRuntime(runtime),
           kits: [],
           ...(body.model !== undefined ? { model: body.model } : {}),
           ...(body.effort !== undefined ? { effort: body.effort } : {}),

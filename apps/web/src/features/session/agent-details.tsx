@@ -152,7 +152,7 @@ export function LocalRuntimeWhy() {
   return (
     <Why label="Why is the local runtime disabled?">
       An operator has to allow unsandboxed agents by setting{" "}
-      <code className="font-mono">BROWNIE_ALLOW_LOCAL_RUNTIME=true</code>. Until then this agent
+      <code className="font-mono">BROWNIE_ALLOW_HOST_RUNNERS=true</code>. Until then this agent
       can't start.
     </Why>
   );

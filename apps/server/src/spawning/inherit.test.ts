@@ -1,4 +1,4 @@
-import { agentYamlSchema } from "@brownie/shared";
+import { agentYamlSchema, runnerOfRuntime } from "@brownie/shared";
 import { expect, test } from "vitest";
 import type { Effective } from "../agents/config-resolver.ts";
 import {
@@ -10,8 +10,13 @@ import {
 } from "./inherit.ts";
 
 /** The child as agent.yaml gives it (the profile copy at a spawn, the child's own config at its start). */
-const child = (o: object = {}): ChildConfig =>
-  agentYamlSchema.parse({ harness: "claude", runtime: "docker", ...o });
+const child = ({
+  runtime = "docker",
+  ...o
+}: { runtime?: "local" | "docker" } & Record<string, unknown> = {}): ChildConfig => ({
+  ...agentYamlSchema.parse({ harness: "claude", runner: "this-machine-docker", ...o }),
+  runtime,
+});
 const spawner = (o: Partial<SpawnerState> = {}): SpawnerState => ({
   runtime: "docker",
   grants: [
@@ -73,10 +78,16 @@ test("allowed: local from local (gate on); a bypass child of an auto spawner (sp
   expect(inheritFrom(spawner(), child({ permission_mode: "bypass" }), env, TL).ok).toBe(true);
 });
 
-const eff = (yaml: object, settings: object = {}): Effective =>
+const eff = (
+  { runtime = "local", ...yaml }: { runtime?: "local" | "docker" } & Record<string, unknown>,
+  settings: object = {},
+): Effective =>
   ({
     doc: { yaml: {}, settings, mcp: { mcpServers: {} } },
-    config: agentYamlSchema.parse({ harness: "claude", runtime: "local", ...yaml }),
+    config: {
+      ...agentYamlSchema.parse({ harness: "claude", runner: runnerOfRuntime(runtime), ...yaml }),
+      runtime,
+    },
   }) as unknown as Effective;
 
 test("spawnerHolds: the spawner runs locally only when both started and current say so (fail closed)", () => {

@@ -13,6 +13,7 @@ import {
   putProfileConfigResponseSchema,
   putProfileFileBodySchema,
   putProfileFileResponseSchema,
+  runtimeOfRunner,
   validateProfileBodySchema,
 } from "@brownie/shared";
 import type { FastifyRequest } from "fastify";
@@ -72,7 +73,10 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         // An unparseable profile.yaml still lists, under its folder name.
         displayName: r.config?.displayName ?? r.name,
         description: r.config?.description ?? "",
-        ...(r.config?.runtime ? { runtime: r.config.runtime } : {}),
+        // TASK5: delete (the summary's runtime, from the runner; Task 7 gives the web the runner).
+        ...(runtimeOfRunner(r.config?.runner)
+          ? { runtime: runtimeOfRunner(r.config?.runner) }
+          : {}),
         ...(r.config?.harness ? { harness: r.config.harness } : {}),
         ...(r.config?.credential ? { credential: r.config.credential } : {}),
         // Codex has no permission mode.

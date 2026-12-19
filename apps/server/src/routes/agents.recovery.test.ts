@@ -122,16 +122,16 @@ test("restart of resume_unrecoverable: 409 with the new-session hint", async () 
 
 test("restart with the local runtime gate off: 409 runtime_disabled", async () => {
   const { handle, rt } = await resumeErrored();
-  const config = t.app.config as { allowLocalRuntime: boolean };
+  const config = t.app.config as { allowHostRunners: boolean };
   expect(rt.live().runtimeDisabled).toBeUndefined();
-  config.allowLocalRuntime = false;
+  config.allowHostRunners = false;
   try {
-    expect(rt.live().runtimeDisabled).toBe("The local runtime is disabled on this server.");
+    expect(rt.live().runtimeDisabled).toBe("Host runners are turned off on this server.");
     const r = await post(`/api/agents/${await t.refOf(handle)}/restart`);
     expect(r.statusCode).toBe(409);
     expect(r.json().error.code).toBe("runtime_disabled");
   } finally {
-    config.allowLocalRuntime = true;
+    config.allowHostRunners = true;
   }
 });
 

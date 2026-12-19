@@ -961,7 +961,7 @@ test("local Codex opens the risk block (announced, focus stays), submit asks for
   await waitFor(() => expect(posts(api)).toHaveLength(1));
   expect(posts(api)[0]?.body).toMatchObject({
     harness: "codex",
-    runtime: "local",
+    runner: "this-machine-host",
     acknowledgedRisk: "codex-local",
   });
 });
@@ -997,7 +997,7 @@ test("creating from a local Codex profile preselects Local with the block open a
       profiles: [codexProfile],
       details: {
         codexer: profileDetail(
-          profileConfig({ harness: "codex", runtime: "local" }),
+          profileConfig({ harness: "codex", runner: "this-machine-host" }),
           [],
           "codexer",
         ),
@@ -1181,7 +1181,7 @@ const backendDev = {
         effort: "low",
         image: "ghcr.io/acme/agent:1",
         credential: "prod",
-        runtime: "docker",
+        runner: "this-machine-docker",
       }),
       [],
       "backend-dev",
@@ -1451,7 +1451,11 @@ test("a profile whose harness isn't installed keeps its harness on the locked pi
     credentials: [credential("work"), codexKey()],
     profiles: [codexProfileSummary()],
     details: {
-      codexer: profileDetail(profileConfig({ harness: "codex", runtime: "docker" }), [], "codexer"),
+      codexer: profileDetail(
+        profileConfig({ harness: "codex", runner: "this-machine-docker" }),
+        [],
+        "codexer",
+      ),
     },
     extra: {
       "GET /api/harnesses": () => json({ harnesses: [claude, { ...codex, installed: false }] }),

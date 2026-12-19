@@ -61,11 +61,12 @@ function setup(fakeEnv: Record<string, string> = {}) {
     harness: "claude",
     display_name: "Lead",
     description: "Leads.",
-    runtime: "local",
+    runner: "this-machine-host",
     skills: ["grilling"],
   });
   const config = {
     harness: "claude",
+    runner: "this-machine-host",
     runtime: "local",
     permissionMode: "auto",
     projects: ["app"],

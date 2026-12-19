@@ -7,6 +7,7 @@ import {
   profileDescriptionSchema,
   type profilesListSchema,
   RESERVED_PROFILE_NAMES,
+  runtimeOfRunner,
 } from "@brownie/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -69,7 +70,8 @@ const summaryOf = (t: ProfileDetail): ProfileList["profiles"][number] => ({
   name: t.name,
   displayName: t.config?.displayName ?? t.name,
   description: t.config?.description ?? "",
-  ...(t.config?.runtime ? { runtime: t.config.runtime } : {}),
+  // TASK5: delete (the runtime read from the profile's runner).
+  ...(runtimeOfRunner(t.config?.runner) ? { runtime: runtimeOfRunner(t.config?.runner) } : {}),
   errors: t.issues.filter((i) => i.severity === "error").length,
   warnings: t.issues.filter((i) => i.severity === "warning").length,
   spawnableBy: t.spawnableBy.length,

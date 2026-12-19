@@ -5,6 +5,7 @@ import {
   type ConfigDoc,
   HARNESS_POLICIES,
   harnessIdSchema,
+  runtimeOfRunner,
   stripUnsafeText,
 } from "@brownie/shared";
 import { eq, inArray } from "drizzle-orm";
@@ -80,7 +81,9 @@ export function sensitiveChanges(before: ConfigSide, after: ConfigSide): Sensiti
   if (browserOn(a) && !browserOn(b)) out.push({ verb: "browser_off" });
   if (!dockerOn(a) && dockerOn(b)) out.push({ verb: "docker_on" });
   if (dockerOn(a) && !dockerOn(b)) out.push({ verb: "docker_off" });
-  if (a.yaml.runtime !== "local" && b.yaml.runtime === "local") out.push({ verb: "unsandboxed" });
+  // TASK5: delete (the runtimes read from the runners).
+  if (runtimeOfRunner(a.yaml.runner) !== "local" && runtimeOfRunner(b.yaml.runner) === "local")
+    out.push({ verb: "unsandboxed" });
   const had = secretKeys(before);
   const has = secretKeys(after);
   for (const k of [...has].sort()) if (!had.has(k)) out.push({ verb: "secret_granted", secret: k });

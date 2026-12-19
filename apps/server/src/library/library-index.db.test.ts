@@ -56,7 +56,7 @@ test("the database store reads live sources, live agents and indexed profiles; b
   const agent = (handle: string, skills: string[], o: { archived?: boolean } = {}) =>
     seedConfigAgent(db, home, {
       handle,
-      yaml: `harness: claude\nruntime: local\nskills: [${skills.join(", ")}]\n`,
+      yaml: `harness: claude\nrunner: this-machine-host\nskills: [${skills.join(", ")}]\n`,
       ...o,
     });
   await agent("ann", ["tdd"]);

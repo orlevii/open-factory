@@ -40,7 +40,7 @@ type RestartAgentDeps = {
   router: Pick<Router, "send">;
   /** Checks the note's mentions before anything restarts. */
   db: Db;
-  /** The local gate, read live (`() => config.allowLocalRuntime`). */
+  /** The local gate, read live (`() => config.allowHostRunners`). */
   localRuntimeAllowed(): boolean;
   /** Records an accepted restart (spec §6.2). */
   actions?: OrgActionsPort;

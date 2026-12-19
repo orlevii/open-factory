@@ -18,6 +18,7 @@ import {
   MSG,
   NAME_PATTERN,
   type ProfileIssue,
+  runtimeOfRunner,
   touchesLocalRuntime,
 } from "@brownie/shared";
 import { eq, notInArray } from "drizzle-orm";
@@ -323,14 +324,15 @@ export class KitIndex {
             id: a.id,
             handle: a.handle,
             archived: a.archived,
-            runtime: a.yaml?.runtime ?? "local",
+            // TASK5: delete (the runtime read from the runner).
+            runtime: runtimeOfRunner(a.yaml?.runner) ?? "local",
           }))
           .sort((x, y) => x.handle.localeCompare(y.handle)),
         profiles: rows
           .filter((r) => all || (r.config?.kits ?? []).includes(name))
           .map((r) => ({
             name: r.name,
-            runtime: r.config ? this.policy.runtimeOf(r.config.runtime) : "local",
+            runtime: r.config ? this.policy.runtimeOf(r.config.runner) : "local", // TASK5: delete
           }))
           .sort((x, y) => x.name.localeCompare(y.name)),
       });
@@ -381,7 +383,8 @@ export class KitIndex {
       agents.some((a) =>
         a.yaml
           ? (all || a.yaml.kits.includes(name)) &&
-            touchesLocalRuntime({ agentRuntime: a.yaml.runtime ?? "local" })
+            // TASK5: delete (the runtime read from the runner).
+            touchesLocalRuntime({ agentRuntime: runtimeOfRunner(a.yaml.runner) ?? "local" })
           : true,
       )
     )
@@ -390,7 +393,8 @@ export class KitIndex {
     return rows.some((r) =>
       r.config
         ? (all || r.config.kits.includes(name)) &&
-          touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(r.config.runtime) })
+          // TASK5: delete (the runtime read from the runner).
+          touchesLocalRuntime({ profileRuntime: this.policy.runtimeOf(r.config.runner) })
         : true,
     );
   }

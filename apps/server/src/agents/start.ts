@@ -11,7 +11,7 @@ import {
   type RunBin,
   runBin,
 } from "../browser/agent-browser-check.ts";
-import { type Config, LOCAL_RUNTIME_START_MESSAGE } from "../config.ts";
+import type { Config } from "../config.ts";
 import { type Vault, VaultError } from "../crypto/vault.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { Neighborhood } from "../messaging/neighborhood.ts";
@@ -23,6 +23,7 @@ import {
 } from "../principals/principal-store.ts";
 import { mentionLookupFor } from "../principals/principal-text.ts";
 import { SYSTEM, viewerOfAgent } from "../principals/viewer.ts";
+import { RUNNER_UNREACHABLE, type RunnerRegistry, UNKNOWN_RUNNER } from "../runners/registry.ts";
 import type { ContainerManager } from "../runtime/docker/containers.ts";
 import { dockerStartError, dockerUnreachable } from "../runtime/docker/errors.ts";
 import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
@@ -210,7 +211,7 @@ export async function deriveInheritance(
       ...spawnerHolds(current, d.loaded(spawner.id)),
     },
     effective.config,
-    { localRuntimeAllowed: d.config.allowLocalRuntime },
+    { localRuntimeAllowed: d.config.allowHostRunners },
     child,
   );
   // A refusal is the spawn-time sentence; no fix, since configuring a spawned agent can't lift it.
@@ -231,6 +232,8 @@ export function createPrepareStart(d: {
   workspace: Workspace;
   resolver: ConfigResolver;
   lock: KeyedMutex;
+  /** The live runners: a start runs on the agent's runner, and fails while it isn't ready (runners spec §6.4). */
+  runners: Pick<RunnerRegistry, "get" | "status" | "recheck">;
   /** The one ContainerManager (built in buildApp). Docker starts fail without it. */
   containers?: Pick<ContainerManager, "stopIfRunning" | "remove">;
   /**
@@ -269,11 +272,20 @@ export function createPrepareStart(d: {
       // A spawned agent's credential and projects come from its spawner (spec §9): it must be there and active.
       const spawnerRow =
         agent.kind === "ephemeral" ? await activeSpawnerOf(d.db, agent) : undefined;
-      const effective = await d.resolver.effective(agent, spawnerRow);
+      const resolved = await d.resolver.effective(agent, spawnerRow);
+      // Runners spec §6.4: the agent's runner must exist and be ready, checked before anything is touched (no prepare,
+      // no mounts, no process). Unreachable is "Runner unreachable"; this machine's unavailable runner gives its reason
+      // (the Host gate off, no Docker Engine). There is no failover.
+      const runner = d.runners.get(resolved.config.runner);
+      if (!runner) throw new AgentStartError(UNKNOWN_RUNNER(resolved.config.runner), "runtime");
+      let status = d.runners.status(runner.name);
+      if (status.state !== "ready") status = await d.runners.recheck(runner.name);
+      if (status.state === "unreachable") throw new AgentStartError(RUNNER_UNREACHABLE, "runtime");
+      if (status.state === "unavailable") throw new AgentStartError(status.reason, "runtime");
+      // TASK5: delete. The old runtime, from the runner's isolation, for the code below that still compares it.
+      const runtime = runner.isolation.kind === "host" ? ("local" as const) : ("docker" as const);
+      const effective: Effective = { ...resolved, config: { ...resolved.config, runtime } };
       const config = effective.config;
-      // The local gate fails closed before anything is touched: no prepare, no mounts, no process (spec §13).
-      if (config.runtime === "local" && !d.config.allowLocalRuntime)
-        throw new AgentStartError(LOCAL_RUNTIME_START_MESSAGE, "runtime");
       const spawned = spawnerRow
         ? await deriveInheritance({ ...d, loaded }, agent, effective)
         : null;

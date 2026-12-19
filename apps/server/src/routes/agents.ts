@@ -628,7 +628,7 @@ export const agentsRoutes: FastifyPluginAsyncZod<{ harnesses: HarnessRegistry }>
           // A Restart certain to fail isn't offered (spec §13).
           runtimeAllowed: restartRuntimeAllowed(
             await app.runtimes.recordedRuntime(row.ref),
-            app.config.allowLocalRuntime,
+            app.config.allowHostRunners,
           ),
         });
         return reply.code(202).send({ status: outcome.status });

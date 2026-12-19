@@ -50,7 +50,7 @@ test("the first GET /api/agents after boot carries runtimeDisabled for a local a
   const { cookie } = await t.signUpUser({ handle: "gate" });
   const [row] =
     await t.sql`select id from agents where id = (select id from principals where handle = 'gated')`;
-  const config = t.app.config as { allowLocalRuntime: boolean };
+  const config = t.app.config as { allowHostRunners: boolean };
   const list = async () => {
     const r = await t.app.inject({ method: "GET", url: "/api/agents", headers: { cookie } });
     expect(r.statusCode).toBe(200);
@@ -58,12 +58,12 @@ test("the first GET /api/agents after boot carries runtimeDisabled for a local a
       (a) => a.handle === "gated",
     );
   };
-  config.allowLocalRuntime = false;
+  config.allowHostRunners = false;
   try {
     expect(await t.app.runtimes.get(String(row?.id))).toBeUndefined();
-    expect((await list())?.runtimeDisabled).toBe("The local runtime is disabled on this server.");
+    expect((await list())?.runtimeDisabled).toBe("Host runners are turned off on this server.");
   } finally {
-    config.allowLocalRuntime = true;
+    config.allowHostRunners = true;
   }
   expect((await list())?.runtimeDisabled).toBeUndefined();
   expect(await t.app.runtimes.get(String(row?.id))).toBeUndefined(); // listing never loads one

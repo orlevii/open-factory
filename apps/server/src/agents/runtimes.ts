@@ -8,7 +8,7 @@ import {
 } from "@brownie/shared";
 import { mentionOf } from "@brownie/shared/mentions";
 import type { BrowserPort } from "../browser/manager.ts";
-import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
+import { HOST_RUNNERS_OFF } from "../config.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
 import type { Forward } from "../messaging/forwarder.ts";
@@ -80,7 +80,7 @@ export interface RuntimesDeps {
    * process's pid is not ours, and must never be journaled or signalled.
    */
   journal?: ProcessJournal;
-  /** The local gate, read live (`() => config.allowLocalRuntime`). */
+  /** The local gate, read live (`() => config.allowHostRunners`). */
   localRuntimeAllowed?: () => boolean;
   /**
    * The Docker runtime (spec §11): the one ContainerManager built in buildApp (never a second one), the in-container
@@ -702,7 +702,7 @@ export class AgentRuntimes {
       ...(errored && row.lastError ? { lastError: row.lastError } : {}),
       ...(errored && kind.success ? { errorKind: kind.data } : {}),
       ...(row.runtime === "local" && !(this.d.localRuntimeAllowed?.() ?? true)
-        ? { runtimeDisabled: LOCAL_RUNTIME_DISABLED }
+        ? { runtimeDisabled: HOST_RUNNERS_OFF }
         : {}),
       turnOpen: false,
       restartPending: false,

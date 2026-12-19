@@ -527,7 +527,7 @@ test("create refuses an image with the local runtime", async () => {
   const credential = await addClaudeCredential("local-image-key");
   const bad = await req("POST", "/api/agents", {
     harness: "claude",
-    runtime: "local",
+    runner: "this-machine-host",
     credential,
     reportsTo: await t.refOf("or"),
     handle: "imglocal",
@@ -588,7 +588,8 @@ test("agent management routes: create, patch, archive, unarchive, list filter, b
       return call("PUT", `/api/agents/${ref}/configure`, { identity: { ...identity, version } });
     };
     await writeProfileFiles(t2.db, t2.brownieHome, "lead", {
-      "profile.yaml": "display_name: Lead\ndescription: Leads.\nharness: claude\nruntime: local\n",
+      "profile.yaml":
+        "display_name: Lead\ndescription: Leads.\nharness: claude\nrunner: this-machine-host\n",
       "AGENTS.md": "# Lead\n",
     });
     const credId = randomUUID();
@@ -1008,6 +1009,8 @@ describe("S7: the ended list is bounded", () => {
       bus: s.app.bus,
       configs: s.app.configStore,
       localRuntimeAllowed: () => true,
+      runners: s.app.runners,
+      teamDefaultRunner: () => undefined,
       harnesses: {
         get: () =>
           ({ label: "Claude Code", harnessCapabilities: HARNESSES.claude.capabilities }) as never,

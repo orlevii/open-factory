@@ -20,14 +20,15 @@ import { agentDoc, docAt, setAgentDoc } from "./testing/config-agents.ts";
 
 /**
  * Local Codex agents (plan Task 10b, spec §13.1): the registered adapter, the real driver and mapper and the local
- * transport against the fake `codex app-server`, over real Postgres. A human's `runtime: local` needs the
+ * transport against the fake `codex app-server`, over real Postgres. A human's `runner: this-machine-host` needs the
  * acknowledgement; the agent's key is a link to its state file; a runtime change keeps the same thread.
  */
 const HELLO = { emit: { fixture: "main", lines: [40, 51] as [number, number] } };
 const fake = createFakeCodex({ scenario: { onTurn: [HELLO] } });
 
-const DOCKER = '"runtime":"docker"';
-const LOCAL = '"runtime":"local"';
+const DOCKER = '"runner":"this-machine-docker"';
+const LOCAL = '"runner":"this-machine-host"';
+const RUNNER = { docker: "this-machine-docker", local: "this-machine-host" } as const;
 /** The issue messages of a refused save (an ApiError 400 `config_invalid`). */
 const issuesOf = async (p: Promise<unknown>): Promise<string[]> => {
   const err = (await p.then(
@@ -178,7 +179,7 @@ describe("the acknowledgement (spec §13.1)", () => {
         handle,
         reportsTo: orRef,
         credential,
-        runtime: "local",
+        runner: "this-machine-host",
         ...extra,
       },
     });
@@ -199,17 +200,17 @@ describe("the acknowledgement (spec §13.1)", () => {
     const ok = await create("cx-ack-b", { acknowledgedRisk: "codex-local" });
     expect(ok.statusCode).toBe(201);
     const yaml = await agentDoc(docAt(t.db, ok.json().agent.ref, "agent.yaml"));
-    expect(yaml).toContain("runtime: local");
+    expect(yaml).toContain("runner: this-machine-host");
     expect(yaml).not.toMatch(/acknowledged|codex-local/);
   });
 
   test("a Docker create asks for nothing", async () => {
-    const res = await create("cx-ack-docker", { runtime: "docker" });
+    const res = await create("cx-ack-docker", { runner: "this-machine-docker" });
     expect(res.statusCode).toBe(201);
   });
 
   test("a human's change from Docker to local needs it; later edits that keep local don't", async () => {
-    const a = await seed("cx-switch", { runtime: "docker" });
+    const a = await seed("cx-switch", { runner: "this-machine-docker" });
     const files = async () =>
       (
         await t.app.inject({
@@ -254,11 +255,17 @@ describe("the acknowledgement (spec §13.1)", () => {
   test("an agent actor can't create, or change an agent to, local Codex", async () => {
     await expect(
       t.app.agents.create(
-        { harness: "codex", handle: "cx-bot-a", reportsTo: orRef, credential, runtime: "local" },
+        {
+          harness: "codex",
+          handle: "cx-bot-a",
+          reportsTo: orRef,
+          credential,
+          runner: "this-machine-host",
+        },
         bot,
       ),
     ).rejects.toThrow(HUMAN_ONLY);
-    const a = await seed("cx-bot-target", { runtime: "docker" });
+    const a = await seed("cx-bot-target", { runner: "this-machine-docker" });
     const cur = (await t.app.configs.getConfig(a.ref, SYSTEM)).files["agent.yaml"];
     expect(
       await issuesOf(
@@ -289,7 +296,7 @@ describe("the acknowledgement (spec §13.1)", () => {
 
   test("local turned off on the server is refused as today", async () => {
     const off = await makeTestApp({
-      env: { BROWNIE_CODEX_BIN: fake.bin, BROWNIE_ALLOW_LOCAL_RUNTIME: "false" },
+      env: { BROWNIE_CODEX_BIN: fake.bin, BROWNIE_ALLOW_HOST_RUNNERS: "false" },
     });
     try {
       const who = await off.signUpUser({ handle: "or" });
@@ -305,7 +312,7 @@ describe("the acknowledgement (spec §13.1)", () => {
           handle: "cx-off",
           reportsTo: ref,
           credential: name,
-          runtime: "local",
+          runner: "this-machine-host",
           acknowledgedRisk: "codex-local",
         },
       });
@@ -344,7 +351,7 @@ describe("a runtime change keeps the Codex thread", () => {
         handle: "cx-rt",
         harness: "codex",
         credentialValue: "sk-test-FAKE",
-        yaml: { runtime: "docker" },
+        yaml: { runner: "this-machine-docker" },
       });
       const ref = d.seededRef("cx-rt");
       const sessionOf = async () =>
@@ -380,7 +387,10 @@ describe("a runtime change keeps the Codex thread", () => {
           payload: {
             files: {
               "agent.yaml": {
-                content: cur.content.replace(`"runtime":"${from}"`, `"runtime":"${to}"`),
+                content: cur.content.replace(
+                  `"runner":"${RUNNER[from]}"`,
+                  `"runner":"${RUNNER[to]}"`,
+                ),
                 baseHash: cur.hash,
               },
             },

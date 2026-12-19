@@ -15,6 +15,7 @@ import { fakeKits } from "../kits/testing/fake-kits.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { SYSTEM } from "../principals/viewer.ts";
+import { thisMachineTestRunners } from "../runners/testing/this-machine.ts";
 import {
   ContainerManager,
   containerName,
@@ -69,8 +70,10 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-const DOCKER_ON = "harness: claude\nruntime: docker\ncredential: work\ndocker:\n  enabled: true\n";
-const LOCAL_ON = "harness: claude\nruntime: local\ncredential: work\ndocker:\n  enabled: true\n";
+const DOCKER_ON =
+  "harness: claude\nrunner: this-machine-docker\ncredential: work\ndocker:\n  enabled: true\n";
+const LOCAL_ON =
+  "harness: claude\nrunner: this-machine-host\ncredential: work\ndocker:\n  enabled: true\n";
 
 interface World {
   docker: FakeDockerClient;
@@ -215,6 +218,7 @@ async function setup(o: {
     workspace,
     resolver,
     lock,
+    runners: thisMachineTestRunners({ allowHostRunners: () => brownieConfig.allowHostRunners }),
     containers,
     neighborhood: new Neighborhood(t.db),
     dockerSetting: async (r) => (await configs.dockerOf(r)).enabled,
@@ -367,20 +371,23 @@ test.each([
   ["on", { yaml: DOCKER_ON, sysbox: "present" as const }, "on"],
   [
     "local",
-    { yaml: LOCAL_ON, sysbox: "absent" as const, env: { BROWNIE_ALLOW_LOCAL_RUNTIME: "true" } },
+    { yaml: LOCAL_ON, sysbox: "absent" as const, env: { BROWNIE_ALLOW_HOST_RUNNERS: "true" } },
     "local",
   ],
   [
     "off",
-    { yaml: "harness: claude\nruntime: docker\ncredential: work\n", sysbox: "present" as const },
+    {
+      yaml: "harness: claude\nrunner: this-machine-docker\ncredential: work\n",
+      sysbox: "present" as const,
+    },
     "off",
   ],
   [
     "off for a local agent with the setting off, started",
     {
-      yaml: "harness: claude\nruntime: local\ncredential: work\n",
+      yaml: "harness: claude\nrunner: this-machine-host\ncredential: work\n",
       sysbox: "present" as const,
-      env: { BROWNIE_ALLOW_LOCAL_RUNTIME: "true" },
+      env: { BROWNIE_ALLOW_HOST_RUNNERS: "true" },
     },
     "off",
   ],
@@ -527,19 +534,19 @@ test.each([
   ["a local agent with the setting on", LOCAL_ON, "local"],
   [
     "a local agent with the setting off",
-    "harness: claude\nruntime: local\ncredential: work\n",
+    "harness: claude\nrunner: this-machine-host\ncredential: work\n",
     "off",
   ],
   [
     "a Docker agent with the setting off",
-    "harness: claude\nruntime: docker\ncredential: work\n",
+    "harness: claude\nrunner: this-machine-docker\ncredential: work\n",
     "off",
   ],
 ])("%s reads %s with no start, without asking the Sysbox daemon", async (_name, yaml, state) => {
   const w = await setup({
     yaml,
     sysbox: "present",
-    env: { BROWNIE_ALLOW_LOCAL_RUNTIME: "true" },
+    env: { BROWNIE_ALLOW_HOST_RUNNERS: "true" },
   });
 
   expect(w.rt.live().dockerInside).toBe(state);

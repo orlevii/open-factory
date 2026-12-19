@@ -11,7 +11,10 @@ export type SpawnerState = {
  * The child as agent.yaml gives it: the profile copy at a spawn, the child's own effective config at its start. Its
  * `secrets:` aren't here: a spawn grants the profile's own secrets, whatever the spawner holds (spec §9).
  */
-export type ChildConfig = Pick<AgentYaml, "runtime" | "projects" | "credential">;
+export type ChildConfig = Pick<AgentYaml, "projects" | "credential"> & {
+  // TASK5: delete. The old runtime, read from the child's runner.
+  runtime: "local" | "docker";
+};
 export type Inherited =
   | { ok: false; refusal: string }
   | {

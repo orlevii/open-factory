@@ -54,7 +54,7 @@ afterEach(async () => {
 const handleOf = (from: string) => from.replace(/^<@[0-9a-z]{8}\|(.+)>$/, "@$1");
 const writeProfile = (app: { db: Db; brownieHome: string }, name: string, extraYaml = "") =>
   writeProfileFiles(app.db, app.brownieHome, name, {
-    "profile.yaml": `description: The ${name}.\nharness: claude\nruntime: local\n${extraYaml}`,
+    "profile.yaml": `description: The ${name}.\nharness: claude\nrunner: this-machine-host\n${extraYaml}`,
     "AGENTS.md": `# ${name}\n`,
   });
 const git = (cwd: string, ...args: string[]) =>
@@ -238,7 +238,7 @@ test("S7 scenario: a lead spawns a pair, they collaborate, it terminates them an
     expect(row?.terminatedAt).toBeInstanceOf(Date);
     // Local: no container to remove.
     expect(await agentDoc(docAt(h.db, row?.ref ?? "", "agent.yaml"))).toContain(
-      "harness: claude\nruntime: local",
+      "harness: claude\nrunner: this-machine-host",
     );
     await settle(handle);
     expect(procOf(handle).stopped).toBe(true);
@@ -553,11 +553,11 @@ async function crossSetup(
   await seedCredential("lead-cred", leadHarness);
   await seedCredential("child-cred", childHarness);
   await writeProfileFiles(h.db, h.brownieHome, "lead", {
-    "profile.yaml": `description: The lead.\nharness: ${leadHarness}\nruntime: local\n`,
+    "profile.yaml": `description: The lead.\nharness: ${leadHarness}\nrunner: this-machine-host\n`,
     "AGENTS.md": "# lead\n",
   });
   await writeProfileFiles(h.db, h.brownieHome, "cross", {
-    "profile.yaml": `description: The cross.\nharness: ${childHarness}\nruntime: ${runtime}\ncredential: child-cred\n${profileYaml}`,
+    "profile.yaml": `description: The cross.\nharness: ${childHarness}\nrunner: ${runtime === "local" ? "this-machine-host" : "this-machine-docker"}\ncredential: child-cred\n${profileYaml}`,
     "AGENTS.md": "# cross\n",
   });
   return { h, url, drivers, childHarness };
@@ -695,7 +695,7 @@ test("a Codex lead spawns a Claude Code profile in bypass and the child runs byp
   expect(drivers.codex.startsOf(child)).toEqual([]);
   expect(parse(await agentDoc(docAt(h.db, childRow?.ref ?? "", "agent.yaml")))).toMatchObject({
     harness: "claude",
-    runtime: "docker",
+    runner: "this-machine-docker",
     credential: "child-cred",
   });
   const childWorkdir = agentWorkdir(h.brownieHome, childRow?.ref ?? "");

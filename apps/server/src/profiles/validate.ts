@@ -18,12 +18,13 @@ import {
   type ProfileIssue,
   planMcpSecrets,
   profileYamlSchema,
+  runtimeOfRunner,
   schemaIssueMessage,
   settingsEnvRefused,
   tier1EnvIssues,
 } from "@brownie/shared";
 import { credentialHarnessIssue } from "../agents/config-validate.ts";
-import { LOCAL_RUNTIME_DISABLED } from "../config.ts";
+import { HOST_RUNNERS_OFF } from "../config.ts";
 import { type LibraryIndex, skillProblem } from "../library/library-index.ts";
 import { redactOutput } from "../redact.ts";
 import { parseCodexToml, parseJson, parseYaml } from "./parse.ts";
@@ -36,7 +37,7 @@ export interface ValidationContext {
   kits: Set<string>;
   /** Where every listed skill is resolved (spec §6.6). */
   library: Pick<LibraryIndex, "resolveSkill">;
-  /** `config.allowLocalRuntime`: the one gate rule. */
+  /** `config.allowHostRunners`: the one gate rule. */
   localRuntimeAllowed: boolean;
 }
 
@@ -151,10 +152,11 @@ export async function validateEffective(
       const found = await ctx.library.resolveSkill(n);
       if (!found.ok) t("error", ["skills", i], skillProblem(n, found));
     }
-    if (config.runtime === "local" && !ctx.localRuntimeAllowed)
-      t("warning", ["runtime"], LOCAL_RUNTIME_DISABLED);
-    if (config.permissionMode === "bypass" && config.runtime === "local")
-      t("error", ["permission_mode"], "permission_mode: bypass needs runtime: docker.");
+    // TASK5: delete (the runtime from the runner).
+    const runtime = runtimeOfRunner(config.runner);
+    if (runtime === "local" && !ctx.localRuntimeAllowed) t("warning", ["runner"], HOST_RUNNERS_OFF);
+    if (config.permissionMode === "bypass" && runtime === "local")
+      t("error", ["permission_mode"], "permission_mode: bypass needs runner: this-machine-docker.");
 
     // `secrets:` (ENV: key, spec §6): past env tier 1 (below; tier 2 is the agent policy's), the key must name a
     // secret. Constant messages only: a pasted token could stand in for the name or the key.

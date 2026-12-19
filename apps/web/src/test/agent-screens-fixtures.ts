@@ -91,7 +91,7 @@ export const profileConfig = (over: Partial<ProfileConfig> = {}): ProfileConfig 
   displayName: "Team Lead",
   description: "Leads the team",
   harness: "claude",
-  runtime: "local",
+  runner: "this-machine-host",
   permissionMode: "auto",
   skills: [],
   kits: [],

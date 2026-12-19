@@ -6,6 +6,7 @@ import {
   CHIEF_LOCKS,
   harnessIdSchema,
   refOf,
+  runnerOfRuntime,
   sendMessagesBodySchema,
   spawnCheck,
 } from "@brownie/shared";
@@ -200,10 +201,14 @@ export class SpawnService {
   private async copyOf(name: string): Promise<Copy | null> {
     try {
       const profile = await this.d.profiles.loadValid(name);
-      const runtime = resolveProfileRuntime(profile.doc.yaml.runtime);
+      // TASK5: delete (the runtime read from the profile's runner, and written back as a runner).
+      const runtime = resolveProfileRuntime(profile.doc.yaml.runner);
       if (!runtime) return null;
       const copy = await readProfileCopy(profile, this.d.profiles.dir);
-      const files = copyFiles(copy, agentYamlText(copy.profileYaml, { runtime }, ["projects"]));
+      const files = copyFiles(
+        copy,
+        agentYamlText(copy.profileYaml, { runner: runnerOfRuntime(runtime) }, ["projects"]),
+      );
       const parsed = this.d.configs.parse(
         Object.fromEntries(Object.entries(files).map(([k, content]) => [k, { content }])) as Record<
           AgentConfigFile,
@@ -216,7 +221,8 @@ export class SpawnService {
         profile,
         copy,
         files: Object.fromEntries(Object.entries(files).filter(([, c]) => c !== null)),
-        child: parsed.yaml,
+        // TASK5: delete (`runtime`, read from the child's runner).
+        child: { ...parsed.yaml, runtime },
         kitProjects: await this.kitProjects(parsed.yaml.kits),
       };
     } catch (err) {
@@ -249,7 +255,7 @@ export class SpawnService {
         runtime: copy.child.runtime,
         ...(copy.child.credential ? { credential: copy.child.credential } : {}),
       },
-      localRuntimeAllowed: this.d.config.allowLocalRuntime,
+      localRuntimeAllowed: this.d.config.allowHostRunners,
     });
     if (refused) return fail(agentText(refused));
     // The profile's credential must still exist, for the profile's harness: a scan only warns about a deleted one,
@@ -268,7 +274,7 @@ export class SpawnService {
         ...holds,
       },
       { ...copy.child, projects: [...copy.child.projects, ...copy.kitProjects] },
-      { localRuntimeAllowed: this.d.config.allowLocalRuntime },
+      { localRuntimeAllowed: this.d.config.allowHostRunners },
       `Profile ${copy.profileName}`,
     );
     if (!inherited.ok) return fail(inherited.refusal);

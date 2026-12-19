@@ -117,7 +117,7 @@ export function httpDriveClient(o: {
       authorization: `Bearer ${await o.token()}`,
       ...init.headers,
     };
-    let body: BodyInit | undefined;
+    let body: RequestInit["body"];
     if (init.json !== undefined) {
       headers["content-type"] = "application/json";
       body = JSON.stringify(init.json);
@@ -125,7 +125,7 @@ export function httpDriveClient(o: {
       headers["content-type"] = "application/octet-stream";
       body = Buffer.isBuffer(init.body)
         ? new Uint8Array(init.body)
-        : (Readable.from(init.body) as unknown as BodyInit);
+        : (Readable.from(init.body) as unknown as RequestInit["body"]);
     }
     return doFetch(`${base}${pathAndQuery}`, {
       method,

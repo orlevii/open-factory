@@ -98,7 +98,8 @@ run(
         ],
         { ExtraHosts: [...EXTRA_HOSTS], SecurityOpt: [...SECURITY_OPT] },
       );
-      expect(out).toContain('{"version":"ci"}');
+      expect(out).toContain('"version":"ci"');
+      expect(out).toContain('"serverId":"11111111-2222-4333-8444-555555555555"');
       expect(out).toContain("401");
       const primary = Object.values(os.networkInterfaces())
         .flat()

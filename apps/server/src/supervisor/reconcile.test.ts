@@ -131,8 +131,6 @@ class Boot {
       forward: noForward,
       store,
       configs: {
-        runtimeOf: async (ref) =>
-          [...dockerIds].some((id) => testRef(id) === ref) ? "docker" : "local",
         runnerOf: async (ref) =>
           [...dockerIds].some((id) => testRef(id) === ref)
             ? THIS_MACHINE_DOCKER

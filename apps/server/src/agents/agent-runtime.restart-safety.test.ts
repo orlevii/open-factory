@@ -118,15 +118,15 @@ test("a runtime change (local → docker) waits for idle; the old process is cle
         : {
             ...okSpec(a),
             runner: host,
-            // As a real resolve: the doc carries the file's runtime key.
+            // As a real resolve: the doc carries the file's runner key.
             effective: {
-              ...testEffective({ runtime: "local" }),
+              ...testEffective({ runner: "this-machine-host" }),
               doc: { yaml: { runner: "this-machine-host" }, settings: {}, mcp: { mcpServers: {} } },
             },
           },
   });
   await idle();
-  expect(h.rt.started?.config.runtime).toBe("local");
+  expect(h.rt.started?.config.runner).toBe("this-machine-host");
   await h.send("work");
   h.driver.last.emit(ev.turn()); // the turn holds
   await h.rt.settled();
@@ -161,7 +161,7 @@ test("a runtime change (local → docker) waits for idle; the old process is cle
   expect(h.driver.last.opts.resumeSessionId).toBe("sess-1");
   expect(batches(h.driver.last)[0]).toEqual([notices.configChanged(changes), "next"]);
   expect(docker.isolation.ensureCalls).toHaveLength(1); // the new process is a Docker one
-  expect(h.rt.started?.config.runtime).toBe("docker");
+  expect(h.rt.started?.config.runner).toBe("this-machine-docker");
 });
 
 test("a forced restart mid-turn (a crash) recovers on the same session", async () => {
@@ -182,7 +182,7 @@ test("a forced restart mid-turn (a crash) recovers on the same session", async (
 
 const journal = async () => (await h.store.agentByIdSystem(h.agentId))?.runtimeJournal ?? null;
 const restartNow = (changes: string[] = ["model"]) =>
-  h.rt.restartNow({ by: "<@u1>", force: false, changes, runtimeAllowed: true });
+  h.rt.restartNow({ by: "<@u1>", force: false, changes });
 const allSent = (p: FakeProcess | undefined) => batches(p).flat();
 const count = (xs: string[], x: string) => xs.filter((b) => b === x).length;
 

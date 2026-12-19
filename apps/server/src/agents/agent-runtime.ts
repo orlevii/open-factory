@@ -55,7 +55,6 @@ import {
   type BrowserState,
   browserErrorCode,
 } from "../browser/manager.ts";
-import { HOST_RUNNERS_OFF } from "../config.ts";
 import type { HarnessRegistry } from "../harnesses/types.ts";
 import type { AgentTokens } from "../mcp/tokens.ts";
 import { type FactDetail, type Forward, factFor } from "../messaging/forwarder.ts";
@@ -63,7 +62,13 @@ import { peerLeftOf } from "../messaging/peer-body.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { redactOutput } from "../redact.ts";
 import type { RunnerRegistry } from "../runners/registry.ts";
-import type { Runner, StopResult, Workload, WorkloadRef } from "../runners/types.ts";
+import type {
+  IsolationCapabilities,
+  Runner,
+  StopResult,
+  Workload,
+  WorkloadRef,
+} from "../runners/types.ts";
 import { ImageMissingError } from "../runtime/docker/containers.ts";
 import { dockerStartError } from "../runtime/docker/errors.ts";
 import type { DockerInsideMode } from "../runtime/docker/spec-hash.ts";
@@ -74,7 +79,6 @@ import type { HandoffPort, OpenHandoff } from "../viewports/handoffs.ts";
 import { WorkspaceError } from "../workspace/links.ts";
 import { BackgroundTasks } from "./background-tasks.ts";
 import type { Effective } from "./config-resolver.ts";
-import type { RuntimeOfRecord } from "./config-store.ts";
 import {
   AgentArchivedError,
   AgentStartError,
@@ -103,7 +107,7 @@ import {
 } from "./message-cancel.ts";
 import { boundedHandbackNote, type NoticeType, notices, SESSION_PROOF_NOTICES } from "./notices.ts";
 import { SerialQueue } from "./serial-queue.ts";
-import type { PreparedSpec, StartPreparer } from "./start.ts";
+import type { PreparedSpec, PrepareStart } from "./start.ts";
 import type { TakeoverEnded, TakeoverState } from "./takeover.ts";
 import { workspaceOwner } from "./workspace-owner.ts";
 
@@ -116,11 +120,6 @@ export interface RuntimeLog {
 
 export interface RuntimeDeps {
   agent: AgentRecord;
-  /**
-   * The runtime of record (agent.yaml's `runtime`, read at load; `AgentConfigStore.runtimeOf`): what the status shows
-   * until a process starts. Never what a cleanup follows. Unknown when absent.
-   */
-  runtime?: RuntimeOfRecord;
   /**
    * The Browser setting (agent.yaml's `browser.enabled`, read at load; `AgentConfigStore.browserOf`): what `live.browser`
    * follows until a start or a config change says otherwise. Unknown when absent.
@@ -152,7 +151,7 @@ export interface RuntimeDeps {
   /** The adapters: the driver, the binary paths and the resume check come from `harnesses.get(spec.harness.id)`. */
   harnesses: HarnessRegistry;
   /** Builds the spec for a process start. It takes the agent's ref lock itself: never call it while holding that lock. */
-  prepareStart: StartPreparer;
+  prepareStart: PrepareStart;
   /** Per-launch agent tokens (spec §5.2): minted before each start, revoked when that process exits. */
   tokens: Pick<AgentTokens, "mint" | "revoke">;
   log: RuntimeLog;
@@ -166,7 +165,10 @@ export interface RuntimeDeps {
    * The runner of record's status says whether it is turned off (`runtimeDisabled`).
    */
   runners?: Pick<RunnerRegistry, "byId" | "all" | "get" | "status">;
-  /** The runner of record (agent.yaml's `runner`, read at load): the status reads whether it is turned off. */
+  /**
+   * The runner of record (agent.yaml's `runner`, read at load): the status reads whether it is turned off, and its
+   * capabilities (image, clock, Docker inside) until a process starts. Never what a cleanup follows.
+   */
   runner?: string;
   /**
    * The live processes of each workspace (B1), the one handle `prepareStart` and the isolations share: a start's place
@@ -554,11 +556,12 @@ const CRON_EXPIRY_MS = 7 * 24 * 3_600_000;
 const DEFAULT_WARM_WINDOW_MINUTES = 70;
 
 /**
- * The zone Claude's process runs in, which `humanSchedule` is written in (S9 §10.2): UTC in Docker (the base image sets
- * no `TZ`, and S9 passes none; follow-up #66), the server's resolved zone for a local agent.
+ * The zone Claude's process runs in, which `humanSchedule` is written in (S9 §10.2), from the runner's
+ * `capabilities.clock`: UTC in a container (the base image sets no `TZ`, and S9 passes none; follow-up #66), the
+ * server's resolved zone on a host, and when the runner isn't known.
  */
-export const cronZoneOf = (runtime: "local" | "docker") =>
-  runtime === "docker" ? "UTC" : teamZoneDefault();
+export const cronZoneOf = (clock: IsolationCapabilities["clock"] | undefined) =>
+  clock === "utc" ? "UTC" : teamZoneDefault();
 
 type LiveCron = {
   recurring: boolean;
@@ -848,8 +851,6 @@ export class AgentRuntime {
   private procRunner: Runner | undefined;
   /** The runner the journal names, as last read or written (the cleanup's runner when no process ran here). */
   private recordedRunnerId: string | undefined;
-  /** The runtime of record at load, then the runtime of the last start (see `RuntimeDeps.runtime`): the status reads it. */
-  runtime: RuntimeOfRecord;
   private runningImage: string | undefined; // Docker: the image the live process was started from
   // A start whose container couldn't be stopped (spec §9.6): stop_failed, and startNow must not give the slot back.
   private keepSlotAfterFailedStart = false;
@@ -909,7 +910,6 @@ export class AgentRuntime {
 
   constructor(private readonly d: RuntimeDeps) {
     this.agent = d.agent;
-    this.runtime = d.runtime ?? "unknown";
     this.browserLastOn = d.browserOn;
     this.dockerOn = d.dockerOn;
     this.errored = d.agent.status === "errored";
@@ -2320,13 +2320,13 @@ export class AgentRuntime {
    * errored rows (1, 5, 6) come before the starting and stopping rows (2-4) because a `stop_failed` agent keeps
    * `deadProc` set and `stopping` true. Never call a public runtime method in here: each is its own job, and jobs are
    * serial, so it would wait on itself. `by` is the requester's mention. `changes` are the caller's `describeChanges` lines, `null`
-   * when its resolver failed. `runtimeAllowed` is only "the local runtime is disabled on this server".
+   * when its resolver failed. `runnerOff` is the reason the runner of record is turned off (`AgentRuntimes.runnerTurnedOff`).
    */
   restartNow(r: {
     by: string;
     force: boolean;
     changes: string[] | null;
-    runtimeAllowed: boolean;
+    runnerOff?: string | undefined;
   }): Promise<RestartOutcome> {
     return this.apiJob(async () => {
       const { by } = r;
@@ -2340,7 +2340,7 @@ export class AgentRuntime {
             "resume_unrecoverable",
             `@${handle}'s conversation can't be resumed. A person must start it over.`,
           );
-        return this.restartErrored(by, r.runtimeAllowed);
+        return this.restartErrored(by, r.runnerOff);
       }
       const proc = this.proc;
       if (this.starting || this.attempting || (proc && !this.sessionStarted))
@@ -2373,7 +2373,7 @@ export class AgentRuntime {
       );
       if (turnWork || hasLost) {
         // Rows 9 and 10 start a process again.
-        if (!r.runtimeAllowed) throw new RecoveryRefusedError("runtime_disabled", HOST_RUNNERS_OFF);
+        if (r.runnerOff) throw new RecoveryRefusedError("runtime_disabled", r.runnerOff);
         await this.beginCutRestart(by, r.changes);
         this.publishStatus();
         return { status: "restarting" as const };
@@ -2536,9 +2536,9 @@ export class AgentRuntime {
    * Row 6, Restart of an errored agent (spec §9.7): the restart notice, `control{restart}`, then one attempt. A process
    * left is force-stopped and its exit makes the wake; a `stop_failed` agent gets one more escalation try first (§9.6).
    */
-  private async restartErrored(by: string, runtimeAllowed: boolean) {
+  private async restartErrored(by: string, runnerOff: string | undefined) {
     this.refuseRecoveryWhileAttempting();
-    if (!runtimeAllowed) throw new RecoveryRefusedError("runtime_disabled", HOST_RUNNERS_OFF);
+    if (runnerOff) throw new RecoveryRefusedError("runtime_disabled", runnerOff);
     this.refuseWhileStopping();
     const lost = this.proc ? this.lostSnapshot() : { tasks: [], crons: [] };
     const cut = Boolean(this.proc && this.openTurnId);
@@ -3185,7 +3185,7 @@ export class AgentRuntime {
       ...(this.lastError && this.errored ? { lastError: this.lastError } : {}),
       ...(this.errorKind && this.errored ? { errorKind: this.errorKind } : {}),
       ...runnerDisabled(this.d.runners, this.d.runner),
-      ...(this.runtime === "docker" && (this.nextImage ?? this.runningImage)
+      ...(this.capabilities()?.image && (this.nextImage ?? this.runningImage)
         ? {
             image: {
               running: this.runningImage ?? null,
@@ -3201,7 +3201,7 @@ export class AgentRuntime {
         : [],
       background: this.background(),
       crons: this.cronsList(),
-      cronZone: cronZoneOf(this.runtime === "docker" ? "docker" : "local"),
+      cronZone: cronZoneOf(this.capabilities()?.clock),
       stopCronsPending: Boolean(this.stopCronsPending),
     };
   }
@@ -3295,6 +3295,17 @@ export class AgentRuntime {
   }
 
   /**
+   * What the status reads of the agent's runner: the capabilities of the runner the last process started on, else of the
+   * runner of record. Undefined when neither is a live runner.
+   */
+  capabilities(): IsolationCapabilities | undefined {
+    const runner =
+      this.procRunner ??
+      (this.d.runner === undefined ? undefined : this.d.runners?.get(this.d.runner));
+    return runner?.isolation.capabilities;
+  }
+
+  /**
    * T-11 §6.7 and ruling §3: an ended agent has none. A start's state holds. With no start, the state follows the setting
    * and the host's Sysbox reading (`peek`, never a daemon call). A cold reading is null and starts one refresh; the
    * status is published again when it lands.
@@ -3303,8 +3314,10 @@ export class AgentRuntime {
     if (this.terminated || this.archived) return null;
     // A start's state is kept only when it is one: a local start with the setting off has none (null), and reads as no start.
     if (this.dockerInsideState) return this.dockerInsideState;
-    if (this.dockerOn === undefined || this.runtime === "unknown") return null;
-    if (this.runtime === "local") return this.dockerOn ? "local" : "off";
+    const capabilities = this.capabilities();
+    if (this.dockerOn === undefined || !capabilities) return null;
+    // An agent outside a sandboxed runner reaches its machine's own Docker: the setting adds nothing there.
+    if (!capabilities.sandboxed) return this.dockerOn ? "local" : "off";
     if (!this.dockerOn) return "off";
     const reading = this.sysboxReading();
     return reading === undefined ? null : sysboxDockerInside(reading);
@@ -4238,7 +4251,7 @@ export class AgentRuntime {
     // restart doesn't tell it again. `addNotice` appends after the pending notices, so a pending access_approved
     // (written by the Approve that turned the setting on) stays ahead of it. A start that isn't a fallback drops a
     // pending one an earlier start queued but never launched: it is no longer true.
-    const dockerState = startDockerInside(effective.config.runtime, {
+    const dockerState = startDockerInside(runner.isolation.capabilities.sandboxed, {
       localSettingOn: dockerSettingOn(effective.doc),
       mode: workloadSpec.dockerInside,
       probe: container?.dockerInside,
@@ -4309,7 +4322,6 @@ export class AgentRuntime {
     this.procCredentialGeneration = credentialGeneration;
     this.procCredentialId = credentialId; // what prepareStart launched on, not the row (a spawned agent's differs)
     this.procRunner = runner;
-    this.runtime = effective.config.runtime;
     this.sessionStarted = false;
     this.stopping = false; // only reached with no stop() in progress: this is a fresh start after it completed
     this.afterExit = undefined;
@@ -6376,14 +6388,14 @@ export function runnerDisabled(
 }
 
 function startDockerInside(
-  runtime: "local" | "docker",
+  sandboxed: boolean,
   o: {
     localSettingOn: boolean;
     mode?: DockerInsideMode;
     probe?: { engine: boolean; failed: boolean };
   },
 ): DockerInsideState | null {
-  if (runtime === "local") return o.localSettingOn ? "local" : null;
+  if (!sandboxed) return o.localSettingOn ? "local" : null;
   switch (o.mode ?? "off") {
     case "off":
       return "off";

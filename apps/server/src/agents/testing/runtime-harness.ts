@@ -10,7 +10,6 @@ import { createTestDb } from "../../test/helpers.ts";
 import { principalSql } from "../../test/principals.ts";
 import { AgentRuntime, type RuntimeDeps } from "../agent-runtime.ts";
 import type { AgentRunConfig, Effective } from "../config-resolver.ts";
-import type { RuntimeOfRecord } from "../config-store.ts";
 import { EventBus } from "../event-bus.ts";
 import { EventStore, type PendingRow } from "../event-store.ts";
 import type { PreparedSpec } from "../start.ts";
@@ -73,7 +72,6 @@ export const testEffective = (config: Partial<AgentRunConfig> = {}): Effective =
   doc: { yaml: {}, settings: {}, mcp: { mcpServers: {} } },
   config: {
     runner: "this-machine-host",
-    runtime: "local",
     permissionMode: "auto",
     projects: [],
     maySpawn: [],
@@ -145,7 +143,7 @@ export const dockerSpec = (
   image: string,
 ): TestSpec & Pick<PreparedSpec, "workload"> => ({
   ...okSpec(a),
-  effective: testEffective({ runtime: "docker", runner: "this-machine-docker", image }),
+  effective: testEffective({ runner: "this-machine-docker", image }),
   workload: testWorkload(a, { image }),
 });
 
@@ -250,8 +248,8 @@ export class RuntimeHarness {
       holdTimeoutMs?: number;
       /** I2 §6.2: the runtime's `nextImage` (what `AgentRuntimes` sets at load); pair it with a Docker spec. */
       nextImage?: string;
-      /** The runtime of record at load (agent.yaml's `runtime`); local by default, as the default spec. */
-      runtime?: RuntimeOfRecord;
+      /** The runner of record at load (agent.yaml's `runner`); the start's runner by default. */
+      recordedRunner?: string;
       /** The registry the runtime reads its adapters from (default: Claude Code over the fake driver). */
       harnesses?: RuntimeDeps["harnesses"];
       /** The handoff port (viewport spec §6): the open request read at init, and its resolution. */
@@ -305,7 +303,7 @@ export class RuntimeHarness {
     this.bus.subscribe(agent.id, (m) => frames.push(m));
     this.rt = new AgentRuntime({
       agent,
-      runtime: opts.runtime ?? "local",
+      runner: opts.recordedRunner ?? runner.name,
       store: this.store,
       bus: this.bus,
       harnesses: opts.harnesses ?? testHarnesses(this.driver),

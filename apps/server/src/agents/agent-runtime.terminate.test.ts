@@ -79,7 +79,6 @@ async function dockerRuntime(
   const c = fakeDocker();
   await h.makeRuntime({
     slots,
-    runtime: "docker",
     runner: c.runner,
     ...(o.otherRunners ? { otherRunners: o.otherRunners } : {}),
     ...(o.seed ? { seed: o.seed } : {}),
@@ -145,8 +144,8 @@ test("with no process, terminateStop removes the container and releases the slot
 test("a running Host agent whose agent.yaml was hand-flipped to Docker is cleaned up on Host", async () => {
   const host = createFakeRunner({ isolation: "host" });
   const c = fakeDocker();
-  // The runtime of record says docker (the file was edited); the process started on Host (the default spec).
-  await h.makeRuntime({ runtime: "docker", runner: host, otherRunners: [c.runner] });
+  // The runner of record is Docker (the file was edited); the process started on Host (the default spec).
+  await h.makeRuntime({ recordedRunner: c.runner.name, runner: host, otherRunners: [c.runner] });
   await idle();
   const j = (await h.store.agentByIdSystem(h.agentId))?.runtimeJournal;
   expect(j?.runnerId).toBe(host.id); // recorded at the start
@@ -186,7 +185,7 @@ test("with no runner recorded, the cleanup goes through every runner: the journa
 
 test("with no runner recorded and only Host known, the cleanup only reaps: never stop_failed", async () => {
   const slots = new RecordingSlots();
-  await h.makeRuntime({ slots, runtime: "unknown" });
+  await h.makeRuntime({ slots, recordedRunner: "gone" });
   h.rt.markTerminated({ committed: true });
   await h.rt.terminateStop("@or");
   expect(h.runner.isolation).toBeInstanceOf(FakeIsolation);
@@ -354,9 +353,9 @@ test("compact, interrupt, restart and reset-session are refused once terminated"
   h.rt.markTerminated({ committed: true });
   await expect(h.rt.compact({ by: "<@or>" })).rejects.toBeInstanceOf(AgentTerminatedError);
   await expect(h.rt.interrupt({ by: "<@or>" })).rejects.toBeInstanceOf(AgentTerminatedError);
-  await expect(
-    h.rt.restartNow({ by: "@or", force: false, changes: [], runtimeAllowed: true }),
-  ).rejects.toBeInstanceOf(AgentTerminatedError);
+  await expect(h.rt.restartNow({ by: "@or", force: false, changes: [] })).rejects.toBeInstanceOf(
+    AgentTerminatedError,
+  );
   await expect(h.rt.startOver({ by: "<@or>", byId: "u1" })).rejects.toBeInstanceOf(
     AgentTerminatedError,
   );
@@ -555,7 +554,6 @@ async function world() {
     log: silentLog,
     // The child runs Docker, its spawner on Host (agent.yaml's runner).
     configs: {
-      runtimeOf: async (ref) => (ref === testRef(id) ? "docker" : "local"),
       runnerOf: async (ref) => (ref === testRef(id) ? dockerRunner.name : hostRunner.name),
     },
     forward: (f) => (router ? router.forward(f) : Promise.resolve()),
@@ -563,7 +561,9 @@ async function world() {
     hosts,
     images: {
       containers,
-      resolver: { effective: async () => testEffective({ runtime: "docker", image: IMAGE }) },
+      resolver: {
+        effective: async () => testEffective({ runner: dockerRunner.name, image: IMAGE }),
+      },
     },
   });
   router = new Router({

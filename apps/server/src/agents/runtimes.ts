@@ -32,7 +32,7 @@ import {
   sysboxDockerInside,
 } from "./agent-runtime.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
-import type { AgentConfigStore, RuntimeOfRecord } from "./config-store.ts";
+import type { AgentConfigStore } from "./config-store.ts";
 import { AgentArchivedError, AgentStartError, AgentTerminatedError } from "./errors.ts";
 import type { EventBus } from "./event-bus.ts";
 import type { EventStore, PendingRow } from "./event-store.ts";
@@ -48,11 +48,11 @@ export interface RuntimesDeps {
   /** T-11 ruling §3: the host's Sysbox reading, passed to every runtime (a Docker agent's Docker inside state before a start). */
   sysbox?: SysboxPort;
   /**
-   * The runtime of record (agent.yaml's `runtime`), read when a runtime loads and for the next start's checks; and the
+   * The runner of record (agent.yaml's `runner`), read when a runtime loads and for the next start's checks; and the
    * Browser setting, read when a runtime loads and for an unloaded agent's `live.browser` (unknown without it).
    */
-  configs: Pick<AgentConfigStore, "runtimeOf"> &
-    Partial<Pick<AgentConfigStore, "browserOf" | "dockerOf" | "runnerOf">>;
+  configs: Pick<AgentConfigStore, "runnerOf"> &
+    Partial<Pick<AgentConfigStore, "browserOf" | "dockerOf">>;
   bus: EventBus;
   harnesses: HarnessRegistry;
   prepareStart: PrepareStart;
@@ -148,15 +148,13 @@ export class AgentRuntimes {
   }
 
   /**
-   * The Supervisor's image port (spec §11.2): the image a loaded Docker agent's next start is expected to use (I2 §6.2:
+   * The Supervisor's image port (spec §11.2): the image a loaded agent's next start on an image runner is expected to use (I2 §6.2:
    * its `nextImage`, undefined when its config was invalid at load, so that start fails closed), and a check-and-pull.
    */
   private images(docker: NonNullable<RuntimesDeps["images"]>) {
     return {
-      refOf: (id: string) => {
-        const rt = this.loaded.get(id);
-        return rt && rt.runtime !== "local" ? rt.nextImage : undefined;
-      },
+      // Only a runner that takes an image ever sets nextImage (at load and through `imageRef`), so it alone is read.
+      refOf: (id: string) => this.loaded.get(id)?.nextImage,
       ensure: async (ref: string, signal: AbortSignal) => {
         try {
           await docker.containers.ensureImage(ref, signal);
@@ -223,29 +221,35 @@ export class AgentRuntimes {
     return this.loaded.get(agentId);
   }
 
-  /** The runtime of record of the agent with this ref (agent.yaml's `runtime`; unknown when it can't be read). */
-  recordedRuntime(ref: string): Promise<RuntimeOfRecord> {
-    return this.d.configs.runtimeOf(ref);
+  /**
+   * Why the next start of the agent with this ref can't go ahead (I7 §9.2, runners spec §6.2): its runner of record
+   * isn't sandboxed and is turned off (`runnerDisabled`). Undefined otherwise; an unknown runner's start fails closed
+   * on its own.
+   */
+  async runnerTurnedOff(ref: string): Promise<string | undefined> {
+    return runnerDisabled(this.d.runners, await this.d.configs.runnerOf(ref)).runtimeDisabled;
   }
 
   /** The runner of record of the agent with this ref (agent.yaml's `runner`); undefined when unknown or not live. */
   async recordedRunner(ref: string): Promise<Runner | undefined> {
-    const name = await this.d.configs.runnerOf?.(ref);
+    const name = await this.d.configs.runnerOf(ref);
     return name === undefined ? undefined : this.d.runners?.get(name);
+  }
+
+  /** The capabilities of the runner named `name` (runners spec §5.3); undefined when it isn't a live runner. */
+  private capabilitiesOf(name: string | undefined) {
+    return name === undefined ? undefined : this.d.runners?.get(name)?.isolation.capabilities;
   }
 
   private runtimeOf(row: AgentRecord): Promise<AgentRuntime> {
     let rt = this.inits.get(row.id);
     if (!rt) {
       const pending: Promise<AgentRuntime> = Promise.all([
-        this.d.configs.runtimeOf(row.ref),
         this.browserOn(row.ref),
         this.dockerOn(row.ref),
-        this.d.configs.runnerOf?.(row.ref),
+        this.d.configs.runnerOf(row.ref),
       ])
-        .then(([recorded, browserOn, dockerOn, runner]) =>
-          this.create(row, recorded, browserOn, dockerOn, runner),
-        )
+        .then(([browserOn, dockerOn, runner]) => this.create(row, browserOn, dockerOn, runner))
         .then((runtime) => {
           if (this.inits.get(row.id) === pending) this.loaded.set(row.id, runtime);
           return runtime;
@@ -283,19 +287,17 @@ export class AgentRuntimes {
   }
 
   /**
-   * Constructs and initialises a runtime, with the runtime of record and the Browser and Docker inside settings read at
-   * load (`RuntimeDeps.runtime`, `RuntimeDeps.browserOn`, `RuntimeDeps.dockerOn`).
+   * Constructs and initialises a runtime, with the runner of record and the Browser and Docker inside settings read at
+   * load (`RuntimeDeps.runner`, `RuntimeDeps.browserOn`, `RuntimeDeps.dockerOn`).
    */
   private async create(
     row: AgentRecord,
-    recorded: RuntimeOfRecord,
     browserOn: boolean | undefined,
     dockerOn: boolean | undefined,
     runner: string | undefined,
   ): Promise<AgentRuntime> {
     const runtime = new AgentRuntime({
       agent: row,
-      runtime: recorded,
       ...(runner !== undefined ? { runner } : {}),
       ...(browserOn !== undefined ? { browserOn } : {}),
       ...(dockerOn !== undefined ? { dockerOn } : {}),
@@ -305,9 +307,7 @@ export class AgentRuntimes {
       ...(this.d.browser ? { browser: this.d.browser } : {}),
       bus: this.d.bus,
       harnesses: this.d.harnesses,
-      // I2 §6.2: every start reads its spawner's running config through here, so no wiring can leave it out.
-      prepareStart: (agent, extra) =>
-        this.d.prepareStart(agent, { ...extra, loaded: (id) => this.startedOf(id) }),
+      prepareStart: this.d.prepareStart,
       tokens: this.d.tokens,
       log: this.d.log,
       holdTimeoutMs: this.d.holdTimeoutMs,
@@ -325,7 +325,7 @@ export class AgentRuntimes {
       onImageMissing: (ref: string) => this.supervisor.forgetImage(ref),
     });
     await runtime.init();
-    if (this.d.images && recorded === "docker")
+    if (this.d.images && this.capabilitiesOf(runner)?.image)
       runtime.nextImage = await this.imageAtLoad(row, this.d.images);
     return runtime;
   }
@@ -347,9 +347,12 @@ export class AgentRuntimes {
     }
   }
 
-  /** I2 §6.2: the Docker image reference a config resolves to (what `setNextImage` takes); undefined for a local one. */
-  imageRef(config: Pick<Effective["config"], "runtime" | "image">): string | undefined {
-    if (config.runtime !== "docker" || !this.d.images) return undefined;
+  /**
+   * I2 §6.2: the image reference a config resolves to (what `setNextImage` takes); undefined when its runner takes no
+   * image (`capabilities.image`).
+   */
+  imageRef(config: Pick<Effective["config"], "runner" | "image">): string | undefined {
+    if (!this.capabilitiesOf(config.runner)?.image || !this.d.images) return undefined;
     return config.image;
   }
 
@@ -606,8 +609,7 @@ export class AgentRuntimes {
       status: string;
       lastError?: string | null;
       errorKind?: string | null;
-      runtime?: string;
-      /** The runner of record (agent.yaml's `runner`), for whether it is turned off. */
+      /** The runner of record (agent.yaml's `runner`): whether it is turned off, its clock and its Docker inside. */
       runner?: string;
       terminatedAt?: Date | null;
       archivedAt?: Date | null;
@@ -631,7 +633,7 @@ export class AgentRuntimes {
       restartChanges: [],
       background: { tasks: [], crons: 0 },
       crons: [],
-      cronZone: cronZoneOf(row.runtime === "docker" ? "docker" : "local"),
+      cronZone: cronZoneOf(this.capabilitiesOf(row.runner)?.clock),
       stopCronsPending: false,
       // Browser spec §4.1: the manager's state, as a loaded runtime shows it, with the setting read from agent.yaml.
       ...(await this.unloadedBrowser(agentId, row)),
@@ -647,13 +649,16 @@ export class AgentRuntimes {
    */
   private async unloadedDockerInside(row: {
     ref: string;
-    runtime?: string;
+    runner?: string;
     terminatedAt?: Date | null;
     archivedAt?: Date | null;
   }): Promise<DockerInsideState | null> {
     if (row.terminatedAt || row.archivedAt || !this.d.configs.dockerOf) return null;
     const on = (await this.d.configs.dockerOf(row.ref)).enabled;
-    if (row.runtime === "local") return on ? "local" : "off";
+    // An agent outside a sandboxed runner reaches its machine's own Docker: the setting adds nothing there. A runner
+    // that isn't known reads as the setting and the host's Sysbox reading alone.
+    const capabilities = this.capabilitiesOf(row.runner);
+    if (capabilities && !capabilities.sandboxed) return on ? "local" : "off";
     if (!on) return "off";
     const reading = this.d.sysbox?.peek();
     return reading === undefined ? null : sysboxDockerInside(reading);

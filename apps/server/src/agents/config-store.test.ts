@@ -18,7 +18,7 @@ import { seedTestPrincipal } from "../test/principals.ts";
 import { agentConfigDir } from "../workspace/paths.ts";
 import { WorkspaceError } from "../workspace/safe-fs.ts";
 import type { AgentConfigStore } from "./config-store.ts";
-import { storedRuntime } from "./config-store.ts";
+import { storedRunner } from "./config-store.ts";
 import { testConfigStore } from "./testing/config-agents.ts";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -215,43 +215,43 @@ test.each([
   expect(JSON.stringify(issues)).not.toContain("AbCdEf123");
 });
 
-test("storedRuntime reads agent.yaml alone, leniently: absent is docker; unreadable is null", () => {
-  expect(storedRuntime("runner: this-machine-host\nbogus: 1\nmodel: 7\n")).toBe("local");
-  expect(storedRuntime("credential: work\n")).toBe("docker");
-  expect(storedRuntime("")).toBe("docker");
-  expect(storedRuntime("runner: [docker\n")).toBeNull();
-  expect(storedRuntime("runner: podman\n")).toBeNull();
-  expect(storedRuntime("- a\n")).toBeNull();
-  expect(storedRuntime(null)).toBeNull();
+test("storedRunner reads agent.yaml's runner key alone, leniently: none named or unreadable is null", () => {
+  expect(storedRunner("runner: this-machine-host\nbogus: 1\nmodel: 7\n")).toBe("this-machine-host");
+  expect(storedRunner("runner: podman\n")).toBe("podman");
+  expect(storedRunner("credential: work\n")).toBeNull();
+  expect(storedRunner("")).toBeNull();
+  expect(storedRunner("runner: [docker\n")).toBeNull();
+  expect(storedRunner("runner: 7\n")).toBeNull();
+  expect(storedRunner("- a\n")).toBeNull();
+  expect(storedRunner(null)).toBeNull();
 });
 
 test.each([
   [
     "a bad settings.json beside it",
     { "agent.yaml": "harness: claude\nrunner: this-machine-host\n", "settings.json": "{bad" },
-    "local",
+    "this-machine-host",
   ],
   [
     "a stray key and a bad field",
     { "agent.yaml": "harness: claude\nrunner: this-machine-docker\nbogus: 1\nmodel: 7\n" },
-    "docker",
+    "this-machine-docker",
   ],
-  ["no runner key", { "agent.yaml": "credential: work\n" }, "unknown"],
-  ["an empty agent.yaml", { "agent.yaml": "" }, "unknown"],
-  ["a runner that maps to no runtime", { "agent.yaml": "runner: podman\n" }, "unknown"],
-  ["a syntax error", { "agent.yaml": "runner: [docker\n" }, "unknown"],
-  ["no agent.yaml", { "persona.md": "x" }, "unknown"],
+  ["no runner key", { "agent.yaml": "credential: work\n" }, undefined],
+  ["an empty agent.yaml", { "agent.yaml": "" }, undefined],
+  ["a syntax error", { "agent.yaml": "runner: [docker\n" }, undefined],
+  ["no agent.yaml", { "persona.md": "x" }, undefined],
 ] as const)(
-  "runtimeOf, %s: read from agent.yaml's runner key alone, never a default",
+  "runnerOf, %s: read from agent.yaml's runner key alone, never a default",
   async (_, docs, want) => {
     const a = await agent();
     await store.create(a, docs);
-    expect(await store.runtimeOf(a.ref)).toBe(want);
+    expect(await store.runnerOf(a.ref)).toBe(want);
   },
 );
 
-test("runtimeOf a ref no principal holds is unknown", async () => {
-  expect(await store.runtimeOf("zzzzzzzz")).toBe("unknown");
+test("runnerOf a ref no principal holds is undefined", async () => {
+  expect(await store.runnerOf("zzzzzzzz")).toBeUndefined();
 });
 
 test("parsed returns yaml, doc and persona for a valid config", async () => {

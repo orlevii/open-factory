@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { RunnerRegistry } from "../runners/registry.ts";
+import { createFakeRunner } from "../runners/testing/fake-runner.ts";
 import { createTestDb } from "../test/helpers.ts";
 import { principalSql } from "../test/principals.ts";
 import { AgentRuntime } from "./agent-runtime.ts";
@@ -31,15 +33,18 @@ afterAll(() => t.close());
 let driver: FakeDriver;
 let rt: AgentRuntime;
 let errors: string[] = [];
-async function make(runtime: "local" | "docker" = "local") {
+async function make(isolation: "host" | "docker" = "host") {
   n += 1;
   await insertAgent(t.sql, { id: `c${n}`, handle: `cron${n}` });
   driver = new FakeDriver();
   errors = [];
   const agent = await store.agentByIdSystem(`c${n}`);
   if (!agent) throw new Error("no agent");
+  // The runner of record at load: its clock is what the status's zone reads.
+  const runner = createFakeRunner({ isolation });
   rt = new AgentRuntime({
-    runtime,
+    runner: runner.name,
+    runners: RunnerRegistry.fixed([{ runner }]),
     tokens: noopTokens,
     forward: noForward,
     agent,
@@ -138,7 +143,7 @@ test("a deleted cron disappears at once; a one-shot disappears after its cron tu
   expect(rt.live().crons).toEqual([]);
 });
 
-test("cronZone is UTC for a Docker agent and the server's zone for a local one", async () => {
+test("cronZone follows the runner's clock: the server's zone on a Host runner, UTC on a Docker one", async () => {
   expect(rt.live().cronZone).toBe(new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
   await make("docker");
   expect(rt.live().cronZone).toBe("UTC");

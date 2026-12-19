@@ -423,7 +423,7 @@ test("loading an errored manager with a pending fact starts nothing; the fact ri
   });
   await rt.settled();
   expect(driver.starts).toHaveLength(0);
-  await rt.restartNow({ by: "@or", force: false, changes: [], runtimeAllowed: true });
+  await rt.restartNow({ by: "@or", force: false, changes: [] });
   await rt.settled();
   expect(driver.starts).toHaveLength(1);
   expect((driver.last.sent[0] ?? []).map((m) => m.body)).toContain("crashed body");

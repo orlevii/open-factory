@@ -7,6 +7,7 @@ import { loadConfig } from "../config.ts";
 import { fakeKitRefs, noKitSaves } from "../kits/testing/fake-kits.ts";
 import { ProfileIndex } from "../profiles/profile-index.ts";
 import { writeProfileFiles } from "../profiles/testing/profile-files.ts";
+import { thisMachineTestRunners } from "../runners/testing/this-machine.ts";
 import { folderSource, hostOnlyLibrary } from "../test/library.ts";
 import { ConfigChanges, dbConfigChangeAgents } from "./config-changes.ts";
 import type { ConfigResolver, Effective } from "./config-resolver.ts";
@@ -105,7 +106,7 @@ function world(
     tokens: noopTokens,
     log: silentLog,
     forward: noForward,
-    configs: { runtimeOf: async () => "local" },
+    configs: { runnerOf: async () => "this-machine-host" },
   });
   closers.push(() => runtimes.stopAll());
   const current = new Map<string, ConfigDoc>();
@@ -473,11 +474,13 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
     BROWNIE_HOME: home,
   });
   const library = hostOnlyLibrary(path.join(home, "claude"), home, [folderSource(src, ["tdd"])]);
+  const runners = thisMachineTestRunners();
   const profiles = new ProfileIndex({
     db: h.t.db,
     config: cfg,
     library,
-    policy: new PolicyInputs({ db: h.t.db }),
+    policy: new PolicyInputs({ runners }),
+    runners,
     configs: testConfigStore(h.t.db, home),
     kits: fakeKitRefs(),
   });

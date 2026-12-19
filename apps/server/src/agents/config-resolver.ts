@@ -12,7 +12,6 @@ import {
   type Layer,
   type Library,
   resolveCapabilities,
-  runtimeOfRunner,
 } from "@brownie/shared";
 import { ApiError } from "../errors.ts";
 import type { KitIndex } from "../kits/kit-index.ts";
@@ -59,8 +58,6 @@ export type AgentRunConfig = AgentYaml & {
   image: string;
   warmWindowMinutes: number;
   credential: string;
-  // TASK5: delete. The old runtime, read from the runner, for the callers that still compare it.
-  runtime: "local" | "docker";
 };
 
 /**
@@ -327,9 +324,7 @@ export class ConfigResolver {
       ? [...kitLayers.map((l) => ({ ...l, projects: [] })), own]
       : [...kitLayers, own];
     const { projects: _own, ...rest } = yaml;
-    // TASK5: delete (`runtime`). An unknown runner reads as docker here; the start refuses it by name.
-    const runtime = runtimeOfRunner(yaml.runner) ?? "docker";
-    yaml = { ...rest, image, warmWindowMinutes, credential, projects, runtime } as typeof yaml;
+    yaml = { ...rest, image, warmWindowMinutes, credential, projects } as typeof yaml;
     doc = {
       ...doc,
       yaml: {

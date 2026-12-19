@@ -13,7 +13,6 @@ import {
   putProfileConfigResponseSchema,
   putProfileFileBodySchema,
   putProfileFileResponseSchema,
-  runtimeOfRunner,
   validateProfileBodySchema,
 } from "@brownie/shared";
 import type { FastifyRequest } from "fastify";
@@ -32,6 +31,7 @@ import { ApiError } from "../errors.ts";
 import type { Viewer } from "../principals/viewer.ts";
 import { readAvatar } from "../profiles/avatar.ts";
 import { profileView } from "../profiles/profile-view.ts";
+import { payloadRuntime } from "../runners/payload.ts";
 
 const params = z.object({ name: nameSchema });
 const fileParams = z.object({ name: nameSchema, file: profileFileSchema });
@@ -66,6 +66,11 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         for (const n of Object.keys(kitSecrets.get(kit) ?? {})) names.add(n);
       return [...names].sort();
     };
+    // The summary's `runtime`, from the capabilities of the runner a profile names; none when it isn't a live one.
+    const summaryRuntime = (name: string | undefined) => {
+      const runner = name === undefined ? undefined : app.runners.get(name);
+      return runner ? payloadRuntime(runner.isolation.capabilities.sandboxed) : undefined;
+    };
     return {
       dir: app.profiles.dir,
       profiles: rows.map((r) => ({
@@ -73,10 +78,7 @@ export const profilesRoutes: FastifyPluginAsyncZod = async (app) => {
         // An unparseable profile.yaml still lists, under its folder name.
         displayName: r.config?.displayName ?? r.name,
         description: r.config?.description ?? "",
-        // TASK5: delete (the summary's runtime, from the runner; Task 7 gives the web the runner).
-        ...(runtimeOfRunner(r.config?.runner)
-          ? { runtime: runtimeOfRunner(r.config?.runner) }
-          : {}),
+        ...(summaryRuntime(r.config?.runner) ? { runtime: summaryRuntime(r.config?.runner) } : {}),
         ...(r.config?.harness ? { harness: r.config.harness } : {}),
         ...(r.config?.credential ? { credential: r.config.credential } : {}),
         // Codex has no permission mode.

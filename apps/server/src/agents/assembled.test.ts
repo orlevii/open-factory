@@ -10,7 +10,7 @@ import WebSocket from "ws";
 import { listenOrClose } from "../shutdown.ts";
 import { agentRefOf, makeTestApp, TEST_ORIGIN } from "../test/helpers.ts";
 import { grantedNames } from "../test/secrets-line.ts";
-import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
+import { agentWorkdir } from "../workspace/paths.ts";
 import { TURN_CUT_OFF } from "./notices.ts";
 import { agentDoc, docAt, setAgentDocs } from "./testing/config-agents.ts";
 
@@ -669,7 +669,11 @@ test("save as profile and re-create: the copy keeps persona, settings, kits and 
         model: "opus",
       },
     });
-    const leadCfg = agentConfigDir(w.brownieHome, lead.ref);
+    // Its avatar is on the drive: Save as profile and the copy carry it (skills: profile-copy.test.ts).
+    await w.drive.write(
+      `/avatars/${lead.ref}.svg`,
+      Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"),
+    );
     await setAgentDocs(w.app.db, lead.ref, {
       "persona.md": "# Lead\nYou lead a team.\n",
       "settings.json": '{"permissions":{"allow":["Read"]}}\n',
@@ -694,9 +698,8 @@ test("save as profile and re-create: the copy keeps persona, settings, kits and 
     });
     expect(created.statusCode).toBe(201);
     const ref2 = created.json().agent.ref as string;
-    const cfg2 = agentConfigDir(w.brownieHome, ref2);
 
-    expect(readdirSync(cfg2).sort()).toEqual(readdirSync(leadCfg).sort());
+    expect((await w.drive.read(`/avatars/${ref2}.svg`))?.body.toString()).toContain("<svg");
     for (const file of ["persona.md", "settings.json"] as const)
       expect(await agentDoc(docAt(w.app.db, ref2, file))).toBe(
         await agentDoc(docAt(w.app.db, lead.ref, file)),

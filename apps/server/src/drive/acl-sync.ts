@@ -8,14 +8,21 @@ import {
   agentFolder,
   claudeConfigFolder,
   codexHomeFolder,
+  KITS,
+  LIBRARY,
   TEAM,
 } from "./layout.ts";
 import { subjectOf } from "./tokens.ts";
 
 const { agents, principals } = schema;
 
+/** A shared skill's drive folder and the refs of the agents whose effective config has it (`skill-carriers.ts`). */
+export type SkillCarrier = { folder: string; refs: string[] };
+
 type Subject = { id: string; generation: number };
 type AgentAclRow = Subject & { live: boolean };
+/** An agent whose folder is gone (its workspace deleted, or a deleted session): writing its ACL would bring it back. */
+type Gone = { gone: boolean };
 
 const entry = (s: Subject, write: boolean): AclEntry => ({
   principal: `user:${subjectOf(s.id, s.generation)}`,
@@ -38,7 +45,10 @@ export function aclFor(row: AgentAclRow, chain: Subject[]): AclEntry[] {
  * writes the same lists again.
  */
 export async function syncAfterOrgChange(
-  acl: Pick<AclSync, "syncAgent" | "syncReportsOf" | "syncTeam"> | undefined,
+  acl:
+    | (Pick<AclSync, "syncAgent" | "syncReportsOf" | "syncTeam"> &
+        Partial<Pick<AclSync, "syncSkills">>)
+    | undefined,
   log: { error(o: object, msg: string): void },
   agentId: string,
   o: { reports?: boolean; team?: boolean } = {},
@@ -48,6 +58,7 @@ export async function syncAfterOrgChange(
     await acl.syncAgent(agentId);
     if (o.reports) await acl.syncReportsOf(agentId);
     if (o.team) await acl.syncTeam();
+    await acl.syncSkills?.();
   } catch (err) {
     log.error({ err, agent: agentId }, "Writing the drive's ACLs failed");
   }
@@ -63,7 +74,14 @@ export async function syncAfterOrgChange(
 export class AclSync {
   #queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly d: { db: Db; drive: DriveClient }) {}
+  constructor(
+    private readonly d: {
+      db: Db;
+      drive: DriveClient;
+      /** Who has each shared skill (spec §7.3), read fresh at every `syncSkills`; without it no skill ACL is written. */
+      skillCarriers?: () => Promise<SkillCarrier[]>;
+    },
+  ) {}
 
   /** The agent's folder ACL and its config folders' anchors (history off). */
   syncAgent(agentId: string): Promise<void> {
@@ -82,12 +100,23 @@ export class AclSync {
     return this.#serial(() => this.#team());
   }
 
+  /**
+   * Every shared skill's folder (`/library/<source id>/<skill>`, `/kits/<kit>/skills/<skill>`): `user:<a>=r` for each
+   * live agent whose effective config has it, and an empty list for the rest. After an effective-config, Library or kit
+   * change.
+   */
+  syncSkills(): Promise<void> {
+    return this.#serial(() => this.#skills());
+  }
+
   /** The boot reconcile: the admin-only roots, `/team`, then every agent's folder. */
   syncAll(): Promise<void> {
     return this.#serial(async () => {
       for (const root of ADMIN_ONLY_ROOTS) await this.d.drive.setAcl(root, []);
       await this.#team();
-      for (const r of await this.#rows(ne(agents.kind, "session"))) await this.#write(r);
+      for (const r of await this.#rows(ne(agents.kind, "session")))
+        if (!r.gone) await this.#write(r);
+      await this.#skills();
     });
   }
 
@@ -99,10 +128,10 @@ export class AclSync {
 
   async #agent(agentId: string): Promise<void> {
     const [row] = await this.#rows(eq(agents.id, agentId));
-    if (row && row.kind !== "session") await this.#write(row);
+    if (row && row.kind !== "session" && !row.gone) await this.#write(row);
   }
 
-  async #write(row: AgentAclRow & { ref: string }): Promise<void> {
+  async #write(row: AgentAclRow & { ref: string } & Partial<Gone>): Promise<void> {
     const { db, drive } = this.d;
     const ids = [...new Set(await managerChain(db, row.id))];
     const managers = new Map(
@@ -140,6 +169,47 @@ export class AclSync {
     await this.d.drive.setAnchor(TEAM, "on");
   }
 
+  async #skills(): Promise<void> {
+    const { drive, skillCarriers } = this.d;
+    if (!skillCarriers) return;
+    const live = new Map(
+      (await this.#rows(and(liveAgent, ne(agents.kind, "session")) as SQL)).map((r) => [r.ref, r]),
+    );
+    const byFolder = new Map<string, Set<string>>();
+    for (const c of await skillCarriers()) {
+      const set = byFolder.get(c.folder) ?? new Set<string>();
+      for (const ref of c.refs) set.add(ref);
+      byFolder.set(c.folder, set);
+    }
+    for (const folder of await this.#skillFolders())
+      if (!byFolder.has(folder)) byFolder.set(folder, new Set());
+    for (const [folder, refs] of byFolder) {
+      const subjects = [...refs].flatMap((ref) => {
+        const r = live.get(ref);
+        return r ? [entry(r, false)] : [];
+      });
+      await drive.setAcl(
+        folder,
+        subjects.sort((a, b) => (a.principal < b.principal ? -1 : 1)),
+      );
+    }
+  }
+
+  /** Every skill folder on the drive: the Library's and the kits'. */
+  async #skillFolders(): Promise<string[]> {
+    const { drive } = this.d;
+    const out: string[] = [];
+    for (const source of await drive.list(LIBRARY))
+      if (source.kind === "dir")
+        for (const skill of await drive.list(source.path))
+          if (skill.kind === "dir") out.push(skill.path);
+    for (const kit of await drive.list(KITS))
+      if (kit.kind === "dir")
+        for (const skill of await drive.list(`${kit.path}/skills`))
+          if (skill.kind === "dir") out.push(skill.path);
+    return out;
+  }
+
   /** The agents below `agentId`, at any depth (at most 32 levels, as `managerChain`). */
   async #below(agentId: string): Promise<string[]> {
     const r = await this.d.db.execute(sql`
@@ -160,6 +230,8 @@ export class AclSync {
         generation: agents.driveGeneration,
         archivedAt: agents.archivedAt,
         terminatedAt: agents.terminatedAt,
+        workspaceDeletedAt: agents.workspaceDeletedAt,
+        deletedAt: agents.deletedAt,
       })
       .from(agents)
       .innerJoin(principals, eq(principals.id, agents.id))
@@ -171,6 +243,7 @@ export class AclSync {
       kind: r.kind,
       generation: r.generation,
       live: r.archivedAt === null && r.terminatedAt === null,
+      gone: r.workspaceDeletedAt !== null || r.deletedAt !== null,
     }));
   }
 }

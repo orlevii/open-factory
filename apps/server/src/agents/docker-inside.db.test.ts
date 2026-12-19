@@ -147,7 +147,7 @@ async function setup(o: {
   }
   const lock = new KeyedMutex();
   const fake = createFakeClaude({ scenario: "reply" });
-  const library = hostOnlyLibrary(hs, home);
+  const library = hostOnlyLibrary(hs);
   const workspace = new Workspace({
     brownieHome: home,
     library,

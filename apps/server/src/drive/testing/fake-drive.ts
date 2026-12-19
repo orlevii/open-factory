@@ -181,6 +181,7 @@ export function createFakeDrive(): DriveClient & {
         }
       }
       for (const k of [...links.keys()]) if (under(k, p)) links.delete(k);
+      for (const k of [...dirs]) if (k === p || under(k, p)) dirs.delete(k);
     },
     async link(p, target) {
       checkName(p);

@@ -18,6 +18,7 @@ import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { type Config, loadConfig } from "../config.ts";
 import { ConfigDocuments } from "../config-docs/documents.ts";
 import { Vault } from "../crypto/vault.ts";
+import { driveOfHome } from "../drive/testing/home-drive.ts";
 import { KitIndex } from "../kits/kit-index.ts";
 import { kitDoc, writeKitFiles } from "../kits/testing/kit-files.ts";
 import { Neighborhood } from "../messaging/neighborhood.ts";
@@ -25,11 +26,11 @@ import { type AgentRecord, agentRecords } from "../principals/principal-store.ts
 import { SYSTEM } from "../principals/viewer.ts";
 import { thisMachineTestRunners } from "../runners/testing/this-machine.ts";
 import { createTestDb } from "../test/helpers.ts";
-import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
+import { localLibrary, writeHostSkill } from "../test/library.ts";
 import { seedTestPrincipal, testManagerUserId, testRef } from "../test/principals.ts";
 import { secretsLine } from "../test/secrets-line.ts";
 import { KeyedMutex } from "../workspace/lock.ts";
-import { agentConfigDir, claudeConfigDir } from "../workspace/paths.ts";
+import { claudeConfigDir } from "../workspace/paths.ts";
 import { Workspace } from "../workspace/workspace.ts";
 import { ConfigReadModel } from "./config-read-model.ts";
 import { ConfigResolver, effectiveHashInput } from "./config-resolver.ts";
@@ -148,7 +149,7 @@ beforeEach(async () => {
   lock = new KeyedMutex();
   const cliBundle = path.join(mkdtempSync(path.join(tmpdir(), "cli-")), "bwn.js");
   writeFileSync(cliBundle, "//");
-  const library = hostOnlyLibrary(hs, home);
+  const library = localLibrary(hs);
   workspace = new Workspace({
     brownieHome: home,
     library,
@@ -173,7 +174,7 @@ beforeEach(async () => {
   runners.fakes.host.isolation.base = { PATH: "/usr/bin", HOME: "/home/u" };
   kits = new KitIndex({
     db: t.db,
-    brownieHome: home,
+    drive: driveOfHome(home),
     library,
     readModel: new ConfigReadModel({ db: t.db, configs }),
     policy: new PolicyInputs({ runners }),
@@ -538,22 +539,7 @@ async function writeKitSkill(name: string, skill: string): Promise<string> {
 const skillLink = (a: { id: string }, name: string) =>
   readlinkOrNull(path.join(workspace.workdir(testRef(a.id)), ".claude/skills", name));
 
-test("a kit's bundled skill is linked into .claude/skills and a Docker start mounts it read-only at its real path", async () => {
-  const gh = await writeKitSkill("ghkit", "gh");
-  const a = await seedAgent({
-    yaml: "harness: claude\nrunner: this-machine-docker\nkits: [ghkit]\n",
-  });
-  const spec = await prepareStart(a, { agentToken: "tok" });
-  expect(skillLink(a, "gh")).toBe(gh);
-  expect(spec.mounts).toContainEqual({ source: gh, target: gh, readOnly: true });
-  expect(spec.workload.mounts?.check.kits).toEqual(["default", "ghkit"]);
-  // Dropping the kit removes its link and its mount at the next start.
-  await writeConfig(a, "agent.yaml", "harness: claude\nrunner: this-machine-docker\n");
-  const next = await prepareStart(a, { agentToken: "tok" });
-  expect(skillLink(a, "gh")).toBeNull();
-  expect(next.mounts.some((m) => m.source.startsWith(path.join(home, "kits")))).toBe(false);
-});
-
+// A kit's bundled skills are on the drive now: their links and mounts come with the drive-mounted start.
 test("the agent's own Library gh beats its kit's bundled gh: only the Library link, and no kit mount", async () => {
   await writeKitSkill("ghkit2", "gh");
   writeHostSkill(hostClaude, "gh");
@@ -563,33 +549,6 @@ test("the agent's own Library gh beats its kit's bundled gh: only the Library li
   const spec = await prepareStart(a, { agentToken: "tok" });
   expect(skillLink(a, "gh")).toBe(path.join(hostClaude, "skills/gh"));
   expect(spec.mounts.some((m) => m.source.startsWith(path.join(home, "kits")))).toBe(false);
-});
-
-test("a later kit's bundled skill beats an earlier kit's of the same name; the agent's own bundled one beats both", async () => {
-  await writeKitSkill("first", "review");
-  const second = await writeKitSkill("second", "review");
-  const a = await seedAgent({
-    yaml: "harness: claude\nrunner: this-machine-host\nkits: [first, second]\n",
-  });
-  await prepareStart(a, { agentToken: "tok" });
-  expect(skillLink(a, "review")).toBe(second);
-  const own = path.join(agentConfigDir(home, testRef(a.id)), "skills/review");
-  mkdirSync(own, { recursive: true });
-  await prepareStart(a, { agentToken: "tok" });
-  expect(skillLink(a, "review")).toBe(own);
-});
-
-test("Review Focus 4: a kit's skill folder swapped for a link fails the start closed (the scan and prepare both refuse it); nothing is linked", async () => {
-  const gh = await writeKitSkill("ghkit3", "gh");
-  const a = await seedAgent({
-    yaml: "harness: claude\nrunner: this-machine-host\nkits: [ghkit3]\n",
-  });
-  rmSync(gh, { recursive: true });
-  symlinkSync(mkdtempSync(path.join(tmpdir(), "planted-")), gh);
-  const err = await prepareStart(a, { agentToken: "tok" }).catch((e) => e);
-  expect(err).toBeInstanceOf(AgentStartError);
-  expect(err.message).toBe(KIT_ERRORS);
-  expect(skillLink(a, "gh")).toBeNull();
 });
 
 test("a deleted default kit is re-created and the agent starts", async () => {

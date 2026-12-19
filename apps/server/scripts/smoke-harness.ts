@@ -21,6 +21,7 @@ import { RecordingSlots } from "../src/agents/testing/slots.ts";
 import { loadConfig } from "../src/config.ts";
 import { ConfigDocuments } from "../src/config-docs/documents.ts";
 import { Vault } from "../src/crypto/vault.ts";
+import { createFakeDrive } from "../src/drive/testing/fake-drive.ts";
 import { createClaudeAdapter } from "../src/harnesses/claude/index.ts";
 import { createHarnessRegistry } from "../src/harnesses/registry.ts";
 import { KitIndex } from "../src/kits/kit-index.ts";
@@ -59,17 +60,19 @@ await sql.unsafe(principalSql("smoke", "human", "smoke"));
 await sql`insert into users (id, name, email) values ('smoke', 'Smoke', 'smoke@example.invalid')`;
 const vault = new Vault(config.secretKey);
 const lock = new KeyedMutex();
+// The smoke run has no mindmount: the trees go to an in-memory drive.
+const drive = createFakeDrive();
 const configs = new AgentConfigStore({
   db,
   docs: new ConfigDocuments(db),
-  brownieHome: config.brownieHome,
+  drive,
   lock,
 });
 const library = new LibraryIndex({
   db,
   readModel: new ConfigReadModel({ db, configs }),
   hostClaudeDir: config.hostClaudeDir,
-  brownieHome: config.brownieHome,
+  drive,
   profiles: () => profiles,
 });
 // This machine's two runners, ready (the start reads the agent's runner and its status).
@@ -77,7 +80,7 @@ const runners = thisMachineTestRunners();
 const policy = new PolicyInputs({ runners });
 const kits = new KitIndex({
   db,
-  brownieHome: config.brownieHome,
+  drive,
   library,
   readModel: new ConfigReadModel({ db, configs }),
   policy,
@@ -85,6 +88,7 @@ const kits = new KitIndex({
 await kits.ensureDefault();
 const profiles: ProfileIndex = new ProfileIndex({
   db,
+  drive,
   config,
   library,
   policy,

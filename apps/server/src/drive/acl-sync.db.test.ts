@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { setAgentDocs, testConfigStore } from "../agents/testing/config-agents.ts";
 import { insertAgent } from "../agents/testing/rows.ts";
+import { testKitIndex } from "../kits/testing/fake-kits.ts";
+import { writeKitFiles } from "../kits/testing/kit-files.ts";
 import { createTestDb } from "../test/helpers.ts";
+import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
 import { testRef } from "../test/principals.ts";
 import { AclSync } from "./acl-sync.ts";
 import type { AclEntry } from "./client.ts";
@@ -12,6 +19,7 @@ import {
   codexHomeFolder,
   TEAM,
 } from "./layout.ts";
+import { skillCarriers } from "./skill-carriers.ts";
 import { createFakeDrive } from "./testing/fake-drive.ts";
 import { subjectOf } from "./tokens.ts";
 
@@ -174,4 +182,75 @@ test("syncAll is idempotent", async () => {
 
   expect(snapshot()).toEqual(first);
   expect(first.find((x) => x.p === agentFolder(b.ref))?.acl).toEqual([rw(b), r(a)]);
+});
+
+test("a Library skill is readable only by the agents that have it", async () => {
+  const drive = createFakeDrive();
+  const home = mkdtempSync(path.join(tmpdir(), "acl-skills-"));
+  const hostClaude = mkdtempSync(path.join(tmpdir(), "acl-host-"));
+  writeHostSkill(hostClaude, "tdd");
+  writeHostSkill(hostClaude, "release");
+  const library = hostOnlyLibrary(hostClaude, [], drive);
+  const configs = testConfigStore(t.db, home, undefined, drive);
+  const kits = testKitIndex({ db: t.db, drive, library, configs });
+  await kits.ensureDefault();
+  const a = await agent("skilled");
+  const b = await agent("plain");
+  const ended = await agent("gone", { terminated: true, reportsTo: a.id });
+  // `a` gets tdd through its kit; `b` has nothing; an ended agent that lists it is no reader.
+  await writeKitFiles(t.db, home, "research", { "kit.yaml": "description: R.\nskills: [tdd]\n" });
+  await setAgentDocs(t.db, a.ref, {
+    "agent.yaml": "harness: claude\nrunner: this-machine-docker\nkits: [research]\n",
+  });
+  await setAgentDocs(t.db, b.ref, {
+    "agent.yaml": "harness: claude\nrunner: this-machine-docker\n",
+  });
+  await setAgentDocs(t.db, ended.ref, {
+    "agent.yaml": "harness: claude\nrunner: this-machine-docker\nskills: [tdd]\n",
+  });
+  const tdd = await library.resolveSkill("tdd");
+  const release = await library.resolveSkill("release");
+  if (!tdd.ok || !release.ok) throw new Error("the host skills should resolve");
+
+  const sync = new AclSync({
+    db: t.db,
+    drive,
+    skillCarriers: skillCarriers({ configs, kits, library }),
+  });
+  await sync.syncSkills();
+  expect(drive.acl(tdd.dir)).toEqual([r(a)]);
+  expect(drive.acl(release.dir)).toEqual([]);
+
+  // `b` adds the skill to its own list: the next sync names both, in a fixed order.
+  await setAgentDocs(t.db, b.ref, {
+    "agent.yaml": "harness: claude\nrunner: this-machine-docker\nskills: [tdd]\n",
+  });
+  await sync.syncSkills();
+  expect(
+    drive
+      .acl(tdd.dir)
+      ?.map((e) => e.principal)
+      .sort(),
+  ).toEqual([r(a), r(b)].map((e) => e.principal).sort());
+
+  // Dropping the kit takes `a` off the list again.
+  await setAgentDocs(t.db, a.ref, {
+    "agent.yaml": "harness: claude\nrunner: this-machine-docker\n",
+  });
+  await sync.syncSkills();
+  expect(drive.acl(tdd.dir)).toEqual([r(b)]);
+});
+
+test("the boot sync leaves an agent whose workspace is deleted out, so its folder isn't brought back", async () => {
+  const { drive, acl } = setup();
+  const kept = await agent("kept");
+  const gone = await agent("deleted");
+  await t.sql`update agents set workspace_deleted_at = now() where id = ${gone.id}`;
+  await acl.syncAll();
+  expect(drive.acl(agentFolder(kept.ref))).toBeDefined();
+  expect(drive.acl(agentFolder(gone.ref))).toBeUndefined();
+  expect(await drive.stat(agentFolder(gone.ref))).toBeUndefined();
+  // A change to that agent doesn't write it either.
+  await acl.syncAgent(gone.id);
+  expect(await drive.stat(agentFolder(gone.ref))).toBeUndefined();
 });

@@ -16,7 +16,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ev, FakeDriver, type FakeProcess } from "../agents/testing/fake-driver.ts";
 import type { AgentRecord } from "../principals/principal-store.ts";
 import { agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
-import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
+import { agentWorkdir } from "../workspace/paths.ts";
 import { compactThreshold } from "./session-service.ts";
 import {
   claudeProjectDir,
@@ -216,7 +216,6 @@ test("a session start sends peer_joined to the parent only, and a session_starte
 test("the parent's instruction file, config dirs and config documents are unchanged by a session start", async () => {
   await parentRan();
   const own = tree(cfgOf());
-  const config = tree(agentConfigDir(t.brownieHome, t.seededRef("cpo")));
   const docs = await t.app.configStore.read(t.seededRef("cpo"));
   expect(Object.keys(own)).toContain("CLAUDE.md");
   await (await start()).started;
@@ -227,7 +226,6 @@ test("the parent's instruction file, config dirs and config documents are unchan
   const memory = path.relative(cfgOf(), path.join(claudeProjectDir(cfgOf(), workdir), "memory"));
   expect(own).not.toHaveProperty(memory);
   expect(tree(cfgOf())).toEqual({ ...own, [memory]: "<dir>" });
-  expect(tree(agentConfigDir(t.brownieHome, t.seededRef("cpo")))).toEqual(config);
   expect(await t.app.configStore.read(t.seededRef("cpo"))).toEqual(docs);
 });
 

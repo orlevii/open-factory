@@ -23,7 +23,7 @@ import { HARNESS_WRAPPER, harnessPidFile } from "../runtime/docker/exec-transpor
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
 import { WorkspaceHosts } from "../runtime/workspace-host.ts";
 import { createTestDb } from "../test/helpers.ts";
-import { hostOnlyLibrary } from "../test/library.ts";
+import { localLibrary } from "../test/library.ts";
 import {
   principalSql,
   refOfHandle,
@@ -160,7 +160,7 @@ async function setup(
   if (!agent) throw new Error("seed failed");
   const lock = new KeyedMutex();
   const fake = createFakeClaude({ scenario });
-  const library = hostOnlyLibrary(hs, home);
+  const library = localLibrary(hs);
   const workspace = new Workspace({
     brownieHome: home,
     library,

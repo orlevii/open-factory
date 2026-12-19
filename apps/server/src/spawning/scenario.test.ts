@@ -27,7 +27,7 @@ import { FakeDockerClient } from "../runtime/docker/testing/fake-docker.ts";
 import { agentRefOf, agentRowOf, makeTestApp, runtimeOf } from "../test/helpers.ts";
 import { A_HUMAN, seedTestUser } from "../test/principals.ts";
 import { grantedNames } from "../test/secrets-line.ts";
-import { agentConfigDir, agentWorkdir } from "../workspace/paths.ts";
+import { agentWorkdir } from "../workspace/paths.ts";
 
 /** The secret names a process's instructions name (its Claude config dir's CLAUDE.md): none is `[]`. */
 const namedIn = (p: FakeProcess): string[] => {
@@ -313,7 +313,6 @@ test("spawn grants kit and default secrets and lists the profile's kits: the chi
   });
   await writeKitFiles(h.db, h.brownieHome, "design", {
     "kit.yaml": "description: Design.\nsecrets:\n  KIT_TOKEN: kit-key\n",
-    "skills/figma/SKILL.md": "---\nname: figma\ndescription: Figma.\n---\n",
   });
   await writeProfile(h, "designer", "kits: [design]\nsecrets:\n  FIGMA_TOKEN: figma-bot-token\n");
   await h.app.profiles.scan();
@@ -356,9 +355,7 @@ test("spawn grants kit and default secrets and lists the profile's kits: the chi
   const spawnTool = (listed.json.result.tools as { name: string; description: string }[]).find(
     (x) => x.name === "spawn_agent",
   );
-  expect(spawnTool?.description).toContain(
-    "- designer (Claude Code): The designer. Skills: figma. Kits: design",
-  );
+  expect(spawnTool?.description).toContain("- designer (Claude Code): The designer. Kits: design");
   expect(spawnTool?.description).not.toContain("KIT_TOKEN");
   const r = await callTool(url, ctoProc.spec.env.BROWNIE_AGENT_TOKEN as string, "spawn_agent", {
     profile: "designer",
@@ -661,9 +658,11 @@ test("a Claude Code lead spawns a Codex profile and the child runs on Codex with
     twins("git", "push") + twins("rm", "-rf"),
   );
   // The lead's deny rule is nowhere in the child's workspace or config.
-  for (const root of [workdir, agentConfigDir(h.brownieHome, childRow?.ref ?? "")])
-    for (const f of listTree(root))
-      expect(readFileSync(f).toString("latin1"), f).not.toContain("lead-only-deny");
+  for (const f of listTree(workdir))
+    expect(readFileSync(f).toString("latin1"), f).not.toContain("lead-only-deny");
+  for (const [f, body] of h.drive.files())
+    if (f.startsWith(`/agents/${childRow?.ref}/`))
+      expect(body.toString("latin1"), f).not.toContain("lead-only-deny");
   for (const [f, d] of Object.entries(await h.app.configStore.read(childRow?.ref ?? "")))
     expect(d.content ?? "", f).not.toContain("lead-only-deny");
   // The child's grants are the lead's.
@@ -711,9 +710,11 @@ test("a Codex lead spawns a Claude Code profile in bypass and the child runs byp
   expect(settings.permissions.defaultMode).toBe("bypassPermissions");
   // The profile's rule, then Brownie's own built-in tool denies: nothing from the lead.
   expect(settings.permissions.deny).toEqual(["WebFetch", "SendMessage", "ListAgents"]);
-  for (const root of [childWorkdir, agentConfigDir(h.brownieHome, childRow?.ref ?? "")])
-    for (const f of listTree(root))
-      expect(readFileSync(f).toString("latin1"), f).not.toContain("lead-only-deny");
+  for (const f of listTree(childWorkdir))
+    expect(readFileSync(f).toString("latin1"), f).not.toContain("lead-only-deny");
+  for (const [f, body] of h.drive.files())
+    if (f.startsWith(`/agents/${childRow?.ref}/`))
+      expect(body.toString("latin1"), f).not.toContain("lead-only-deny");
   for (const [f, d] of Object.entries(await h.app.configStore.read(childRow?.ref ?? "")))
     expect(d.content ?? "", f).not.toContain("lead-only-deny");
 });

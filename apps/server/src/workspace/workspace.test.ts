@@ -26,7 +26,7 @@ import { FieldError } from "../errors.ts";
 import { ContainerManager } from "../runtime/docker/containers.ts";
 import { DockerData } from "../runtime/docker/docker-data.ts";
 import { FakeDockerClient, testImageLabels } from "../runtime/docker/testing/fake-docker.ts";
-import { hostOnlyLibrary, writeHostSkill } from "../test/library.ts";
+import { localLibrary, writeHostSkill } from "../test/library.ts";
 import { mirrorClaudeRules } from "./bwn-rules.ts";
 import { KeyedMutex } from "./lock.ts";
 import {
@@ -86,7 +86,7 @@ function setup(fakeEnv: Record<string, string> = {}) {
   writeFileSync(cliBundle, "//");
   const ws = new Workspace({
     brownieHome: home,
-    library: hostOnlyLibrary(claude, home),
+    library: localLibrary(claude),
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle,
     lock: new KeyedMutex(),
@@ -547,7 +547,7 @@ function deletionSetup() {
   });
   const ws = new Workspace({
     brownieHome: home,
-    library: hostOnlyLibrary(claude, home),
+    library: localLibrary(claude),
     harnesses: testHarnesses(new FakeDriver()),
     cliBundle: path.join(home, "bwn.js"),
     lock: new KeyedMutex(),

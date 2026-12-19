@@ -46,9 +46,10 @@ import { SignInAttempts } from "./credentials/sign-in/attempts.ts";
 import { probePython, startHostPty, sweepStaleDirs } from "./credentials/sign-in/host-pty.ts";
 import { runSetupToken } from "./credentials/sign-in/setup-token.ts";
 import { Vault } from "./crypto/vault.ts";
-import { AclSync } from "./drive/acl-sync.ts";
+import { AclSync, type SkillCarrier } from "./drive/acl-sync.ts";
 import { type DriveClient, httpDriveClient } from "./drive/client.ts";
 import { checkDriveIssuer, driveIssuer } from "./drive/issuer.ts";
+import { skillCarriers } from "./drive/skill-carriers.ts";
 import { DriveTokens } from "./drive/tokens.ts";
 import { registerErrorHandlers } from "./errors.ts";
 import { FormService } from "./forms/form-service.ts";
@@ -61,7 +62,7 @@ import { corsHook } from "./http/cors.ts";
 import { InboxStore } from "./inbox/inbox-store.ts";
 import { KitIndex } from "./kits/kit-index.ts";
 import { LibraryIndex } from "./library/library-index.ts";
-import { LibrarySweep, skillDirsInUse } from "./library/library-sweep.ts";
+import { LibrarySweep } from "./library/library-sweep.ts";
 import { dbSourcesStore, SourcesService } from "./library/sources-service.ts";
 import { bridgeInfo, resolveAgentBindHosts } from "./mcp/bind-hosts.ts";
 import { startAgentListener } from "./mcp/listener.ts";
@@ -350,13 +351,18 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     deps.drive ?? httpDriveClient({ url: config.driveUrl, token: () => driveTokens.admin() });
   await checkDriveIssuer(drive, config.driveUrl);
   // Spec §7.3: the full reconcile, once: every carrier's ACL from the org chart as it is now.
-  const acl = new AclSync({ db: deps.db, drive });
+  // The skills' carriers read the config store, the kits and the Library, which exist further down.
+  let carriers: (() => Promise<SkillCarrier[]>) | undefined;
+  const acl = new AclSync({
+    db: deps.db,
+    drive,
+    skillCarriers: async () => (carriers ? carriers() : []),
+  });
   await acl.syncAll();
 
   await mkdir(config.brownieHome, { recursive: true });
   config.brownieHome = await realpath(config.brownieHome);
   await mkdir(path.join(config.brownieHome, "agents"), { recursive: true });
-  await mkdir(path.join(config.brownieHome, "profiles"), { recursive: true });
   // A host agent finds `bwn` on its PATH through this link (Docker's image has its own).
   if (config.allowHostRunners) await ensureHostBin(config.brownieHome, config.cliBundle);
 
@@ -364,7 +370,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const configStore = new AgentConfigStore({
     db: deps.db,
     docs: new ConfigDocuments(deps.db),
-    brownieHome: config.brownieHome,
+    drive,
     lock,
   });
   // Who uses a credential, secret, project or skill: read from the agents' config files.
@@ -391,7 +397,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     db: deps.db,
     readModel,
     hostClaudeDir: config.hostClaudeDir,
-    brownieHome: config.brownieHome,
+    drive,
     profiles: () => profiles,
     kits: () => kits,
     checkingSince: (id) => skillSources.checkingSince(id),
@@ -471,10 +477,11 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   // Spec §5.1: `default` exists from the first boot; a missing one is re-created, an invalid one left as is.
   const kits = new KitIndex({
     db: deps.db,
-    brownieHome: config.brownieHome,
+    drive,
     library,
     readModel,
     policy,
+    skillsChanged: () => acl.syncSkills(),
     changes: () => configChanges,
     actions: orgActions,
   });
@@ -490,6 +497,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   await harnesses.probe();
   const profiles: ProfileIndex = new ProfileIndex({
     db: deps.db,
+    drive,
     config,
     library,
     policy,
@@ -699,10 +707,13 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     runners,
     secretNames: dbSecretNames(deps.db),
     hiddenCarriers: dbHiddenCarriers(deps.db),
+    skillsChanged: () => acl.syncSkills(),
     // Docker inside spec §5.4: a capability turned on resolves the agent's open request for it.
     onCapabilityOn: (agentId, capability, actor) =>
       forms.resolveAlreadyOn(agentId, capability, actor),
   });
+  carriers = skillCarriers({ configs: configStore, kits, library });
+  await acl.syncSkills();
   // S9: schedules (a `next_run_at` column and one in-process timer), started after boot reconciliation, stopped first.
   const clock = deps.clock ?? (() => new Date());
   const scheduleStore = new ScheduleStore();
@@ -1065,7 +1076,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     store: sourcesStore,
     usedByAny: (names, viewer) => library.usedByAny(names, viewer),
     usersForRefusal: (names, viewer) => library.usersForRefusal(names, viewer),
-    brownieHome: config.brownieHome,
+    drive,
     hostClaudeDir: config.hostClaudeDir,
     forbidden: {
       home: os.homedir(),
@@ -1081,15 +1092,10 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
     log: (message, err) => app.log.error({ err }, message),
     actions: orgActions,
   });
-  // The directories a loaded runtime's `started.library` still references: GitHub skill caches (spec §9.4). Purge
-  // keeps them and retries on the next timer.
-  const libraryDirsInUse = async (): Promise<string[]> =>
-    skillDirsInUse(skillSources.githubRoot, runtimes.allStarted());
   const librarySweep = new LibrarySweep({
     sources: skillSources,
     store: sourcesStore,
-    brownieHome: config.brownieHome,
-    inUse: libraryDirsInUse,
+    drive,
     publish: libraryChanged,
     log: (message, err) => app.log.error({ err }, message),
   });

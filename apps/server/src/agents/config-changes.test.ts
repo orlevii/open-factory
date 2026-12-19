@@ -4,6 +4,7 @@ import path from "node:path";
 import { type ConfigDoc, describeChanges, resolveCapabilities } from "@brownie/shared";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { loadConfig } from "../config.ts";
+import { driveOfHome } from "../drive/testing/home-drive.ts";
 import { fakeKitRefs, noKitSaves } from "../kits/testing/fake-kits.ts";
 import { ProfileIndex } from "../profiles/profile-index.ts";
 import { writeProfileFiles } from "../profiles/testing/profile-files.ts";
@@ -473,10 +474,11 @@ test("a profile whose skill became missing shows the issue after libraryChanged,
     BROWNIE_SECRET_KEY: "k".repeat(40),
     BROWNIE_HOME: home,
   });
-  const library = hostOnlyLibrary(path.join(home, "claude"), home, [folderSource(src, ["tdd"])]);
+  const library = hostOnlyLibrary(path.join(home, "claude"), [folderSource(src, ["tdd"])]);
   const runners = thisMachineTestRunners();
   const profiles = new ProfileIndex({
     db: h.t.db,
+    drive: driveOfHome(home),
     config: cfg,
     library,
     policy: new PolicyInputs({ runners }),

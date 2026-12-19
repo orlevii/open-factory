@@ -34,6 +34,10 @@ export function libraryFolder(sourceId: string, skill: string): string {
   return `${LIBRARY}/${sourceId}/${skill}`;
 }
 
+export function kitFolder(kit: string): string {
+  return `${KITS}/${kit}`;
+}
+
 export function kitSkillFolder(kit: string, skill: string): string {
   return `${KITS}/${kit}/skills/${skill}`;
 }

@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rmdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Mount } from "@brownie/harness";
@@ -36,6 +36,7 @@ import {
 } from "./mounts.ts";
 import {
   agentConfigDir,
+  agentDir,
   agentStateDir,
   agentWorkdir,
   claudeConfigDirOf,
@@ -207,6 +208,8 @@ export class Workspace {
    *  Never follows a link the folder holds (or a link in its place). */
   async discard(ref: string): Promise<void> {
     await new SafeFs(this.workdir(ref)).removeAll();
+    // The agent's folder goes with it when nothing else is left in it.
+    await rmdir(agentDir(this.d.brownieHome, ref)).catch(() => {});
   }
 
   /**

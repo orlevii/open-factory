@@ -1,8 +1,15 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { z } from "zod";
+import { checkDriveName } from "../drive/names.ts";
 import { ApiError } from "../errors.ts";
+import { MAX_AVATAR_BYTES } from "../profiles/avatar.ts";
+import { parseYaml } from "../profiles/parse.ts";
 
-/** The manifest's file name and the folder of the drive tree inside an export (PR4 writes `files/`). */
+/**
+ * The manifest's file name and the folder of the drive tree inside an export: `files/` holds the item's own folder on
+ * the drive, a profile's `/profiles/<p>/` (`files/`, `skills/`, `avatar.svg`) or a kit's `/kits/<k>/` (`skills/`), so a
+ * profile's own files sit at `files/files/…` in the zip.
+ */
 export const MANIFEST = "brownie-export.json";
 export const FILES_PREFIX = "files/";
 
@@ -32,15 +39,26 @@ export const EXPORT_MSG = {
   exists: (kind: ExportKind, name: string) =>
     `A ${kind} named ${name} already exists. Rename or delete it first.`,
   noZipBody: "Send the export as application/zip.",
+  badName: (p: string) => `This export holds a name the drive doesn't allow: ${p}`,
 } as const;
 
 const bad = (message: string) => new ApiError(422, "bad_export", message);
+
+/** What an item names that lives elsewhere on a server: secrets by name (never a value), kits, Library skills, a credential. */
+export type References = {
+  secrets: string[];
+  kits: string[];
+  skills: string[];
+  credentials: string[];
+};
 
 const manifestSchema = z.object({
   format: z.literal(1),
   kind: z.enum(["profile", "kit"]),
   name: z.string().min(1),
   documents: z.record(z.string(), z.string()),
+  /** Informational: what the documents name. An import reads the documents, never this. */
+  needs: z.unknown().optional(),
 });
 
 export type ImportedBundle = {
@@ -51,15 +69,108 @@ export type ImportedBundle = {
   files: Map<string, Uint8Array>;
 };
 
-/** The zip of a profile's or a kit's documents. */
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+/**
+ * What a profile's or a kit's documents name, read leniently from their YAML: the vault keys of `secrets` (and the
+ * browser proxy password), `kits`, the listed Library `skills` and the `credential`. A skill bundled in the item's own
+ * `skills/` isn't a reference, so `bundled` removes it.
+ */
+export function referencesOf(
+  kind: ExportKind,
+  docs: Record<string, string>,
+  bundled: string[] = [],
+): References {
+  const y = parseYaml(docs[kind === "profile" ? "profile.yaml" : "kit.yaml"] ?? "");
+  const v = y.error || !isObj(y.value) ? {} : y.value;
+  const secrets = new Set(isObj(v.secrets) ? strings(Object.values(v.secrets)) : []);
+  const proxy = isObj(v.browser) && isObj(v.browser.proxy) ? v.browser.proxy.password : undefined;
+  if (typeof proxy === "string") secrets.add(proxy);
+  return {
+    secrets: [...secrets].sort(),
+    kits: kind === "profile" ? [...new Set(strings(v.kits))].sort() : [],
+    skills: [...new Set(strings(v.skills))].filter((n) => !bundled.includes(n)).sort(),
+    credentials: kind === "profile" && typeof v.credential === "string" ? [v.credential] : [],
+  };
+}
+
+/** The names of the skills an item's tree bundles (`skills/<name>/…`). */
+export const bundledOf = (paths: Iterable<string>): string[] => [
+  ...new Set(
+    [...paths].flatMap((p) => {
+      const m = /^skills\/([^/]+)\//.exec(p);
+      return m?.[1] ? [m[1]] : [];
+    }),
+  ),
+];
+
+/**
+ * The zip of a profile's or a kit's documents and its drive tree (`files`, by path below the item's folder). Secrets
+ * are named by their key, never by a value: the documents hold none.
+ */
 export function exportBundle(
   kind: ExportKind,
   name: string,
   docs: Record<string, string>,
+  files: Map<string, Uint8Array> = new Map(),
 ): Uint8Array {
-  const manifest = { format: 1, kind, name, documents: docs };
-  return zipSync({ [MANIFEST]: strToU8(JSON.stringify(manifest, null, 2)) });
+  const manifest = {
+    format: 1,
+    kind,
+    name,
+    documents: docs,
+    needs: referencesOf(kind, docs, bundledOf(files.keys())),
+  };
+  return zipSync({
+    [MANIFEST]: strToU8(JSON.stringify(manifest, null, 2)),
+    ...Object.fromEntries([...files].map(([p, body]) => [`${FILES_PREFIX}${p}`, body])),
+  });
 }
+
+/**
+ * The paths an import may write below the item's folder: a profile's `files/`, `skills/` and `avatar.svg`, a kit's
+ * `skills/`. Anything else is a 422, and so is a name the drive refuses and an avatar over its cap.
+ */
+export function checkTree(kind: ExportKind, files: Map<string, Uint8Array>): void {
+  const allowed = kind === "profile" ? ["files/", "skills/"] : ["skills/"];
+  for (const [p, body] of files) {
+    if (!(allowed.some((a) => p.startsWith(a)) || (kind === "profile" && p === "avatar.svg")))
+      throw bad(EXPORT_MSG.unknownEntry(`${FILES_PREFIX}${p}`));
+    try {
+      checkDriveName(p);
+    } catch {
+      throw bad(EXPORT_MSG.badName(p));
+    }
+    if (p === "avatar.svg" && body.length > MAX_AVATAR_BYTES) throw bad(EXPORT_MSG.tooLarge);
+  }
+}
+
+const list = (items: string[]) =>
+  items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+/**
+ * An import that names what this server lacks (CPO clarification 17): one sentence naming every missing item, grouped
+ * as secrets, kits, Library skills, credential: "This profile needs the secret GITHUB_TOKEN and the kit research,
+ * which this server doesn't have. Add them first." `lead` is "This profile needs" or "This kit needs".
+ */
+export function missingMessage(lead: string, m: References): string {
+  const groups: [string, string[]][] = [
+    ["secret", m.secrets],
+    ["kit", m.kits],
+    ["Library skill", m.skills],
+    ["credential", m.credentials],
+  ];
+  const parts = groups.flatMap(([noun, names]) =>
+    names.length ? [`the ${noun}${names.length > 1 ? "s" : ""} ${list(names)}`] : [],
+  );
+  return `${lead} ${list(parts)}, which this server doesn't have. Add them first.`;
+}
+
+export const hasMissing = (m: References) =>
+  m.secrets.length + m.kits.length + m.skills.length + m.credentials.length > 0;
 
 /** A path inside the zip that stays inside it: relative, forward slashes, no `.` or `..` segment, no empty one. */
 function safePath(entry: string): boolean {

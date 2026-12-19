@@ -144,6 +144,31 @@ jobs:
           BROWNIE_BROWSER_TESTS: "1"
           BROWNIE_BROWSER_IMAGE: brownie-browser:test
 
+  # The drive (mindmount) against its real services from docker-compose.dev.yml: Postgres, rustfs and the server.
+  drive-int:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BROWNIE_SECRET_KEY: drive-int-test-key-0123456789abcdef0123
+      BROWNIE_DRIVE_ISSUER_PUB: ${{ github.workspace }}/.drive-issuer.pub
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # The issuer's public key, derived from the test secret; the drive trusts tokens signed with it.
+      - run: pnpm --silent drive-issuer-key > "$BROWNIE_DRIVE_ISSUER_PUB" && chmod 644 "$BROWNIE_DRIVE_ISSUER_PUB"
+      - run: docker compose -f docker-compose.dev.yml up -d --wait postgres rustfs rustfs-init mindmount-migrate mindmount-server
+      - run: pnpm vitest run apps/server/src/drive/*.int.test.ts
+        env:
+          BROWNIE_DRIVE_TESTS: "1"
+      - if: failure()
+        run: docker compose -f docker-compose.dev.yml logs --no-color mindmount-migrate mindmount-server rustfs
+
   # The vendored Codex protocol types must match the pinned Codex version.
   codex-protocol:
     runs-on: ubuntu-latest

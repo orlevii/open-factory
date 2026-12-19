@@ -55,12 +55,17 @@ export function driveIssuer(secretKey: string): DriveIssuer {
   };
 }
 
-/** Boot: the drive must accept this server's tokens. A 401 means mindmount trusts another key. */
-export async function checkDriveIssuer(client: DriveClient): Promise<void> {
+/**
+ * Boot: the drive must accept this server's tokens. A 401 means mindmount trusts another key; a failure that
+ * isn't a drive answer (the connection failed) names the URL, since `fetch failed` alone says nothing.
+ */
+export async function checkDriveIssuer(client: DriveClient, driveUrl: string): Promise<void> {
   try {
     await client.stat("/");
   } catch (e) {
     if (e instanceof DriveError && e.status === 401) throw new Error(DRIVE_ISSUER_MISMATCH);
-    throw e;
+    if (e instanceof DriveError) throw e;
+    const reason = e instanceof Error ? e.message : String(e);
+    throw new Error(`Can't reach the drive at ${driveUrl}: ${reason}`, { cause: e });
   }
 }

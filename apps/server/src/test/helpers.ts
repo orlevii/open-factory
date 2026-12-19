@@ -106,6 +106,7 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
     if (o.teamSettings && Object.keys(o.teamSettings).length > 0) {
       await db.update(schema.teamSettings).set({ settings: o.teamSettings });
     }
+    // A boot that throws (a drive that refuses the token) must not leave this connection open.
     const app = await buildApp(config, {
       db,
       sql,
@@ -128,6 +129,9 @@ export async function makeTestApp(opts: TestAppOptions = {}) {
       ...(o.codexReadAuth ? { codexReadAuth: o.codexReadAuth } : {}),
       ...(o.clock ? { clock: o.clock } : {}),
       ...(o.schedulerTimers ? { schedulerTimers: o.schedulerTimers } : {}),
+    }).catch(async (e) => {
+      await closeDb();
+      throw e;
     });
     appDbs.set(app, db);
     return { app, config, db, sql, closeDb };

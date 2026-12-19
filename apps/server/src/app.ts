@@ -340,7 +340,7 @@ export async function buildApp(config: Config, deps: AppDeps): Promise<FastifyIn
   const driveTokens = new DriveTokens(driveIssuer(config.secretKey));
   const drive =
     deps.drive ?? httpDriveClient({ url: config.driveUrl, token: () => driveTokens.admin() });
-  await checkDriveIssuer(drive);
+  await checkDriveIssuer(drive, config.driveUrl);
 
   await mkdir(config.brownieHome, { recursive: true });
   config.brownieHome = await realpath(config.brownieHome);

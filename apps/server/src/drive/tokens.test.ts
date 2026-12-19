@@ -48,16 +48,30 @@ test("a drive that refuses the server's token fails the issuer check with the se
       throw new DriveError(401, "unauthorized", "bad token");
     },
   };
-  await expect(checkDriveIssuer(drive)).rejects.toThrow(DRIVE_ISSUER_MISMATCH);
+  await expect(checkDriveIssuer(drive, "http://drive.test")).rejects.toThrow(DRIVE_ISSUER_MISMATCH);
 });
 
 test("the issuer check passes a drive that accepts the token and rethrows other failures as they are", async () => {
-  await expect(checkDriveIssuer(createFakeDrive())).resolves.toBeUndefined();
+  await expect(checkDriveIssuer(createFakeDrive(), "http://drive.test")).resolves.toBeUndefined();
   const down = {
     ...createFakeDrive(),
     stat: async () => {
       throw new DriveError(503, "unavailable", "The drive answered 503.");
     },
   };
-  await expect(checkDriveIssuer(down)).rejects.toMatchObject({ status: 503 });
+  await expect(checkDriveIssuer(down, "http://drive.test")).rejects.toMatchObject({ status: 503 });
+});
+
+test("an unreachable drive fails the issuer check naming its URL and keeping the cause", async () => {
+  const cause = new TypeError("fetch failed");
+  const unreachable = {
+    ...createFakeDrive(),
+    stat: async () => {
+      throw cause;
+    },
+  };
+  const err = await checkDriveIssuer(unreachable, "http://drive.test:9").catch((e) => e);
+  expect(err.message).toBe("Can't reach the drive at http://drive.test:9: fetch failed");
+  expect(err.message).not.toBe(DRIVE_ISSUER_MISMATCH);
+  expect(err.cause).toBe(cause);
 });

@@ -244,13 +244,14 @@ A runner change is a restart at the next safe moment, like any config change (**
 3. Removes the old workload (`isolation.remove`). An owned home is deleted. This machine's Host home is the host user's own (`capabilities.home: "user"`), so nothing there is deleted (designer A2).
 4. **Rotates the agent's tokens** (the drive token and the agent listener token), so an old workload that comes back can neither write to the drive nor call the server (**P**, 3). rc.1 can't revoke a token, so drive rotation works by subject: a drive token's `sub` is `<principal id>.g<drive generation>`, the move bumps the agent's `drive_generation` and rewrites its ACL entries under the new subject, and the old token stops matching any entry within ~1 s (TL; proxy, 4). This stands in for revocation, which rc.1 lacks (§18). The listener token is revoked on the move too.
 5. Starts on the new runner, which resumes the session from the drive.
+6. **Moves its live spawned agents too**, each as its own move in the same operation, because a spawned agent runs on its spawner's runner (TL). A spawned agent left on another runner is refused at start (PR3's guard).
 
 **Moving away from an unreachable runner is allowed** (**P**, 4; designer A3). A move is an explicit human action, not failover. Steps 1 and 3 are skipped, step 2 runs (the drive is reachable), and the old workload is removed by the reconcile when that runner reconnects (§6.5). Writes still queued in the old sidecar's memory are lost; that's at most the last seconds of a transcript.
 
 **The confirm** (**Or**; wording CPO clarification 11). It is shown on Save, not when the runner is chosen. While the page has an unsaved runner change, the save bar reads "Moves @dev to gpu-box when idle.":
 - title "Move @dev to gpu-box?";
 - body "Files in its home on <old runner> are deleted. Push code first.", where <old runner> is the runner it leaves;
-- the muted line "Its drive folder, settings and sessions move with it.";
+- the muted line "Its drive folder, settings and sessions move with it."; when the agent has live spawned agents, "Its drive folder, settings and sessions move with it, and so do its 2 spawned agents. Their homes are deleted too." (CPO clarification 21);
 - button "Move @dev".
 - **Old runner unreachable:** add "<old runner> is unreachable; its home is deleted when it's back.".
 - **Old runner's home is `"user"`** (This machine (Host)): no confirm.
@@ -363,7 +364,7 @@ The agent container binds the **share folder itself** (not its `fs`) at `/home/a
 
 `workspace.prepare` becomes `drive.prepare`, under the workspace lock, through the drive API with the admin token:
 - **Claude:** `CLAUDE_CONFIG_DIR/CLAUDE.md` (the instruction file), `CLAUDE_CONFIG_DIR/settings.json`, and the MCP config as `CLAUDE_CONFIG_DIR/mcp.json`, passed with `--mcp-config … --strict-mcp-config`. The cwd is the home volume, which the server can't write, so today's `<workdir>/.mcp.json` goes.
-- **Project config is never loaded** (**P**, 4). Claude runs with `--setting-sources user`, where "user" means `CLAUDE_CONFIG_DIR/settings.json`, generated and read-only. Codex never marks a project trusted, so a project `.codex/config.toml` isn't loaded. An agent therefore can't loosen its settings through `~/.claude/settings*.json` or `~/.codex/` in its cwd, which the server can't read. Today's start-time checks for those (`checkProjectSettings`, the `.codex/` refusal) are deleted. Check 1 verifies all of it.
+- **Project config is never loaded** (**P**, 4). Claude runs with `--setting-sources user`, where "user" means `CLAUDE_CONFIG_DIR/settings.json`, generated and read-only. Codex loads a project's `.codex/config.toml` unless the project is marked untrusted (check 1), so the generated `config.toml` always carries `[projects."<cwd>"] trust_level = "untrusted"` for the agent's cwd, and a test keeps it there (TL; CPO clarification 23). An agent therefore can't loosen its settings through `~/.claude/settings*.json` or `~/.codex/` in its cwd, which the server can't read. Today's start-time checks for those (`checkProjectSettings`, the `.codex/` refusal) are deleted. Check 1 verifies all of it.
 - **The agent's notes load every session** (CPO clarification 8). The notes are `$BROWNIE_DRIVE/agents/<ref>/AGENTS.md`.
   - **Claude:** the generated `CLAUDE.md` imports them with `@<that absolute path>`.
   - **Codex:** `CODEX_HOME/AGENTS.md` carries the notes inline, read at start, under "Your notes".
@@ -533,7 +534,7 @@ Unchanged: an env var (`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`).
 
 ### 10.2 Codex API key
 
-Delivered as env, never as a file: no file may hold it now (credentials stay in Postgres). Check 1 confirms `codex app-server` honours `OPENAI_API_KEY`/`CODEX_API_KEY` with `cli_auth_credentials_store=file` and no `auth.json`. If it doesn't, stop and report: the only other place is a file in the home volume, which the brief doesn't allow without a ruling.
+Delivered as env, never as a file: no file may hold it now (credentials stay in Postgres). `codex app-server` ignores `OPENAI_API_KEY` and `CODEX_API_KEY` in env (check 1). So the generated `config.toml` sets `model_provider = "openai-env"` with `[model_providers.openai-env] base_url = "https://api.openai.com/v1", env_key = "OPENAI_API_KEY", wire_api = "responses"`, and the key is in the process env alone. Check 1 ran every Codex turn this way, with no `auth.json` (TL; CPO clarification 23). ChatGPT-account agents keep the default provider and the `auth.json` link (§10.3).
 
 ### 10.3 The ChatGPT sign-in
 
@@ -699,7 +700,7 @@ They run on add, on demand (Check again), on reconnect, and the server-address a
 
 ## 15. Must-pass checks (Or: before feature code)
 
-**Results so far:** checks 2, 3, 5 and 6 pass, with findings folded into this spec. Checks 1 and 4 wait for credentials. Check 7 (macOS Docker) passes, as evidence on Colima. See `docs/superpowers/specs/2026-12-19-runners-checks.md`.
+**Results so far:** checks 2, 3, 5 and 6 pass, with findings folded into this spec. Check 1 passes with two Codex changes (§7.6, §10.2). Check 4 waits for a ChatGPT sign-in. Check 7 (macOS Docker) passes, as evidence on Colima. See `docs/superpowers/specs/2026-12-19-runners-checks.md`.
 
 Each check runs only in `tl-runners-*` containers, networks and volumes. They use Postgres on 5537, mindmount and RustFS on 9100-9119, and scratch in `/tmp/tl-runners`. Everything is removed afterwards. Evidence goes to `docs/superpowers/specs/2026-12-19-runners-checks.md`. **Any failure stops the work and goes to the CTO and the CPO.**
 

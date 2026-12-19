@@ -368,6 +368,7 @@ The agent container binds the **share folder itself** (not its `fs`) at `/home/a
 - **The agent's notes load every session** (CPO clarification 8). The notes are `$BROWNIE_DRIVE/agents/<ref>/AGENTS.md`.
   - **Claude:** the generated `CLAUDE.md` imports them with `@<that absolute path>`.
   - **Codex:** `CODEX_HOME/AGENTS.md` carries the notes inline, read at start, under "Your notes".
+  - **Claude and a repo's instructions:** `--setting-sources user` also leaves out the cwd's `CLAUDE.md` (check 1). So Claude's generated `CLAUDE.md` says "When you work in a repo, read its CLAUDE.md or AGENTS.md first." Project settings stay off (CPO clarification 25).
   - **Host runners:** the cwd is the drive folder, so Codex's native cwd `AGENTS.md` already loads; the adapter leaves out the inline copy there, so nothing loads twice.
   - **The instruction text names the real path:** "Your notes: `<path>`. Keep what you want to carry forward there."
   - Check 1 asserts a note written in session 1 is in context in session 2, on both harnesses, and that it isn't duplicated on Host.

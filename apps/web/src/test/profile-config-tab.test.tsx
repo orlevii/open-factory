@@ -496,11 +496,7 @@ test("a Codex profile on a Host runner needs the box before saving: refused in t
   await userEvent.click(await screen.findByRole("button", { name: "Change runner" }));
   await pickOption(screen.getByRole("combobox", { name: "Runner" }), "This machine (Host)");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  expect(
-    await screen.findByText(
-      "Confirm that you understand before saving a Codex profile on a Host runner.",
-    ),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Confirm you understand the risk first.")).toBeInTheDocument();
   expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(0);
   await userEvent.click(screen.getByRole("checkbox", { name: PROFILE_ACK }));
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -526,10 +522,6 @@ test("Save waits for the harness list before judging the acknowledgement on a pr
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(0);
   release();
-  expect(
-    await screen.findByText(
-      "Confirm that you understand before saving a Codex profile on a Host runner.",
-    ),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Confirm you understand the risk first.")).toBeInTheDocument();
   expect(calls("PUT", "/api/profiles/dev/config")).toHaveLength(0);
 });

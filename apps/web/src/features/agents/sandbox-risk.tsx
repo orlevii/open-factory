@@ -18,13 +18,8 @@ export const sandboxRiskCopy = (label: string) => ({
   /** The profile editor: the profile's agents, not this one. */
   profileCheckbox:
     "I understand agents from this profile can read and change anything on this machine that the user running Brownie can.",
-  /** Configure: saving the switch on an agent. */
-  switchError: (handle: string) =>
-    `Confirm that you understand before switching @${handle} to a Host runner.`,
-  /** The profile editor's save. */
-  profileError: `Confirm that you understand before saving a ${label} profile on a Host runner.`,
-  /** Create. */
-  createError: `Confirm that you understand before creating a ${label} agent on a Host runner.`,
+  /** Creating, switching an agent's runner and saving a profile: one line, the checkbox beside it gives the context. */
+  error: "Confirm you understand the risk first.",
   announce: "A Host runner needs your confirmation below.",
 });
 

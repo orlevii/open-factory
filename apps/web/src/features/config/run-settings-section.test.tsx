@@ -533,9 +533,7 @@ test("an unchecked box refused by Save shows its error in the Runner row's note 
   );
   await pickHost();
   expect(screen.getByRole("checkbox", { name: ACK })).toHaveAttribute("aria-invalid", "true");
-  expect(
-    screen.getByText("Confirm that you understand before switching @ana to a Host runner."),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Confirm you understand the risk first.")).toBeInTheDocument();
 });
 
 test("a yaml naming no runner is judged on the team's default runner: a Host default carries the Host · full access badge", async () => {

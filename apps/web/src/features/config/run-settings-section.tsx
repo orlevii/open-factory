@@ -623,12 +623,7 @@ function RunnerRow({
       ? runnerLabel(name)
       : RUN_SETTINGS_COPY.teamDefault(runnerLabel(teamDefault ?? ""));
   const copy = sandboxRiskCopy(riskLabel ?? "");
-  const refused =
-    askRisk && risk.refused && !risk.checked
-      ? forProfile
-        ? copy.profileError
-        : copy.switchError(identity?.saved.handle ?? "")
-      : undefined;
+  const refused = askRisk && risk.refused && !risk.checked ? copy.error : undefined;
   const error = refused ?? note.error;
   // A Chief of Staff on a runner that isn't sandboxed always carries the badge, whatever its harness, as onboarding
   // showed it (step-meet).

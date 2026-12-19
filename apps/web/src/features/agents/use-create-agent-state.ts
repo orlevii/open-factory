@@ -369,7 +369,7 @@ export function useCreateAgentState({
       case "runner":
         if (runnerList && runnerList.length === 0) return RUNNER_COPY.none;
         return localRisk && unsandboxed(runner) && !v.acknowledged
-          ? sandboxRiskCopy(current?.label ?? "").createError
+          ? sandboxRiskCopy(current?.label ?? "").error
           : undefined;
       default:
         return undefined;

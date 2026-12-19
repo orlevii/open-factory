@@ -893,7 +893,7 @@ test("a profile prefill then typing is a draft, and keeps the profile (R4)", asy
 const RISK = /^Codex will run directly on this machine with full access\./;
 const ACK_LABEL =
   "I understand this agent can read and change anything on this machine that the user running Brownie can.";
-const ACK_ERROR = "Confirm that you understand before creating a Codex agent on a Host runner.";
+const ACK_ERROR = "Confirm you understand the risk first.";
 const runner = () => screen.getByRole("combobox", { name: "Runner" });
 const pickRunner = (label: string) => pickOption(runner(), label);
 const ANNOUNCE = "A Host runner needs your confirmation below.";

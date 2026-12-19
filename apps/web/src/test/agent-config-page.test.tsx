@@ -809,9 +809,7 @@ test("Docker to a Host runner on a Codex agent: Save without the box is refused 
     ),
   ).toBeInTheDocument();
   await userEvent.click(save());
-  expect(
-    await screen.findByText("Confirm that you understand before switching @ana to a Host runner."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Confirm you understand the risk first.")).toBeInTheDocument();
   expect(save()).not.toHaveAttribute("aria-disabled", "true");
   expect(puts()).toHaveLength(0);
   await userEvent.click(screen.getByRole("checkbox", { name: CODEX_ACK }));
@@ -836,9 +834,7 @@ test("Save waits for the harness list before judging the acknowledgement: a swit
   await userEvent.click(save());
   expect(puts()).toHaveLength(0);
   release();
-  expect(
-    await screen.findByText("Confirm that you understand before switching @ana to a Host runner."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Confirm you understand the risk first.")).toBeInTheDocument();
   expect(puts()).toHaveLength(0);
 });
 

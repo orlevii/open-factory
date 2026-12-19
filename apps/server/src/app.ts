@@ -148,6 +148,7 @@ import { ScheduleService } from "./scheduling/schedule-service.ts";
 import { ScheduleStore } from "./scheduling/schedule-store.ts";
 import { Scheduler } from "./scheduling/scheduler.ts";
 import { createSecretsFetch } from "./secrets/agent-fetch.ts";
+import { createGitCredentialFetch } from "./secrets/git-credentials.ts";
 import { SecretService, secretValue } from "./secrets/secret-service.ts";
 import { SessionService } from "./sessions/session-service.ts";
 import { moveToEndedSession } from "./sessions/start-over.ts";
@@ -1521,6 +1522,12 @@ async function listenForAgents(
     isEnded,
     mcp,
     secrets: createSecretsFetch({ db: d.db, vault: d.vault, resolver: d.resolver, log: d.log }),
+    gitCredential: createGitCredentialFetch({
+      db: d.db,
+      vault: d.vault,
+      resolver: d.resolver,
+      log: d.log,
+    }),
     log: d.log,
     relay: new BrowserRelay({
       tokens: d.tokens,

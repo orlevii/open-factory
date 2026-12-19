@@ -380,6 +380,7 @@ export class ProfileIndex {
           source: { kind: "kit", name: k },
           env: {},
           secrets: {},
+          git: {},
           mcpServers: {},
           skills: [
             ...(kit.skills ?? []).map((s) => ({ name: s, kind: "library" as const })),
@@ -392,6 +393,7 @@ export class ProfileIndex {
         source: { kind: "own" },
         env: {},
         secrets: {},
+        git: {},
         mcpServers: {},
         skills: [
           ...c.bundledSkills.map((s) => ({ name: s, kind: "bundled" as const })),

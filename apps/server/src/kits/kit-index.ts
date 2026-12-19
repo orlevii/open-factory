@@ -561,6 +561,7 @@ export class KitIndex {
       source: name === DEFAULT_KIT ? { kind: "default" } : { kind: "kit", name },
       env: config.env ?? {},
       secrets: config.secrets ?? {},
+      git: config.git ?? {},
       mcpServers: doc.mcp.mcpServers,
       skills,
       projects: config.projects ?? [],

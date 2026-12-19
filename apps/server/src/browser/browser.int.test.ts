@@ -152,6 +152,7 @@ suite("the built-in browser with a real Chromium and stock agent-browser", () =>
       isEnded: async () => false,
       mcp: async () => new Response("{}", { status: 200 }),
       secrets: async () => ({ ok: true, secrets: [] }),
+      gitCredential: async () => undefined,
       log,
       relay,
     });

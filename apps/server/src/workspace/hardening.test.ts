@@ -81,6 +81,7 @@ beforeEach(async () => {
     kits: [],
     env: {},
     secrets: {},
+    git: {},
     image: "img",
     warmWindowMinutes: 5,
     credential: "c",
@@ -292,7 +293,7 @@ const carryGithubKit = () => {
   const gh = path.join(home, "kits/github/skills/gh");
   mkdirSync(gh, { recursive: true });
   writeFileSync(path.join(gh, "SKILL.md"), "gh");
-  const empty = { env: {}, secrets: {}, mcpServers: {}, projects: [] };
+  const empty = { env: {}, secrets: {}, git: {}, mcpServers: {}, projects: [] };
   prep = {
     ...prep,
     effective: {

@@ -83,6 +83,7 @@ run(
       isEnded: async () => false,
       mcp: async () => new Response("{}"),
       secrets: async () => ({ ok: true, secrets: [] }),
+      gitCredential: async () => undefined,
       log,
     });
     try {

@@ -36,6 +36,7 @@ test("a missing default is re-created on the next scan and loads valid (an agent
     source: { kind: "default" },
     env: {},
     secrets: {},
+    git: {},
     mcpServers: {},
     skills: [],
     projects: [],
@@ -149,6 +150,7 @@ test("layerOf a valid kit: its env, secrets, MCP servers, projects, Library and 
     source: { kind: "kit", name: "acme" },
     env: { GH_HOST: "github.com" },
     secrets: { GH_TOKEN: "acme-bot-token" },
+    git: {},
     mcpServers: { acme: { command: "acme-mcp" } },
     skills: [
       { name: "gh", kind: "library" },

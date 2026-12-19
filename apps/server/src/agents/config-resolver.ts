@@ -240,6 +240,7 @@ export class ConfigResolver {
       source: { kind: "own" },
       env: yaml.env,
       secrets: yaml.secrets,
+      git: yaml.git,
       mcpServers: doc.mcp.mcpServers,
       skills: [
         ...bundled.map((s) => ({ name: s.name, kind: "bundled" as const, dir: s.realDir })),

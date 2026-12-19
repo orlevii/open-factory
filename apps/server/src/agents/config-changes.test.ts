@@ -257,6 +257,7 @@ test("plan Task 6: a kit's capability change the doc doesn't show (a secret adde
           source: { kind: "kit", name: "github" },
           env: {},
           secrets,
+          git: {},
           mcpServers: {},
           skills: [],
           projects: [],

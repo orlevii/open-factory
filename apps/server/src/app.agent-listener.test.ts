@@ -58,3 +58,30 @@ test("the agent listener's status names this server", async () => {
   expect(body.serverId).toBe(row?.server_id);
   expect(typeof body.version).toBe("string");
 });
+
+test("POST /api/git-credential hands an agent the token its git map names for a host, and only for that host", async () => {
+  h = await makeTestApp({ harnesses: { claude: { driver: new FakeDriver() } } });
+  const TOKEN = "synthetic-gh-0123456789";
+  await h.sql`insert into secrets (id, key, display_name, value_enc) values ('gs1', 'gh-key', 'gh', ${h.app.vault.seal(TOKEN, "secrets:gs1")})`;
+  const a = await h.seedAgent({ handle: "ada", yaml: { git: { "github.com": "gh-key" } } });
+  const b = await h.seedAgent({ handle: "bob" });
+  const url = `http://127.0.0.1:${h.app.agentListener.port}/api/git-credential`;
+  const ask = (agentId: string, body: Record<string, string>) =>
+    fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${h?.app.agentTokens.mint(agentId).token}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+  const ok = await ask(a.id, { protocol: "https", host: "github.com", path: "or/repo.git" });
+  expect(ok.status).toBe(200);
+  expect(await ok.json()).toEqual({ username: "x-access-token", password: TOKEN });
+  expect((await ask(a.id, { protocol: "https", host: "gitlab.com" })).status).toBe(404);
+  expect((await ask(a.id, { protocol: "http", host: "github.com" })).status).toBe(404);
+  // Another agent has no `git:` entry: the secret is not reachable through it.
+  expect((await ask(b.id, { protocol: "https", host: "github.com" })).status).toBe(404);
+  expect((await fetch(url, { method: "POST", body: "{}" })).status).toBe(401);
+});

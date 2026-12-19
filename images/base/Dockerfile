@@ -174,6 +174,10 @@ COPY --chmod=0755 docker-standin.sh /opt/brownie/bin/docker
 # pins the CLI version: the server mounts no copy of its own.
 COPY --from=cli --chmod=0755 bwn.js /usr/local/bin/bwn
 
+# 10c. git's credential helper: bwn asks the agent listener for the token the agent's `git:` map names for the host.
+# Written by root at build time with the absolute path (never the agent's PATH).
+RUN printf '[credential]\n\thelper = !/usr/local/bin/bwn git-credential\n' > /etc/gitconfig && chmod 0644 /etc/gitconfig
+
 # 11. Claude Code: exact pinned binary, verified against the release manifest's sha256
 ARG CLAUDE_CODE_VERSION
 RUN <<'EOF'

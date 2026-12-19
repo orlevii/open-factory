@@ -112,6 +112,7 @@ async function setup(m: BrowserManager = manager()) {
     isEnded,
     mcp: async () => new Response("{}", { status: 200 }),
     secrets: async () => ({ ok: true, secrets: [] }),
+    gitCredential: async () => undefined,
     log,
     relay,
   });

@@ -128,6 +128,8 @@ export class AclSync {
     }
   }
 
+  // rc.1 allows at most 1000 entries per ACL, and nothing here enforces it: /team breaks above
+  // 1000 live agents (the write fails and is logged).
   async #team(): Promise<void> {
     const live = await this.#rows(and(liveAgent, ne(agents.kind, "session")) as SQL);
     await this.d.drive.setAcl(

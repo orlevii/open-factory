@@ -140,13 +140,20 @@ export function httpDriveClient(o: {
     if (!res.ok) throw await failure(res);
     return res;
   };
+  /** A 404 is an answer, not a failure: free the connection by cancelling the unread body. */
+  const missing = (res: Response) => {
+    void res.body?.cancel().catch(() => {});
+  };
   const json = async <T>(res: Response) => (await ok(res)).json() as Promise<T>;
   const file = (p: string) => `/v1/files${encodePath(p)}`;
 
   return {
     async stat(p) {
       const res = await call("GET", `/v1/stat${query(p)}`);
-      if (res.status === 404) return undefined;
+      if (res.status === 404) {
+        missing(res);
+        return undefined;
+      }
       return toEntry(await json<EntryMeta>(res));
     },
     async list(p) {
@@ -154,7 +161,10 @@ export function httpDriveClient(o: {
       let cursor: string | null | undefined;
       do {
         const res = await call("GET", `/v1/list${query(p, cursor ? { cursor } : {})}`);
-        if (res.status === 404) return out;
+        if (res.status === 404) {
+          missing(res);
+          return out;
+        }
         const page = await json<components["schemas"]["ListResponse"]>(res);
         out.push(...page.entries.map(toEntry));
         cursor = page.next_cursor;
@@ -163,13 +173,19 @@ export function httpDriveClient(o: {
     },
     async read(p) {
       const res = await call("GET", file(p));
-      if (res.status === 404) return undefined;
+      if (res.status === 404) {
+        missing(res);
+        return undefined;
+      }
       await ok(res);
       return { body: Buffer.from(await res.arrayBuffer()), etag: res.headers.get("etag") ?? "" };
     },
     async readStream(p) {
       const res = await call("GET", file(p));
-      if (res.status === 404) return undefined;
+      if (res.status === 404) {
+        missing(res);
+        return undefined;
+      }
       await ok(res);
       if (!res.body) throw new DriveError(res.status, "drive_error", "The drive sent no body.");
       return {
@@ -186,14 +202,17 @@ export function httpDriveClient(o: {
       return { etag: meta.etag ?? "" };
     },
     async copy(from, to) {
-      await ok(await call("PUT", file(to), { headers: { "x-mindmount-copy-source": from } }));
+      await ok(
+        await call("PUT", file(to), { headers: { "x-mindmount-copy-source": encodePath(from) } }),
+      );
     },
     async move(from, to) {
       await ok(await call("POST", "/v1/move", { json: { from, to } }));
     },
     async remove(p) {
       const res = await call("DELETE", file(p));
-      if (res.status !== 404) await ok(res);
+      if (res.status === 404) missing(res);
+      else await ok(res);
     },
     async removeFolder(p) {
       await ok(await call("POST", "/v1/delete-folder", { json: { path: p } }));

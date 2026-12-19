@@ -79,6 +79,13 @@ export function driveContract(make: () => DriveClient) {
       expect((await drive.read(`${root}/b`))?.body.toString()).toBe("c");
     });
 
+    test("copy of a file whose name has a space and non-ASCII characters works", async () => {
+      const { drive, root } = fresh();
+      await drive.write(`${root}/my fïle ünï.txt`, Buffer.from("u"));
+      await drive.copy(`${root}/my fïle ünï.txt`, `${root}/copy ö.txt`);
+      expect((await drive.read(`${root}/copy ö.txt`))?.body.toString()).toBe("u");
+    });
+
     test("list returns a folder's entries across pages and kinds", async () => {
       const { drive, root } = fresh();
       for (let i = 0; i < 5; i++) await drive.write(`${root}/d/f${i}`, Buffer.from("x"));

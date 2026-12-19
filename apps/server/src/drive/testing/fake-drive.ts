@@ -30,7 +30,16 @@ function checkName(p: string) {
 const readAll = async (body: Buffer | NodeJS.ReadableStream) => {
   if (Buffer.isBuffer(body)) return body;
   const chunks: Buffer[] = [];
-  for await (const c of body as AsyncIterable<Buffer | string>) chunks.push(Buffer.from(c));
+  let total = 0;
+  for await (const c of body as AsyncIterable<Buffer | string>) {
+    const b = Buffer.from(c);
+    total += b.length;
+    if (total > MAX_BYTES) {
+      (body as { destroy?: () => void }).destroy?.();
+      throw new DriveError(413, "too_large", DRIVE_TOO_LARGE);
+    }
+    chunks.push(b);
+  }
   return Buffer.concat(chunks);
 };
 
